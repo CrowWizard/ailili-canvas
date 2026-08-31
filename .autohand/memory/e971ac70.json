@@ -1,0 +1,13 @@
+{
+  "id": "e971ac70",
+  "content": "项目使用 GORM PostgreSQL `AutoMigrate` 管理表结构，新增字段或表时应同步更新 `docs/backend/backend-database.md`，并确认 `go.mod` 中包含实际使用的 GORM 扩展依赖。",
+  "createdAt": "2026-08-30T09:57:06.023Z",
+  "updatedAt": "2026-08-30T09:57:06.023Z",
+  "tags": [
+    "gorm",
+    "database",
+    "documentation",
+    "dependencies"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ae23c9e8",
+  "content": "本项目的 `USER_CREDENTIAL_ENCRYPTION_KEY` 要求使用无 `=` 补位的 Raw Base64 字符串，解码后必须正好为 32 字节，并且密钥变更会导致已保存凭据无法解密。",
+  "createdAt": "2026-08-28T08:42:09.619Z",
+  "updatedAt": "2026-08-28T08:45:11.705Z",
+  "tags": [
+    "credentials",
+    "encryption",
+    "configuration"
+  ],
+  "source": "turn-reflection"
+}

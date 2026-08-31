@@ -1,0 +1,14 @@
+{
+  "id": "72fcde74",
+  "content": "项目数据库使用 PostgreSQL，表结构通过 GORM AutoMigrate 管理；新增 Token 模型列表字段应优先使用 jsonb。由于 Token 数量通常较少，先在 Go 中过滤即可，暂不为 model_list 添加 GIN 索引，除非后续改为数据库级 JSONB 包含查询。",
+  "createdAt": "2026-08-27T17:59:42.292Z",
+  "updatedAt": "2026-08-30T09:42:41.983Z",
+  "tags": [
+    "PostgreSQL",
+    "GORM",
+    "AutoMigrate",
+    "jsonb",
+    "indexing"
+  ],
+  "source": "turn-reflection"
+}

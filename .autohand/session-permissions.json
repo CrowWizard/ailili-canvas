@@ -1,0 +1,6 @@
+{
+  "allowList": [
+    "shell:sed -n '1,175p' 'web/src/app/(user)/login/page.tsx'; sed -n '15,28p' router/router.go"
+  ],
+  "version": 1
+}

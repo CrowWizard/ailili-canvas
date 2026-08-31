@@ -1,0 +1,12 @@
+{
+  "id": "84644f8a",
+  "content": "修改该项目时必须保留工作区已有的业务改动和脏文件，不执行 reset、stash、清理或覆盖；本轮只修改解决问题所需的文件。",
+  "createdAt": "2026-08-30T07:15:49.505Z",
+  "updatedAt": "2026-08-30T07:15:49.505Z",
+  "tags": [
+    "git",
+    "workspace",
+    "preserve-changes"
+  ],
+  "source": "turn-reflection"
+}

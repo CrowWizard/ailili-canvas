@@ -1,0 +1,12 @@
+{
+  "id": "6f6c134d",
+  "content": "该项目使用 PostgreSQL；用户 NewAPI Token 由服务端加密保存，并通过手动同步接口从 NewAPI 刷新，不能将本系统登录 JWT 或浏览器重新登录视为必然刷新 Token。",
+  "createdAt": "2026-08-30T09:03:19.433Z",
+  "updatedAt": "2026-08-30T09:03:19.433Z",
+  "tags": [
+    "postgresql",
+    "newapi",
+    "authentication"
+  ],
+  "source": "turn-reflection"
+}

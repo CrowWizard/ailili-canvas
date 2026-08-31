@@ -1,0 +1,12 @@
+{
+  "id": "2a2fa6a5",
+  "content": "项目使用 Next.js App Router 的静态导出配置；验证后台路由时必须同时检查构建路由、实际运行服务返回内容以及部署服务器对嵌套路由的静态文件映射，不能只看 Route 清单。",
+  "createdAt": "2026-08-27T18:06:38.768Z",
+  "updatedAt": "2026-08-29T10:11:22.914Z",
+  "tags": [
+    "nextjs",
+    "routing",
+    "deployment"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "b38649b6",
+  "content": "项目中的渠道权限配置必须与实际行为保持一致：allowUserRemoteChannel 默认并持续规范化为 true，避免后台显示关闭但普通用户实际被强制使用云端的状态不一致。",
+  "createdAt": "2026-08-30T03:23:37.622Z",
+  "updatedAt": "2026-08-30T03:23:37.622Z",
+  "tags": [
+    "settings",
+    "permissions",
+    "consistency"
+  ],
+  "source": "turn-reflection"
+}

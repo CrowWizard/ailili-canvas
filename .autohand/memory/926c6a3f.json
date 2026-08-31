@@ -1,0 +1,12 @@
+{
+  "id": "926c6a3f",
+  "content": "旧的 `settings.private.channels` 保存在数据库 `settings` 表的 private JSON 中；前端 `config.publicChannels` 不是独立数据源，而是 `/api/settings` 根据 private channels 脱敏生成的公开投影。",
+  "createdAt": "2026-08-30T06:19:11.639Z",
+  "updatedAt": "2026-08-30T06:19:11.639Z",
+  "tags": [
+    "设置",
+    "数据库",
+    "前端配置"
+  ],
+  "source": "turn-reflection"
+}

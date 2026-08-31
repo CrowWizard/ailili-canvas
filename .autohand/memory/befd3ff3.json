@@ -1,0 +1,13 @@
+{
+  "id": "befd3ff3",
+  "content": "该项目统一通过后端 NewAPI 代理发起 AI 请求，用户 NewAPI Token 保存在服务端并按启用状态、默认优先级和 `expired_at` 校验；前端不应持有或使用本地直连 API Key、Base URL 或渠道认证信息。",
+  "createdAt": "2026-08-30T08:21:21.599Z",
+  "updatedAt": "2026-08-30T08:21:21.599Z",
+  "tags": [
+    "NewAPI",
+    "安全",
+    "后端代理",
+    "Token"
+  ],
+  "source": "turn-reflection"
+}

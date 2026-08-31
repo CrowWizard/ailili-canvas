@@ -1,0 +1,12 @@
+{
+  "id": "d92f0929",
+  "content": "项目当前通过 GET /api/models 查询用户可用模型；全局模型存储在 ai_models，用户模型权限存储在 user_ai_models，后台管理功能应沿用现有 admin 路由和响应结构。",
+  "createdAt": "2026-08-28T09:14:01.070Z",
+  "updatedAt": "2026-08-28T09:14:01.070Z",
+  "tags": [
+    "models",
+    "api",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

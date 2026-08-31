@@ -1,0 +1,13 @@
+{
+  "id": "1889d8d1",
+  "content": "本项目采用 NewAPI 作为用户认证和 AI 模型服务来源：用户通过 NewAPI 登录，服务端保存加密凭据并同步 Token 元数据与模型权限，浏览器不应直接持有或使用 NewAPI TokenKey。",
+  "createdAt": "2026-08-28T09:14:00.736Z",
+  "updatedAt": "2026-08-29T17:00:22.985Z",
+  "tags": [
+    "newapi",
+    "authentication",
+    "security",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

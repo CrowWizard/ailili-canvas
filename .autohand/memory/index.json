@@ -1,0 +1,2213 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "b946ab4b",
+      "preview": "视频接口排障日志应记录规范化后的真实上游 URL、模型、Content-Type 和脱敏请求体；不得记录 Authorization 或完整图片 base64 数据。",
+      "createdAt": "2026-08-30T15:06:53.349Z",
+      "updatedAt": "2026-08-30T15:23:58.452Z",
+      "tags": [
+        "日志",
+        "安全",
+        "视频生成",
+        "调试"
+      ]
+    },
+    {
+      "id": "52074a0d",
+      "preview": "该项目服务端视频代理原则上应透传 Grok 请求体，不负责把 Grok JSON 转换成 multipart；排查时要重点确认前端是否错误回退到通用 multipart 分支。",
+      "createdAt": "2026-08-30T15:23:58.119Z",
+      "updatedAt": "2026-08-30T15:23:58.119Z",
+      "tags": [
+        "后端代理",
+        "视频生成",
+        "multipart",
+        "请求转发"
+      ]
+    },
+    {
+      "id": "2414ba9f",
+      "preview": "该项目的视频生成应以已验证的 grok_video.py 协议为准：向 /v1/videos 发送 application/json，seconds 使用字符串，普通参考图使用 reference_i",
+      "createdAt": "2026-08-30T15:23:57.772Z",
+      "updatedAt": "2026-08-30T15:23:57.772Z",
+      "tags": [
+        "Grok",
+        "视频生成",
+        "NewAPI",
+        "请求协议"
+      ]
+    },
+    {
+      "id": "79d96d6a",
+      "preview": "该项目视频请求不能因本地缓存的渠道 protocol 判定失败而回退到通用 multipart 表单；对于 `grok-imagine-video` 和 `grok-imagine-video-1.5",
+      "createdAt": "2026-08-30T15:06:53.025Z",
+      "updatedAt": "2026-08-30T15:06:53.025Z",
+      "tags": [
+        "Grok",
+        "视频生成",
+        "请求分支",
+        "渠道协议"
+      ]
+    },
+    {
+      "id": "8d053615",
+      "preview": "该项目的 Grok Imagine Video 接口通过 NewAPI `/v1/videos` 调用，必须使用 `application/json`，字段包括 `model`、`prompt`、字符",
+      "createdAt": "2026-08-30T15:06:52.702Z",
+      "updatedAt": "2026-08-30T15:06:52.702Z",
+      "tags": [
+        "Grok",
+        "NewAPI",
+        "视频生成",
+        "接口协议"
+      ]
+    },
+    {
+      "id": "4bdea58c",
+      "preview": "排查第三方视频生成失败时，用户希望先对照已验证的独立调用脚本与应用最终上游请求，而非仅依据通用接口文档推断。",
+      "createdAt": "2026-08-30T14:52:58.327Z",
+      "updatedAt": "2026-08-30T14:52:58.327Z",
+      "tags": [
+        "debugging",
+        "video",
+        "api-integration"
+      ]
+    },
+    {
+      "id": "e1093d9e",
+      "preview": "Grok 视频请求应以已验证可用的 `grok_video.py` 为协议基准：`seconds` 传字符串，`input_reference` 直接传图片 URL/data URL 字符串，且不得与",
+      "createdAt": "2026-08-30T14:52:57.605Z",
+      "updatedAt": "2026-08-30T14:52:57.605Z",
+      "tags": [
+        "video",
+        "grok",
+        "newapi",
+        "api-contract"
+      ]
+    },
+    {
+      "id": "8f233e0a",
+      "preview": "Grok Imagine Video 通过 NewAPI 联调出现参数问题时，优先在服务端记录规范化后的真实上游 URL 与请求体摘要；日志不得包含 Authorization 或完整图片 base6",
+      "createdAt": "2026-08-30T14:52:57.261Z",
+      "updatedAt": "2026-08-30T14:52:57.261Z",
+      "tags": [
+        "video",
+        "grok",
+        "newapi",
+        "logging",
+        "security"
+      ]
+    },
+    {
+      "id": "61bc2485",
+      "preview": "项目服务端的视频代理对通用 NewAPI/OpenAI 兼容请求体默认原样透传，负责用户 Token、模型渠道选择、任务持久化和轮询；只有 Gemini、KIE、APIMart 等特定渠道进入专用请求",
+      "createdAt": "2026-08-30T14:31:31.317Z",
+      "updatedAt": "2026-08-30T14:31:31.317Z",
+      "tags": [
+        "backend",
+        "newapi",
+        "video-proxy",
+        "architecture"
+      ]
+    },
+    {
+      "id": "77a2fce5",
+      "preview": "该项目的 Grok 视频接口已通过 grok_video.py 验证：创建请求使用 POST /v1/videos，seconds 发送为字符串，input_reference 是图片 URL/dat",
+      "createdAt": "2026-08-30T14:31:30.905Z",
+      "updatedAt": "2026-08-30T14:31:30.905Z",
+      "tags": [
+        "grok",
+        "video-generation",
+        "api-contract"
+      ]
+    },
+    {
+      "id": "4bd2b8d4",
+      "preview": "排查视频生成问题时，应区分创建请求失败、任务轮询卡住、任务完成但缺少视频地址等阶段，并优先检查浏览器 Network 请求体/响应体或后端 AI 日志中的真实上游错误。",
+      "createdAt": "2026-08-30T14:23:34.403Z",
+      "updatedAt": "2026-08-30T14:23:34.403Z",
+      "tags": [
+        "视频生成",
+        "故障排查",
+        "日志"
+      ]
+    },
+    {
+      "id": "718d4ed1",
+      "preview": "Grok 视频生成接口要求使用 model、prompt、resolution（480p/720p/1080p）；时长字段为 seconds，画幅字段为 aspect_ratio，普通参考图使用 re",
+      "createdAt": "2026-08-30T14:05:06.842Z",
+      "updatedAt": "2026-08-30T14:23:33.935Z",
+      "tags": [
+        "Grok",
+        "视频生成",
+        "API 协议"
+      ]
+    },
+    {
+      "id": "3e35c364",
+      "preview": "该项目采用前端 Next.js 调用 Go 服务端代理 AI 请求的架构；涉及 AI 接口问题时，需要同时核对前端请求体、Go 服务端路由/代理/轮询以及上游 NewAPI 的实际响应。",
+      "createdAt": "2026-08-30T14:23:33.613Z",
+      "updatedAt": "2026-08-30T14:23:33.613Z",
+      "tags": [
+        "架构",
+        "AI 代理",
+        "视频生成"
+      ]
+    },
+    {
+      "id": "44403b6b",
+      "preview": "排查视频生成问题时，先确认前端实际选择的模型与渠道，再检查服务端路由、请求透传、任务持久化和轮询解析，避免只修复前端参数而遗漏异步任务链路。",
+      "createdAt": "2026-08-30T14:05:07.244Z",
+      "updatedAt": "2026-08-30T14:05:07.244Z",
+      "tags": [
+        "debugging",
+        "video-generation",
+        "workflow",
+        "polling"
+      ]
+    },
+    {
+      "id": "a61f8411",
+      "preview": "项目中的 AI 请求统一通过 Next.js 的 /api 代理和 Go 服务端转发到 NewAPI；模型对应的 NewAPI Token 需要按用户和模型绑定，服务端解密使用，前端不保存或返回明文 ",
+      "createdAt": "2026-08-30T14:05:06.520Z",
+      "updatedAt": "2026-08-31T01:58:14.740Z",
+      "tags": [
+        "架构",
+        "NewAPI",
+        "鉴权",
+        "安全"
+      ]
+    },
+    {
+      "id": "62ef495a",
+      "preview": "selected channel protocol is `grok2api`, submit a Grok text-to-video and reference-image request, an",
+      "createdAt": "2026-08-30T14:04:14.648Z",
+      "updatedAt": "2026-08-30T14:04:14.648Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "243ede59",
+      "preview": "该项目的图片引用需要同时兼容持久化 URL 和 data:image/...;base64 数据；调用上游接口时应优先保留可用 URL，没有 URL 时再使用 data URL。",
+      "createdAt": "2026-08-30T13:55:04.572Z",
+      "updatedAt": "2026-08-30T13:55:04.572Z",
+      "tags": [
+        "media",
+        "image-url",
+        "base64",
+        "video"
+      ]
+    },
+    {
+      "id": "afd361da",
+      "preview": "视频创建和轮询流程应优先使用 config.videoModel，只有视频模型为空时才回退到 config.model，避免将图像或文本模型发送到视频接口。",
+      "createdAt": "2026-08-30T13:41:05.159Z",
+      "updatedAt": "2026-08-30T13:55:04.227Z",
+      "tags": [
+        "video",
+        "model-selection",
+        "configuration"
+      ]
+    },
+    {
+      "id": "145180a3",
+      "preview": "grok-imagine-video 和 grok-imagine-video-1.5 通过 grok2api 调用时，视频请求必须使用 JSON 字段 seconds、resolution（480p",
+      "createdAt": "2026-08-30T13:55:03.682Z",
+      "updatedAt": "2026-08-30T13:55:03.682Z",
+      "tags": [
+        "video",
+        "grok2api",
+        "api-contract",
+        "reference-images"
+      ]
+    },
+    {
+      "id": "0dbdf49e",
+      "preview": "用户设置统一通过现有 `AppConfigModal` 展示，并应在账户头像下拉菜单中提供明确的“用户设置”入口；不要只依赖不明显的齿轮图标入口。",
+      "createdAt": "2026-08-30T13:41:05.515Z",
+      "updatedAt": "2026-08-30T13:41:05.515Z",
+      "tags": [
+        "user-settings",
+        "AppConfigModal",
+        "navigation",
+        "UI"
+      ]
+    },
+    {
+      "id": "43af41fc",
+      "preview": "项目的用户模型 Token 等配置统一通过现有 AppConfigModal 管理；账户头像下拉菜单应提供“用户设置”入口，并复用 useConfigStore 的 openConfigDialog ",
+      "createdAt": "2026-08-30T11:45:02.617Z",
+      "updatedAt": "2026-08-30T11:45:02.617Z",
+      "tags": [
+        "AppConfigModal",
+        "用户设置",
+        "模型Token",
+        "useConfigStore"
+      ]
+    },
+    {
+      "id": "98ebf494",
+      "preview": "用户设置入口应明确出现在右上角账户头像下拉菜单中，并复用现有配置弹窗；仅提供齿轮图标入口不够直观，尤其画布详情页会隐藏普通顶部导航。",
+      "createdAt": "2026-08-30T11:40:52.416Z",
+      "updatedAt": "2026-08-30T11:40:52.416Z",
+      "tags": [
+        "用户设置",
+        "账户菜单",
+        "配置弹窗",
+        "画布页面"
+      ]
+    },
+    {
+      "id": "5aae016e",
+      "preview": "普通用户的模型 Token 配置入口放在现有 AppConfigModal 用户设置弹窗中，并采用与管理员设置一致的可见设置菜单/分组形式；页面文案使用中文并沿用 Ant Design 组件。",
+      "createdAt": "2026-08-30T11:29:57.636Z",
+      "updatedAt": "2026-08-30T11:29:57.636Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "antd",
+        "user-settings"
+      ]
+    },
+    {
+      "id": "aa4b0b4c",
+      "preview": "项目复用现有 user_ai_models 表保存模型与 NewAPI Token 的关联，通过新增 new_api_token_id 字段实现，不新增独立绑定表；user_new_api_token",
+      "createdAt": "2026-08-30T11:29:57.302Z",
+      "updatedAt": "2026-08-30T11:29:57.302Z",
+      "tags": [
+        "database",
+        "gorm",
+        "newapi",
+        "data-model"
+      ]
+    },
+    {
+      "id": "78f9c0c1",
+      "preview": "NewAPI Token 必须由用户按每个 AI 模型显式绑定，服务端请求时仅按当前用户、模型和绑定的 Token ID 精确读取，不允许使用默认 Token、第一条 Token 或 LIMIT 1 ",
+      "createdAt": "2026-08-30T09:42:42.317Z",
+      "updatedAt": "2026-08-30T11:29:56.957Z",
+      "tags": [
+        "newapi",
+        "token-binding",
+        "security",
+        "architecture"
+      ]
+    },
+    {
+      "id": "89b8fb40",
+      "preview": "排查凭据问题时日志只能输出 endpoint、Token 长度和安全摘要，不能打印完整 Token；排查结束后应考虑移除或降低相关生产日志。",
+      "createdAt": "2026-08-30T10:48:15.235Z",
+      "updatedAt": "2026-08-30T10:48:15.235Z",
+      "tags": [
+        "日志",
+        "安全",
+        "隐私"
+      ]
+    },
+    {
+      "id": "6f134c53",
+      "preview": "Token 处理应统一去除首尾空白，并仅在缺少 sk- 前缀时补充，避免生成 sk-sk-；完整 Token 应加密保存在后端，不能返回前端。",
+      "createdAt": "2026-08-30T10:44:34.191Z",
+      "updatedAt": "2026-08-30T10:48:14.912Z",
+      "tags": [
+        "Token",
+        "安全",
+        "凭据存储"
+      ]
+    },
+    {
+      "id": "4da8fe1c",
+      "preview": "NewAPI 的 GET /api/token/ 返回的 key 可能是脱敏值，不能直接用于 OpenAI 兼容接口认证；必须使用当前 Session Cookie 和 new-api-user，通过",
+      "createdAt": "2026-08-30T10:48:14.556Z",
+      "updatedAt": "2026-08-30T10:48:14.556Z",
+      "tags": [
+        "NewAPI",
+        "Token",
+        "认证",
+        "模型同步"
+      ]
+    },
+    {
+      "id": "70f34d3b",
+      "preview": "该项目以 NewAPI 作为唯一上游和认证来源；环境变量 NEWAPI_BASE_URL 配置 NewAPI 根地址，不包含 /v1，OpenAI 兼容接口使用 /v1/... 路径。",
+      "createdAt": "2026-08-30T10:18:15.524Z",
+      "updatedAt": "2026-08-30T10:48:14.199Z",
+      "tags": [
+        "NewAPI",
+        "架构",
+        "配置"
+      ]
+    },
+    {
+      "id": "dc4b8a01",
+      "preview": "NewAPI 的 /api/token/ 返回字段不能未经确认就假设为可直接用于 /v1/models 的完整 API Key；应核对真实响应结构，识别是否为脱敏值或其他字段，并在统一处理前避免盲目补",
+      "createdAt": "2026-08-27T17:40:13.169Z",
+      "updatedAt": "2026-08-30T10:44:33.823Z",
+      "tags": [
+        "NewAPI",
+        "Token同步",
+        "字段映射",
+        "认证排障"
+      ]
+    },
+    {
+      "id": "58d7cc9f",
+      "preview": "项目 AGENTS.md 明确要求开发完成后不必执行语法检查、构建或测试，除非用户明确要求；应以代码读取和 git diff 作为基本修改确认。",
+      "createdAt": "2026-08-30T07:31:46.397Z",
+      "updatedAt": "2026-08-30T10:42:33.119Z",
+      "tags": [
+        "项目规范",
+        "验证",
+        "构建测试"
+      ]
+    },
+    {
+      "id": "45223d5b",
+      "preview": "工作区经常存在大量用户或自动化工具产生的未提交改动；处理任务时不得整体回滚、覆盖或清理无关改动，只能在必要文件和范围内追加修改。",
+      "createdAt": "2026-08-30T10:42:31.650Z",
+      "updatedAt": "2026-08-30T10:42:31.650Z",
+      "tags": [
+        "git",
+        "工作区保护",
+        "协作"
+      ]
+    },
+    {
+      "id": "415a29eb",
+      "preview": "工作区经常存在大量未提交的用户和自动化工具改动，处理问题时不得整体回滚或覆盖现有改动，应限制在必要文件和最小范围内修改。",
+      "createdAt": "2026-08-30T10:38:09.464Z",
+      "updatedAt": "2026-08-30T10:38:09.464Z",
+      "tags": [
+        "git",
+        "workflow",
+        "safety"
+      ]
+    },
+    {
+      "id": "ea0e0931",
+      "preview": "Token 诊断日志只能输出有限摘要（如前缀和长度），不得打印完整密钥；补充 sk- 前缀前必须确认原值格式，并避免生成 sk-sk-xxxx。",
+      "createdAt": "2026-08-30T10:38:09.129Z",
+      "updatedAt": "2026-08-30T10:38:09.129Z",
+      "tags": [
+        "security",
+        "authentication",
+        "logging"
+      ]
+    },
+    {
+      "id": "5cd2f108",
+      "preview": "本项目后端采用 PostgreSQL 专用构建，运行配置使用 `STORAGE_DRIVER=postgres` 和 PostgreSQL DSN，不再为 SQLite 或 MySQL 保留编译和运行",
+      "createdAt": "2026-08-28T05:20:42.882Z",
+      "updatedAt": "2026-08-30T10:34:24.903Z",
+      "tags": [
+        "postgresql",
+        "go",
+        "build",
+        "database"
+      ]
+    },
+    {
+      "id": "e58debea",
+      "preview": "`NEWAPI_BASE_URL` 必须配置为 NewAPI 根地址，不包含 `/v1`；管理接口使用根地址下的 `/api/...`，OpenAI 兼容接口统一使用 `/v1/models`、`/v",
+      "createdAt": "2026-08-30T10:24:22.397Z",
+      "updatedAt": "2026-08-30T10:34:24.580Z",
+      "tags": [
+        "newapi",
+        "api",
+        "configuration",
+        "openai-compatible"
+      ]
+    },
+    {
+      "id": "a1ba7401",
+      "preview": "本项目的 `ai_models` 由 Infinite Canvas 服务端自行维护，四类模型列表由服务端返回；前端不再依赖本地渠道、Base URL、API Key 或备用模型来源。",
+      "createdAt": "2026-08-27T18:07:40.830Z",
+      "updatedAt": "2026-08-30T10:34:24.246Z",
+      "tags": [
+        "models",
+        "ai_models",
+        "frontend",
+        "channels"
+      ]
+    },
+    {
+      "id": "24ed5f55",
+      "preview": "本项目将 NewAPI 作为唯一身份认证和 AI 模型上游：Infinite Canvas 负责登录中转、用户凭据与 Token 同步，浏览器不保存 NewAPI 密码、Session/Cookie ",
+      "createdAt": "2026-08-27T17:40:13.481Z",
+      "updatedAt": "2026-08-30T10:34:23.912Z",
+      "tags": [
+        "newapi",
+        "authentication",
+        "security",
+        "architecture"
+      ]
+    },
+    {
+      "id": "c92e4464",
+      "preview": "登录接口外层返回 200 不代表登录后的 Token/模型同步成功；需要区分 NewAPI 登录、Token 列表同步、模型接口校验和 Infinite Canvas 外层响应状态。",
+      "createdAt": "2026-08-28T05:20:41.190Z",
+      "updatedAt": "2026-08-30T10:28:41.967Z",
+      "tags": [
+        "debugging",
+        "newapi",
+        "sync"
+      ]
+    },
+    {
+      "id": "d677f9c7",
+      "preview": "项目后端已确定为 PostgreSQL 专用构建，编译和运行不应再依赖 SQLite 或 MySQL 驱动。",
+      "createdAt": "2026-08-30T10:15:08.058Z",
+      "updatedAt": "2026-08-30T10:28:41.198Z",
+      "tags": [
+        "postgresql",
+        "build",
+        "backend"
+      ]
+    },
+    {
+      "id": "02504d36",
+      "preview": "项目中的 `ai_models` 由 Infinite Canvas 服务端自行维护；四类模型列表由服务端返回，前端不再依赖本地渠道、baseUrl、apiKey 或备用模型来源。",
+      "createdAt": "2026-08-30T03:23:37.277Z",
+      "updatedAt": "2026-08-30T10:28:40.463Z",
+      "tags": [
+        "models",
+        "backend",
+        "frontend"
+      ]
+    },
+    {
+      "id": "6d001885",
+      "preview": "NewAPI 用户密码不能删除，因为 Session 失效后需要重新登录或刷新 Token；密码、Session/Cookie 和 Token Key 应由服务端保存并保护，不能返回浏览器或写入日志。",
+      "createdAt": "2026-08-27T18:04:09.601Z",
+      "updatedAt": "2026-08-30T10:24:22.720Z",
+      "tags": [
+        "凭据",
+        "Session",
+        "Token",
+        "安全"
+      ]
+    },
+    {
+      "id": "d1e577c7",
+      "preview": "诊断 NewAPI 问题时应区分 Infinite Canvas 外层接口状态和上游同步结果；登录返回 HTTP 200 不代表登录后的 Token 或模型同步成功，需检查上游实际 URL、HTTP ",
+      "createdAt": "2026-08-30T10:15:08.810Z",
+      "updatedAt": "2026-08-30T10:18:16.181Z",
+      "tags": [
+        "debugging",
+        "newapi",
+        "integration"
+      ]
+    },
+    {
+      "id": "c956e612",
+      "preview": "NewAPI 基础地址应配置为根地址，并分别确认 `/api/user/login`、`/api/token/` 和 OpenAI 兼容模型接口的实际路径，避免把 `/v1` 重复拼接或错误请求根路径",
+      "createdAt": "2026-08-30T10:15:09.144Z",
+      "updatedAt": "2026-08-30T10:15:09.144Z",
+      "tags": [
+        "newapi",
+        "configuration",
+        "api-routing"
+      ]
+    },
+    {
+      "id": "ae7f3467",
+      "preview": "前端画布动态路由改为静态 `/canvas?id=项目ID` 形式，以便静态编译部署；相关 API 路径和服务端配置必须与同域名部署方式保持一致。",
+      "createdAt": "2026-08-27T17:40:11.922Z",
+      "updatedAt": "2026-08-30T10:15:08.387Z",
+      "tags": [
+        "frontend",
+        "canvas",
+        "static-export",
+        "routing"
+      ]
+    },
+    {
+      "id": "c9da293d",
+      "preview": "用户 Token 同步时需要访问 NewAPI 模型接口并记录该 Token 的 `model_list`；用户模型关联不能依赖 `LIMIT 1`，应明确通过 `model_id` 是否包含在 To",
+      "createdAt": "2026-08-30T09:42:41.326Z",
+      "updatedAt": "2026-08-30T10:15:07.719Z",
+      "tags": [
+        "tokens",
+        "model-permissions",
+        "database",
+        "sync"
+      ]
+    },
+    {
+      "id": "dc3667f6",
+      "preview": "NewAPI Token 需要保存完整 token key 及启用/禁用状态、默认状态和过期时间；请求模型前必须校验 Token 状态，`expired_at = -1` 表示永不过期。",
+      "createdAt": "2026-08-30T10:15:07.396Z",
+      "updatedAt": "2026-08-30T10:15:07.396Z",
+      "tags": [
+        "tokens",
+        "database",
+        "newapi",
+        "expiration"
+      ]
+    },
+    {
+      "id": "e971ac70",
+      "preview": "项目使用 GORM PostgreSQL `AutoMigrate` 管理表结构，新增字段或表时应同步更新 `docs/backend/backend-database.md`，并确认 `go.mod",
+      "createdAt": "2026-08-30T09:57:06.023Z",
+      "updatedAt": "2026-08-30T09:57:06.023Z",
+      "tags": [
+        "gorm",
+        "database",
+        "documentation",
+        "dependencies"
+      ]
+    },
+    {
+      "id": "23dd1fad",
+      "preview": "项目不在 `user_ai_models` 中冗余保存 `model_id`，继续通过 `ai_model_id` 关联全局 `ai_models`；当前 Token 数量较少，模型列表在 Go 中匹",
+      "createdAt": "2026-08-30T09:42:41.649Z",
+      "updatedAt": "2026-08-30T09:57:05.675Z",
+      "tags": [
+        "database",
+        "architecture",
+        "indexing"
+      ]
+    },
+    {
+      "id": "e985d468",
+      "preview": "项目将 `user_new_api_tokens.model_list` 保存为 PostgreSQL `jsonb` 数组，并在同步时逐个调用 NewAPI `/models` 获取可用模型；同步失",
+      "createdAt": "2026-08-30T09:57:05.341Z",
+      "updatedAt": "2026-08-30T09:57:05.341Z",
+      "tags": [
+        "newapi",
+        "postgresql",
+        "jsonb",
+        "sync"
+      ]
+    },
+    {
+      "id": "72fcde74",
+      "preview": "项目数据库使用 PostgreSQL，表结构通过 GORM AutoMigrate 管理；新增 Token 模型列表字段应优先使用 jsonb。由于 Token 数量通常较少，先在 Go 中过滤即可，",
+      "createdAt": "2026-08-27T17:59:42.292Z",
+      "updatedAt": "2026-08-30T09:42:41.983Z",
+      "tags": [
+        "PostgreSQL",
+        "GORM",
+        "AutoMigrate",
+        "jsonb",
+        "indexing"
+      ]
+    },
+    {
+      "id": "6ea04d10",
+      "preview": "用户凭据和 NewAPI Token 使用 AES-GCM 加密，依赖稳定且一致的 32 字节 Base64 `USER_CREDENTIAL_ENCRYPTION_KEY`；密钥变化会导致历史密文无",
+      "createdAt": "2026-08-28T08:56:40.323Z",
+      "updatedAt": "2026-08-30T09:28:17.786Z",
+      "tags": [
+        "加密",
+        "AES-GCM",
+        "凭据安全"
+      ]
+    },
+    {
+      "id": "792c0749",
+      "preview": "本项目约定 `user_new_api_tokens.expired_at = -1` 表示永不过期；过期判断逻辑必须将 `-1` 与空值、`0`、`null` 一样视为未过期，不能把它解析为 Uni",
+      "createdAt": "2026-08-30T09:28:17.485Z",
+      "updatedAt": "2026-08-30T09:28:17.485Z",
+      "tags": [
+        "Token",
+        "过期判断",
+        "NewAPI"
+      ]
+    },
+    {
+      "id": "ecc5b47f",
+      "preview": "本项目使用 PostgreSQL；`user_ai_models` 与 `user_new_api_tokens` 没有直接外键关系，只通过 `user_id` 归属于同一用户。前者控制用户是否有权使",
+      "createdAt": "2026-08-30T09:28:17.175Z",
+      "updatedAt": "2026-08-30T09:28:17.175Z",
+      "tags": [
+        "PostgreSQL",
+        "数据模型",
+        "NewAPI"
+      ]
+    },
+    {
+      "id": "43ab5343",
+      "preview": "画布图片和音频任务允许顶层 channelId 为空，应根据用户和模型自动选择服务端 NewAPI 渠道；不要在任务入口用缺少 channelId 的旧逻辑提前阻断请求。",
+      "createdAt": "2026-08-27T18:06:36.396Z",
+      "updatedAt": "2026-08-30T09:03:20.146Z",
+      "tags": [
+        "canvas",
+        "newapi",
+        "model-routing"
+      ]
+    },
+    {
+      "id": "22f1ccfc",
+      "preview": "该项目约定 NewAPI Token 的 expired_at 为 -1 时表示永不过期；过期判断必须将 -1 与空值、0、null 一样处理，不能按 Unix 时间戳解析。",
+      "createdAt": "2026-08-30T09:03:19.791Z",
+      "updatedAt": "2026-08-30T09:03:19.791Z",
+      "tags": [
+        "newapi",
+        "token-expiration",
+        "backend"
+      ]
+    },
+    {
+      "id": "6f6c134d",
+      "preview": "该项目使用 PostgreSQL；用户 NewAPI Token 由服务端加密保存，并通过手动同步接口从 NewAPI 刷新，不能将本系统登录 JWT 或浏览器重新登录视为必然刷新 Token。",
+      "createdAt": "2026-08-30T09:03:19.433Z",
+      "updatedAt": "2026-08-30T09:03:19.433Z",
+      "tags": [
+        "postgresql",
+        "newapi",
+        "authentication"
+      ]
+    },
+    {
+      "id": "38b30870",
+      "preview": "用户 NewAPI Token 通过 POST /api/auth/newapi/sync 手动同步；同步逻辑优先使用保存的 NewAPI Session Cookie，失效后再用保存的 NewAPI",
+      "createdAt": "2026-08-30T08:51:23.790Z",
+      "updatedAt": "2026-08-30T08:51:23.790Z",
+      "tags": [
+        "newapi",
+        "token-sync",
+        "authentication"
+      ]
+    },
+    {
+      "id": "b902be40",
+      "preview": "项目中的 NewAPI API Token 与本系统登录 JWT、浏览器 Cookie 和 NewAPI Session Cookie 是不同凭据；模型代理使用的是服务端加密保存的用户 NewAPI ",
+      "createdAt": "2026-08-28T07:25:09.557Z",
+      "updatedAt": "2026-08-30T08:51:23.423Z",
+      "tags": [
+        "authentication",
+        "newapi",
+        "security"
+      ]
+    },
+    {
+      "id": "ad6e4e28",
+      "preview": "本项目使用 PostgreSQL；数据库连接由 .env 中的 DATABASE_DSN 配置，NewAPI 相关数据主要保存在 user_new_api_credentials、user_new_a",
+      "createdAt": "2026-08-30T08:51:23.056Z",
+      "updatedAt": "2026-08-30T08:51:23.056Z",
+      "tags": [
+        "database",
+        "postgresql",
+        "newapi"
+      ]
+    },
+    {
+      "id": "d677feb6",
+      "preview": "空 audioModels 不应阻塞图片或视频生成；模型配置校验必须按 image、video、text、audio 能力分别判断，避免使用全局模型列表或语音模型状态误判其他能力未配置。",
+      "createdAt": "2026-08-30T08:28:14.351Z",
+      "updatedAt": "2026-08-30T08:28:14.351Z",
+      "tags": [
+        "模型校验",
+        "图片生成",
+        "视频生成",
+        "音频"
+      ]
+    },
+    {
+      "id": "dbebd2c4",
+      "preview": "前端从 /api/v1/user-config 获取的 models 及按能力划分的 imageModels、videoModels、textModels、audioModels 是有效模型目录；当 ",
+      "createdAt": "2026-08-30T07:41:51.767Z",
+      "updatedAt": "2026-08-30T08:28:14.050Z",
+      "tags": [
+        "前端",
+        "模型目录",
+        "Zustand",
+        "配置同步"
+      ]
+    },
+    {
+      "id": "befd3ff3",
+      "preview": "该项目统一通过后端 NewAPI 代理发起 AI 请求，用户 NewAPI Token 保存在服务端并按启用状态、默认优先级和 `expired_at` 校验；前端不应持有或使用本地直连 API Ke",
+      "createdAt": "2026-08-30T08:21:21.599Z",
+      "updatedAt": "2026-08-30T08:21:21.599Z",
+      "tags": [
+        "NewAPI",
+        "安全",
+        "后端代理",
+        "Token"
+      ]
+    },
+    {
+      "id": "f36b2371",
+      "preview": "该项目的服务端用户模型目录按能力分别提供 `models`、`imageModels`、`videoModels`、`textModels` 和 `audioModels`；前端不得因 `public",
+      "createdAt": "2026-08-30T07:25:55.251Z",
+      "updatedAt": "2026-08-30T08:21:21.310Z",
+      "tags": [
+        "模型目录",
+        "前端配置",
+        "能力模型"
+      ]
+    },
+    {
+      "id": "20c03e11",
+      "preview": "项目 AGENTS.md 规定每次写完代码不要求助手执行语法检查、构建或测试，除非用户明确要求；但用户明确要求验证时，应运行 web 的 npm run build 等可用检查，并报告真实结果。",
+      "createdAt": "2026-08-30T07:52:40.252Z",
+      "updatedAt": "2026-08-30T07:52:40.252Z",
+      "tags": [
+        "workflow",
+        "verification",
+        "AGENTS.md"
+      ]
+    },
+    {
+      "id": "ddc9cca7",
+      "preview": "前端模型配置存在服务端配置加载、Zustand 持久化恢复和 useEffectiveConfig 合并的多阶段流程；排查模型显示或“未配置”误判时，必须检查后续 merge 是否覆盖了接口已返回的数",
+      "createdAt": "2026-08-30T07:52:39.907Z",
+      "updatedAt": "2026-08-30T07:52:39.907Z",
+      "tags": [
+        "Zustand",
+        "initialization",
+        "configuration",
+        "debugging"
+      ]
+    },
+    {
+      "id": "e79146c4",
+      "preview": "工作区经常包含大量既有未提交业务改动及 `.autohand` 文件，修改时必须保留现有改动，不执行 reset、清理或覆盖，只触碰解决问题所需的文件。",
+      "createdAt": "2026-08-30T07:11:26.305Z",
+      "updatedAt": "2026-08-30T07:45:56.156Z",
+      "tags": [
+        "git",
+        "workspace-hygiene",
+        "existing-changes"
+      ]
+    },
+    {
+      "id": "3424c5a0",
+      "preview": "图片和视频功能不应依赖 `audioModels`，语音模型列表为空不能阻止图片或视频生成；各能力应独立判断模型配置是否可用。",
+      "createdAt": "2026-08-30T07:45:55.400Z",
+      "updatedAt": "2026-08-30T07:45:55.400Z",
+      "tags": [
+        "capabilities",
+        "image-generation",
+        "video-generation",
+        "audio"
+      ]
+    },
+    {
+      "id": "ba9a3346",
+      "preview": "`/api/v1/user-config` 的响应应保留模型选择和生成参数，但不应向浏览器返回 `baseUrl`、`apiKey`、`localChannels`、`publicChannels` ",
+      "createdAt": "2026-08-30T06:39:52.986Z",
+      "updatedAt": "2026-08-30T07:45:55.056Z",
+      "tags": [
+        "security",
+        "user-config",
+        "newapi",
+        "legacy-channels"
+      ]
+    },
+    {
+      "id": "05c40dc1",
+      "preview": "排查前端配置问题时要特别关注异步初始化顺序：模型目录加载、云端 user-config 恢复和配置校正可能互相覆盖；有效的用户模型选择不应被旧配置覆盖。",
+      "createdAt": "2026-08-30T07:41:52.436Z",
+      "updatedAt": "2026-08-30T07:41:52.436Z",
+      "tags": [
+        "frontend",
+        "state-management",
+        "async-race"
+      ]
+    },
+    {
+      "id": "6e59bbaa",
+      "preview": "`/api/storage/config` 是对象存储能力探测接口，与 AI 模型请求无关；它会在配置弹窗初始化或媒体上传流程中调用，不应因为 NewAPI 迁移而删除。",
+      "createdAt": "2026-08-30T07:41:52.090Z",
+      "updatedAt": "2026-08-30T07:41:52.090Z",
+      "tags": [
+        "storage",
+        "api-boundary",
+        "debugging"
+      ]
+    },
+    {
+      "id": "2ac028a2",
+      "preview": "该项目的 AI 请求统一走后端 NewAPI 代理，浏览器不应持有或恢复 baseUrl、apiKey、本地渠道和旧渠道 ID；前端模型选择应以服务端模型目录为准，而不是依赖 publicChanne",
+      "createdAt": "2026-08-29T16:15:35.795Z",
+      "updatedAt": "2026-08-30T07:41:51.445Z",
+      "tags": [
+        "architecture",
+        "newapi",
+        "security",
+        "model-directory"
+      ]
+    },
+    {
+      "id": "bc3dfdf8",
+      "preview": "should not block image/video generation.",
+      "createdAt": "2026-08-30T07:30:57.183Z",
+      "updatedAt": "2026-08-30T07:30:57.183Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "78dce46d",
+      "preview": "异步加载模型目录与用户配置时要处理竞态：用户配置恢复后也需校正当前选中模型，但仅在为空或不在服务端目录时设置默认值，不能覆盖有效用户选择。",
+      "createdAt": "2026-08-30T07:25:55.584Z",
+      "updatedAt": "2026-08-30T07:25:55.584Z",
+      "tags": [
+        "frontend",
+        "zustand",
+        "models",
+        "state"
+      ]
+    },
+    {
+      "id": "41c56cd7",
+      "preview": "服务端模型目录是前端模型选择与配置校验的权威来源；图片、视频、文本、语音模型应按类型独立处理，某一类型为空不得阻塞其他类型的展示或生成。",
+      "createdAt": "2026-08-30T07:25:54.894Z",
+      "updatedAt": "2026-08-30T07:25:54.894Z",
+      "tags": [
+        "ai",
+        "models",
+        "frontend",
+        "newapi"
+      ]
+    },
+    {
+      "id": "a8b2f7b2",
+      "preview": "图片或视频生成不应因为音频/语音模型目录为空而被判定为整体未配置；各业务类型只校验自身模型，并在当前模型为空或失效时选择对应目录中的可用模型。",
+      "createdAt": "2026-08-30T07:15:50.197Z",
+      "updatedAt": "2026-08-30T07:15:50.197Z",
+      "tags": [
+        "model-directory",
+        "image-generation",
+        "video-generation",
+        "audio"
+      ]
+    },
+    {
+      "id": "2b98ce1d",
+      "preview": "前端远程模式的模型选择和配置就绪判断必须以服务端 `/api/models` 返回的按类型模型目录为准，不能继续依赖旧的 `publicChannels` 数据；服务端目录应优先于旧渠道数据，旧渠道仅",
+      "createdAt": "2026-08-30T07:11:25.593Z",
+      "updatedAt": "2026-08-30T07:15:49.840Z",
+      "tags": [
+        "models",
+        "newapi",
+        "frontend",
+        "architecture"
+      ]
+    },
+    {
+      "id": "84644f8a",
+      "preview": "修改该项目时必须保留工作区已有的业务改动和脏文件，不执行 reset、stash、清理或覆盖；本轮只修改解决问题所需的文件。",
+      "createdAt": "2026-08-30T07:15:49.505Z",
+      "updatedAt": "2026-08-30T07:15:49.505Z",
+      "tags": [
+        "git",
+        "workspace",
+        "preserve-changes"
+      ]
+    },
+    {
+      "id": "e2150b33",
+      "preview": "前端模型应优先使用服务端模型目录中的模型配置，不能依赖旧的 provider/channel 选择逻辑或本地模型 fallback；兼容旧调用签名时也不得恢复浏览器直连上游。",
+      "createdAt": "2026-08-30T07:02:26.037Z",
+      "updatedAt": "2026-08-30T07:02:26.037Z",
+      "tags": [
+        "模型目录",
+        "前端",
+        "代理",
+        "兼容性"
+      ]
+    },
+    {
+      "id": "fb459534",
+      "preview": "项目当前已确认 Go 后端测试通过；前端编译由用户确认没有问题，后续验证应重点关注真实图片编辑 FormData 和视频代理响应格式，而不是重复假设构建失败。",
+      "createdAt": "2026-08-30T06:51:02.146Z",
+      "updatedAt": "2026-08-30T06:51:02.146Z",
+      "tags": [
+        "验证",
+        "Go",
+        "前端构建",
+        "图片编辑",
+        "视频"
+      ]
+    },
+    {
+      "id": "9235fea8",
+      "preview": "迁移旧前端 API 时，优先保留已有导出函数签名和调用方兼容层，再将实现替换为后端代理，避免无关范围重构；旧 provider 参数可暂时保留但不应继续参与上游选择。",
+      "createdAt": "2026-08-30T06:51:01.822Z",
+      "updatedAt": "2026-08-30T06:51:01.822Z",
+      "tags": [
+        "前端迁移",
+        "兼容性",
+        "最小改动",
+        "重构"
+      ]
+    },
+    {
+      "id": "d111ed0a",
+      "preview": "前端 AI 请求统一使用 `/api/v1` 服务端接口；图片生成和编辑使用 `/api/v1/images/generations`、`/api/v1/images/edits`，视频创建和轮询使用",
+      "createdAt": "2026-08-30T06:51:01.400Z",
+      "updatedAt": "2026-08-30T06:51:01.400Z",
+      "tags": [
+        "前端",
+        "API",
+        "NewAPI",
+        "视频",
+        "图片"
+      ]
+    },
+    {
+      "id": "3ccb8597",
+      "preview": "Gemini、MiniMax、Grok、Mimo、KIE 等特殊协议不能未经确认直接套用 OpenAI 兼容代理；应先确认后端 NewAPI 代理支持，再迁移或保留对应请求分支。",
+      "createdAt": "2026-08-30T06:43:56.560Z",
+      "updatedAt": "2026-08-30T06:43:56.560Z",
+      "tags": [
+        "特殊协议",
+        "兼容性",
+        "迁移"
+      ]
+    },
+    {
+      "id": "85da331c",
+      "preview": "迁移 AI 请求时应移除 X-Model-Channel-ID 和 X-User-Model-Channel-ID 等旧渠道 Header；前端认证统一使用登录用户 Token，由后端完成模型和渠道权",
+      "createdAt": "2026-08-30T06:43:56.237Z",
+      "updatedAt": "2026-08-30T06:43:56.237Z",
+      "tags": [
+        "认证",
+        "渠道Header",
+        "前后端代理"
+      ]
+    },
+    {
+      "id": "beebefaa",
+      "preview": "前端模型选择应以服务端模型目录（/api/models）为准，不应继续依赖 settings.private.channels、ModelChannel 或本地渠道配置作为模型来源。",
+      "createdAt": "2026-08-30T06:43:55.881Z",
+      "updatedAt": "2026-08-30T06:43:55.881Z",
+      "tags": [
+        "模型目录",
+        "前端",
+        "配置"
+      ]
+    },
+    {
+      "id": "5d59b49e",
+      "preview": "Prefer minimal, targeted edits. Do not delete legacy structures until all callers are migrated.",
+      "createdAt": "2026-08-30T06:43:26.524Z",
+      "updatedAt": "2026-08-30T06:43:26.524Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "04768300",
+      "preview": "using `NEWAPI_BASE_URL`;",
+      "createdAt": "2026-08-30T06:43:26.157Z",
+      "updatedAt": "2026-08-30T06:43:26.157Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "230b4a04",
+      "preview": "using `settings.private.channels`, `ModelChannel`, local/direct API keys, and model fallbacks; updat",
+      "createdAt": "2026-08-30T06:43:25.801Z",
+      "updatedAt": "2026-08-30T06:43:25.801Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "91c64980",
+      "preview": "删除旧渠道逻辑前必须先迁移所有普通请求、异步任务创建、轮询和内容下载链路；历史任务中的旧 ChannelID/UserChannelID 字段可暂时保留用于数据兼容，但不能继续决定上游请求。",
+      "createdAt": "2026-08-30T06:39:53.275Z",
+      "updatedAt": "2026-08-30T06:39:53.275Z",
+      "tags": [
+        "视频任务",
+        "异步轮询",
+        "迁移",
+        "兼容性"
+      ]
+    },
+    {
+      "id": "608cf356",
+      "preview": "ai_models 和 user_ai_models 由本服务端维护，AI 请求必须校验服务端模型目录及用户模型权限；不要再依赖旧的公开/私有渠道选择或模型 fallback。",
+      "createdAt": "2026-08-30T06:39:52.685Z",
+      "updatedAt": "2026-08-30T06:39:52.685Z",
+      "tags": [
+        "模型目录",
+        "权限",
+        "NewAPI",
+        "fallback"
+      ]
+    },
+    {
+      "id": "33745898",
+      "preview": "ai_models 和 user_ai_models 由本服务端维护，用于统一返回四类模型目录并执行用户模型权限校验；模型目录不从 NewAPI 动态生成。",
+      "createdAt": "2026-08-28T09:14:00.413Z",
+      "updatedAt": "2026-08-30T06:35:41.074Z",
+      "tags": [
+        "模型",
+        "权限",
+        "数据库",
+        "NewAPI"
+      ]
+    },
+    {
+      "id": "076cdf9c",
+      "preview": "重要实施计划应保存到项目的 .autohand/plans 目录，便于后续按计划分阶段执行。",
+      "createdAt": "2026-08-28T05:20:43.551Z",
+      "updatedAt": "2026-08-30T06:29:06.667Z",
+      "tags": [
+        "planning",
+        "project-convention"
+      ]
+    },
+    {
+      "id": "1dd86c19",
+      "preview": "项目使用 PostgreSQL 专用后端构建，前端采用同域名下的静态编译部署方式，由 Go 服务端提供 API。",
+      "createdAt": "2026-08-30T06:29:06.378Z",
+      "updatedAt": "2026-08-30T06:29:06.378Z",
+      "tags": [
+        "deployment",
+        "postgresql",
+        "frontend"
+      ]
+    },
+    {
+      "id": "03ad24b2",
+      "preview": "项目计划移除旧的 settings.private.channels、前端 publicChannels、ModelChannel 渠道选择及所有备用模型/备用来源逻辑；模型缺失时应报错，不再自动选择",
+      "createdAt": "2026-08-30T06:29:05.788Z",
+      "updatedAt": "2026-08-30T06:29:05.788Z",
+      "tags": [
+        "refactoring",
+        "model-channels",
+        "fallback"
+      ]
+    },
+    {
+      "id": "003f383d",
+      "preview": "本项目的 ai_models 由 Infinite Canvas 服务端自行维护，按 text、image、video、audio 四类返回，并通过 user_ai_models 控制用户模型权限；不",
+      "createdAt": "2026-08-28T01:51:31.969Z",
+      "updatedAt": "2026-08-30T06:29:05.498Z",
+      "tags": [
+        "models",
+        "permissions",
+        "database"
+      ]
+    },
+    {
+      "id": "6839c79f",
+      "preview": "在 NewAPI 统一代理方案下，可以移除旧的渠道权重选择、从 private channels 推导公开模型、默认模型修复、用户自定义远程渠道和本地渠道等 fallback，但应在新模型权限与 To",
+      "createdAt": "2026-08-30T06:19:12.273Z",
+      "updatedAt": "2026-08-30T06:19:12.273Z",
+      "tags": [
+        "fallback",
+        "模型代理",
+        "技术债务"
+      ]
+    },
+    {
+      "id": "926c6a3f",
+      "preview": "旧的 `settings.private.channels` 保存在数据库 `settings` 表的 private JSON 中；前端 `config.publicChannels` 不是独立数据",
+      "createdAt": "2026-08-30T06:19:11.639Z",
+      "updatedAt": "2026-08-30T06:19:11.639Z",
+      "tags": [
+        "设置",
+        "数据库",
+        "前端配置"
+      ]
+    },
+    {
+      "id": "5c1443bb",
+      "preview": "项目的新模型体系使用 `ai_models` 和 `user_ai_models`，其中 `ai_models` 暂时由 Infinite Canvas 服务端自行维护，不自动同步 NewAPI 全局",
+      "createdAt": "2026-08-30T06:19:11.350Z",
+      "updatedAt": "2026-08-30T06:19:11.350Z",
+      "tags": [
+        "模型目录",
+        "数据库",
+        "NewAPI"
+      ]
+    },
+    {
+      "id": "f886d2d5",
+      "preview": "该项目已收敛为仅云端渠道模式：前端配置中不应保留本地渠道 UI、localChannels、local 模式分支或本地模型解析逻辑，模型请求统一经过账户云端代理。",
+      "createdAt": "2026-08-30T04:31:12.695Z",
+      "updatedAt": "2026-08-30T04:31:12.695Z",
+      "tags": [
+        "前端",
+        "渠道模式",
+        "本地渠道"
+      ]
+    },
+    {
+      "id": "a7940c4f",
+      "preview": "该项目的前端模型配置只允许使用后端从 NewAPI 同步返回的公共模型与渠道；不得从旧用户配置、localChannels 或本地直连配置回退生成模型。",
+      "createdAt": "2026-08-30T04:31:12.394Z",
+      "updatedAt": "2026-08-30T04:31:12.394Z",
+      "tags": [
+        "NewAPI",
+        "模型配置",
+        "云端渠道"
+      ]
+    },
+    {
+      "id": "e920e7d3",
+      "preview": "处理已有脏工作区时不要回滚、覆盖或顺手清理用户改动；提交项目代码时应排除 .autohand 记录及 infinite-canvas、infinite-canvas-server 等本地编译产物。",
+      "createdAt": "2026-08-29T17:00:24.143Z",
+      "updatedAt": "2026-08-30T04:10:23.354Z",
+      "tags": [
+        "git",
+        "workspace-hygiene",
+        "artifacts"
+      ]
+    },
+    {
+      "id": "520d30c7",
+      "preview": "项目正在收敛为仅使用云端模型渠道；前端应固定 channelMode 为 remote，旧用户配置中的 localChannels 不得覆盖或生成当前公共云端模型配置。",
+      "createdAt": "2026-08-30T04:10:23.032Z",
+      "updatedAt": "2026-08-30T04:10:23.032Z",
+      "tags": [
+        "ai-channels",
+        "remote-only",
+        "user-config"
+      ]
+    },
+    {
+      "id": "a9f0071c",
+      "preview": "涉及具体账号或运行时数据时，必须区分静态代码推断与数据库实测结果；如果无法连接实际 PostgreSQL 数据库，不应声称已确认账号记录内容。",
+      "createdAt": "2026-08-27T13:50:16.573Z",
+      "updatedAt": "2026-08-30T04:10:22.708Z",
+      "tags": [
+        "database",
+        "diagnostics",
+        "postgresql"
+      ]
+    },
+    {
+      "id": "5fd7b3d6",
+      "preview": "Go 配置模型中的 ModelChannel.Enabled 使用普通 bool，旧配置缺少 enabled 字段时会反序列化为 false 并被公开渠道过滤；处理旧配置时应注意显式恢复或重新保存启用",
+      "createdAt": "2026-08-30T03:58:07.439Z",
+      "updatedAt": "2026-08-30T03:58:07.439Z",
+      "tags": [
+        "configuration",
+        "backward-compatibility",
+        "golang",
+        "bug-prevention"
+      ]
+    },
+    {
+      "id": "55ce0bf4",
+      "preview": "普通用户的云端渠道使用权限与渠道列表生成是两套逻辑：allowUserRemoteChannel 只控制访问权限，不负责生成或填充 publicChannels。",
+      "createdAt": "2026-08-30T03:58:07.094Z",
+      "updatedAt": "2026-08-30T03:58:07.094Z",
+      "tags": [
+        "model-channel",
+        "permissions",
+        "frontend",
+        "backend"
+      ]
+    },
+    {
+      "id": "22530761",
+      "preview": "云端模型渠道由数据库中的 private.channels 动态生成，公开接口不会使用 public.modelChannel.channels 作为独立配置；只有启用、BaseURL 非空且至少配置",
+      "createdAt": "2026-08-30T03:58:06.750Z",
+      "updatedAt": "2026-08-30T03:58:06.750Z",
+      "tags": [
+        "model-channel",
+        "settings",
+        "backend",
+        "architecture"
+      ]
+    },
+    {
+      "id": "48a77b77",
+      "preview": "涉及前端修改时，应至少运行项目已有的 pnpm build；涉及后端修改时，应运行 go test ./...，并在完成前检查限定范围的 Git diff，排除 .autohand 记录和编译产物。",
+      "createdAt": "2026-08-30T03:23:37.990Z",
+      "updatedAt": "2026-08-30T03:23:37.990Z",
+      "tags": [
+        "verification",
+        "nextjs",
+        "go",
+        "repository-hygiene"
+      ]
+    },
+    {
+      "id": "b38649b6",
+      "preview": "项目中的渠道权限配置必须与实际行为保持一致：allowUserRemoteChannel 默认并持续规范化为 true，避免后台显示关闭但普通用户实际被强制使用云端的状态不一致。",
+      "createdAt": "2026-08-30T03:23:37.622Z",
+      "updatedAt": "2026-08-30T03:23:37.622Z",
+      "tags": [
+        "settings",
+        "permissions",
+        "consistency"
+      ]
+    },
+    {
+      "id": "be4a1561",
+      "preview": "该项目已确定登录用户统一使用云端渠道，普通用户和管理员都不应看到或切换到本地直连渠道。",
+      "createdAt": "2026-08-30T03:23:36.943Z",
+      "updatedAt": "2026-08-30T03:23:36.943Z",
+      "tags": [
+        "channels",
+        "remote",
+        "frontend",
+        "permissions"
+      ]
+    },
+    {
+      "id": "c6d02946",
+      "preview": "本项目的 AI 代理需要覆盖文本、图片、视频和音频请求，并通过服务端 `/api/ai/*` 路由统一转发；视频接口包含创建、状态查询和内容获取三个阶段。",
+      "createdAt": "2026-08-29T17:00:23.320Z",
+      "updatedAt": "2026-08-29T17:00:23.320Z",
+      "tags": [
+        "ai",
+        "proxy",
+        "newapi",
+        "video"
+      ]
+    },
+    {
+      "id": "1889d8d1",
+      "preview": "本项目采用 NewAPI 作为用户认证和 AI 模型服务来源：用户通过 NewAPI 登录，服务端保存加密凭据并同步 Token 元数据与模型权限，浏览器不应直接持有或使用 NewAPI TokenK",
+      "createdAt": "2026-08-28T09:14:00.736Z",
+      "updatedAt": "2026-08-29T17:00:22.985Z",
+      "tags": [
+        "newapi",
+        "authentication",
+        "security",
+        "architecture"
+      ]
+    },
+    {
+      "id": "0ab03834",
+      "preview": "项目使用 Next.js App Router、React、TypeScript、Ant Design、Tailwind 和 Zustand；前端 API 请求统一放在 web/src/service",
+      "createdAt": "2026-08-29T16:59:08.558Z",
+      "updatedAt": "2026-08-29T16:59:08.558Z",
+      "tags": [
+        "nextjs",
+        "react",
+        "typescript",
+        "frontend-conventions"
+      ]
+    },
+    {
+      "id": "2c7f81f4",
+      "preview": "项目后端使用 Go、Gin、GORM，并按 router、middleware、handler、service、repository、model 分层；handler 只负责 HTTP 参数和响应，业",
+      "createdAt": "2026-08-27T18:09:58.744Z",
+      "updatedAt": "2026-08-29T16:59:07.901Z",
+      "tags": [
+        "go",
+        "gin",
+        "gorm",
+        "architecture"
+      ]
+    },
+    {
+      "id": "a4efea0b",
+      "preview": "新增 /api/ai/* 接口时应暂时保留 /api/v1/* 兼容路由，避免影响现有前端以及 Gemini、本地渠道和其他特殊供应商的处理逻辑。",
+      "createdAt": "2026-08-29T16:15:36.774Z",
+      "updatedAt": "2026-08-29T16:59:07.433Z",
+      "tags": [
+        "routing",
+        "backward-compatibility",
+        "providers"
+      ]
+    },
+    {
+      "id": "a75f18d4",
+      "preview": "Responses API 请求体应原样透传，不要强制选择 json_object 或 json_schema；应区分 Responses API 的 text.format 与 Chat Compl",
+      "createdAt": "2026-08-29T16:59:07.043Z",
+      "updatedAt": "2026-08-29T16:59:07.043Z",
+      "tags": [
+        "responses-api",
+        "json-schema",
+        "json-object",
+        "api-protocol"
+      ]
+    },
+    {
+      "id": "9273e5ff",
+      "preview": "项目的 AI Relay 需要覆盖 Responses、Chat Completions、图片生成、图片编辑、视频生成和音频语音接口；视频主要是异步任务，除创建接口外还必须支持任务状态查询和视频内容下",
+      "createdAt": "2026-08-29T16:59:06.698Z",
+      "updatedAt": "2026-08-29T16:59:06.698Z",
+      "tags": [
+        "newapi",
+        "ai-relay",
+        "video",
+        "async-api"
+      ]
+    },
+    {
+      "id": "b0165c37",
+      "preview": "项目存在大量既有未提交改动，实施新功能时必须保留用户和其他 agent 的修改，只在必要范围内追加变更，不回滚或清理无关文件。",
+      "createdAt": "2026-08-29T16:15:37.108Z",
+      "updatedAt": "2026-08-29T16:15:37.108Z",
+      "tags": [
+        "git",
+        "collaboration",
+        "workflow"
+      ]
+    },
+    {
+      "id": "1494bba0",
+      "preview": "图片编辑接口必须单独提供 `/api/ai/images/edits`，因为它使用 multipart/form-data 和参考图片，不能仅依赖图片生成接口兼容。",
+      "createdAt": "2026-08-29T16:15:36.451Z",
+      "updatedAt": "2026-08-29T16:15:36.451Z",
+      "tags": [
+        "api",
+        "images",
+        "multipart"
+      ]
+    },
+    {
+      "id": "b604735f",
+      "preview": "该项目的服务端 AI Relay 需要分别支持文本、图片生成、图片编辑、视频和音频请求，并正确透传 JSON、SSE 流式响应、视频任务状态和二进制音频响应。",
+      "createdAt": "2026-08-29T16:15:36.118Z",
+      "updatedAt": "2026-08-29T16:15:36.118Z",
+      "tags": [
+        "newapi",
+        "ai-relay",
+        "api"
+      ]
+    },
+    {
+      "id": "edb06d7a",
+      "preview": "服务端 AI Relay 需要覆盖文本、图片、视频和音频四类请求，并分别正确透传 JSON、SSE 流式响应、视频任务状态和二进制音频响应；不能仅替换前端 URL 而保留基于本地 baseUrl/ap",
+      "createdAt": "2026-08-29T10:13:28.500Z",
+      "updatedAt": "2026-08-29T10:13:28.500Z",
+      "tags": [
+        "AI Relay",
+        "streaming",
+        "video",
+        "audio",
+        "frontend migration"
+      ]
+    },
+    {
+      "id": "ae305c89",
+      "preview": "该项目的 NewAPI 集成要求前端不再保存或传递 NewAPI 的 baseUrl、apiKey、Session/Cookie、TokenKey 或本地渠道配置；AI 请求统一经 Infinite ",
+      "createdAt": "2026-08-29T10:13:28.142Z",
+      "updatedAt": "2026-08-29T10:13:28.142Z",
+      "tags": [
+        "NewAPI",
+        "AI Relay",
+        "security",
+        "architecture"
+      ]
+    },
+    {
+      "id": "2a2fa6a5",
+      "preview": "项目使用 Next.js App Router 的静态导出配置；验证后台路由时必须同时检查构建路由、实际运行服务返回内容以及部署服务器对嵌套路由的静态文件映射，不能只看 Route 清单。",
+      "createdAt": "2026-08-27T18:06:38.768Z",
+      "updatedAt": "2026-08-29T10:11:22.914Z",
+      "tags": [
+        "nextjs",
+        "routing",
+        "deployment"
+      ]
+    },
+    {
+      "id": "7c320ae4",
+      "preview": "Manage 后台新增管理功能应提供可从侧边栏直达的独立页面，而不是只放在用户列表的抽屉或详情弹窗中；用户 Token、用户模型和全局模型分别作为独立管理入口。",
+      "createdAt": "2026-08-29T10:11:22.603Z",
+      "updatedAt": "2026-08-29T10:11:22.603Z",
+      "tags": [
+        "admin",
+        "frontend",
+        "navigation"
+      ]
+    },
+    {
+      "id": "30b62a9c",
+      "preview": "NewAPI 登录成功后需要同步用户 Token 元数据并初始化用户模型权限；Session 失效时应使用服务端加密密码自动重新登录、更新 Session，并记录 reauth_required 与 ",
+      "createdAt": "2026-08-27T18:09:57.708Z",
+      "updatedAt": "2026-08-29T10:11:22.290Z",
+      "tags": [
+        "newapi",
+        "sync",
+        "session"
+      ]
+    },
+    {
+      "id": "0ccaeb7e",
+      "preview": "NewAPI 请求需要根据本地用户是否已绑定 NewAPI 用户 ID 设置 `new-api-user` 请求头：未绑定时传 `-1`，绑定后传真实的 NewAPI user ID。",
+      "createdAt": "2026-08-28T07:12:35.526Z",
+      "updatedAt": "2026-08-29T10:11:21.979Z",
+      "tags": [
+        "newapi",
+        "headers",
+        "authentication"
+      ]
+    },
+    {
+      "id": "703502e5",
+      "preview": "NewAPI 数据验证不能只依赖 Next build 的 Route 列表或 HTTP 200；需要实际检查响应是否为自定义 not-found，并确认开发服务进程、端口和缓存对应当前代码。",
+      "createdAt": "2026-08-29T10:02:35.274Z",
+      "updatedAt": "2026-08-29T10:02:35.274Z",
+      "tags": [
+        "nextjs",
+        "debugging",
+        "verification",
+        "routing"
+      ]
+    },
+    {
+      "id": "a270def5",
+      "preview": "新增后台管理功能时，用户期望是可从侧边栏直达的独立页面，而不是仅隐藏在用户列表操作列的抽屉或详情弹窗中。",
+      "createdAt": "2026-08-29T07:07:25.716Z",
+      "updatedAt": "2026-08-29T07:07:25.716Z",
+      "tags": [
+        "admin",
+        "frontend",
+        "ux",
+        "navigation"
+      ]
+    },
+    {
+      "id": "2276189e",
+      "preview": "本项目 Next.js 开发服务可能因已有 dev 进程或 `.next` 开发缓存未识别新增 App Router 页面，出现构建列出路由但运行时渲染 `not-found` 的情况；排查时应检查实",
+      "createdAt": "2026-08-29T07:07:25.393Z",
+      "updatedAt": "2026-08-29T07:07:25.393Z",
+      "tags": [
+        "nextjs",
+        "routing",
+        "dev-server",
+        "cache"
+      ]
+    },
+    {
+      "id": "3beea5eb",
+      "preview": "新增前端后台路由后，除了创建 page.tsx，还必须同步加入后台侧边栏菜单、路由选中状态和页面标题映射，并通过实际的 `pnpm build` 确认 Next.js 生成目标路由。",
+      "createdAt": "2026-08-29T06:37:18.837Z",
+      "updatedAt": "2026-08-29T06:37:18.837Z",
+      "tags": [
+        "nextjs",
+        "admin",
+        "routing",
+        "verification"
+      ]
+    },
+    {
+      "id": "1e3c94a0",
+      "preview": "本项目的 NewAPI 管理功能需要在 Manage 后台提供可见的独立页面：`/admin/newapi-tokens` 用于查看用户 Token 安全元数据，`/admin/user-models",
+      "createdAt": "2026-08-29T06:37:18.125Z",
+      "updatedAt": "2026-08-29T06:37:18.125Z",
+      "tags": [
+        "newapi",
+        "admin",
+        "manage",
+        "routing",
+        "ui"
+      ]
+    },
+    {
+      "id": "ca3b995f",
+      "preview": "该项目允许在需求明确时直接编辑，无需逐次请求修改许可；仍必须保留工作区已有改动，不回滚、不覆盖无关用户变更。",
+      "createdAt": "2026-08-28T09:43:02.154Z",
+      "updatedAt": "2026-08-28T09:43:02.154Z",
+      "tags": [
+        "workflow",
+        "git",
+        "editing"
+      ]
+    },
+    {
+      "id": "d5bd05aa",
+      "preview": "用户模型权限由 `user_ai_models` 管理，`user_id` 与 `ai_model_id` 必须保持组合唯一；权限开关应影响用户侧 `/api/models` 的可用模型结果。",
+      "createdAt": "2026-08-28T09:43:01.808Z",
+      "updatedAt": "2026-08-28T09:43:01.808Z",
+      "tags": [
+        "models",
+        "permissions",
+        "database",
+        "newapi"
+      ]
+    },
+    {
+      "id": "ae55bf68",
+      "preview": "Manage 后台模型管理沿用现有 `admin` 路由、handler/service/repository 分层和 Ant Design/ProTable 页面模式；全局模型在 `/admin/m",
+      "createdAt": "2026-08-28T09:43:01.497Z",
+      "updatedAt": "2026-08-28T09:43:01.497Z",
+      "tags": [
+        "admin",
+        "models",
+        "frontend",
+        "architecture"
+      ]
+    },
+    {
+      "id": "d92f0929",
+      "preview": "项目当前通过 GET /api/models 查询用户可用模型；全局模型存储在 ai_models，用户模型权限存储在 user_ai_models，后台管理功能应沿用现有 admin 路由和响应结构",
+      "createdAt": "2026-08-28T09:14:01.070Z",
+      "updatedAt": "2026-08-28T09:14:01.070Z",
+      "tags": [
+        "models",
+        "api",
+        "architecture"
+      ]
+    },
+    {
+      "id": "b0baf079",
+      "preview": "用户级 NewAPI 凭据表以 `user_id` 为唯一键；重复登录保存凭据时必须按 `user_id` upsert，保留原 `id` 和创建时间，避免用新主键触发唯一约束冲突。",
+      "createdAt": "2026-08-28T08:42:08.974Z",
+      "updatedAt": "2026-08-28T08:56:40.668Z",
+      "tags": [
+        "newapi",
+        "database",
+        "gorm"
+      ]
+    },
+    {
+      "id": "9c235a0a",
+      "preview": "本项目登录页只保留账号密码登录。配置的 `ADMIN_USERNAME` 使用本地 `service.Login` 认证并绕过 NewAPI，其他用户名使用 NewAPI 认证。",
+      "createdAt": "2026-08-28T08:54:44.180Z",
+      "updatedAt": "2026-08-28T08:56:39.977Z",
+      "tags": [
+        "authentication",
+        "admin",
+        "newapi"
+      ]
+    },
+    {
+      "id": "5e1d3cc7",
+      "preview": "排查第三方服务集成时应以用户提供的真实 HTTP 请求和实际响应为准，不要假设服务遵循标准响应或认证行为；先比对路径、查询参数、请求头、Cookie、UA 和限流响应。",
+      "createdAt": "2026-08-28T08:56:39.321Z",
+      "updatedAt": "2026-08-28T08:56:39.321Z",
+      "tags": [
+        "newapi",
+        "debugging",
+        "http"
+      ]
+    },
+    {
+      "id": "382b093f",
+      "preview": "USER_CREDENTIAL_ENCRYPTION_KEY 当前实现采用 base64.RawStdEncoding，要求无 '=' 补位的 Base64 字符串，解码后必须为 32 字节；该密钥需",
+      "createdAt": "2026-08-28T08:54:45.216Z",
+      "updatedAt": "2026-08-28T08:54:45.216Z",
+      "tags": [
+        "security",
+        "credentials",
+        "configuration"
+      ]
+    },
+    {
+      "id": "ae23c9e8",
+      "preview": "本项目的 `USER_CREDENTIAL_ENCRYPTION_KEY` 要求使用无 `=` 补位的 Raw Base64 字符串，解码后必须正好为 32 字节，并且密钥变更会导致已保存凭据无法解密",
+      "createdAt": "2026-08-28T08:42:09.619Z",
+      "updatedAt": "2026-08-28T08:45:11.705Z",
+      "tags": [
+        "credentials",
+        "encryption",
+        "configuration"
+      ]
+    },
+    {
+      "id": "abc66a29",
+      "preview": "当前项目的 NewAPI 登录客户端暂时只使用 `NEWAPI_BASE_URL` 根地址并请求 `/api/user/login`，不配置或发送 `NEWAPI_USER_ID`、`NEWAPI_T",
+      "createdAt": "2026-08-28T07:28:29.120Z",
+      "updatedAt": "2026-08-28T07:28:29.120Z",
+      "tags": [
+        "newapi",
+        "authentication",
+        "configuration"
+      ]
+    },
+    {
+      "id": "9649ef86",
+      "preview": "NewAPI 站点配置应使用站点根地址（例如 `https://ailili.chat`），客户端代码再拼接 `/api/user/login` 等 API 路径，避免在 `NEWAPI_BASE_U",
+      "createdAt": "2026-08-28T07:12:35.871Z",
+      "updatedAt": "2026-08-28T07:12:35.871Z",
+      "tags": [
+        "NewAPI",
+        "配置",
+        "API URL"
+      ]
+    },
+    {
+      "id": "9719b7b4",
+      "preview": "NewAPI 基础地址使用站点根 URL；本地开发允许 localhost/127.0.0.1 使用 HTTP，非本地环境要求 HTTPS。",
+      "createdAt": "2026-08-28T06:43:56.439Z",
+      "updatedAt": "2026-08-28T07:03:44.980Z",
+      "tags": [
+        "newapi",
+        "configuration",
+        "development"
+      ]
+    },
+    {
+      "id": "114768aa",
+      "preview": "NewAPI 登录失败对前端返回统一安全提示，具体 HTTP 状态、上游响应摘要和网络错误通过后端日志诊断，且日志不得记录密码、Cookie 或 Token。",
+      "createdAt": "2026-08-28T06:43:56.762Z",
+      "updatedAt": "2026-08-28T07:03:44.669Z",
+      "tags": [
+        "newapi",
+        "logging",
+        "security",
+        "debugging"
+      ]
+    },
+    {
+      "id": "1dbe8a2b",
+      "preview": "NewAPI 登录失败不应仅依据前端统一的“用户名或密码错误”判断；服务端应保留可诊断的 HTTP 状态和上游响应信息，同时避免将敏感细节直接返回浏览器。",
+      "createdAt": "2026-08-28T06:43:57.274Z",
+      "updatedAt": "2026-08-28T06:43:57.274Z",
+      "tags": [
+        "newapi",
+        "authentication",
+        "logging",
+        "security"
+      ]
+    },
+    {
+      "id": "62c72347",
+      "preview": "前端采用 Next.js App Router 静态导出部署，画布详情通过 /canvas?id=<projectId> 访问，Next.js API 代理路由已移除；前端 API 请求统一放在 we",
+      "createdAt": "2026-08-28T05:43:47.552Z",
+      "updatedAt": "2026-08-28T05:43:47.552Z",
+      "tags": [
+        "前端架构",
+        "Next.js",
+        "静态导出",
+        "画布",
+        "Zustand"
+      ]
+    },
+    {
+      "id": "ea6c86a8",
+      "preview": "本项目以 PostgreSQL 为唯一数据库，NewAPI 为唯一身份认证和 AI 模型来源；前端不应保存或使用本地 baseUrl、apiKey 或本地模型渠道，模型目录应由服务端维护并通过 /ap",
+      "createdAt": "2026-08-28T05:43:40.811Z",
+      "updatedAt": "2026-08-28T05:43:40.811Z",
+      "tags": [
+        "架构",
+        "PostgreSQL",
+        "NewAPI",
+        "模型管理",
+        "认证"
+      ]
+    },
+    {
+      "id": "76ef0990",
+      "preview": "Session/Cookie 按用户保存一份并优先复用，失效后使用加密密码重新登录并覆盖旧 Session；普通退出只清理 Infinite Canvas JWT，避免每次请求重复创建 NewAPI ",
+      "createdAt": "2026-08-27T17:59:41.602Z",
+      "updatedAt": "2026-08-28T05:20:42.169Z",
+      "tags": [
+        "Session",
+        "认证",
+        "生命周期"
+      ]
+    },
+    {
+      "id": "8715b014",
+      "preview": "本项目后端当前采用 PostgreSQL 专用构建，默认 `STORAGE_DRIVER=postgres`，数据库初始化只接受 PostgreSQL 驱动。",
+      "createdAt": "2026-08-27T17:07:52.003Z",
+      "updatedAt": "2026-08-28T02:01:37.008Z",
+      "tags": [
+        "backend",
+        "database",
+        "postgresql"
+      ]
+    },
+    {
+      "id": "e9594974",
+      "preview": "本项目任何文件编辑、删除或格式化前必须先获得用户明确许可；已有工作区改动不得回滚或覆盖，只能在必要范围内追加。",
+      "createdAt": "2026-08-28T02:01:36.674Z",
+      "updatedAt": "2026-08-28T02:01:36.674Z",
+      "tags": [
+        "workflow",
+        "editing",
+        "git"
+      ]
+    },
+    {
+      "id": "d8b53a96",
+      "preview": "该项目的后端改造应遵循 handler 只处理 HTTP、service 负责业务流程、repository 负责 GORM 数据访问、NewAPI Client 集中处理外部 HTTP 调用的分层边",
+      "createdAt": "2026-08-28T01:51:32.258Z",
+      "updatedAt": "2026-08-28T01:51:32.258Z",
+      "tags": [
+        "go",
+        "gin",
+        "gorm",
+        "architecture"
+      ]
+    },
+    {
+      "id": "ee1411ea",
+      "preview": "user_newapi_tokens 保存 NewAPI Token ID、完整 token_key、启用状态和默认 Token 标记；请求前检查 Token 是否启用，token_key、密码和 S",
+      "createdAt": "2026-08-27T18:04:10.647Z",
+      "updatedAt": "2026-08-27T18:12:11.136Z",
+      "tags": [
+        "tokens",
+        "security",
+        "newapi"
+      ]
+    },
+    {
+      "id": "cad2c614",
+      "preview": "Infinite Canvas 数据库设计拆分为 users、user_newapi_credentials、user_newapi_tokens、ai_models 和 user_ai_models",
+      "createdAt": "2026-08-27T18:12:10.190Z",
+      "updatedAt": "2026-08-27T18:12:10.190Z",
+      "tags": [
+        "database",
+        "schema",
+        "newapi"
+      ]
+    },
+    {
+      "id": "beba8bf2",
+      "preview": "本项目后端固定使用 Go、Gin、GORM 和 PostgreSQL，handler 只负责 HTTP，service 负责业务逻辑，repository 只负责数据库访问。",
+      "createdAt": "2026-08-27T18:10:30.427Z",
+      "updatedAt": "2026-08-27T18:10:30.427Z",
+      "tags": [
+        "go",
+        "gin",
+        "gorm",
+        "postgresql",
+        "architecture"
+      ]
+    },
+    {
+      "id": "625c37b8",
+      "preview": "本项目采用同域部署：Nginx 托管静态前端，/api/ 反向代理到 Go 服务；前端使用相对路径请求 API，后端不依赖 Next.js API 代理。",
+      "createdAt": "2026-08-27T18:06:38.099Z",
+      "updatedAt": "2026-08-27T18:10:28.879Z",
+      "tags": [
+        "deployment",
+        "nginx",
+        "static-frontend",
+        "api"
+      ]
+    },
+    {
+      "id": "61c8c1b4",
+      "preview": "项目修改必须先读取现有代码并保持最小范围，不覆盖用户已有未提交改动；新增数据库表或字段时同步更新 docs/backend/backend-database.md。",
+      "createdAt": "2026-08-27T18:09:59.089Z",
+      "updatedAt": "2026-08-27T18:09:59.089Z",
+      "tags": [
+        "开发流程",
+        "Git",
+        "数据库",
+        "文档"
+      ]
+    },
+    {
+      "id": "b77839bf",
+      "preview": "本项目需要保存 NewAPI 用户 ID、Token ID、完整 token_key 及 token 启用状态；token_key 按当前方案保存为可直接用于模型请求的完整 Key，并且密码、Cook",
+      "createdAt": "2026-08-27T18:09:58.387Z",
+      "updatedAt": "2026-08-27T18:09:58.387Z",
+      "tags": [
+        "NewAPI",
+        "Token",
+        "凭据",
+        "数据安全"
+      ]
+    },
+    {
+      "id": "ca71cf88",
+      "preview": "画布项目详情使用 `/canvas?id=项目ID` 查询参数，以支持 Next.js 静态导出；不要恢复运行时任意 ID 的 `/canvas/[id]` 动态路由。",
+      "createdAt": "2026-08-27T18:07:42.133Z",
+      "updatedAt": "2026-08-27T18:07:42.133Z",
+      "tags": [
+        "nextjs",
+        "static-export",
+        "canvas",
+        "routing"
+      ]
+    },
+    {
+      "id": "d65e952c",
+      "preview": "前后端采用同域部署：Nginx 托管静态前端，只有 `/api/` 反向代理到 Go 服务；前端 API 路径应匹配 Go 服务实际的 `/api/...` 路由，不添加不存在的 `/api/v1` ",
+      "createdAt": "2026-08-27T18:07:41.821Z",
+      "updatedAt": "2026-08-27T18:07:41.821Z",
+      "tags": [
+        "deployment",
+        "nginx",
+        "api",
+        "static-export"
+      ]
+    },
+    {
+      "id": "de7c315c",
+      "preview": "项目约定每次代码修改后不强制执行语法检查、构建或测试，由用户自行验证；但需要关注实际环境中依赖完整性问题可能导致前端构建失败。",
+      "createdAt": "2026-08-27T18:06:39.726Z",
+      "updatedAt": "2026-08-27T18:06:39.726Z",
+      "tags": [
+        "verification",
+        "frontend",
+        "dependencies"
+      ]
+    },
+    {
+      "id": "eef14f8c",
+      "preview": "用户希望实现保持简单直接，沿用现有 Go/Gin/GORM、Next.js/React/TypeScript 和项目目录边界，避免无关重构与过度抽象。",
+      "createdAt": "2026-08-27T18:06:39.403Z",
+      "updatedAt": "2026-08-27T18:06:39.403Z",
+      "tags": [
+        "coding-style",
+        "architecture",
+        "maintainability"
+      ]
+    },
+    {
+      "id": "4cebf065",
+      "preview": "修改代码前必须先读取相关文件并获得用户明确许可；已有工作区修改不得回滚或覆盖，只能在必要范围内追加改动。",
+      "createdAt": "2026-08-27T18:06:39.080Z",
+      "updatedAt": "2026-08-27T18:06:39.080Z",
+      "tags": [
+        "workflow",
+        "git",
+        "editing"
+      ]
+    },
+    {
+      "id": "7a18b82b",
+      "preview": "项目使用 PostgreSQL 作为唯一数据库，后端采用 Go、Gin 和 GORM；不保留 SQLite/MySQL 兼容分支。",
+      "createdAt": "2026-08-27T13:48:49.556Z",
+      "updatedAt": "2026-08-27T18:06:38.444Z",
+      "tags": [
+        "backend",
+        "database",
+        "postgresql"
+      ]
+    },
+    {
+      "id": "abc07b5e",
+      "preview": "按用户决定，NewAPI 的 token_key 在 Infinite Canvas 服务端按明文保存，但必须使用 json:\"-\"，禁止返回前端、写入日志或出现在错误信息中；用户密码和 Sessio",
+      "createdAt": "2026-08-27T18:04:10.291Z",
+      "updatedAt": "2026-08-27T18:04:10.291Z",
+      "tags": [
+        "security",
+        "database",
+        "newapi",
+        "credentials"
+      ]
+    },
+    {
+      "id": "84585c20",
+      "preview": "Infinite Canvas 的 NewAPI Token 数据应独立建表，至少包含 new_api_user_id、new_api_token_id、token_key、token_status ",
+      "createdAt": "2026-08-27T18:04:09.946Z",
+      "updatedAt": "2026-08-27T18:04:09.946Z",
+      "tags": [
+        "database",
+        "newapi",
+        "token",
+        "token-status"
+      ]
+    },
+    {
+      "id": "8127d22f",
+      "preview": "项目计划禁止本地模型和浏览器直连模型服务，所有模型请求、模型列表和用户配置统一经过 Go 服务端，模型服务地址与凭据不返回浏览器。",
+      "createdAt": "2026-08-27T18:04:08.945Z",
+      "updatedAt": "2026-08-27T18:04:08.945Z",
+      "tags": [
+        "ai",
+        "security",
+        "backend-proxy",
+        "no-local-model"
+      ]
+    },
+    {
+      "id": "a2fc9c1c",
+      "preview": "四类模型列表统一由服务端返回，按 text、image、video、audio 分类，并根据当前 NewAPI 用户的可用模型权限过滤；前端只保存模型选择，不保存 baseUrl 或 apiKey。",
+      "createdAt": "2026-08-27T17:59:41.947Z",
+      "updatedAt": "2026-08-27T17:59:41.947Z",
+      "tags": [
+        "models",
+        "permissions",
+        "frontend-backend"
+      ]
+    },
+    {
+      "id": "72f51012",
+      "preview": "画布详情页使用静态可导出的 `/canvas?id=项目ID` 形式，不使用运行时动态路由 `/canvas/[id]`。",
+      "createdAt": "2026-08-27T14:32:03.429Z",
+      "updatedAt": "2026-08-27T17:56:24.505Z",
+      "tags": [
+        "nextjs",
+        "canvas",
+        "routing"
+      ]
+    },
+    {
+      "id": "34f45cad",
+      "preview": "The image, video, text, and audio model lists must be returned and validated by the Infinite Canvas ",
+      "createdAt": "2026-08-27T17:49:35.940Z",
+      "updatedAt": "2026-08-27T17:49:35.940Z",
+      "tags": [
+        "ai",
+        "models",
+        "backend",
+        "frontend"
+      ]
+    },
+    {
+      "id": "8a4b7c30",
+      "preview": "For NewAPI users, persist the NewAPI user ID and token ID plus an encrypted NewAPI token key on the ",
+      "createdAt": "2026-08-27T17:49:35.628Z",
+      "updatedAt": "2026-08-27T17:49:35.628Z",
+      "tags": [
+        "newapi",
+        "credentials",
+        "security",
+        "authentication"
+      ]
+    },
+    {
+      "id": "ae975e71",
+      "preview": "Future AI architecture should use NewAPI as the sole upstream: Infinite Canvas proxies login and all",
+      "createdAt": "2026-08-27T17:49:35.316Z",
+      "updatedAt": "2026-08-27T17:49:35.316Z",
+      "tags": [
+        "architecture",
+        "ai",
+        "newapi",
+        "security"
+      ]
+    },
+    {
+      "id": "3e3ebf00",
+      "preview": "The backend is PostgreSQL-only; SQLite and MySQL are intentionally removed from configuration, drive",
+      "createdAt": "2026-08-27T17:49:35.004Z",
+      "updatedAt": "2026-08-27T17:49:35.004Z",
+      "tags": [
+        "backend",
+        "database",
+        "postgresql"
+      ]
+    },
+    {
+      "id": "0f63c12d",
+      "preview": "Canvas project routes must use the static-export-compatible query form `/canvas?id=<projectId>` rath",
+      "createdAt": "2026-08-27T17:49:34.693Z",
+      "updatedAt": "2026-08-27T17:49:34.693Z",
+      "tags": [
+        "frontend",
+        "routing",
+        "static-export"
+      ]
+    },
+    {
+      "id": "4abc7988",
+      "preview": "The deployment architecture uses a statically exported Next.js frontend served by Nginx under the sa",
+      "createdAt": "2026-08-27T17:49:34.381Z",
+      "updatedAt": "2026-08-27T17:49:34.381Z",
+      "tags": [
+        "architecture",
+        "deployment",
+        "nginx",
+        "nextjs"
+      ]
+    },
+    {
+      "id": "0f4a6278",
+      "preview": "Before any file edit, deletion, or formatting in this project, obtain explicit user permission; do n",
+      "createdAt": "2026-08-27T17:49:34.070Z",
+      "updatedAt": "2026-08-27T17:49:34.070Z",
+      "tags": [
+        "workflow",
+        "safety",
+        "git"
+      ]
+    },
+    {
+      "id": "c892665d",
+      "preview": "修改前必须先获得用户明确授权；工作区已有未提交修改时不得回滚或覆盖，只在必要范围内追加修改。",
+      "createdAt": "2026-08-27T17:40:13.793Z",
+      "updatedAt": "2026-08-27T17:40:13.793Z",
+      "tags": [
+        "workflow",
+        "git",
+        "safety"
+      ]
+    },
+    {
+      "id": "2e48fbcf",
+      "preview": "画布入口的路由判断必须与列表页 Hooks 分离：`CanvasRoute` 只读取查询参数并渲染独立的编辑器或列表组件，避免条件返回改变同一组件的 Hooks 数量。",
+      "createdAt": "2026-08-27T17:40:12.857Z",
+      "updatedAt": "2026-08-27T17:40:12.857Z",
+      "tags": [
+        "frontend",
+        "react",
+        "hooks",
+        "canvas"
+      ]
+    },
+    {
+      "id": "2f9b3bd3",
+      "preview": "当前 Go API 认证、设置和提示词路由使用 `/api/auth/*`、`/api/settings`、`/api/prompts`；不要将这些路径误改为 `/api/v1/*`。`/api/v1",
+      "createdAt": "2026-08-27T17:07:51.725Z",
+      "updatedAt": "2026-08-27T17:40:12.546Z",
+      "tags": [
+        "backend",
+        "api-contract",
+        "routing"
+      ]
+    },
+    {
+      "id": "bb7e4e3a",
+      "preview": "前端已改为 Next.js 静态导出（`output: \"export\"`），画布编辑地址统一使用 `/canvas?id=项目ID`，不能再新增依赖运行时参数的动态路由。",
+      "createdAt": "2026-08-27T17:07:51.436Z",
+      "updatedAt": "2026-08-27T17:40:11.621Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "routing",
+        "static-export"
+      ]
+    },
+    {
+      "id": "46c56aa8",
+      "preview": "本项目生产部署采用同域架构：Nginx 托管 `web/out` 静态前端，并将 `/api/` 反向代理到监听 `127.0.0.1:8080` 的 Go 服务；前端不再运行 Next.js 服务端",
+      "createdAt": "2026-08-27T14:31:19.847Z",
+      "updatedAt": "2026-08-27T17:40:11.309Z",
+      "tags": [
+        "deployment",
+        "nginx",
+        "static-export",
+        "api"
+      ]
+    },
+    {
+      "id": "c48789bf",
+      "preview": "前端依赖当前由 pnpm 管理，并生成了 `web/pnpm-lock.yaml` 与 `web/pnpm-workspace.yaml`；`sharp` 需要在 pnpm 构建脚本白名单中获批，生产",
+      "createdAt": "2026-08-27T17:07:52.304Z",
+      "updatedAt": "2026-08-27T17:07:52.304Z",
+      "tags": [
+        "frontend",
+        "pnpm",
+        "build",
+        "dependencies"
+      ]
+    },
+    {
+      "id": "4633de27",
+      "preview": "项目 Git `origin` 远程地址使用 SSH：`git@github.com:CrowWizard/infinite-canvas.git`。",
+      "createdAt": "2026-08-27T14:32:05.246Z",
+      "updatedAt": "2026-08-27T14:32:05.246Z",
+      "tags": [
+        "git",
+        "remote",
+        "github"
+      ]
+    },
+    {
+      "id": "82d0c224",
+      "preview": "画布编辑页使用静态查询参数路由 `/canvas?id=项目ID`，不使用运行时动态路由 `/canvas/[id]`；前端 API 请求保持相对 `/api/` 路径，因此后端无需额外增加 CORS",
+      "createdAt": "2026-08-27T14:31:21.218Z",
+      "updatedAt": "2026-08-27T14:31:21.218Z",
+      "tags": [
+        "Next.js",
+        "canvas",
+        "路由",
+        "API"
+      ]
+    },
+    {
+      "id": "6b55889d",
+      "preview": "该环境曾在完整 Go 构建的链接阶段触发 Go 工具链内部 panic（cmd/internal/goobj）；排障时可先执行 go clean -cache，再用 go build -a 重试。",
+      "createdAt": "2026-08-27T13:50:16.852Z",
+      "updatedAt": "2026-08-27T13:50:16.852Z",
+      "tags": [
+        "go",
+        "build",
+        "troubleshooting"
+      ]
+    },
+    {
+      "id": "15846c1c",
+      "preview": "用户要求的项目改动需先取得明确许可；得到“允许修改”后方可编辑，并必须保留工作区已有的用户改动。",
+      "createdAt": "2026-08-27T13:48:50.525Z",
+      "updatedAt": "2026-08-27T13:48:50.525Z",
+      "tags": [
+        "workflow",
+        "git",
+        "safety"
+      ]
+    },
+    {
+      "id": "295846f3",
+      "preview": "该工作区曾出现 Go 链接器内部 `cmd/internal/goobj` 的 slice bounds panic；后续完整构建失败时，应区分工具链/缓存异常与项目源码或依赖编译错误。",
+      "createdAt": "2026-08-27T13:48:50.191Z",
+      "updatedAt": "2026-08-27T13:48:50.191Z",
+      "tags": [
+        "go",
+        "build",
+        "troubleshooting"
+      ]
+    },
+    {
+      "id": "9ab2f9db",
+      "preview": "移除数据库驱动时应同时清理驱动分支、驱动专用配置兼容逻辑、相关测试、go.mod/go.sum 和技术文档，避免仅删除依赖导致运行时默认配置失效。",
+      "createdAt": "2026-08-27T13:48:49.879Z",
+      "updatedAt": "2026-08-27T13:48:49.879Z",
+      "tags": [
+        "database",
+        "dependencies",
+        "testing",
+        "documentation"
+      ]
+    },
+    {
+      "id": "1e4c6618",
+      "preview": "项目部署需要支持不使用 Docker 的方式：Go 后端与 Next.js 前端分开运行，生产环境可使用 systemd 管理进程、Nginx 反向代理和 HTTPS。",
+      "createdAt": "2026-08-27T13:11:33.632Z",
+      "updatedAt": "2026-08-27T13:11:33.632Z",
+      "tags": [
+        "部署",
+        "Go",
+        "Next.js",
+        "systemd",
+        "Nginx"
+      ]
+    },
+    {
+      "id": "304f8675",
+      "preview": "用户要求将重要分析和操作说明整理为项目内的 Markdown 文档，并放入 docs 目录，同时通过 docs/index.md 建立索引入口。",
+      "createdAt": "2026-08-27T13:11:33.387Z",
+      "updatedAt": "2026-08-27T13:11:33.387Z",
+      "tags": [
+        "文档",
+        "Markdown",
+        "docs",
+        "索引"
+      ]
+    },
+    {
+      "id": "00593f86",
+      "preview": "本项目的总体架构说明统一维护在 `docs/architecture.md`，并应从 `docs/index.md` 的开发文档部分提供入口。",
+      "createdAt": "2026-08-27T13:06:44.069Z",
+      "updatedAt": "2026-08-27T13:06:44.069Z",
+      "tags": [
+        "文档",
+        "架构",
+        "docs"
+      ]
+    },
+    {
+      "id": "73c3da2c",
+      "preview": "画布项目以完整 JSON 保存到本地 localforage 或服务端 canvas_projects，图片和媒体通过 storageKey 引用 Blob/对象存储；异步图片、音频和视频任务使用独立",
+      "createdAt": "2026-08-27T13:01:37.251Z",
+      "updatedAt": "2026-08-27T13:01:37.251Z",
+      "tags": [
+        "画布",
+        "数据持久化",
+        "异步任务",
+        "对象存储"
+      ]
+    },
+    {
+      "id": "4f34e208",
+      "preview": "该项目采用 Next.js 对外提供页面并代理 /api/* 到内部 Go 服务的部署结构；Go 后端按 router、middleware、handler、service、repository、mo",
+      "createdAt": "2026-08-27T13:01:36.906Z",
+      "updatedAt": "2026-08-27T13:01:36.906Z",
+      "tags": [
+        "架构",
+        "部署",
+        "后端"
+      ]
+    },
+    {
+      "id": "9deeb1c1",
+      "preview": "排查 AI 请求问题时，应优先对比实际发送的上游 URL、Content-Type、请求体字段和参考文件列表与已验证可用的脚本或请求；Grok 视频接口需要 JSON 请求，并正确传递 seconds",
+      "createdAt": "2026-08-31T01:58:14.384Z",
+      "updatedAt": "2026-08-31T01:58:14.384Z",
+      "tags": [
+        "视频生成",
+        "Grok",
+        "请求排查",
+        "API"
+      ]
+    }
+  ]
+}

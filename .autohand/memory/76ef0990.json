@@ -1,0 +1,12 @@
+{
+  "id": "76ef0990",
+  "content": "Session/Cookie 按用户保存一份并优先复用，失效后使用加密密码重新登录并覆盖旧 Session；普通退出只清理 Infinite Canvas JWT，避免每次请求重复创建 NewAPI Session。",
+  "createdAt": "2026-08-27T17:59:41.602Z",
+  "updatedAt": "2026-08-28T05:20:42.169Z",
+  "tags": [
+    "Session",
+    "认证",
+    "生命周期"
+  ],
+  "source": "turn-reflection"
+}

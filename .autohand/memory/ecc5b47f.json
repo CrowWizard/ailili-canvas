@@ -1,0 +1,12 @@
+{
+  "id": "ecc5b47f",
+  "content": "本项目使用 PostgreSQL；`user_ai_models` 与 `user_new_api_tokens` 没有直接外键关系，只通过 `user_id` 归属于同一用户。前者控制用户是否有权使用某个全局模型，后者保存用户的 NewAPI Token、启用/默认状态和过期信息。",
+  "createdAt": "2026-08-30T09:28:17.175Z",
+  "updatedAt": "2026-08-30T09:28:17.175Z",
+  "tags": [
+    "PostgreSQL",
+    "数据模型",
+    "NewAPI"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "076cdf9c",
+  "content": "重要实施计划应保存到项目的 .autohand/plans 目录，便于后续按计划分阶段执行。",
+  "createdAt": "2026-08-28T05:20:43.551Z",
+  "updatedAt": "2026-08-30T06:29:06.667Z",
+  "tags": [
+    "planning",
+    "project-convention"
+  ],
+  "source": "turn-reflection"
+}

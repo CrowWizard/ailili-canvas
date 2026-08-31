@@ -1,0 +1,14 @@
+{
+  "id": "8f233e0a",
+  "content": "Grok Imagine Video 通过 NewAPI 联调出现参数问题时，优先在服务端记录规范化后的真实上游 URL 与请求体摘要；日志不得包含 Authorization 或完整图片 base64。",
+  "createdAt": "2026-08-30T14:52:57.261Z",
+  "updatedAt": "2026-08-30T14:52:57.261Z",
+  "tags": [
+    "video",
+    "grok",
+    "newapi",
+    "logging",
+    "security"
+  ],
+  "source": "turn-reflection"
+}

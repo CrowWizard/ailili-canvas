@@ -1,0 +1,12 @@
+{
+  "id": "a4efea0b",
+  "content": "新增 /api/ai/* 接口时应暂时保留 /api/v1/* 兼容路由，避免影响现有前端以及 Gemini、本地渠道和其他特殊供应商的处理逻辑。",
+  "createdAt": "2026-08-29T16:15:36.774Z",
+  "updatedAt": "2026-08-29T16:59:07.433Z",
+  "tags": [
+    "routing",
+    "backward-compatibility",
+    "providers"
+  ],
+  "source": "turn-reflection"
+}

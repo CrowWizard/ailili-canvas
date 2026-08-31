@@ -1,0 +1,12 @@
+{
+  "id": "30b62a9c",
+  "content": "NewAPI 登录成功后需要同步用户 Token 元数据并初始化用户模型权限；Session 失效时应使用服务端加密密码自动重新登录、更新 Session，并记录 reauth_required 与 last_error 状态。",
+  "createdAt": "2026-08-27T18:09:57.708Z",
+  "updatedAt": "2026-08-29T10:11:22.290Z",
+  "tags": [
+    "newapi",
+    "sync",
+    "session"
+  ],
+  "source": "turn-reflection"
+}

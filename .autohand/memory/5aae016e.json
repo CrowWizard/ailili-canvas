@@ -1,0 +1,13 @@
+{
+  "id": "5aae016e",
+  "content": "普通用户的模型 Token 配置入口放在现有 AppConfigModal 用户设置弹窗中，并采用与管理员设置一致的可见设置菜单/分组形式；页面文案使用中文并沿用 Ant Design 组件。",
+  "createdAt": "2026-08-30T11:29:57.636Z",
+  "updatedAt": "2026-08-30T11:29:57.636Z",
+  "tags": [
+    "frontend",
+    "nextjs",
+    "antd",
+    "user-settings"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "b946ab4b",
+  "content": "视频接口排障日志应记录规范化后的真实上游 URL、模型、Content-Type 和脱敏请求体；不得记录 Authorization 或完整图片 base64 数据。",
+  "createdAt": "2026-08-30T15:06:53.349Z",
+  "updatedAt": "2026-08-30T15:23:58.452Z",
+  "tags": [
+    "日志",
+    "安全",
+    "视频生成",
+    "调试"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "43ab5343",
+  "content": "画布图片和音频任务允许顶层 channelId 为空，应根据用户和模型自动选择服务端 NewAPI 渠道；不要在任务入口用缺少 channelId 的旧逻辑提前阻断请求。",
+  "createdAt": "2026-08-27T18:06:36.396Z",
+  "updatedAt": "2026-08-30T09:03:20.146Z",
+  "tags": [
+    "canvas",
+    "newapi",
+    "model-routing"
+  ],
+  "source": "turn-reflection"
+}

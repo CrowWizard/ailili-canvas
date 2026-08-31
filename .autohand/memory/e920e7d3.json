@@ -1,0 +1,12 @@
+{
+  "id": "e920e7d3",
+  "content": "处理已有脏工作区时不要回滚、覆盖或顺手清理用户改动；提交项目代码时应排除 .autohand 记录及 infinite-canvas、infinite-canvas-server 等本地编译产物。",
+  "createdAt": "2026-08-29T17:00:24.143Z",
+  "updatedAt": "2026-08-30T04:10:23.354Z",
+  "tags": [
+    "git",
+    "workspace-hygiene",
+    "artifacts"
+  ],
+  "source": "turn-reflection"
+}

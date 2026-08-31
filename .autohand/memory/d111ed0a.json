@@ -1,0 +1,14 @@
+{
+  "id": "d111ed0a",
+  "content": "前端 AI 请求统一使用 `/api/v1` 服务端接口；图片生成和编辑使用 `/api/v1/images/generations`、`/api/v1/images/edits`，视频创建和轮询使用 `/api/v1/videos`、`/api/v1/videos/:id`。",
+  "createdAt": "2026-08-30T06:51:01.400Z",
+  "updatedAt": "2026-08-30T06:51:01.400Z",
+  "tags": [
+    "前端",
+    "API",
+    "NewAPI",
+    "视频",
+    "图片"
+  ],
+  "source": "turn-reflection"
+}

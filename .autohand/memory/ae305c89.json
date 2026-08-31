@@ -1,0 +1,13 @@
+{
+  "id": "ae305c89",
+  "content": "该项目的 NewAPI 集成要求前端不再保存或传递 NewAPI 的 baseUrl、apiKey、Session/Cookie、TokenKey 或本地渠道配置；AI 请求统一经 Infinite Canvas 服务端 Relay，由服务端完成 JWT、Token 状态、模型全局启用和用户权限校验后再请求 NewAPI。",
+  "createdAt": "2026-08-29T10:13:28.142Z",
+  "updatedAt": "2026-08-29T10:13:28.142Z",
+  "tags": [
+    "NewAPI",
+    "AI Relay",
+    "security",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

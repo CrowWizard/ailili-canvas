@@ -1,0 +1,12 @@
+{
+  "id": "03ad24b2",
+  "content": "项目计划移除旧的 settings.private.channels、前端 publicChannels、ModelChannel 渠道选择及所有备用模型/备用来源逻辑；模型缺失时应报错，不再自动选择硬编码或列表中的备用模型。",
+  "createdAt": "2026-08-30T06:29:05.788Z",
+  "updatedAt": "2026-08-30T06:29:05.788Z",
+  "tags": [
+    "refactoring",
+    "model-channels",
+    "fallback"
+  ],
+  "source": "turn-reflection"
+}

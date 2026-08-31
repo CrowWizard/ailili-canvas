@@ -1,0 +1,14 @@
+{
+  "id": "ea6c86a8",
+  "content": "本项目以 PostgreSQL 为唯一数据库，NewAPI 为唯一身份认证和 AI 模型来源；前端不应保存或使用本地 baseUrl、apiKey 或本地模型渠道，模型目录应由服务端维护并通过 /api/models 返回。",
+  "createdAt": "2026-08-28T05:43:40.811Z",
+  "updatedAt": "2026-08-28T05:43:40.811Z",
+  "tags": [
+    "架构",
+    "PostgreSQL",
+    "NewAPI",
+    "模型管理",
+    "认证"
+  ],
+  "source": "turn-reflection"
+}

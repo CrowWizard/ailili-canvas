@@ -1,0 +1,13 @@
+{
+  "id": "5fd7b3d6",
+  "content": "Go 配置模型中的 ModelChannel.Enabled 使用普通 bool，旧配置缺少 enabled 字段时会反序列化为 false 并被公开渠道过滤；处理旧配置时应注意显式恢复或重新保存启用状态。",
+  "createdAt": "2026-08-30T03:58:07.439Z",
+  "updatedAt": "2026-08-30T03:58:07.439Z",
+  "tags": [
+    "configuration",
+    "backward-compatibility",
+    "golang",
+    "bug-prevention"
+  ],
+  "source": "turn-reflection"
+}

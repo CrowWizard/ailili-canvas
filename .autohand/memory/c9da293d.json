@@ -1,0 +1,13 @@
+{
+  "id": "c9da293d",
+  "content": "用户 Token 同步时需要访问 NewAPI 模型接口并记录该 Token 的 `model_list`；用户模型关联不能依赖 `LIMIT 1`，应明确通过 `model_id` 是否包含在 Token 的 model_list 中进行授权判断，必要的数据应提前同步或落库避免运行时错误关联。",
+  "createdAt": "2026-08-30T09:42:41.326Z",
+  "updatedAt": "2026-08-30T10:15:07.719Z",
+  "tags": [
+    "tokens",
+    "model-permissions",
+    "database",
+    "sync"
+  ],
+  "source": "turn-reflection"
+}

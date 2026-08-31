@@ -1,0 +1,13 @@
+{
+  "id": "d677feb6",
+  "content": "空 audioModels 不应阻塞图片或视频生成；模型配置校验必须按 image、video、text、audio 能力分别判断，避免使用全局模型列表或语音模型状态误判其他能力未配置。",
+  "createdAt": "2026-08-30T08:28:14.351Z",
+  "updatedAt": "2026-08-30T08:28:14.351Z",
+  "tags": [
+    "模型校验",
+    "图片生成",
+    "视频生成",
+    "音频"
+  ],
+  "source": "turn-reflection"
+}

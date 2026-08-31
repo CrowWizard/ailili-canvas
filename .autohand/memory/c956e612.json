@@ -1,0 +1,12 @@
+{
+  "id": "c956e612",
+  "content": "NewAPI 基础地址应配置为根地址，并分别确认 `/api/user/login`、`/api/token/` 和 OpenAI 兼容模型接口的实际路径，避免把 `/v1` 重复拼接或错误请求根路径 `/models`。",
+  "createdAt": "2026-08-30T10:15:09.144Z",
+  "updatedAt": "2026-08-30T10:15:09.144Z",
+  "tags": [
+    "newapi",
+    "configuration",
+    "api-routing"
+  ],
+  "source": "turn-reflection"
+}

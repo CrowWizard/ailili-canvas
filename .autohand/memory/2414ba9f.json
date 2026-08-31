@@ -1,0 +1,13 @@
+{
+  "id": "2414ba9f",
+  "content": "该项目的视频生成应以已验证的 grok_video.py 协议为准：向 /v1/videos 发送 application/json，seconds 使用字符串，普通参考图使用 reference_images 字符串数组，首帧使用 input_reference 字符串，二者不可同时使用。",
+  "createdAt": "2026-08-30T15:23:57.772Z",
+  "updatedAt": "2026-08-30T15:23:57.772Z",
+  "tags": [
+    "Grok",
+    "视频生成",
+    "NewAPI",
+    "请求协议"
+  ],
+  "source": "turn-reflection"
+}

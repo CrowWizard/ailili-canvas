@@ -1,0 +1,13 @@
+{
+  "id": "145180a3",
+  "content": "grok-imagine-video 和 grok-imagine-video-1.5 通过 grok2api 调用时，视频请求必须使用 JSON 字段 seconds、resolution（480p/720p/1080p）和 aspect_ratio；普通参考图使用 reference_images 字符串数组，首帧使用 input_reference.image_url。",
+  "createdAt": "2026-08-30T13:55:03.682Z",
+  "updatedAt": "2026-08-30T13:55:03.682Z",
+  "tags": [
+    "video",
+    "grok2api",
+    "api-contract",
+    "reference-images"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "6f134c53",
+  "content": "Token 处理应统一去除首尾空白，并仅在缺少 sk- 前缀时补充，避免生成 sk-sk-；完整 Token 应加密保存在后端，不能返回前端。",
+  "createdAt": "2026-08-30T10:44:34.191Z",
+  "updatedAt": "2026-08-30T10:48:14.912Z",
+  "tags": [
+    "Token",
+    "安全",
+    "凭据存储"
+  ],
+  "source": "turn-reflection"
+}

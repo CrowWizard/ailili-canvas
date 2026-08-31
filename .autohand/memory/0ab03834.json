@@ -1,0 +1,13 @@
+{
+  "id": "0ab03834",
+  "content": "项目使用 Next.js App Router、React、TypeScript、Ant Design、Tailwind 和 Zustand；前端 API 请求统一放在 web/src/services/api/，页面私有逻辑优先放在对应页面目录。",
+  "createdAt": "2026-08-29T16:59:08.558Z",
+  "updatedAt": "2026-08-29T16:59:08.558Z",
+  "tags": [
+    "nextjs",
+    "react",
+    "typescript",
+    "frontend-conventions"
+  ],
+  "source": "turn-reflection"
+}

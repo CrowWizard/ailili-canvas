@@ -1,0 +1,12 @@
+{
+  "id": "520d30c7",
+  "content": "项目正在收敛为仅使用云端模型渠道；前端应固定 channelMode 为 remote，旧用户配置中的 localChannels 不得覆盖或生成当前公共云端模型配置。",
+  "createdAt": "2026-08-30T04:10:23.032Z",
+  "updatedAt": "2026-08-30T04:10:23.032Z",
+  "tags": [
+    "ai-channels",
+    "remote-only",
+    "user-config"
+  ],
+  "source": "turn-reflection"
+}

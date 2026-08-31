@@ -1,0 +1,13 @@
+{
+  "id": "3beea5eb",
+  "content": "新增前端后台路由后，除了创建 page.tsx，还必须同步加入后台侧边栏菜单、路由选中状态和页面标题映射，并通过实际的 `pnpm build` 确认 Next.js 生成目标路由。",
+  "createdAt": "2026-08-29T06:37:18.837Z",
+  "updatedAt": "2026-08-29T06:37:18.837Z",
+  "tags": [
+    "nextjs",
+    "admin",
+    "routing",
+    "verification"
+  ],
+  "source": "turn-reflection"
+}

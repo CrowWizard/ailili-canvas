@@ -1,0 +1,12 @@
+{
+  "id": "22f1ccfc",
+  "content": "该项目约定 NewAPI Token 的 expired_at 为 -1 时表示永不过期；过期判断必须将 -1 与空值、0、null 一样处理，不能按 Unix 时间戳解析。",
+  "createdAt": "2026-08-30T09:03:19.791Z",
+  "updatedAt": "2026-08-30T09:03:19.791Z",
+  "tags": [
+    "newapi",
+    "token-expiration",
+    "backend"
+  ],
+  "source": "turn-reflection"
+}

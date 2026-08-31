@@ -1,0 +1,13 @@
+{
+  "id": "d5bd05aa",
+  "content": "用户模型权限由 `user_ai_models` 管理，`user_id` 与 `ai_model_id` 必须保持组合唯一；权限开关应影响用户侧 `/api/models` 的可用模型结果。",
+  "createdAt": "2026-08-28T09:43:01.808Z",
+  "updatedAt": "2026-08-28T09:43:01.808Z",
+  "tags": [
+    "models",
+    "permissions",
+    "database",
+    "newapi"
+  ],
+  "source": "turn-reflection"
+}

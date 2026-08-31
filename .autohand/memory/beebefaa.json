@@ -1,0 +1,12 @@
+{
+  "id": "beebefaa",
+  "content": "前端模型选择应以服务端模型目录（/api/models）为准，不应继续依赖 settings.private.channels、ModelChannel 或本地渠道配置作为模型来源。",
+  "createdAt": "2026-08-30T06:43:55.881Z",
+  "updatedAt": "2026-08-30T06:43:55.881Z",
+  "tags": [
+    "模型目录",
+    "前端",
+    "配置"
+  ],
+  "source": "turn-reflection"
+}

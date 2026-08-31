@@ -1,0 +1,12 @@
+{
+  "id": "5c1443bb",
+  "content": "项目的新模型体系使用 `ai_models` 和 `user_ai_models`，其中 `ai_models` 暂时由 Infinite Canvas 服务端自行维护，不自动同步 NewAPI 全局模型列表。",
+  "createdAt": "2026-08-30T06:19:11.350Z",
+  "updatedAt": "2026-08-30T06:19:11.350Z",
+  "tags": [
+    "模型目录",
+    "数据库",
+    "NewAPI"
+  ],
+  "source": "turn-reflection"
+}

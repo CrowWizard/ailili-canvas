@@ -1,0 +1,12 @@
+{
+  "id": "6e59bbaa",
+  "content": "`/api/storage/config` 是对象存储能力探测接口，与 AI 模型请求无关；它会在配置弹窗初始化或媒体上传流程中调用，不应因为 NewAPI 迁移而删除。",
+  "createdAt": "2026-08-30T07:41:52.090Z",
+  "updatedAt": "2026-08-30T07:41:52.090Z",
+  "tags": [
+    "storage",
+    "api-boundary",
+    "debugging"
+  ],
+  "source": "turn-reflection"
+}

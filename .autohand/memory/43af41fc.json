@@ -1,0 +1,13 @@
+{
+  "id": "43af41fc",
+  "content": "项目的用户模型 Token 等配置统一通过现有 AppConfigModal 管理；账户头像下拉菜单应提供“用户设置”入口，并复用 useConfigStore 的 openConfigDialog 打开配置弹窗。",
+  "createdAt": "2026-08-30T11:45:02.617Z",
+  "updatedAt": "2026-08-30T11:45:02.617Z",
+  "tags": [
+    "AppConfigModal",
+    "用户设置",
+    "模型Token",
+    "useConfigStore"
+  ],
+  "source": "turn-reflection"
+}

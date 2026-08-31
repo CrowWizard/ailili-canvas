@@ -1,0 +1,12 @@
+{
+  "id": "20c03e11",
+  "content": "项目 AGENTS.md 规定每次写完代码不要求助手执行语法检查、构建或测试，除非用户明确要求；但用户明确要求验证时，应运行 web 的 npm run build 等可用检查，并报告真实结果。",
+  "createdAt": "2026-08-30T07:52:40.252Z",
+  "updatedAt": "2026-08-30T07:52:40.252Z",
+  "tags": [
+    "workflow",
+    "verification",
+    "AGENTS.md"
+  ],
+  "source": "turn-reflection"
+}

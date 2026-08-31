@@ -1,0 +1,12 @@
+{
+  "id": "70f34d3b",
+  "content": "该项目以 NewAPI 作为唯一上游和认证来源；环境变量 NEWAPI_BASE_URL 配置 NewAPI 根地址，不包含 /v1，OpenAI 兼容接口使用 /v1/... 路径。",
+  "createdAt": "2026-08-30T10:18:15.524Z",
+  "updatedAt": "2026-08-30T10:48:14.199Z",
+  "tags": [
+    "NewAPI",
+    "架构",
+    "配置"
+  ],
+  "source": "turn-reflection"
+}

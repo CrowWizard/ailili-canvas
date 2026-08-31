@@ -1,0 +1,13 @@
+{
+  "id": "a1ba7401",
+  "content": "本项目的 `ai_models` 由 Infinite Canvas 服务端自行维护，四类模型列表由服务端返回；前端不再依赖本地渠道、Base URL、API Key 或备用模型来源。",
+  "createdAt": "2026-08-27T18:07:40.830Z",
+  "updatedAt": "2026-08-30T10:34:24.246Z",
+  "tags": [
+    "models",
+    "ai_models",
+    "frontend",
+    "channels"
+  ],
+  "source": "turn-reflection"
+}

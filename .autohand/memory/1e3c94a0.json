@@ -1,0 +1,14 @@
+{
+  "id": "1e3c94a0",
+  "content": "本项目的 NewAPI 管理功能需要在 Manage 后台提供可见的独立页面：`/admin/newapi-tokens` 用于查看用户 Token 安全元数据，`/admin/user-models` 用于管理用户模型权限，`/admin/models` 用于管理全局模型；不能只把功能隐藏在用户列表的抽屉中。",
+  "createdAt": "2026-08-29T06:37:18.125Z",
+  "updatedAt": "2026-08-29T06:37:18.125Z",
+  "tags": [
+    "newapi",
+    "admin",
+    "manage",
+    "routing",
+    "ui"
+  ],
+  "source": "turn-reflection"
+}

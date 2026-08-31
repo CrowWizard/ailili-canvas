@@ -1,0 +1,12 @@
+{
+  "id": "0ccaeb7e",
+  "content": "NewAPI 请求需要根据本地用户是否已绑定 NewAPI 用户 ID 设置 `new-api-user` 请求头：未绑定时传 `-1`，绑定后传真实的 NewAPI user ID。",
+  "createdAt": "2026-08-28T07:12:35.526Z",
+  "updatedAt": "2026-08-29T10:11:21.979Z",
+  "tags": [
+    "newapi",
+    "headers",
+    "authentication"
+  ],
+  "source": "turn-reflection"
+}

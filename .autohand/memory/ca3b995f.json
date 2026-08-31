@@ -1,0 +1,12 @@
+{
+  "id": "ca3b995f",
+  "content": "该项目允许在需求明确时直接编辑，无需逐次请求修改许可；仍必须保留工作区已有改动，不回滚、不覆盖无关用户变更。",
+  "createdAt": "2026-08-28T09:43:02.154Z",
+  "updatedAt": "2026-08-28T09:43:02.154Z",
+  "tags": [
+    "workflow",
+    "git",
+    "editing"
+  ],
+  "source": "turn-reflection"
+}

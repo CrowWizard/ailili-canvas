@@ -1,0 +1,12 @@
+{
+  "id": "ea0e0931",
+  "content": "Token 诊断日志只能输出有限摘要（如前缀和长度），不得打印完整密钥；补充 sk- 前缀前必须确认原值格式，并避免生成 sk-sk-xxxx。",
+  "createdAt": "2026-08-30T10:38:09.129Z",
+  "updatedAt": "2026-08-30T10:38:09.129Z",
+  "tags": [
+    "security",
+    "authentication",
+    "logging"
+  ],
+  "source": "turn-reflection"
+}

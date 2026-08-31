@@ -1,0 +1,13 @@
+{
+  "id": "8d053615",
+  "content": "该项目的 Grok Imagine Video 接口通过 NewAPI `/v1/videos` 调用，必须使用 `application/json`，字段包括 `model`、`prompt`、字符串类型的 `seconds`、`resolution` 和 `aspect_ratio`；`input_reference` 是图片 URL/data URL 字符串，而不是对象。",
+  "createdAt": "2026-08-30T15:06:52.702Z",
+  "updatedAt": "2026-08-30T15:06:52.702Z",
+  "tags": [
+    "Grok",
+    "NewAPI",
+    "视频生成",
+    "接口协议"
+  ],
+  "source": "turn-reflection"
+}

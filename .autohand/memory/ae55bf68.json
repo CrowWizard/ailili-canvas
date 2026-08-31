@@ -1,0 +1,13 @@
+{
+  "id": "ae55bf68",
+  "content": "Manage 后台模型管理沿用现有 `admin` 路由、handler/service/repository 分层和 Ant Design/ProTable 页面模式；全局模型在 `/admin/models`，用户 Token 与模型权限从用户管理页详情入口查看和调整。",
+  "createdAt": "2026-08-28T09:43:01.497Z",
+  "updatedAt": "2026-08-28T09:43:01.497Z",
+  "tags": [
+    "admin",
+    "models",
+    "frontend",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

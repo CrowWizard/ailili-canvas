@@ -1,0 +1,12 @@
+{
+  "id": "6839c79f",
+  "content": "在 NewAPI 统一代理方案下，可以移除旧的渠道权重选择、从 private channels 推导公开模型、默认模型修复、用户自定义远程渠道和本地渠道等 fallback，但应在新模型权限与 Token 校验链路完成后再清理。",
+  "createdAt": "2026-08-30T06:19:12.273Z",
+  "updatedAt": "2026-08-30T06:19:12.273Z",
+  "tags": [
+    "fallback",
+    "模型代理",
+    "技术债务"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "a75f18d4",
+  "content": "Responses API 请求体应原样透传，不要强制选择 json_object 或 json_schema；应区分 Responses API 的 text.format 与 Chat Completions 的 response_format，避免混用。",
+  "createdAt": "2026-08-29T16:59:07.043Z",
+  "updatedAt": "2026-08-29T16:59:07.043Z",
+  "tags": [
+    "responses-api",
+    "json-schema",
+    "json-object",
+    "api-protocol"
+  ],
+  "source": "turn-reflection"
+}

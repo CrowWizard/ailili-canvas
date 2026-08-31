@@ -1,0 +1,13 @@
+{
+  "id": "48a77b77",
+  "content": "涉及前端修改时，应至少运行项目已有的 pnpm build；涉及后端修改时，应运行 go test ./...，并在完成前检查限定范围的 Git diff，排除 .autohand 记录和编译产物。",
+  "createdAt": "2026-08-30T03:23:37.990Z",
+  "updatedAt": "2026-08-30T03:23:37.990Z",
+  "tags": [
+    "verification",
+    "nextjs",
+    "go",
+    "repository-hygiene"
+  ],
+  "source": "turn-reflection"
+}

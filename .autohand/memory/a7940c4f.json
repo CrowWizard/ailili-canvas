@@ -1,0 +1,12 @@
+{
+  "id": "a7940c4f",
+  "content": "该项目的前端模型配置只允许使用后端从 NewAPI 同步返回的公共模型与渠道；不得从旧用户配置、localChannels 或本地直连配置回退生成模型。",
+  "createdAt": "2026-08-30T04:31:12.394Z",
+  "updatedAt": "2026-08-30T04:31:12.394Z",
+  "tags": [
+    "NewAPI",
+    "模型配置",
+    "云端渠道"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "e985d468",
+  "content": "项目将 `user_new_api_tokens.model_list` 保存为 PostgreSQL `jsonb` 数组，并在同步时逐个调用 NewAPI `/models` 获取可用模型；同步失败应明确报错，避免空列表被误认为 Token 具备无限模型权限。",
+  "createdAt": "2026-08-30T09:57:05.341Z",
+  "updatedAt": "2026-08-30T09:57:05.341Z",
+  "tags": [
+    "newapi",
+    "postgresql",
+    "jsonb",
+    "sync"
+  ],
+  "source": "turn-reflection"
+}

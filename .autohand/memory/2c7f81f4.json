@@ -1,0 +1,13 @@
+{
+  "id": "2c7f81f4",
+  "content": "项目后端使用 Go、Gin、GORM，并按 router、middleware、handler、service、repository、model 分层；handler 只负责 HTTP 参数和响应，业务逻辑放 service，数据库访问放 repository。",
+  "createdAt": "2026-08-27T18:09:58.744Z",
+  "updatedAt": "2026-08-29T16:59:07.901Z",
+  "tags": [
+    "go",
+    "gin",
+    "gorm",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

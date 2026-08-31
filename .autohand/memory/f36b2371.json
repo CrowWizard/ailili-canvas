@@ -1,0 +1,12 @@
+{
+  "id": "f36b2371",
+  "content": "该项目的服务端用户模型目录按能力分别提供 `models`、`imageModels`、`videoModels`、`textModels` 和 `audioModels`；前端不得因 `publicChannels` 为空而覆盖或清空这些服务端返回的模型列表，缺少音频模型也不应阻塞图片或视频功能。",
+  "createdAt": "2026-08-30T07:25:55.251Z",
+  "updatedAt": "2026-08-30T08:21:21.310Z",
+  "tags": [
+    "模型目录",
+    "前端配置",
+    "能力模型"
+  ],
+  "source": "turn-reflection"
+}

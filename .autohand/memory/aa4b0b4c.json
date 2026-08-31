@@ -1,0 +1,13 @@
+{
+  "id": "aa4b0b4c",
+  "content": "项目复用现有 user_ai_models 表保存模型与 NewAPI Token 的关联，通过新增 new_api_token_id 字段实现，不新增独立绑定表；user_new_api_tokens 继续保存完整加密 Token，前端只展示安全元数据。",
+  "createdAt": "2026-08-30T11:29:57.302Z",
+  "updatedAt": "2026-08-30T11:29:57.302Z",
+  "tags": [
+    "database",
+    "gorm",
+    "newapi",
+    "data-model"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ad6e4e28",
+  "content": "本项目使用 PostgreSQL；数据库连接由 .env 中的 DATABASE_DSN 配置，NewAPI 相关数据主要保存在 user_new_api_credentials、user_new_api_tokens、ai_models 和 user_ai_models 表中。",
+  "createdAt": "2026-08-30T08:51:23.056Z",
+  "updatedAt": "2026-08-30T08:51:23.056Z",
+  "tags": [
+    "database",
+    "postgresql",
+    "newapi"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "abc66a29",
+  "content": "当前项目的 NewAPI 登录客户端暂时只使用 `NEWAPI_BASE_URL` 根地址并请求 `/api/user/login`，不配置或发送 `NEWAPI_USER_ID`、`NEWAPI_TURNSTILE`、固定 Session Cookie 等临时参数。",
+  "createdAt": "2026-08-28T07:28:29.120Z",
+  "updatedAt": "2026-08-28T07:28:29.120Z",
+  "tags": [
+    "newapi",
+    "authentication",
+    "configuration"
+  ],
+  "source": "turn-reflection"
+}

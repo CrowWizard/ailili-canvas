@@ -1,0 +1,13 @@
+{
+  "id": "78dce46d",
+  "content": "异步加载模型目录与用户配置时要处理竞态：用户配置恢复后也需校正当前选中模型，但仅在为空或不在服务端目录时设置默认值，不能覆盖有效用户选择。",
+  "createdAt": "2026-08-30T07:25:55.584Z",
+  "updatedAt": "2026-08-30T07:25:55.584Z",
+  "tags": [
+    "frontend",
+    "zustand",
+    "models",
+    "state"
+  ],
+  "source": "turn-reflection"
+}

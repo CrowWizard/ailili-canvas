@@ -1,0 +1,13 @@
+{
+  "id": "3424c5a0",
+  "content": "图片和视频功能不应依赖 `audioModels`，语音模型列表为空不能阻止图片或视频生成；各能力应独立判断模型配置是否可用。",
+  "createdAt": "2026-08-30T07:45:55.400Z",
+  "updatedAt": "2026-08-30T07:45:55.400Z",
+  "tags": [
+    "capabilities",
+    "image-generation",
+    "video-generation",
+    "audio"
+  ],
+  "source": "turn-reflection"
+}

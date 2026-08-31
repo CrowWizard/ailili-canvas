@@ -1,0 +1,13 @@
+{
+  "id": "52074a0d",
+  "content": "该项目服务端视频代理原则上应透传 Grok 请求体，不负责把 Grok JSON 转换成 multipart；排查时要重点确认前端是否错误回退到通用 multipart 分支。",
+  "createdAt": "2026-08-30T15:23:58.119Z",
+  "updatedAt": "2026-08-30T15:23:58.119Z",
+  "tags": [
+    "后端代理",
+    "视频生成",
+    "multipart",
+    "请求转发"
+  ],
+  "source": "turn-reflection"
+}

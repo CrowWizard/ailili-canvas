@@ -1,0 +1,12 @@
+{
+  "id": "6ea04d10",
+  "content": "用户凭据和 NewAPI Token 使用 AES-GCM 加密，依赖稳定且一致的 32 字节 Base64 `USER_CREDENTIAL_ENCRYPTION_KEY`；密钥变化会导致历史密文无法解密，不能通过直接修改数据库密文或过期时间修复。",
+  "createdAt": "2026-08-28T08:56:40.323Z",
+  "updatedAt": "2026-08-30T09:28:17.786Z",
+  "tags": [
+    "加密",
+    "AES-GCM",
+    "凭据安全"
+  ],
+  "source": "turn-reflection"
+}

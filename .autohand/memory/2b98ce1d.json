@@ -1,0 +1,13 @@
+{
+  "id": "2b98ce1d",
+  "content": "前端远程模式的模型选择和配置就绪判断必须以服务端 `/api/models` 返回的按类型模型目录为准，不能继续依赖旧的 `publicChannels` 数据；服务端目录应优先于旧渠道数据，旧渠道仅作兼容回退。",
+  "createdAt": "2026-08-30T07:11:25.593Z",
+  "updatedAt": "2026-08-30T07:15:49.840Z",
+  "tags": [
+    "models",
+    "newapi",
+    "frontend",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

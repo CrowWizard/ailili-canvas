@@ -1,0 +1,13 @@
+{
+  "id": "4da8fe1c",
+  "content": "NewAPI 的 GET /api/token/ 返回的 key 可能是脱敏值，不能直接用于 OpenAI 兼容接口认证；必须使用当前 Session Cookie 和 new-api-user，通过 POST /api/token/{id}/key 获取完整 Token 后再请求 /v1/models 或保存凭据。",
+  "createdAt": "2026-08-30T10:48:14.556Z",
+  "updatedAt": "2026-08-30T10:48:14.556Z",
+  "tags": [
+    "NewAPI",
+    "Token",
+    "认证",
+    "模型同步"
+  ],
+  "source": "turn-reflection"
+}

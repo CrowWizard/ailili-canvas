@@ -1,0 +1,13 @@
+{
+  "id": "ddc9cca7",
+  "content": "前端模型配置存在服务端配置加载、Zustand 持久化恢复和 useEffectiveConfig 合并的多阶段流程；排查模型显示或“未配置”误判时，必须检查后续 merge 是否覆盖了接口已返回的数据，而不能只检查接口响应。",
+  "createdAt": "2026-08-30T07:52:39.907Z",
+  "updatedAt": "2026-08-30T07:52:39.907Z",
+  "tags": [
+    "Zustand",
+    "initialization",
+    "configuration",
+    "debugging"
+  ],
+  "source": "turn-reflection"
+}

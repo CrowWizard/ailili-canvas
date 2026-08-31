@@ -1,0 +1,13 @@
+{
+  "id": "a61f8411",
+  "content": "项目中的 AI 请求统一通过 Next.js 的 /api 代理和 Go 服务端转发到 NewAPI；模型对应的 NewAPI Token 需要按用户和模型绑定，服务端解密使用，前端不保存或返回明文 Token。",
+  "createdAt": "2026-08-30T14:05:06.520Z",
+  "updatedAt": "2026-08-31T01:58:14.740Z",
+  "tags": [
+    "架构",
+    "NewAPI",
+    "鉴权",
+    "安全"
+  ],
+  "source": "turn-reflection"
+}

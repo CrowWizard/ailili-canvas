@@ -1,0 +1,10 @@
+{
+  "id": "230b4a04",
+  "content": "using `settings.private.channels`, `ModelChannel`, local/direct API keys, and model fallbacks; update fron",
+  "createdAt": "2026-08-30T06:43:25.801Z",
+  "updatedAt": "2026-08-30T06:43:25.801Z",
+  "tags": [
+    "context-summary"
+  ],
+  "source": "context-summarization"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "89b8fb40",
+  "content": "排查凭据问题时日志只能输出 endpoint、Token 长度和安全摘要，不能打印完整 Token；排查结束后应考虑移除或降低相关生产日志。",
+  "createdAt": "2026-08-30T10:48:15.235Z",
+  "updatedAt": "2026-08-30T10:48:15.235Z",
+  "tags": [
+    "日志",
+    "安全",
+    "隐私"
+  ],
+  "source": "turn-reflection"
+}

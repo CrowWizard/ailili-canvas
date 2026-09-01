@@ -1,6 +1,6 @@
 "use client";
 
-import { AuditOutlined, FileTextOutlined, HomeOutlined, KeyOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TeamOutlined, TransactionOutlined, UserOutlined } from "@ant-design/icons";
+import { AuditOutlined, FileTextOutlined, HomeOutlined, KeyOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TeamOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
 import { Button, Flex, Layout, Menu, Typography, theme } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -19,6 +19,7 @@ const adminMenus = [
     { key: "/admin/credit-logs", icon: <TransactionOutlined />, label: "算力点日志" },
     { key: "/admin/ai-logs", icon: <AuditOutlined />, label: "AI 日志" },
     { key: "/admin/prompts", icon: <FileTextOutlined />, label: "提示词管理" },
+    { key: "/admin/agent-skills", icon: <ToolOutlined />, label: "Agent Skill" },
     { key: "/admin/assets", icon: <PictureOutlined />, label: "素材库" },
     { key: "/admin/settings", icon: <SettingOutlined />, label: "系统设置" },
 ];
@@ -37,6 +38,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           ? "/admin/assets"
           : pathname.startsWith("/admin/prompts")
             ? "/admin/prompts"
+            : pathname.startsWith("/admin/agent-skills")
+              ? "/admin/agent-skills"
             : pathname.startsWith("/admin/ai-logs")
               ? "/admin/ai-logs"
               : pathname.startsWith("/admin/credit-logs")
@@ -56,6 +59,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           ? "素材库管理"
           : pathname.startsWith("/admin/prompts")
             ? "提示词管理"
+            : pathname.startsWith("/admin/agent-skills")
+              ? "Agent Skill 管理"
             : pathname.startsWith("/admin/ai-logs")
               ? "AI 日志"
               : pathname.startsWith("/admin/credit-logs")

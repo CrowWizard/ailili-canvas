@@ -9,6 +9,7 @@ import type { CanvasAgentToolDefinition } from "@/app/(user)/canvas/agent/canvas
 export type CanvasAgentModelTurn = {
     content: string;
     reasoningContent?: string;
+    responseItems?: Record<string, unknown>[];
     toolCalls: CanvasAgentToolCall[];
     usedJsonFallback: boolean;
 };
@@ -20,6 +21,7 @@ type RequestCanvasAgentTurnInput = {
     tools: CanvasAgentToolDefinition[];
     allowTools: boolean;
     signal?: AbortSignal;
+    onDelta?: (delta: { content?: string; reasoningContent?: string }) => void;
 };
 
 type ChatCompletionPayload = {
@@ -76,7 +78,7 @@ export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput)
 
     for (let attempt = 0; attempt < 3; attempt++) {
         try {
-            const message = await requestCompletion(requestConfig, systemPrompt, messages, tools, input.signal);
+            const message = await requestCompletion(requestConfig, systemPrompt, messages, tools, input.signal, input.onDelta);
             return { ...message, usedJsonFallback };
         } catch (error) {
             requestError = error;
@@ -95,12 +97,13 @@ export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput)
     throw requestError;
 }
 
-async function requestCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal) {
+async function requestCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"]) {
     if (isGeminiConfig(config)) return requestGeminiCompletion(config, systemPrompt, messages, tools, signal);
+    if (publicChannelForActiveModel(config)?.textApiMode === "responses") return requestResponsesCompletion(config, systemPrompt, messages, tools, signal, onDelta);
     const body: Record<string, unknown> = {
         model: config.model,
         messages: [{ role: "system", content: systemPrompt }, ...messages.map(toRequestMessage)],
-        stream: false,
+        stream: Boolean(onDelta),
     };
     if (tools.length) {
         body.tools = tools;
@@ -113,6 +116,7 @@ async function requestCompletion(config: AiConfig, systemPrompt: string, message
         body: JSON.stringify(body),
         signal,
     });
+    if (onDelta && response.ok && response.body) return requestStreamingChatCompletion(response, config, onDelta);
     const payload = (await response.json().catch(() => ({}))) as ChatCompletionPayload;
     if (!response.ok || (typeof payload.code === "number" && payload.code !== 0)) {
         throw new CanvasAgentRequestError(readError(payload, response.status), response.status);
@@ -138,6 +142,124 @@ async function requestCompletion(config: AiConfig, systemPrompt: string, message
                 },
             ];
         }),
+    };
+}
+
+async function requestResponsesCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"]) {
+    const body: Record<string, unknown> = { model: config.model, instructions: systemPrompt, input: messages.flatMap((message) => {
+        if (message.role === "tool") return [{ type: "function_call_output", call_id: message.toolCallId, output: message.content }];
+        if (message.role === "assistant" && message.responseItems?.length) return message.responseItems;
+        if (message.role === "assistant" && message.toolCalls?.length) return message.toolCalls.map((call) => ({ type: "function_call", call_id: call.id, name: call.name, arguments: JSON.stringify(call.arguments) }));
+        return [{ role: message.role, content: typeof message.content === "string" ? message.content : message.content.map((part) => part.type === "text" ? { type: "input_text", text: part.text } : { type: "input_image", image_url: part.image_url.url }) }];
+    }), stream: Boolean(onDelta), store: false, include: ["reasoning.encrypted_content"] };
+    if (tools.length) body.tools = tools.map((tool) => ({ type: "function", ...tool.function }));
+    const response = await fetch(aiApiUrl(config, "/responses"), { method: "POST", headers: aiHeaders(config, "application/json"), body: JSON.stringify(body), signal });
+    if (onDelta && response.ok && response.body) return requestStreamingResponses(response, config, onDelta);
+    const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok) throw new CanvasAgentRequestError(readError(payload, response.status), response.status);
+    const output = Array.isArray(payload.output) ? payload.output as Array<Record<string, unknown>> : [];
+    const { content, reasoningContent, toolCalls } = readResponsesOutput(output);
+    if (!content && !toolCalls.length) throw new CanvasAgentRequestError("文本模型没有返回内容", response.status);
+    refreshRemoteUser(config);
+    return { content, ...(reasoningContent ? { reasoningContent } : {}), responseItems: output, toolCalls };
+}
+
+async function requestStreamingResponses(response: Response, config: AiConfig, onDelta: NonNullable<RequestCanvasAgentTurnInput["onDelta"]>) {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    let reasoningContent = "";
+    let responseItems: Record<string, unknown>[] | undefined;
+    const toolCalls = new Map<string, { id: string; name: string; args: string }>();
+    const consume = (line: string) => {
+        const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+        if (!data || data === "[DONE]") return;
+        const event = JSON.parse(data) as Record<string, unknown>;
+        if (event.type === "response.output_text.delta") { const delta = String(event.delta || ""); content += delta; onDelta({ content: delta }); return; }
+        if (event.type === "response.reasoning_summary_text.delta" || event.type === "response.reasoning_text.delta") { const delta = String(event.delta || ""); reasoningContent += delta; onDelta({ reasoningContent: delta }); return; }
+        if (event.type === "response.output_item.added") { const item = event.item as Record<string, unknown> | undefined; if (item?.type === "function_call") { const id = String(item.call_id || item.id || ""); toolCalls.set(id, { id, name: String(item.name || ""), args: "" }); } return; }
+        if (event.type === "response.function_call_arguments.delta") { const id = String(event.call_id || event.item_id || ""); const call = toolCalls.get(id) || { id, name: "", args: "" }; call.args += String(event.delta || ""); toolCalls.set(id, call); }
+        if (event.type === "response.completed") {
+            const response = event.response as Record<string, unknown> | undefined;
+            if (!Array.isArray(response?.output)) return;
+            responseItems = response.output as Record<string, unknown>[];
+            const completed = readResponsesOutput(responseItems);
+            if (!content) content = completed.content;
+            if (!reasoningContent) reasoningContent = completed.reasoningContent;
+        }
+    };
+    while (true) { const { value, done } = await reader.read(); buffer += decoder.decode(value || new Uint8Array(), { stream: !done }); const lines = buffer.split(/\r?\n/); buffer = lines.pop() || ""; for (const line of lines) if (line.trim()) consume(line); if (done) { if (buffer.trim()) consume(buffer); break; } }
+    refreshRemoteUser(config);
+    const streamedToolCalls = [...toolCalls.values()].filter((call) => call.name).map((call) => ({ id: call.id, name: call.name, arguments: parseToolArguments(call.args) }));
+    return { content, ...(reasoningContent ? { reasoningContent } : {}), ...(responseItems ? { responseItems } : {}), toolCalls: streamedToolCalls.length ? streamedToolCalls : responseItems ? readResponsesOutput(responseItems).toolCalls : [] };
+}
+
+function readResponsesOutput(output: Array<Record<string, unknown>>) {
+    const parts = output
+        .filter((item) => item.type === "message")
+        .flatMap((item) => Array.isArray(item.content) ? item.content as Array<Record<string, unknown>> : []);
+    return {
+        content: parts.filter((part) => part.type === "output_text").map((part) => String(part.text || "")).join(""),
+        reasoningContent: output
+            .filter((item) => item.type === "reasoning")
+            .flatMap((item) => Array.isArray(item.summary) ? item.summary as Array<Record<string, unknown>> : [])
+            .filter((part) => part.type === "summary_text")
+            .map((part) => String(part.text || ""))
+            .join(""),
+        toolCalls: output.filter((item) => item.type === "function_call").flatMap((item, index) => {
+            const name = String(item.name || "").trim();
+            return name ? [{ id: String(item.call_id || item.id || "tool-call-" + index), name, arguments: parseToolArguments(item.arguments) }] : [];
+        }),
+    };
+}
+
+async function requestStreamingChatCompletion(response: Response, config: AiConfig, onDelta: NonNullable<RequestCanvasAgentTurnInput["onDelta"]>) {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    let reasoningContent = "";
+    const toolCalls = new Map<number, { id: string; name: string; rawArguments: string }>();
+    const consume = (line: string) => {
+        const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+        if (!data || data === "[DONE]") return;
+        const payload = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string | null; reasoning_content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }> };
+        const delta = payload.choices?.[0]?.delta;
+        if (!delta) return;
+        if (delta.content) {
+            content += delta.content;
+            onDelta({ content: delta.content });
+        }
+        if (delta.reasoning_content) {
+            reasoningContent += delta.reasoning_content;
+            onDelta({ reasoningContent: delta.reasoning_content });
+        }
+        for (const call of delta.tool_calls || []) {
+            const index = call.index ?? toolCalls.size;
+            const current = toolCalls.get(index) || { id: call.id || "tool-call-" + index, name: "", rawArguments: "" };
+            if (call.id) current.id = call.id;
+            if (call.function?.name) current.name = call.function.name;
+            current.rawArguments += call.function?.arguments || "";
+            toolCalls.set(index, current);
+        }
+    };
+    while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+        for (const line of lines) if (line.trim()) consume(line);
+        if (done) {
+            if (buffer.trim()) consume(buffer);
+            break;
+        }
+    }
+    refreshRemoteUser(config);
+    return {
+        content,
+        ...(reasoningContent ? { reasoningContent } : {}),
+        toolCalls: [...toolCalls.values()].filter((call) => call.name).map((call) => ({ id: call.id, name: call.name, arguments: parseToolArguments(call.rawArguments) })),
     };
 }
 

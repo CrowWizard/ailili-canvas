@@ -67,6 +67,8 @@ func DB() (*gorm.DB, error) {
 			&model.UserNewAPIToken{},
 			&model.AIModel{},
 			&model.UserAIModel{},
+			&model.AgentSkill{},
+			&model.AgentSkillFile{},
 		)
 	})
 	return db, dbErr

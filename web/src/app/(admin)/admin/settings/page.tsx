@@ -52,7 +52,7 @@ const emptySettings: AdminSettings = {
         storage: { mode: "local_indexeddb", allowUserProvider: false, allowUserGlobalProvider: true, providers: [], roundRobinCursor: 0, capacityCheck: { enabled: false, cron: "0 */6 * * *" }, capacityLimitBytes: 9 * 1024 * 1024 * 1024 },
     },
 };
-const emptyChannel: AdminModelChannel = { id: "", protocol: "openai", name: "", baseUrl: modelChannelDefaultBaseUrls.openai, apiKey: "", models: [], weight: 1, timeout: 600, enabled: true, remark: "" };
+const emptyChannel: AdminModelChannel = { id: "", protocol: "openai", name: "", baseUrl: modelChannelDefaultBaseUrls.openai, apiKey: "", models: [], weight: 1, timeout: 600, enabled: true, remark: "", textApiMode: "chat-completions" };
 const emptyS3StorageProvider: AdminStorageProvider = {
     id: "",
     name: "",
@@ -869,6 +869,11 @@ export default function AdminSettingsPage() {
                                 </Form.Item>
                             </Col>
                             <Col span={12}>
+                                <Form.Item name="textApiMode" label="文本模型接口">
+                                    <Select options={[{ label: "Chat Completions", value: "chat-completions" }, { label: "Responses", value: "responses" }]} />
+                                </Form.Item>
+                            </Col>
+                            <Col span={12}>
                                 <Form.Item name="weight" label="权重">
                                     <InputNumber min={1} step={1} className="!w-full" />
                                 </Form.Item>
@@ -1125,6 +1130,7 @@ function normalizeChannel(item: Partial<AdminModelChannel> = {}): AdminModelChan
         timeout: Math.max(1, Number(item.timeout) || 600),
         enabled: item.enabled !== false,
         remark: item.remark || "",
+        textApiMode: item.textApiMode === "responses" ? "responses" : "chat-completions",
     };
 }
 

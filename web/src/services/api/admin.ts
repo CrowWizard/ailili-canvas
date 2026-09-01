@@ -172,6 +172,7 @@ export type AdminModelChannel = {
     timeout: number;
     enabled: boolean;
     remark: string;
+    textApiMode?: "chat-completions" | "responses";
 };
 
 export type AdminPublicModelChannelSettings = {
@@ -209,6 +210,7 @@ export type AdminPublicModelChannelInfo = {
     timeout: number;
     enabled: boolean;
     remark: string;
+    textApiMode?: "chat-completions" | "responses";
 };
 
 export type AdminPublicSettings = {
@@ -397,4 +399,40 @@ export async function fetchAdminUserModels(token: string, userId: string) {
 
 export async function saveAdminUserModel(token: string, userId: string, aiModelId: string, enabled: boolean) {
     return apiPost(`/api/admin/users/${encodeURIComponent(userId)}/models`, { aiModelId, enabled }, token);
+}
+
+
+export type AdminAgentSkillFile = {
+    skillId?: string;
+    path: string;
+    kind: "folder" | "file";
+    content?: string;
+    sort: number;
+};
+
+export type AdminAgentSkill = {
+    id: string;
+    name: string;
+    description: string;
+    coverUrl: string;
+    content: string;
+    enabled: boolean;
+    sort: number;
+    files?: AdminAgentSkillFile[];
+};
+
+export function fetchAdminAgentSkills(token: string) {
+    return apiGet<AdminAgentSkill[]>("/api/admin/agent-skills", undefined, token);
+}
+
+export function fetchAdminAgentSkillFiles(token: string, id: string) {
+    return apiGet<AdminAgentSkillFile[]>(`/api/admin/agent-skills/${encodeURIComponent(id)}/files`, undefined, token);
+}
+
+export function saveAdminAgentSkill(token: string, skill: Partial<AdminAgentSkill>) {
+    return apiPost<AdminAgentSkill>("/api/admin/agent-skills", skill, token);
+}
+
+export function deleteAdminAgentSkill(token: string, id: string) {
+    return apiDelete<boolean>(`/api/admin/agent-skills/${encodeURIComponent(id)}`, token);
 }

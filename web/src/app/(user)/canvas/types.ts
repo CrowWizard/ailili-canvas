@@ -198,6 +198,7 @@ export type CanvasAgentConfig = {
     imageSize: string;
     videoQuality: string;
     videoSize: string;
+    autoSubmitMedia: boolean;
 };
 
 export type CanvasAgentState = {
@@ -226,7 +227,7 @@ export type CanvasAgentToolCall = {
 
 export type CanvasAgentProtocolMessage =
     | { role: "user" | "system"; content: CanvasAgentContent }
-    | { role: "assistant"; content?: string; reasoningContent?: string; toolCalls?: CanvasAgentToolCall[] }
+    | { role: "assistant"; content?: string; reasoningContent?: string; responseItems?: Record<string, unknown>[]; toolCalls?: CanvasAgentToolCall[] }
     | { role: "tool"; content: string; toolCallId: string; name: string };
 
 export type CanvasAssistantMessageStatus = "thinking" | "running" | "waiting" | "success" | "error";

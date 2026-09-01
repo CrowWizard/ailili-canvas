@@ -30,8 +30,39 @@ description: 当前后端主要数据表与字段说明
 - `canvas_projects`
 - `user_configs`
 - `storage_objects`
+- `agent_skills`
+- `agent_skill_files`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### agent_skills
+
+Agent Skill 系统或用户级内容。系统 Skill 不绑定用户，用户 Skill 通过 `owner_user_id` 隔离；正文最多 20000 个 Unicode 字符。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 主键 |
+| `owner_user_id` | string | 用户 Skill 所属用户，系统 Skill 为空 |
+| `source` | string | `system` 或 `user` |
+| `name` | string | Skill 名称 |
+| `description` | string | 描述 |
+| `cover_url` / `cover_storage_key` | string | 封面信息 |
+| `content` | text | Skill 正文 |
+| `enabled` | boolean | 是否启用 |
+| `sort` | number | 展示顺序 |
+| `created_at` / `updated_at` | string | 时间 |
+
+### agent_skill_files
+
+Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合主键，删除 Skill 时同步删除。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `skill_id` | string | 所属 Skill |
+| `path` | string | 安全的相对路径 |
+| `kind` | string | 当前仅保存 `file` |
+| `content` | text | 文件内容 |
+| `sort` | number | 展示顺序 |
 
 ### users
 

@@ -9,6 +9,7 @@ export const CANVAS_AGENT_ACTION_NAMES = [
     "get_upstream_nodes",
     "get_downstream_nodes",
     "get_connected_nodes",
+    "read_skill_file",
     "get_generation_config",
     "get_generation_task",
     "set_agent_state",
@@ -91,6 +92,7 @@ export const CANVAS_AGENT_TOOLS: CanvasAgentToolDefinition[] = [
     defineTool("get_upstream_nodes", "读取指定节点的所有直接上游节点。", { nodeId: STRING }, ["nodeId"]),
     defineTool("get_downstream_nodes", "读取指定节点的所有直接下游节点。", { nodeId: STRING }, ["nodeId"]),
     defineTool("get_connected_nodes", "读取指定节点直接连接的上下游节点。", { nodeId: STRING }, ["nodeId"]),
+    defineTool("read_skill_file", "读取当前已启用 Skill 的附属文本文件。只能读取当前已选择 Skill 的文件。", { skillId: STRING, path: STRING }, ["skillId", "path"]),
     defineTool("get_generation_config", "读取全局模型和渠道，以及当前画布 Agent 独立保存的图片质量、图片尺寸、视频清晰度、视频尺寸、时长和声音配置。"),
     defineTool("get_generation_task", "读取指定媒体节点的真实生成任务状态。", { nodeId: STRING }, ["nodeId"]),
     defineTool(
@@ -184,6 +186,9 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
         case "get_media_task_status":
         case "delete_node":
             normalized = { nodeId: requiredString(input.nodeId, "nodeId") };
+            break;
+        case "read_skill_file":
+            normalized = { skillId: requiredString(input.skillId, "skillId"), path: requiredString(input.path, "path") };
             break;
         case "delete_connection":
             normalized = { connectionId: requiredString(input.connectionId, "connectionId") };
@@ -304,6 +309,7 @@ export function canvasAgentActionLabel(action: CanvasAgentAction) {
         get_upstream_nodes: "正在读取上游节点",
         get_downstream_nodes: "正在读取下游节点",
         get_connected_nodes: "正在读取关联节点",
+        read_skill_file: "正在读取 Skill 文件",
         get_generation_config: "正在读取生成配置",
         get_generation_task: "正在读取任务状态",
         set_agent_state: "正在保存创作进度",

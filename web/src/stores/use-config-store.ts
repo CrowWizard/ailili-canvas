@@ -15,6 +15,7 @@ export type ModelChannel = {
     baseUrl: string;
     apiKey: string;
     models: string[];
+    textApiMode?: "chat-completions" | "responses";
 };
 
 export type VideoMultiPromptItem = { prompt: string; duration: string };
@@ -80,7 +81,7 @@ export type AiConfig = {
         workflow: string;
         workflowAgent: string;
     };
-    publicChannels: Array<{ id?: string; protocol?: ModelChannel["protocol"]; name?: string; baseUrl?: string; models?: string[]; weight?: number; timeout?: number; enabled?: boolean; remark?: string }>;
+    publicChannels: Array<{ id?: string; protocol?: ModelChannel["protocol"]; name?: string; baseUrl?: string; models?: string[]; weight?: number; timeout?: number; enabled?: boolean; remark?: string; textApiMode?: ModelChannel["textApiMode"] }>;
     syncStorageConfig: boolean;
     syncWebDAVStorageConfig: boolean;
     activeChannelId: string;
@@ -349,23 +350,27 @@ export function filterChannelModelsByCapability(channels: Array<{ protocol?: Mod
 }
 
 export function selectableModelsByCapability(config: AiConfig, capability?: ModelCapability) {
-    if (!capability) return config.models;
+    const models = normalizeModelList(config.models);
+    if (!capability) return models;
     const directoryModels = {
         text: config.textModels,
         image: config.imageModels,
         video: config.videoModels,
         audio: config.audioModels,
     }[capability];
-    if (directoryModels.length) return directoryModels;
-    const channels = config.publicChannels.map((channel) => ({ protocol: channel.protocol, models: channel.models || [] }));
-    return filterChannelModelsByCapability(channels, capability, config.models);
+    const normalizedDirectoryModels = normalizeModelList(directoryModels);
+    if (normalizedDirectoryModels.length) return normalizedDirectoryModels;
+    const channels = Array.isArray(config.publicChannels)
+        ? config.publicChannels.filter((channel) => channel && typeof channel === "object").map((channel) => ({ protocol: channel.protocol, models: normalizeModelList(channel.models) }))
+        : [];
+    return filterChannelModelsByCapability(channels, capability, models);
 }
 
 function isAiConfigReady(config: AiConfig, model: string, capability?: ModelCapability) {
     if (!model.trim()) return false;
     if (capability && selectableModelsByCapability(config, capability).includes(model)) return true;
-    if (config.models.includes(model)) return true;
-    return config.publicChannels.some((channel) => (channel.models || []).includes(model));
+    if (normalizeModelList(config.models).includes(model)) return true;
+    return Array.isArray(config.publicChannels) && config.publicChannels.some((channel) => channel && typeof channel === "object" && normalizeModelList(channel.models).includes(model));
 }
 
 export const useConfigStore = create<ConfigStore>()(
@@ -404,7 +409,9 @@ export const useConfigStore = create<ConfigStore>()(
                 const persistedState = (persisted || {}) as Partial<ConfigStore>;
                 const persistedConfig = (persistedState.config || {}) as Partial<AiConfig>;
                 const config = { ...defaultConfig, ...persistedConfig };
-                const publicChannels = Array.isArray(config.publicChannels) ? config.publicChannels : [];
+                const publicChannels = Array.isArray(config.publicChannels)
+                    ? config.publicChannels.filter((channel) => channel && typeof channel === "object")
+                    : [];
                 const publicModels = normalizeModelList(publicChannels.flatMap((channel) => channel.models || []));
                 const models = publicModels.length ? publicModels : normalizeModelList(config.models);
                 const imageModels = publicChannels.length ? filterChannelModelsByCapability(publicChannels, "image") : normalizeModelList(config.imageModels);
@@ -466,8 +473,15 @@ export const useConfigStore = create<ConfigStore>()(
     ),
 );
 
-function normalizeModelList(models: string[]) {
-    return Array.from(new Set((models || []).map((model) => model.trim()).filter(Boolean)));
+function normalizeModelList(models: unknown) {
+    return Array.from(
+        new Set(
+            (Array.isArray(models) ? models : [])
+                .filter((model): model is string => typeof model === "string")
+                .map((model) => model.trim())
+                .filter(Boolean),
+        ),
+    );
 }
 
 export function useEffectiveConfig() {
@@ -537,6 +551,7 @@ export function publicChannelForActiveModel(config: AiConfig): ModelChannel | un
         baseUrl: channel.baseUrl || "",
         apiKey: "",
         models: channel.models || [],
+        textApiMode: channel.textApiMode,
     };
 }
 

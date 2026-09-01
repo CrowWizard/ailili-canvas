@@ -21,6 +21,10 @@ func New() *gin.Engine {
 	api.GET("/models", middleware.UserAuth, gin.WrapF(handler.ListModels))
 	api.GET("/auth/me", middleware.OptionalAuth, gin.WrapF(handler.CurrentUser))
 	api.GET("/settings", gin.WrapF(handler.Settings))
+	api.GET("/agent-skills", gin.WrapF(handler.AgentSkills))
+	api.GET("/agent-skills/:id/file", func(c *gin.Context) {
+		handler.AgentSkillFile(c.Writer, c.Request, c.Param("id"))
+	})
 	api.GET("/storage/config", gin.WrapF(handler.StorageConfig))
 	api.GET("/media/references/:id", func(c *gin.Context) {
 		handler.ReferenceMedia(c.Writer, c.Request, c.Param("id"))
@@ -56,6 +60,14 @@ func New() *gin.Engine {
 	})
 	v1 := api.Group("/v1", middleware.UserAuth)
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
+	v1.GET("/agent-skills", gin.WrapF(handler.UserAgentSkills))
+	v1.GET("/agent-skills/:id/file", func(c *gin.Context) {
+		handler.UserAgentSkillFile(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/agent-skills", gin.WrapF(handler.SaveUserAgentSkill))
+	v1.DELETE("/agent-skills/:id", func(c *gin.Context) {
+		handler.DeleteUserAgentSkill(c.Writer, c.Request, c.Param("id"))
+	})
 	v1.POST("/images/edits", gin.WrapF(handler.AIImagesEdits))
 	v1.POST("/responses", gin.WrapF(handler.AIResponses))
 	v1.POST("/chat/completions", gin.WrapF(handler.AIChatCompletions))
@@ -178,6 +190,14 @@ func New() *gin.Engine {
 	admin.POST("/assets", gin.WrapF(handler.AdminSaveAsset))
 	admin.DELETE("/assets/:id", func(c *gin.Context) {
 		handler.AdminDeleteAsset(c.Writer, c.Request, c.Param("id"))
+	})
+	admin.GET("/agent-skills", gin.WrapF(handler.AdminAgentSkills))
+	admin.GET("/agent-skills/:id/files", func(c *gin.Context) {
+		handler.AdminAgentSkillFiles(c.Writer, c.Request, c.Param("id"))
+	})
+	admin.POST("/agent-skills", gin.WrapF(handler.SaveAdminAgentSkill))
+	admin.DELETE("/agent-skills/:id", func(c *gin.Context) {
+		handler.DeleteAdminAgentSkill(c.Writer, c.Request, c.Param("id"))
 	})
 
 	router.NoRoute(middleware.NotFoundJSON)

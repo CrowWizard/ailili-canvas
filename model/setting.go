@@ -14,16 +14,17 @@ const (
 
 // ModelChannel 模型渠道配置。
 type ModelChannel struct {
-	ID       string   `json:"id"`
-	Protocol string   `json:"protocol"`
-	Name     string   `json:"name"`
-	BaseURL  string   `json:"baseUrl"`
-	APIKey   string   `json:"apiKey"`
-	Models   []string `json:"models"`
-	Weight   int      `json:"weight"`
-	Timeout  int      `json:"timeout"`
-	Enabled  bool     `json:"enabled"`
-	Remark   string   `json:"remark"`
+	ID          string   `json:"id"`
+	Protocol    string   `json:"protocol"`
+	Name        string   `json:"name"`
+	BaseURL     string   `json:"baseUrl"`
+	APIKey      string   `json:"apiKey"`
+	Models      []string `json:"models"`
+	Weight      int      `json:"weight"`
+	Timeout     int      `json:"timeout"`
+	Enabled     bool     `json:"enabled"`
+	Remark      string   `json:"remark"`
+	TextAPIMode string   `json:"textApiMode,omitempty"`
 }
 
 // ModelCost 模型算力点配置。
@@ -56,15 +57,16 @@ type SystemPromptSetting struct {
 }
 
 type PublicModelChannelInfo struct {
-	ID       string   `json:"id"`
-	Protocol string   `json:"protocol"`
-	Name     string   `json:"name"`
-	BaseURL  string   `json:"baseUrl"`
-	Models   []string `json:"models"`
-	Weight   int      `json:"weight"`
-	Timeout  int      `json:"timeout"`
-	Enabled  bool     `json:"enabled"`
-	Remark   string   `json:"remark"`
+	ID          string   `json:"id"`
+	Protocol    string   `json:"protocol"`
+	Name        string   `json:"name"`
+	BaseURL     string   `json:"baseUrl"`
+	Models      []string `json:"models"`
+	Weight      int      `json:"weight"`
+	Timeout     int      `json:"timeout"`
+	Enabled     bool     `json:"enabled"`
+	Remark      string   `json:"remark"`
+	TextAPIMode string   `json:"textApiMode,omitempty"`
 }
 
 // PublicSetting 公开配置。

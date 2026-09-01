@@ -24,9 +24,12 @@ const MAX_AGENT_STEPS = 12;
 const MAX_PROTOCOL_MESSAGES = 120;
 
 function trimProtocolMessages(messages: CanvasAgentProtocolMessage[]) {
+    if (messages.length <= MAX_PROTOCOL_MESSAGES) return messages;
     const trimmed = messages.slice(-MAX_PROTOCOL_MESSAGES);
-    while (trimmed[0]?.role === "tool") trimmed.shift();
-    return trimmed;
+    const assistantToolCallIds = new Set(
+        trimmed.flatMap((message) => (message.role === "assistant" ? (message.toolCalls || []).map((call) => call.id) : [])),
+    );
+    return trimmed.filter((message) => message.role !== "tool" || assistantToolCallIds.has(message.toolCallId));
 }
 
 export type CanvasAgentRuntimeEvent = {
@@ -40,9 +43,11 @@ export type RunCanvasAgentInput = {
     protocolMessages: CanvasAgentProtocolMessage[];
     userText: string;
     references: CanvasAssistantReference[];
+    skillPrompt?: string;
     getContext: (state: CanvasAgentState) => CanvasAgentContext;
     executeAction: (action: CanvasAgentAction) => Promise<CanvasAgentToolResult>;
     onEvent?: (event: CanvasAgentRuntimeEvent) => void;
+    onTextDelta?: (delta: { content?: string; reasoningContent?: string }) => void;
     onCheckpoint?: (checkpoint: { state: CanvasAgentState; protocolMessages: CanvasAgentProtocolMessage[] }) => void;
     signal?: AbortSignal;
 };
@@ -78,11 +83,12 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
         const context = input.getContext(state);
         const turn = await requestCanvasAgentTurn({
             config: input.config,
-            systemPrompt: buildCanvasAgentSkillPrompt(state.phase, input.userText, context),
+            systemPrompt: [buildCanvasAgentSkillPrompt(state.phase, input.userText, context), input.skillPrompt].filter(Boolean).join("\n\n"),
             messages: protocolMessages,
             tools: CANVAS_AGENT_TOOLS,
             allowTools,
             signal: input.signal,
+            onDelta: input.onTextDelta,
         });
         if (turn.usedJsonFallback) allowTools = false;
 
@@ -95,18 +101,18 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
             const reply = (parsedJson.parsed ? parsedJson.reply : turn.content).trim();
             if (!hasExecutedActions && userLikelyRequestedCanvasAction(input.userText) && !looksLikeClarifyingQuestion(reply)) {
                 const unsupported = "当前文本模型没有返回可执行的画布工具指令。可以继续讨论文本内容，但无法可靠地自动创建节点或执行生成；请在全局配置中更换支持 Tool Calling 或稳定 JSON 输出的文本模型。";
-                protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: unsupported }]);
+                protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: unsupported, ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) }]);
                 return { reply: unsupported, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages) };
             }
             const finalReply = reply || "我已经读取当前画布。请告诉我下一步要继续完善哪一部分。";
-            protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: finalReply }]);
+            protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: finalReply, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) }]);
             return { reply: finalReply, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages) };
         }
 
         input.onEvent?.({ status: "running", label: actions.length === 1 ? canvasAgentActionLabel(actions[0]) : "正在执行 " + actions.length + " 个画布操作" });
         const assistantToolMessage: CanvasAgentProtocolMessage = nativeActions.length
-            ? { role: "assistant", content: turn.content || undefined, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), toolCalls: actions.map((action) => ({ id: action.id, name: action.name, arguments: action.arguments })) }
-            : { role: "assistant", content: turn.content };
+            ? { role: "assistant", content: turn.content || undefined, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}), toolCalls: actions.map((action) => ({ id: action.id, name: action.name, arguments: action.arguments })) }
+            : { role: "assistant", content: turn.content, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) };
 
         const results = await executeActions(actions, state, input.executeAction, input.signal, input.onEvent);
         hasExecutedActions = true;

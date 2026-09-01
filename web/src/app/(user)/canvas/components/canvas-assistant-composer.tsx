@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { ArrowUp, FolderOpen, ImageIcon, Menu, Square, Upload, Video } from "lucide-react";
-import { Button, Dropdown } from "antd";
+import { ArrowUp, Check, FolderOpen, ImageIcon, Menu, Sparkles, Square, Upload, Video, X } from "lucide-react";
+import { Button, Dropdown, List, Popover, Switch, Tabs } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useEffectiveConfig } from "@/stores/use-config-store";
@@ -13,6 +13,8 @@ import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasPromptChipInput } from "./canvas-prompt-chip-input";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 
+type AgentSkillOption = { id: string; name: string; description: string; source: "system" | "user"; enabled: boolean };
+
 export type CanvasAssistantComposerProps = {
     prompt: string;
     isRunning: boolean;
@@ -20,6 +22,9 @@ export type CanvasAssistantComposerProps = {
     availableReferences?: CanvasResourceReference[];
     pendingReferences?: CanvasResourceReference[];
     agentConfig: CanvasAgentConfig;
+    skills?: AgentSkillOption[];
+    selectedSkillIds?: string[];
+    onSkillToggle?: (id: string) => void;
     onAgentConfigChange: (patch: Partial<CanvasAgentConfig>) => void;
     onPromptChange: (prompt: string) => void;
     onReferenceIdsChange: (ids: string[]) => void;
@@ -37,6 +42,9 @@ export function CanvasAssistantComposer({
     availableReferences,
     pendingReferences,
     agentConfig,
+    skills = [],
+    selectedSkillIds = [],
+    onSkillToggle = () => undefined,
     onAgentConfigChange,
     onPromptChange,
     onReferenceIdsChange,
@@ -58,6 +66,9 @@ export function CanvasAssistantComposer({
             return true;
         });
     }, [availableReferences, references]);
+    const selectedSkills = useMemo(() => skills.filter((skill) => selectedSkillIds.includes(skill.id)), [selectedSkillIds, skills]);
+    const systemSkills = useMemo(() => skills.filter((skill) => skill.source === "system"), [skills]);
+    const userSkills = useMemo(() => skills.filter((skill) => skill.source === "user"), [skills]);
     const submit = (nextPrompt = prompt, referenceIds = references.map((reference) => reference.id)) => onSubmit(nextPrompt, referenceIds);
 
     return (
@@ -76,6 +87,25 @@ export function CanvasAssistantComposer({
                     placeholder="描述创作目标，或让我继续操作画布"
                     placeholderClassName="!left-1 !top-0"
                 />
+                {selectedSkills.length ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs opacity-50">已加载到本轮 Agent：</span>
+                        {selectedSkills.map((skill) => (
+                            <button
+                                key={skill.id}
+                                type="button"
+                                className="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-1 text-xs transition-opacity hover:opacity-70"
+                                style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}
+                                title={`移除 ${skill.name}`}
+                                onClick={() => onSkillToggle(skill.id)}
+                            >
+                                <Sparkles className="size-3 shrink-0" />
+                                <span className="max-w-28 truncate">{skill.name}</span>
+                                <X className="size-3 shrink-0 opacity-60" />
+                            </button>
+                        ))}
+                    </div>
+                ) : null}
                 <div className="mt-2 flex items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-1 items-center gap-1">
                         <Dropdown
@@ -90,6 +120,11 @@ export function CanvasAssistantComposer({
                         >
                             <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" style={{ color: theme.node.text }} icon={<Menu className="size-4" />} aria-label="添加素材" />
                         </Dropdown>
+                        <Popover trigger="click" placement="topLeft" arrow={false} content={<SkillPicker systemSkills={systemSkills} userSkills={userSkills} selectedIds={selectedSkillIds} onToggle={onSkillToggle} />}>
+                            <Button type="text" className="!h-8 !min-w-8 !gap-1 !px-2" style={{ color: theme.node.text }} icon={<Sparkles className="size-4" />} aria-label="选择 Agent Skill">
+                                <span className="text-xs">Skill{selectedSkills.length ? ` ${selectedSkills.length}/5` : ""}</span>
+                            </Button>
+                        </Popover>
                         <CanvasImageSettingsPopover
                             config={imageConfig}
                             placement="topLeft"
@@ -112,6 +147,7 @@ export function CanvasAssistantComposer({
                                 else if (key === "size") onAgentConfigChange({ videoSize: value });
                             }}
                         />
+                        <Switch size="small" checked={agentConfig.autoSubmitMedia !== false} onChange={(checked) => onAgentConfigChange({ autoSubmitMedia: checked })} title="自动提交媒体生成" aria-label="自动提交媒体生成" />
                     </div>
                     <Button
                         type="primary"
@@ -124,6 +160,51 @@ export function CanvasAssistantComposer({
                     />
                 </div>
             </div>
+        </div>
+    );
+}
+
+function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { systemSkills: AgentSkillOption[]; userSkills: AgentSkillOption[]; selectedIds: string[]; onToggle: (id: string) => void }) {
+    const renderSkills = (skills: AgentSkillOption[], emptyText: string) => (
+        <List
+            size="small"
+            className="max-h-72 overflow-y-auto pr-1"
+            dataSource={skills}
+            locale={{ emptyText }}
+            renderItem={(skill) => {
+                const selected = selectedIds.includes(skill.id);
+                return (
+                    <List.Item className="!border-0 !p-0">
+                        <button
+                            type="button"
+                            disabled={!skill.enabled}
+                            className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10"
+                            onClick={() => onToggle(skill.id)}
+                        >
+                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded border border-current/30">{selected ? <Check className="size-3" /> : null}</span>
+                            <span className="min-w-0">
+                                <span className="block truncate text-sm">{skill.name}</span>
+                                {skill.description ? <span className="mt-0.5 block truncate text-xs text-black/45 dark:text-white/45">{skill.description}</span> : null}
+                            </span>
+                        </button>
+                    </List.Item>
+                );
+            }}
+        />
+    );
+    return (
+        <div className="w-72 py-1">
+            <div>
+                <div className="text-sm font-medium">加载 Skill</div>
+                <div className="mt-0.5 text-xs text-black/45 dark:text-white/45">选中的 Skill 会作为本轮 Agent 的工作指令，最多 5 个。</div>
+            </div>
+            <Tabs
+                className="mt-2"
+                items={[
+                    { key: "user", label: `个人${userSkills.length ? ` (${userSkills.length})` : ""}`, children: renderSkills(userSkills, "暂无个人 Skill") },
+                    { key: "system", label: `通用${systemSkills.length ? ` (${systemSkills.length})` : ""}`, children: renderSkills(systemSkills, "暂无通用 Skill") },
+                ]}
+            />
         </div>
     );
 }

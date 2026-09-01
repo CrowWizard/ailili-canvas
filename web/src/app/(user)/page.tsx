@@ -11,19 +11,14 @@ import { cn } from "@/lib/utils";
 import { uploadAssetMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
 import { useEffectiveConfig } from "@/stores/use-config-store";
+import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
+import { useUserStore } from "@/stores/use-user-store";
 import { AssetPickerModal } from "./canvas/components/asset-picker-modal";
 import { CanvasAssistantComposer } from "./canvas/components/canvas-assistant-composer";
 import { useCanvasStore } from "./canvas/stores/use-canvas-store";
 import { canvasResourceLabel } from "./canvas/utils/canvas-resource-references";
 import { HomeBannerCarousel, type HomeBanner } from "./home-banner-carousel";
-import {
-    CanvasNodeType,
-    type CanvasAgentConfig,
-    type CanvasAssistantReference,
-    type InsertAssetPayload,
-    type PendingAgentAsset,
-} from "./canvas/types";
-
+import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference, type InsertAssetPayload, type PendingAgentAsset } from "./canvas/types";
 
 const HOME_BANNERS: HomeBanner[] = [
     { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.6/img/infinite-canvas/metaso.webp", videoUrl: "", linkUrl: "https://metaso.cn/minimax-h3/?s=tt", alt: "1" },
@@ -51,6 +46,11 @@ export default function IndexPage() {
     const { message } = App.useApp();
     const router = useRouter();
     const effectiveConfig = useEffectiveConfig();
+    const token = useUserStore((state) => state.token);
+    const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
+    const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
+    const loadSkills = useAgentSkillStore((state) => state.loadSkills);
+    const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
     const createProject = useCanvasStore((state) => state.createProject);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const [promptShowcase, setPromptShowcase] = useState<Prompt[]>([]);
@@ -65,13 +65,29 @@ export default function IndexPage() {
         imageSize: effectiveConfig.size,
         videoQuality: effectiveConfig.vquality,
         videoSize: effectiveConfig.videoSize,
+        autoSubmitMedia: true,
     }));
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const pendingAssetCountsRef = useRef<Record<InsertAssetPayload["kind"], number>>({ text: 0, image: 0, video: 0, audio: 0 });
 
     useEffect(() => {
+        void loadSkills(token || undefined).catch(() => undefined);
+    }, [loadSkills, token]);
+
+    useEffect(() => {
         void fetchPrompts({ pageSize: 12 })
-            .then((data) => setPromptShowcase(data.items))
+            .then((data) =>
+                setPromptShowcase(
+                    Array.isArray(data.items)
+                        ? data.items
+                              .filter((item): item is Prompt => Boolean(item) && typeof item === "object")
+                              .map((item) => ({
+                                  ...item,
+                                  tags: Array.isArray(item.tags) ? item.tags.filter((tag): tag is string => typeof tag === "string") : [],
+                              }))
+                        : [],
+                ),
+            )
             .catch((error) => message.error(error instanceof Error ? error.message : "获取提示词失败"));
     }, [message]);
 
@@ -133,6 +149,9 @@ export default function IndexPage() {
                             isRunning={false}
                             references={pendingAssets.map((asset) => asset.reference)}
                             agentConfig={agentConfig}
+                            skills={skills}
+                            selectedSkillIds={selectedSkillIds}
+                            onSkillToggle={toggleSkill}
                             onAgentConfigChange={(patch) => setAgentConfig((current) => ({ ...current, ...patch }))}
                             onPromptChange={setPrompt}
                             onReferenceIdsChange={(ids) => setPendingAssets((current) => current.filter((asset) => ids.includes(asset.nodeId)))}
@@ -151,7 +170,9 @@ export default function IndexPage() {
                         <div className="max-w-2xl text-center">
                             <div className="flex flex-wrap items-center justify-center gap-3">
                                 <h2 className="text-3xl font-semibold text-stone-950 dark:text-stone-100">沉淀每一次好结果</h2>
-                                <Button type="primary" size="middle" href="https://prompts.tdeh.top/" target="_blank" className="-translate-y-[6px]">提示词仓库</Button>
+                                <Button type="primary" size="middle" href="https://prompts.tdeh.top/" target="_blank" className="-translate-y-[6px]">
+                                    提示词仓库
+                                </Button>
                             </div>
                             <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">收藏稳定出图的提示词、参考风格和结果图片，让下一次创作从已有经验开始。</p>
                         </div>
@@ -177,7 +198,7 @@ export default function IndexPage() {
                                 <img src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
                                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-4 text-white">
                                     <div className="mb-2 flex flex-wrap gap-1.5">
-                                        {item.tags.slice(0, 2).map((tag) => (
+                                        {(item.tags ?? []).slice(0, 2).map((tag) => (
                                             <Tag key={tag} variant="filled" className="m-0 bg-white/15 text-[11px] text-white backdrop-blur">
                                                 {tag}
                                             </Tag>

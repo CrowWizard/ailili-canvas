@@ -4,6 +4,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import {
     History,
     Bot,
+    Copy,
     PanelRightClose,
     Plus,
     RotateCcw,
@@ -22,8 +23,11 @@ import { ImageGenerationPending } from "@/components/image-generation-pending";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { cn } from "@/lib/utils";
 import { imageToDataUrl } from "@/services/image-storage";
+import { fetchSystemAgentSkillFile, fetchUserAgentSkillFile } from "@/services/api/agent-skills";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
+import { useUserStore } from "@/stores/use-user-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { createCanvasAgentState, runCanvasAgent } from "../agent/canvas-agent-runtime";
 import type { CanvasAgentContext } from "../agent/canvas-agent-context";
@@ -95,6 +99,11 @@ export function CanvasAssistantPanel({
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
+    const token = useUserStore((state) => state.token);
+    const skills = useAgentSkillStore((state) => Array.isArray(state.skills) ? state.skills : []);
+    const selectedSkillIds = useAgentSkillStore((state) => Array.isArray(state.selectedIds) ? state.selectedIds : []);
+    const loadSkills = useAgentSkillStore((state) => state.loadSkills);
+    const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
     const abortRef = useRef<AbortController | null>(null);
     const consumedInitialRequestRef = useRef<typeof initialRequest>(null);
@@ -122,6 +131,10 @@ export function CanvasAssistantPanel({
         activeSessionIdRef.current = resolvedActiveSessionId;
     }, [resolvedActiveSessionId, sessions]);
 
+    useEffect(() => {
+        void loadSkills(token || undefined).catch(() => undefined);
+    }, [loadSkills, token]);
+
     useEffect(() => () => {
         abortRef.current?.abort();
         pendingDeleteRef.current?.resolve(false);
@@ -129,6 +142,10 @@ export function CanvasAssistantPanel({
     }, []);
 
     const activeSession = safeSessions.find((session) => session.id === resolvedActiveSessionId) || safeSessions[0] || null;
+    const activeSkillPrompt = useMemo(
+        () => skills.filter((skill) => skill.enabled && selectedSkillIds.includes(skill.id) && skill.content.trim()).map((skill) => `【Skill：${skill.name}】\n${skill.content.trim()}`).join("\n\n"),
+        [selectedSkillIds, skills],
+    );
     const historySessions = safeSessions.filter((session) => session.messages.length > 0);
     const messages = activeSession?.messages || [];
     const hasMessages = messages.length > 0;
@@ -272,14 +289,33 @@ export function CanvasAssistantPanel({
                     }
                 }),
             );
+            let streamedText = "";
+            let streamedReasoning = "";
             const result = await runCanvasAgent({
                 config: requestConfig,
                 initialState: session.agentState,
                 protocolMessages: session.protocolMessages,
                 userText: text,
                 references: modelReferences,
+                skillPrompt: activeSkillPrompt,
                 getContext: getAgentContext,
                 executeAction: async (action) => {
+                    if (action.name === "read_skill_file") {
+                        const skillId = typeof action.arguments.skillId === "string" ? action.arguments.skillId : "";
+                        const path = typeof action.arguments.path === "string" ? action.arguments.path : "";
+                        const skill = skills.find((item) => item.id === skillId && item.enabled && selectedSkillIds.includes(item.id));
+                        if (!skill) return { ok: false, code: "skill_unavailable", message: "Skill 未启用或未选择" };
+                        try {
+                            const file = skill.source === "user" && token
+                                ? await fetchUserAgentSkillFile(token, skill.id, path)
+                                : skill.source === "system"
+                                  ? await fetchSystemAgentSkillFile(skill.id, path)
+                                  : null;
+                            return file ? { ok: true, path: file.path, content: file.content, kind: file.kind } : { ok: false, code: "skill_unavailable", message: "Skill 文件不可用" };
+                        } catch {
+                            return { ok: false, code: "skill_file_unavailable", message: "Skill 文件不可用" };
+                        }
+                    }
                     if (action.name !== "delete_node") return onExecuteAction(action, messageReferenceNodeIds);
                     const nodeId = typeof action.arguments.nodeId === "string" ? action.arguments.nodeId : "";
                     const node = nodes.find((item) => item.id === nodeId);
@@ -292,6 +328,14 @@ export function CanvasAssistantPanel({
                 },
                 signal: controller.signal,
                 onEvent: (event) => updateMessage(session.id, assistantId, { status: event.status, activity: event.label }),
+                onTextDelta: (delta) => {
+                    if (delta.content) streamedText += delta.content;
+                    if (delta.reasoningContent) streamedReasoning += delta.reasoningContent;
+                    updateMessage(session.id, assistantId, {
+                        ...(streamedText ? { text: streamedText } : {}),
+                        ...(streamedReasoning ? { activity: "正在推理：" + streamedReasoning.slice(-120) } : {}),
+                    });
+                },
                 onCheckpoint: (checkpoint) =>
                     updateSession(session.id, (current) => ({
                         ...current,
@@ -466,6 +510,9 @@ export function CanvasAssistantPanel({
                             availableReferences={resourceReferences}
                             pendingReferences={pendingReferences}
                             agentConfig={agentConfig}
+                            skills={skills}
+                            selectedSkillIds={selectedSkillIds}
+                            onSkillToggle={toggleSkill}
                             onAgentConfigChange={onAgentConfigChange}
                             onPromptChange={setPrompt}
                             onReferenceIdsChange={(ids) => {
@@ -583,7 +630,10 @@ function AssistantMessages({ messages, onRetry }: { messages: CanvasAssistantMes
                         ) : null}
                         {running ? <ImageGenerationPending compact label={message.activity || "正在执行"} className="w-[250px] rounded-2xl border" /> : null}
                         {message.role === "assistant" && !running && message.text ? (
-                            <Button shape="circle" size="small" style={{ borderColor: theme.node.stroke }} icon={<RotateCcw className="size-3.5" />} onClick={() => onRetry(message)} title="重试" />
+                            <div className="flex items-center gap-1">
+                                <Button shape="circle" size="small" style={{ borderColor: theme.node.stroke }} icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard?.writeText(message.text)} title="复制" />
+                                <Button shape="circle" size="small" style={{ borderColor: theme.node.stroke }} icon={<RotateCcw className="size-3.5" />} onClick={() => onRetry(message)} title="重试" />
+                            </div>
                         ) : null}
                     </div>
                 );

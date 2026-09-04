@@ -23,7 +23,7 @@ import { ImageGenerationPending } from "@/components/image-generation-pending";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { cn } from "@/lib/utils";
 import { imageToDataUrl } from "@/services/image-storage";
-import { fetchSystemAgentSkillFile, fetchUserAgentSkillFile } from "@/services/api/agent-skills";
+import { fetchSystemAgentSkillFile, fetchUserAgentSkillFile, type AgentSkill } from "@/services/api/agent-skills";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
@@ -104,6 +104,7 @@ export function CanvasAssistantPanel({
     const selectedSkillIds = useAgentSkillStore((state) => Array.isArray(state.selectedIds) ? state.selectedIds : []);
     const loadSkills = useAgentSkillStore((state) => state.loadSkills);
     const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
+    const setSelectedSkillIds = useAgentSkillStore((state) => state.setSelectedIds);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
     const abortRef = useRef<AbortController | null>(null);
     const consumedInitialRequestRef = useRef<typeof initialRequest>(null);
@@ -142,10 +143,14 @@ export function CanvasAssistantPanel({
     }, []);
 
     const activeSession = safeSessions.find((session) => session.id === resolvedActiveSessionId) || safeSessions[0] || null;
-    const activeSkillPrompt = useMemo(
-        () => skills.filter((skill) => skill.enabled && selectedSkillIds.includes(skill.id) && skill.content.trim()).map((skill) => `【Skill：${skill.name}】\n${skill.content.trim()}`).join("\n\n"),
+
+
+    const activeSkills = useMemo(
+        () => skills.filter((skill) => skill.enabled && selectedSkillIds.includes(skill.id)),
         [selectedSkillIds, skills],
     );
+    const activeSkillIds = useMemo(() => activeSkills.map((skill) => skill.id), [activeSkills]);
+
     const historySessions = safeSessions.filter((session) => session.messages.length > 0);
     const messages = activeSession?.messages || [];
     const hasMessages = messages.length > 0;
@@ -244,7 +249,7 @@ export function CanvasAssistantPanel({
         cleanupImages({ sessions: [session] });
     };
 
-    const sendMessage = async (text: string, savedReferences?: CanvasAssistantReference[]) => {
+    const sendMessage = async (text: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[]) => {
         const session = activeSession || createSession();
         if (!activeSession) {
             commitSessions([session], session.id);
@@ -252,10 +257,22 @@ export function CanvasAssistantPanel({
 
         const references = savedReferences || composerReferences;
         const messageReferenceNodeIds = references.map((reference) => reference.id);
-        const userMessage: CanvasAssistantMessage = { id: nanoid(), role: "user", text, references, status: "success" };
+        const skillIds = [...(savedSkillIds || activeSkillIds)];
+        setSelectedSkillIds([]);
+        const selectedSkills = skills.filter((skill) => skill.enabled && skillIds.includes(skill.id));
+        const skillPrompt = selectedSkills.length
+            ? [
+                  "【本轮用户可使用的 Skill】",
+                  "Skill 只在用户明确需要时执行。需要完整定义时调用 read_skill，需要附属文件时调用 read_skill_file；不要因为用户提到 Skill 名称就自动执行。",
+                  ...selectedSkills.map((skill) => `【${skill.name}】\nID: ${skill.id}\ndescription: ${skill.description || "未提供描述"}`),
+                  "【本轮用户可使用的 Skill 结束】",
+              ].join("\n\n")
+            : "";
+
+        const userMessage: CanvasAssistantMessage = { id: nanoid(), role: "user", text, references, skillIds, status: "success" };
         const assistantId = nanoid();
         appendMessage(session.id, userMessage);
-        appendMessage(session.id, { id: assistantId, role: "assistant", text: "", status: "thinking", activity: "正在理解画布和创作目标" });
+        appendMessage(session.id, { id: assistantId, role: "assistant", text: "", skillIds, status: "thinking", activity: "正在理解画布和创作目标" });
         setPrompt("");
         setComposerReferenceIds([]);
         setRemovedReferenceIds(new Set(selectedNodeIds));
@@ -297,13 +314,24 @@ export function CanvasAssistantPanel({
                 protocolMessages: session.protocolMessages,
                 userText: text,
                 references: modelReferences,
-                skillPrompt: activeSkillPrompt,
+                skillPrompt,
                 getContext: getAgentContext,
+                getInitialContext: (state) => {
+                    const context = getAgentContext(state);
+                    return { ...context, nodes: [], connections: [] };
+                },
                 executeAction: async (action) => {
+                    if (action.name === "read_skill") {
+                        const skillId = typeof action.arguments.skillId === "string" ? action.arguments.skillId : "";
+                        const skill = selectedSkills.find((item) => item.id === skillId);
+                        return skill
+                            ? { ok: true, skillId, name: skill.name, description: skill.description, content: skill.content }
+                            : { ok: false, code: "skill_unavailable", message: "Skill 未启用或未选择" };
+                    }
                     if (action.name === "read_skill_file") {
                         const skillId = typeof action.arguments.skillId === "string" ? action.arguments.skillId : "";
                         const path = typeof action.arguments.path === "string" ? action.arguments.path : "";
-                        const skill = skills.find((item) => item.id === skillId && item.enabled && selectedSkillIds.includes(item.id));
+                        const skill = selectedSkills.find((item) => item.id === skillId);
                         if (!skill) return { ok: false, code: "skill_unavailable", message: "Skill 未启用或未选择" };
                         try {
                             const file = skill.source === "user" && token
@@ -382,7 +410,7 @@ export function CanvasAssistantPanel({
     const retryMessage = (message: CanvasAssistantMessage) => {
         const index = messages.findIndex((item) => item.id === message.id);
         const user = messages.slice(0, index).findLast((item) => item.role === "user");
-        if (user) void sendMessage(user.text, user.references);
+        if (user) void sendMessage(user.text, user.references, user.skillIds);
     };
 
     const startResize = () => {
@@ -424,7 +452,7 @@ export function CanvasAssistantPanel({
                 style={{ width, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             >
                 <button type="button" className="absolute inset-y-0 left-0 z-40 w-4 -translate-x-1/2 cursor-col-resize" onMouseDown={startResize} aria-label="调整右侧面板宽度" />
-                <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: theme.node.stroke }}>
+                <div className="flex items-center justify-between border-b p-3" style={{ borderColor: theme.node.stroke }}>
                     <div className="flex items-center gap-2 text-sm font-medium">
                         <Bot className="size-4" />
                         {view === "history" ? "历史记录" : "创作 Agent"}
@@ -463,7 +491,7 @@ export function CanvasAssistantPanel({
                     </div>
                 </div>
 
-                <div ref={messageListRef} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                <div ref={messageListRef} className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
                     {view === "history" ? (
                         <AssistantHistory
                             sessions={historySessions}
@@ -477,7 +505,7 @@ export function CanvasAssistantPanel({
                             onDelete={(id) => setDeleteChatIds([id])}
                         />
                     ) : messages.length ? (
-                        <AssistantMessages messages={messages} onRetry={retryMessage} />
+                        <AssistantMessages messages={messages} skills={skills} onRetry={retryMessage} />
                     ) : (
                         <div className="flex h-full flex-col items-center justify-center px-8 text-center">
                             <div className="grid size-12 place-items-center rounded-2xl" style={{ background: theme.node.fill }}>
@@ -599,24 +627,25 @@ function AssistantMarkdown({ children }: { children: string }) {
     );
 }
 
-function AssistantMessages({ messages, onRetry }: { messages: CanvasAssistantMessage[]; onRetry: (message: CanvasAssistantMessage) => void }) {
+function AssistantMessages({ messages, skills, onRetry }: { messages: CanvasAssistantMessage[]; skills: AgentSkill[]; onRetry: (message: CanvasAssistantMessage) => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
     return (
         <>
             {messages.map((message) => {
                 const running = message.status === "thinking" || message.status === "running";
+                const messageSkills = (message.skillIds || []).map((id) => ({ id, name: skills.find((skill) => skill.id === id)?.name || id }));
                 return (
                     <div key={message.id} className={cn("flex flex-col gap-2", message.role === "user" ? "items-end" : "items-start")}>
                         {message.text ? (
                             <div
-                                className="max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-6"
+                                className="max-w-[88%] whitespace-pre-wrap rounded-2xl border px-3 py-2 text-sm leading-6"
                                 style={
                                     message.role === "user"
-                                        ? { background: theme.toolbar.activeBg, color: theme.toolbar.activeText }
+                                        ? { background: theme.toolbar.activeBg, borderColor: theme.node.stroke, color: theme.toolbar.activeText }
                                         : message.status === "error"
-                                            ? { background: theme.node.fill, color: theme.node.text }
-                                            : { background: theme.node.fill, color: theme.node.text }
+                                            ? { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }
+                                            : { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }
                                 }
                             >
                                 {message.role === "assistant" ? (
@@ -626,6 +655,24 @@ function AssistantMessages({ messages, onRetry }: { messages: CanvasAssistantMes
                                     </div>
                                 ) : null}
                                 {message.role === "assistant" ? <AssistantMarkdown>{message.text}</AssistantMarkdown> : <UserMessageContent message={message} />}
+                                {messageSkills.length ? (
+                                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: theme.node.muted }}>
+                                        <span>本轮 Skill</span>
+                                        {messageSkills.map(({ id, name }) => {
+                                            const skill = skills.find((item) => item.id === id);
+                                            return (
+                                                <Tooltip key={id} title={skill?.description || name}>
+                                                    <span
+                                                        className="cursor-default rounded-md border px-1.5 py-0.5 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
+                                                        style={{ borderColor: theme.node.stroke, background: theme.toolbar.itemHover, color: theme.node.text }}
+                                                    >
+                                                        {name}
+                                                    </span>
+                                                </Tooltip>
+                                            );
+                                        })}
+                                    </div>
+                                ) : null}
                             </div>
                         ) : null}
                         {running ? <ImageGenerationPending compact label={message.activity || "正在执行"} className="w-[250px] rounded-2xl border" /> : null}
@@ -668,7 +715,7 @@ function AssistantHistory({
                         <span className="block truncate">{session.title}</span>
                         <span className="text-xs opacity-50">{session.messages.length} 条消息</span>
                     </button>
-                    <Button type="text" shape="circle" size="small" className="opacity-0 transition group-hover:opacity-100" icon={<Trash2 className="size-3.5" />} onClick={() => onDelete(session.id)} title="删除" />
+                    <Button type="text" shape="circle" size="small" className="opacity-0 transition hover:!bg-[var(--surface-hover)] focus-visible:!opacity-100 group-hover:opacity-100" icon={<Trash2 className="size-3.5" />} onClick={() => onDelete(session.id)} title="删除" />
                 </div>
             ))}
         </div>

@@ -151,7 +151,7 @@ export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: 
                     }
                 }
             `}</style>
-            <div ref={carouselRef} className="relative h-[calc((100vw-2rem)*.5625+56px)] w-screen overflow-hidden sm:h-[350px] sm:overflow-visible">
+            <div ref={carouselRef} className="relative h-[calc((100vw-2rem)*.5625+36px)] w-screen overflow-hidden sm:h-[330px] sm:overflow-visible">
                 {visibleBanners.map(({ banner, index, offset, position }) => {
                     const active = offset === 0;
                     return (

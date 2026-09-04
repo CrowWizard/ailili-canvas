@@ -1,0 +1,12 @@
+{
+  "id": "ec6d91fd",
+  "content": "Default AI models are designed as per-user relations in user_ai_models, separated by text/image/video/audio default flags, rather than being persisted inside the user configuration JSON.",
+  "createdAt": "2026-09-02T14:17:36.656Z",
+  "updatedAt": "2026-09-02T14:17:36.656Z",
+  "tags": [
+    "ai-models",
+    "database-design",
+    "user-config"
+  ],
+  "source": "turn-reflection"
+}

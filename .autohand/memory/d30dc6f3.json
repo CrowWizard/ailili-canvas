@@ -1,0 +1,12 @@
+{
+  "id": "d30dc6f3",
+  "content": "本轮明确不实施未登录用户 Skill 的 localforage 存储；现有 Skill 选择状态通过 Zustand persist 保存为浏览器偏好，后续分析应将该项排除在实施范围之外。",
+  "createdAt": "2026-09-02T07:05:34.657Z",
+  "updatedAt": "2026-09-02T07:05:34.657Z",
+  "tags": [
+    "agent-skill",
+    "storage",
+    "scope-decision"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "83a3228c",
+  "content": "selected + enabled + locally available Skill; system reads use public API, user reads require current token.",
+  "createdAt": "2026-08-31T12:51:10.738Z",
+  "updatedAt": "2026-08-31T12:51:10.738Z",
+  "tags": [
+    "context-summary"
+  ],
+  "source": "context-summarization"
+}

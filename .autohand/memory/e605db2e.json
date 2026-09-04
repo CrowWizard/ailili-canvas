@@ -1,0 +1,12 @@
+{
+  "id": "e605db2e",
+  "content": "New user configuration saves split model defaults and channel IDs from the legacy JSON: generation options go to `user_configs.generation_options` JSONB, channel IDs use dedicated columns, and `model_config` remains only as a legacy read fallback.",
+  "createdAt": "2026-09-02T14:11:24.065Z",
+  "updatedAt": "2026-09-02T14:11:24.065Z",
+  "tags": [
+    "database",
+    "user-config",
+    "migration"
+  ],
+  "source": "turn-reflection"
+}

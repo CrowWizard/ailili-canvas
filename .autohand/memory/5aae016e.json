@@ -1,13 +1,13 @@
 {
   "id": "5aae016e",
-  "content": "普通用户的模型 Token 配置入口放在现有 AppConfigModal 用户设置弹窗中，并采用与管理员设置一致的可见设置菜单/分组形式；页面文案使用中文并沿用 Ant Design 组件。",
+  "content": "本轮视觉改版已覆盖首页、顶部导航、画布助手面板与 Composer、全局浅深色 token、画布主题语义和 Ant Design 组件主题；后续只需完成跨主题与窄屏人工验收后关闭该项。",
   "createdAt": "2026-08-30T11:29:57.636Z",
-  "updatedAt": "2026-08-30T11:29:57.636Z",
+  "updatedAt": "2026-09-01T13:06:02.809Z",
   "tags": [
-    "frontend",
-    "nextjs",
-    "antd",
-    "user-settings"
+    "ui",
+    "theme",
+    "pending-test",
+    "visual-refresh"
   ],
   "source": "turn-reflection"
 }

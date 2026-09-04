@@ -1,0 +1,12 @@
+{
+  "id": "cf7b32ea",
+  "content": "用户倾向将复杂配置拆成清晰、易修改的关系表或独立字段，避免把图片、视频、音频、文本模型及默认选择全部塞进难维护的 JSON。",
+  "createdAt": "2026-09-02T11:58:55.366Z",
+  "updatedAt": "2026-09-02T15:39:25.623Z",
+  "tags": [
+    "database",
+    "schema",
+    "configuration"
+  ],
+  "source": "turn-reflection"
+}

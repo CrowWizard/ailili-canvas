@@ -1,0 +1,13 @@
+{
+  "id": "c03c5b51",
+  "content": "前端 `npm run build` 曾从首页 `undefined.map` 失败变为 Next.js build worker `SIGSEGV`；后续验证应记录完整构建输出，并避免将无源码诊断的进程崩溃草率归因于最近页面改动。",
+  "createdAt": "2026-09-01T02:20:58.400Z",
+  "updatedAt": "2026-09-01T02:20:58.400Z",
+  "tags": [
+    "frontend",
+    "build",
+    "nextjs",
+    "verification"
+  ],
+  "source": "turn-reflection"
+}

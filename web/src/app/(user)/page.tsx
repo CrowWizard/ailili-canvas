@@ -2,7 +2,7 @@
 
 import { ArrowRight } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
-import { App, Button, Image, Tag } from "antd";
+import { App, Button, Empty, Image, Tag } from "antd";
 import { nanoid } from "nanoid";
 import { useRouter } from "next/navigation";
 
@@ -139,11 +139,15 @@ export default function IndexPage() {
     };
 
     return (
-        <main className="relative h-full overflow-x-hidden overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] text-stone-950 dark:bg-[radial-gradient(rgba(245,245,244,.18)_1px,transparent_1px)] dark:text-stone-100">
-            <section className="relative mx-auto min-h-[calc(100vh-4rem)] max-w-7xl px-6">
-                <section className="relative flex min-h-[620px] flex-col items-center justify-center py-10 sm:py-14">
+        <main className="app-page-background relative h-full overflow-x-hidden overflow-y-auto">
+            <section className="app-page-container relative min-h-[calc(100vh-4rem)]">
+                <section className="relative flex min-h-[520px] flex-col items-center justify-center py-8 sm:min-h-[560px] sm:py-10">
+                    <div className="mb-5 max-w-2xl text-center sm:mb-6">
+                        <h1 className="text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl dark:text-stone-100">从一个想法开始创作</h1>
+                        <p className="mt-2 text-sm leading-6 text-stone-500 dark:text-stone-400">描述你的构想，结合素材与提示词，在无限画布中继续推演。</p>
+                    </div>
                     <HomeBannerCarousel banners={HOME_BANNERS} />
-                    <div className="mt-12 w-full max-w-[820px]">
+                    <div className="mt-6 w-full max-w-6xl">
                         <CanvasAssistantComposer
                             prompt={prompt}
                             isRunning={false}
@@ -164,23 +168,23 @@ export default function IndexPage() {
                     <input ref={uploadInputRef} hidden type="file" accept="image/*,video/*,audio/*" onChange={onUploadInputChange} />
                 </section>
 
-                <section className="relative mx-auto mb-20 max-w-6xl border-t border-stone-200 pt-12 dark:border-stone-800">
-                    <div className="mb-8 grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-start">
+                <section className="relative mb-16 border-t border-stone-200 pt-10 sm:mb-20 sm:pt-12 dark:border-stone-800">
+                    <div className="mb-7 grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-start sm:mb-8">
                         <div />
                         <div className="max-w-2xl text-center">
                             <div className="flex flex-wrap items-center justify-center gap-3">
                                 <h2 className="text-3xl font-semibold text-stone-950 dark:text-stone-100">沉淀每一次好结果</h2>
-                                <Button type="primary" size="middle" href="https://prompts.tdeh.top/" target="_blank" className="-translate-y-[6px]">
+                                <Button size="middle" href="https://prompts.tdeh.top/" target="_blank" className="-translate-y-[3px]">
                                     提示词仓库
                                 </Button>
                             </div>
                             <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">收藏稳定出图的提示词、参考风格和结果图片，让下一次创作从已有经验开始。</p>
                         </div>
-                        <Button type="link" href="/prompts" className="justify-self-center md:justify-self-end" icon={<ArrowRight className="size-4" />} iconPlacement="end">
+                        <Button type="primary" href="/prompts" className="justify-self-center md:justify-self-end" icon={<ArrowRight className="size-4" />} iconPlacement="end">
                             提示词库
                         </Button>
                     </div>
-                    <div className="grid auto-rows-[210px] gap-4 md:grid-cols-4">
+                    {promptShowcase.length ? <div className="grid auto-rows-[180px] gap-4 sm:auto-rows-[210px] md:grid-cols-4">
                         {promptShowcase.map((item, index) => (
                             <button
                                 key={item.id}
@@ -190,7 +194,7 @@ export default function IndexPage() {
                                     setPreviewOpen(true);
                                 }}
                                 className={cn(
-                                    "group relative cursor-pointer overflow-hidden border border-stone-200 bg-stone-100 text-left dark:border-stone-800 dark:bg-stone-900",
+                                    "app-content-card group relative cursor-pointer overflow-hidden text-left transition duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-lg focus-visible:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:border-stone-700 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950",
                                     index === 0 && "md:col-span-2 md:row-span-2",
                                     index === 3 && "md:col-span-2",
                                 )}
@@ -209,7 +213,7 @@ export default function IndexPage() {
                                 </div>
                             </button>
                         ))}
-                    </div>
+                    </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可展示的提示词" className="app-content-card py-12" />}
                 </section>
             </section>
             <AssetPickerModal

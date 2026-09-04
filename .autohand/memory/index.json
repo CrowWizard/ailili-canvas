@@ -2,6 +2,2692 @@
   "version": 1,
   "entries": [
     {
+      "id": "7390f49f",
+      "preview": "该项目的工作区可能长期存在大量 `.autohand` 记忆、任务状态和本地设置变更；这些通常不属于业务提交，应默认排除，除非用户明确要求提交。",
+      "createdAt": "2026-08-31T12:19:23.915Z",
+      "updatedAt": "2026-09-04T09:43:34.070Z",
+      "tags": [
+        "git",
+        "autohand",
+        "project-convention"
+      ]
+    },
+    {
+      "id": "79116405",
+      "preview": "处理请求参数或数据流问题时，应优先复现并检查实际 URL、Header、Body、FormData 和响应，只沿故障链路做最小修复。",
+      "createdAt": "2026-09-04T08:21:45.885Z",
+      "updatedAt": "2026-09-04T08:21:45.885Z",
+      "tags": [
+        "debugging",
+        "api",
+        "data-flow",
+        "minimal-fix"
+      ]
+    },
+    {
+      "id": "8ba24821",
+      "preview": "该项目的 `.autohand` 记忆、任务状态、摘要和本地设置文件通常不应提交；`web/out*.tar.gz` 等构建产物也不要默认提交，除非确认其属于发布流程。",
+      "createdAt": "2026-09-04T08:08:57.255Z",
+      "updatedAt": "2026-09-04T09:38:08.230Z",
+      "tags": [
+        "git",
+        "autohand",
+        "build-artifacts",
+        "release"
+      ]
+    },
+    {
+      "id": "4fec7e38",
+      "preview": "用户要求分析上游差异时严格以 `upstream-analysis.md` 的明确内容为准；未在上游出现的架构建议不得作为“缺口”或需求提出。",
+      "createdAt": "2026-09-04T08:08:56.844Z",
+      "updatedAt": "2026-09-04T09:07:17.257Z",
+      "tags": [
+        "upstream-sync",
+        "scope-control",
+        "agent"
+      ]
+    },
+    {
+      "id": "60406933",
+      "preview": "该项目的 Agent/画布功能同步不能只看已有前端文件改动，还需要同时核对后端 Skill 模型、Repository、Service、Handler、Router、数据库迁移、默认 Skill 文件",
+      "createdAt": "2026-09-04T08:08:56.476Z",
+      "updatedAt": "2026-09-04T08:08:56.476Z",
+      "tags": [
+        "agent",
+        "skills",
+        "architecture",
+        "upstream-sync"
+      ]
+    },
+    {
+      "id": "a1cf8b80",
+      "preview": "本项目的存储策略是：管理员可以配置全局 S3/MinIO/WebDAV，普通用户不能配置个人 Provider；Linux.do 相关历史数据字段保留兼容，但不再提供后台配置入口。",
+      "createdAt": "2026-09-04T07:35:40.463Z",
+      "updatedAt": "2026-09-04T08:06:06.857Z",
+      "tags": [
+        "storage",
+        "admin",
+        "linux.do",
+        "compatibility"
+      ]
+    },
+    {
+      "id": "a5f8a2f0",
+      "preview": "工作区经常存在大量未提交改动；修改或提交时必须保留现有用户改动，只在必要范围内追加，并将无关功能拆分为独立提交，避免全量暂存或回滚。",
+      "createdAt": "2026-09-04T08:06:06.501Z",
+      "updatedAt": "2026-09-04T08:06:06.501Z",
+      "tags": [
+        "git",
+        "workflow",
+        "scope-control"
+      ]
+    },
+    {
+      "id": "c2f0ca56",
+      "preview": "工作区经常存在大量未提交改动；提交或修改时必须只纳入本次任务涉及的文件，保留其他用户改动，不做全量回滚或批量提交。",
+      "createdAt": "2026-09-04T08:00:19.154Z",
+      "updatedAt": "2026-09-04T08:00:19.154Z",
+      "tags": [
+        "git",
+        "workflow",
+        "uncommitted-changes",
+        "scope-control"
+      ]
+    },
+    {
+      "id": "c306840e",
+      "preview": "Linux.do 登录和后台配置入口已移除，但数据库模型及后端历史字段暂时保留以兼容已有数据，相关文档应明确标注为历史兼容字段而非当前功能。",
+      "createdAt": "2026-09-04T07:54:58.823Z",
+      "updatedAt": "2026-09-04T08:00:18.809Z",
+      "tags": [
+        "linuxdo",
+        "auth",
+        "backward-compatibility",
+        "documentation"
+      ]
+    },
+    {
+      "id": "bad4499f",
+      "preview": "该工作区常有大量未提交改动；修改时必须最小化并保留用户既有改动，不能用整文件 checkout 或全量回滚来恢复问题。",
+      "createdAt": "2026-09-04T07:58:04.728Z",
+      "updatedAt": "2026-09-04T07:58:04.728Z",
+      "tags": [
+        "git",
+        "workspace-hygiene",
+        "change-safety"
+      ]
+    },
+    {
+      "id": "1c82fd54",
+      "preview": "修改该项目时必须严格保留工作区既有的大量未提交改动，避免整文件回滚或覆盖；应只针对确认的代码范围做最小改动。",
+      "createdAt": "2026-09-04T07:54:58.065Z",
+      "updatedAt": "2026-09-04T07:54:58.065Z",
+      "tags": [
+        "git",
+        "workflow",
+        "preserve-changes"
+      ]
+    },
+    {
+      "id": "44a3239a",
+      "preview": "该工作区经常包含大量用户未提交改动；处理功能时只能做必要的局部修改，不能用整文件恢复或大范围 Git 回滚覆盖现有改动。",
+      "createdAt": "2026-08-31T08:47:11.540Z",
+      "updatedAt": "2026-09-04T07:45:37.594Z",
+      "tags": [
+        "git",
+        "workspace",
+        "safety"
+      ]
+    },
+    {
+      "id": "9269e8b5",
+      "preview": "后台系统设置中的“存储模式”需要作为可实际保存的配置项提供，至少支持浏览器本地存储和服务端对象存储两种模式，不能只显示自动识别且禁用的输入框。",
+      "createdAt": "2026-09-04T07:35:40.842Z",
+      "updatedAt": "2026-09-04T07:35:40.842Z",
+      "tags": [
+        "存储模式",
+        "管理后台",
+        "系统设置"
+      ]
+    },
+    {
+      "id": "b4b69722",
+      "preview": "项目中应移除 Linux.do 登录功能及其管理后台配置入口；保留普通用户名密码登录，不再提供 Linux.do OAuth 登录。",
+      "createdAt": "2026-09-04T07:35:40.086Z",
+      "updatedAt": "2026-09-04T07:35:40.086Z",
+      "tags": [
+        "认证",
+        "Linux.do",
+        "OAuth"
+      ]
+    },
+    {
+      "id": "5092e769",
+      "preview": "涉及现有大量未提交改动时，只追加任务必需的最小修改，不能回滚、覆盖或将既有工作区错误归因于当前改动。",
+      "createdAt": "2026-09-04T07:21:57.316Z",
+      "updatedAt": "2026-09-04T07:21:57.316Z",
+      "tags": [
+        "workflow",
+        "git",
+        "safety",
+        "collaboration"
+      ]
+    },
+    {
+      "id": "8415ebe0",
+      "preview": "画布 Agent 上下文必须受限并去重：避免重复历史和异常节点数据，画布使用摘要而非全量 JSON，Skill 区分描述、摘要与执行正文，且发送前按当前真实画布过滤失效状态引用。",
+      "createdAt": "2026-09-01T06:02:01.630Z",
+      "updatedAt": "2026-09-04T07:21:56.949Z",
+      "tags": [
+        "canvas-agent",
+        "llm",
+        "context",
+        "state",
+        "reliability"
+      ]
+    },
+    {
+      "id": "e4fdb4c1",
+      "preview": "画布 Agent 应先用轻量路由上下文让 LLM 判断是否需要画布数据或工具；普通 Skill 说明问题只提供已启用 Skill 的描述，不应主动注入完整画布、完整 Skill 正文或工具上下文。",
+      "createdAt": "2026-08-31T12:33:22.419Z",
+      "updatedAt": "2026-09-04T07:21:56.582Z",
+      "tags": [
+        "canvas-agent",
+        "llm",
+        "context",
+        "skills",
+        "performance"
+      ]
+    },
+    {
+      "id": "982ae67d",
+      "preview": "项目的 S3 兼容存储（含 MinIO）采用必须公开可访问的直链方案：启用的 Provider 必须配置浏览器和上游 AI Provider 可访问的绝对 HTTP(S) publicBaseUrl，",
+      "createdAt": "2026-09-04T07:21:56.237Z",
+      "updatedAt": "2026-09-04T07:21:56.237Z",
+      "tags": [
+        "storage",
+        "minio",
+        "s3",
+        "media",
+        "architecture"
+      ]
+    },
+    {
+      "id": "c9435340",
+      "preview": "should fetch object data/Base64 and upload it to upstream. User asked whether intermediate process d",
+      "createdAt": "2026-09-04T07:18:48.179Z",
+      "updatedAt": "2026-09-04T07:18:48.179Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "8effc6e1",
+      "preview": "must be repaired. Database schema migration/auto-update behavior also needs verification.",
+      "createdAt": "2026-09-04T07:18:47.812Z",
+      "updatedAt": "2026-09-04T07:18:47.812Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "95cb5bdc",
+      "preview": "should suffice for simple explanation; execution bodies/files only when relevant.",
+      "createdAt": "2026-09-04T07:18:47.455Z",
+      "updatedAt": "2026-09-04T07:18:47.455Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "3bc0e33d",
+      "preview": "should not eagerly read/inject full canvas context or respond with generic “I have read the canvas…”",
+      "createdAt": "2026-09-04T07:18:47.113Z",
+      "updatedAt": "2026-09-04T07:18:47.113Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "4c78cede",
+      "preview": "should send the user’s request to the LLM first with lightweight routing context; the LLM decides wh",
+      "createdAt": "2026-09-04T07:18:46.754Z",
+      "updatedAt": "2026-09-04T07:18:46.754Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "9216c90c",
+      "preview": "对象存储数据库当前主要保存最终文件索引和生成任务结果，不等同于完整过程日志；若需要追踪 URL 下载、校验、上传、转换和上游转发，应设计独立的媒体处理任务或传输日志记录。",
+      "createdAt": "2026-09-04T06:54:56.683Z",
+      "updatedAt": "2026-09-04T06:54:56.683Z",
+      "tags": [
+        "对象存储",
+        "数据库",
+        "任务日志",
+        "可观测性"
+      ]
+    },
+    {
+      "id": "5b99ecf0",
+      "preview": "私有 MinIO 不对外开放时，服务端应使用凭据读取对象，并在调用需要公网媒体 URL 的上游 AI Provider 时转换为 Base64 或 multipart 上传；不能把仅内网可访问的代理 ",
+      "createdAt": "2026-09-04T03:55:08.064Z",
+      "updatedAt": "2026-09-04T06:54:56.326Z",
+      "tags": [
+        "MinIO",
+        "私有存储",
+        "Base64",
+        "AI Provider"
+      ]
+    },
+    {
+      "id": "6e6cc842",
+      "preview": "对象存储架构使用 S3 兼容 Provider 支持 MinIO，而不是强制新增独立 MinIO 类型；通过 publicBaseUrl 区分公开直连和私有存储代理读取。",
+      "createdAt": "2026-09-04T06:54:55.970Z",
+      "updatedAt": "2026-09-04T06:54:55.970Z",
+      "tags": [
+        "MinIO",
+        "S3",
+        "对象存储"
+      ]
+    },
+    {
+      "id": "e2f977d0",
+      "preview": "Agent 不应在请求发送前默认读取完整代码、画布或上下文；应先将用户意图提交给 LLM，由模型判断是否需要读取上下文、调用工具以及如何回答，类似 Codex 的按需读取模式。",
+      "createdAt": "2026-09-02T09:51:47.074Z",
+      "updatedAt": "2026-09-04T06:54:55.236Z",
+      "tags": [
+        "Agent",
+        "LLM",
+        "上下文路由",
+        "工具调用"
+      ]
+    },
+    {
+      "id": "1bfbf586",
+      "preview": "项目工作区经常存在大量未提交改动，修改时必须保留现有用户改动，只在必要范围内追加，避免大范围重构或覆盖。",
+      "createdAt": "2026-09-04T03:55:08.743Z",
+      "updatedAt": "2026-09-04T03:55:08.743Z",
+      "tags": [
+        "Git",
+        "工作区",
+        "修改范围"
+      ]
+    },
+    {
+      "id": "61a0228f",
+      "preview": "当前数据库主要记录生成任务最终状态、请求响应、错误和对象索引，中间下载、类型识别、上传、校验等传输步骤没有独立完整日志；后续实现需明确补充存储状态和失败阶段。",
+      "createdAt": "2026-09-04T03:55:08.398Z",
+      "updatedAt": "2026-09-04T03:55:08.398Z",
+      "tags": [
+        "存储链路",
+        "任务日志",
+        "错误追踪"
+      ]
+    },
+    {
+      "id": "9880106c",
+      "preview": "项目已有 storage_objects 对象索引表，以及图片、音频、视频生成任务表；图片和音频任务已有 storageKey，但视频任务的对象存储关联字段不完整。",
+      "createdAt": "2026-09-04T03:55:07.708Z",
+      "updatedAt": "2026-09-04T03:55:07.708Z",
+      "tags": [
+        "对象存储",
+        "数据库",
+        "生成任务"
+      ]
+    },
+    {
+      "id": "f3659c5d",
+      "preview": "图片流式生成与文字 LLM 流式请求是两条独立链路：streamImages 只控制图片接口，文字流式由 Agent 调用是否传入增量回调决定。",
+      "createdAt": "2026-09-02T15:10:23.988Z",
+      "updatedAt": "2026-09-02T15:40:54.270Z",
+      "tags": [
+        "streaming",
+        "image-generation",
+        "chat-completions",
+        "responses"
+      ]
+    },
+    {
+      "id": "1d40ce54",
+      "preview": "浏览器页面能通过 IndexedDB/localForage、缓存或 Blob URL 显示媒体，并不代表远程 LLM 能访问该地址；排查多模态请求时要区分本地渲染路径与远程请求路径。",
+      "createdAt": "2026-09-02T15:40:53.946Z",
+      "updatedAt": "2026-09-02T15:40:53.946Z",
+      "tags": [
+        "debugging",
+        "media",
+        "remote-access",
+        "llm"
+      ]
+    },
+    {
+      "id": "d2582e2c",
+      "preview": "本项目的媒体引用应以 storageKey/持久化对象为事实来源，url 仅作为可更新的展示或缓存地址；发送图片给远程 LLM 前必须重新解析或上传并确认 URL 可访问，不能直接复用可能过期的临时 ",
+      "createdAt": "2026-09-02T15:23:41.009Z",
+      "updatedAt": "2026-09-02T15:40:53.599Z",
+      "tags": [
+        "media-storage",
+        "oss",
+        "minio",
+        "llm",
+        "canvas"
+      ]
+    },
+    {
+      "id": "c28e9224",
+      "preview": "本项目中 Skill 是单轮选择：发送消息后立即清空，刷新、切换会话或重新打开历史时不恢复；历史消息只保留实际使用过的 Skill 快照。",
+      "createdAt": "2026-08-31T05:29:05.577Z",
+      "updatedAt": "2026-09-02T15:40:53.266Z",
+      "tags": [
+        "skills",
+        "canvas-agent",
+        "session-state"
+      ]
+    },
+    {
+      "id": "b1027e4c",
+      "preview": "图片 URL 不能作为永久资源来源；画布向 LLM 发送图片前应优先依据 storageKey 解析或重新上传到 OSS/MinIO，等待上传完成并确认远程 URL 可访问，不能发送过期临时 URL或",
+      "createdAt": "2026-09-02T15:23:40.653Z",
+      "updatedAt": "2026-09-02T15:39:26.701Z",
+      "tags": [
+        "images",
+        "storage",
+        "llm",
+        "oss",
+        "minio"
+      ]
+    },
+    {
+      "id": "00e292c2",
+      "preview": "该项目工作区经常存在大量未提交改动；修改时必须保留用户现有变更，只在必要范围内追加，避免回滚、覆盖或顺手重构无关文件。",
+      "createdAt": "2026-09-02T15:39:25.969Z",
+      "updatedAt": "2026-09-02T15:39:25.969Z",
+      "tags": [
+        "git",
+        "workflow",
+        "safety"
+      ]
+    },
+    {
+      "id": "cf7b32ea",
+      "preview": "用户倾向将复杂配置拆成清晰、易修改的关系表或独立字段，避免把图片、视频、音频、文本模型及默认选择全部塞进难维护的 JSON。",
+      "createdAt": "2026-09-02T11:58:55.366Z",
+      "updatedAt": "2026-09-02T15:39:25.623Z",
+      "tags": [
+        "database",
+        "schema",
+        "configuration"
+      ]
+    },
+    {
+      "id": "716ee561",
+      "preview": "项目 AGENTS.md 明确要求先读取实际代码、沿用现有结构、避免无关重构；项目开发习惯是不主动运行构建或测试，由用户自行验证，并将实际可测试变更记录到 docs/progress/pending-",
+      "createdAt": "2026-09-02T09:25:53.095Z",
+      "updatedAt": "2026-09-02T15:07:23.342Z",
+      "tags": [
+        "开发流程",
+        "代码规范",
+        "测试",
+        "文档"
+      ]
+    },
+    {
+      "id": "638fd551",
+      "preview": "工作区经常存在大量未提交改动，后续修改必须只在必要范围内追加，不能回滚、覆盖或清理用户已有的无关变更。",
+      "createdAt": "2026-09-02T15:07:22.996Z",
+      "updatedAt": "2026-09-02T15:07:22.996Z",
+      "tags": [
+        "Git",
+        "工作区",
+        "修改边界",
+        "安全"
+      ]
+    },
+    {
+      "id": "6a203179",
+      "preview": "项目中图片流式配置与 LLM 文本流式配置是独立链路：streamImages 仅控制图片接口；LLM 的 stream 参数由是否传入 onDelta/onTextDelta 决定，Chat Com",
+      "createdAt": "2026-09-02T15:07:21.740Z",
+      "updatedAt": "2026-09-02T15:07:21.740Z",
+      "tags": [
+        "LLM",
+        "流式传输",
+        "Chat Completions",
+        "Responses",
+        "Gemini"
+      ]
+    },
+    {
+      "id": "21986359",
+      "preview": "项目使用 GORM AutoMigrate，启动连接数据库后会自动补充新增字段，但不会自动把旧 JSON 数据迁移为新的结构化默认模型关系或默认标记。",
+      "createdAt": "2026-09-02T14:48:21.976Z",
+      "updatedAt": "2026-09-02T15:07:21.417Z",
+      "tags": [
+        "GORM",
+        "AutoMigrate",
+        "数据库迁移",
+        "兼容"
+      ]
+    },
+    {
+      "id": "6a581c41",
+      "preview": "图片生成的 `stream` 配置使用 `streamImages` 控制流式请求，`streamPartialImages` 控制中间预览图数量（允许 0 到 3，默认 1），并依赖上游渠道对 `s",
+      "createdAt": "2026-09-02T14:48:22.322Z",
+      "updatedAt": "2026-09-02T14:48:22.322Z",
+      "tags": [
+        "图片生成",
+        "流式响应",
+        "API 配置"
+      ]
+    },
+    {
+      "id": "d36fbcb3",
+      "preview": "项目的用户配置正在从单一 `model_config` JSON 逐步拆分为结构化字段：普通生成选项存入 `generation_options`，渠道 ID 使用独立列，文本、图片、视频、音频默认模",
+      "createdAt": "2026-09-02T14:48:21.631Z",
+      "updatedAt": "2026-09-02T14:48:21.631Z",
+      "tags": [
+        "用户配置",
+        "数据库设计",
+        "默认模型"
+      ]
+    },
+    {
+      "id": "a0b6e73d",
+      "preview": "User configuration is being normalized: generation options remain JSONB, channel IDs are dedicated u",
+      "createdAt": "2026-09-02T14:17:37.059Z",
+      "updatedAt": "2026-09-02T14:17:37.059Z",
+      "tags": [
+        "user-config",
+        "database-design",
+        "jsonb",
+        "channels"
+      ]
+    },
+    {
+      "id": "ec6d91fd",
+      "preview": "Default AI models are designed as per-user relations in user_ai_models, separated by text/image/vide",
+      "createdAt": "2026-09-02T14:17:36.656Z",
+      "updatedAt": "2026-09-02T14:17:36.656Z",
+      "tags": [
+        "ai-models",
+        "database-design",
+        "user-config"
+      ]
+    },
+    {
+      "id": "c68fc2b5",
+      "preview": "For this project, database schema changes rely on GORM AutoMigrate at application startup; distingui",
+      "createdAt": "2026-09-02T14:17:36.089Z",
+      "updatedAt": "2026-09-02T14:17:36.089Z",
+      "tags": [
+        "database",
+        "gorm",
+        "migration",
+        "user-config"
+      ]
+    },
+    {
+      "id": "67ec6aa0",
+      "preview": "When modifying Go configuration code that uses GORM `datatypes.JSON`, explicitly account for its nam",
+      "createdAt": "2026-09-02T14:11:24.411Z",
+      "updatedAt": "2026-09-02T14:11:24.411Z",
+      "tags": [
+        "go",
+        "gorm",
+        "json",
+        "type-safety"
+      ]
+    },
+    {
+      "id": "e605db2e",
+      "preview": "New user configuration saves split model defaults and channel IDs from the legacy JSON: generation o",
+      "createdAt": "2026-09-02T14:11:24.065Z",
+      "updatedAt": "2026-09-02T14:11:24.065Z",
+      "tags": [
+        "database",
+        "user-config",
+        "migration"
+      ]
+    },
+    {
+      "id": "94600c72",
+      "preview": "User default models are stored in `user_ai_models`, with independent default flags for text, image, ",
+      "createdAt": "2026-09-02T14:11:23.686Z",
+      "updatedAt": "2026-09-02T14:11:23.686Z",
+      "tags": [
+        "database",
+        "models",
+        "user-config"
+      ]
+    },
+    {
+      "id": "1081db91",
+      "preview": "历史 user_configs.model_config 数据需要保留读取回退；新配置保存后应迁移到 generation_options JSONB 和独立渠道字段，而不是继续写入大 JSON。",
+      "createdAt": "2026-09-02T13:51:19.498Z",
+      "updatedAt": "2026-09-02T13:51:19.498Z",
+      "tags": [
+        "database",
+        "backward-compatibility",
+        "user-config"
+      ]
+    },
+    {
+      "id": "d677feb6",
+      "preview": "用户要求 text、image、video、audio 四类默认模型统一由 user_ai_models 关系表管理，每类最多一个默认模型，且默认模型必须属于用户已启用、类型匹配的模型权限。",
+      "createdAt": "2026-08-30T08:28:14.351Z",
+      "updatedAt": "2026-09-02T13:51:19.108Z",
+      "tags": [
+        "database",
+        "model-permissions",
+        "default-models"
+      ]
+    },
+    {
+      "id": "fd0817d2",
+      "preview": "用户希望用户配置按职责结构化存储：模型默认选择存入 user_ai_models 的类型化默认标记，渠道 ID 使用独立列，生成选项使用 JSONB；API 层可聚合为前端兼容的 modelConfi",
+      "createdAt": "2026-09-02T13:51:18.763Z",
+      "updatedAt": "2026-09-02T13:51:18.763Z",
+      "tags": [
+        "database",
+        "user-config",
+        "models",
+        "architecture"
+      ]
+    },
+    {
+      "id": "2765b3ac",
+      "preview": "本项目遵循 AGENTS.md：先读实际代码再修改，保持最小改动、不要顺手重构；每次写完代码按项目约定不主动执行构建和测试，除非用户明确要求。",
+      "createdAt": "2026-09-02T09:22:11.152Z",
+      "updatedAt": "2026-09-04T09:09:39.833Z",
+      "tags": [
+        "开发流程",
+        "最小改动",
+        "测试约定"
+      ]
+    },
+    {
+      "id": "daf1d272",
+      "preview": "设置默认模型时必须校验模型属于当前用户、处于启用状态且 model_type 匹配；清除旧默认值时只能影响同一模型类型，不得影响其他类型。",
+      "createdAt": "2026-09-02T12:33:41.423Z",
+      "updatedAt": "2026-09-02T12:33:41.423Z",
+      "tags": [
+        "模型权限",
+        "数据一致性",
+        "业务校验"
+      ]
+    },
+    {
+      "id": "74289f0e",
+      "preview": "后端数据库按职责拆分，但接口继续聚合返回现有 modelConfig 结构，以保持前端兼容；历史 model_config 数据需要保留读取回退能力。",
+      "createdAt": "2026-09-02T12:33:41.078Z",
+      "updatedAt": "2026-09-02T12:33:41.078Z",
+      "tags": [
+        "API兼容",
+        "数据迁移",
+        "配置读取"
+      ]
+    },
+    {
+      "id": "60571cae",
+      "preview": "该项目的用户配置存储采用渐进式拆分方案：默认文本、图片、视频、音频模型统一存入 user_ai_models 的类型化默认标记；渠道 ID 使用独立字段；其他生成参数存入 PostgreSQL JSO",
+      "createdAt": "2026-09-02T12:33:40.700Z",
+      "updatedAt": "2026-09-02T12:33:40.700Z",
+      "tags": [
+        "配置存储",
+        "数据库设计",
+        "默认模型"
+      ]
+    },
+    {
+      "id": "769efaea",
+      "preview": "本项目默认文本模型由 user_ai_models 的用户权限关系管理，不应继续作为 model_config 的独立持久化来源；保存配置时同步默认文本模型，读取时以关系表中的有效默认值为准。",
+      "createdAt": "2026-09-02T12:27:15.898Z",
+      "updatedAt": "2026-09-02T12:27:15.898Z",
+      "tags": [
+        "architecture",
+        "ai-models",
+        "permissions",
+        "defaults"
+      ]
+    },
+    {
+      "id": "2a9a4824",
+      "preview": "本项目用户配置改造采用渐进式方案：保留旧 model_config 作为历史回退，新增 generation_options JSONB 和独立渠道字段；接口层继续聚合为前端现有 modelConfi",
+      "createdAt": "2026-09-02T12:27:15.531Z",
+      "updatedAt": "2026-09-02T12:27:15.531Z",
+      "tags": [
+        "architecture",
+        "user-config",
+        "postgresql",
+        "backward-compatibility"
+      ]
+    },
+    {
+      "id": "1ec35421",
+      "preview": "项目中的模型默认值应优先通过用户模型权限/偏好关系管理，而不是继续依赖 user_configs.model_config 内的 textModel 等冗余字段；动态生成参数可保留为结构化 JSONB",
+      "createdAt": "2026-09-02T11:58:55.725Z",
+      "updatedAt": "2026-09-02T11:58:55.725Z",
+      "tags": [
+        "model-permissions",
+        "user-config",
+        "postgresql"
+      ]
+    },
+    {
+      "id": "6959ec5b",
+      "preview": "本项目数据库排查应优先使用主机上的 PostgreSQL 管理方式（如 sudo -u postgres psql）；docker-compose 当前没有 PostgreSQL 服务，不要无依据地切",
+      "createdAt": "2026-09-02T11:48:46.916Z",
+      "updatedAt": "2026-09-02T11:48:46.916Z",
+      "tags": [
+        "database",
+        "postgresql",
+        "docker"
+      ]
+    },
+    {
+      "id": "7d244857",
+      "preview": "保存默认模型时必须先验证模型属于当前用户且处于启用状态，再更新默认标记和用户配置，避免非法模型导致权限关系与配置字段不一致。",
+      "createdAt": "2026-09-02T10:44:46.691Z",
+      "updatedAt": "2026-09-02T10:44:46.691Z",
+      "tags": [
+        "数据一致性",
+        "权限校验",
+        "事务",
+        "模型配置"
+      ]
+    },
+    {
+      "id": "56a87b13",
+      "preview": "修改用户配置或模型权限链路时，先核对实际表结构、查询组装和初始化回退逻辑；特别关注前端模型列表加载是否会用首项覆盖用户已保存的默认值。",
+      "createdAt": "2026-09-02T10:44:46.356Z",
+      "updatedAt": "2026-09-02T10:44:46.356Z",
+      "tags": [
+        "调试流程",
+        "配置加载",
+        "模型选择",
+        "前端初始化"
+      ]
+    },
+    {
+      "id": "ce2f68a1",
+      "preview": "项目中默认文本模型的真实来源统一放在用户模型权限关系（UserAIModel）上，通过唯一默认标记绑定到用户已启用且有权限的模型；UserConfig 继续保存其他用户配置，并暂保留 modelCon",
+      "createdAt": "2026-09-02T10:22:06.682Z",
+      "updatedAt": "2026-09-02T10:44:46.022Z",
+      "tags": [
+        "数据库设计",
+        "模型权限",
+        "默认模型",
+        "UserAIModel",
+        "UserConfig"
+      ]
+    },
+    {
+      "id": "94e43d6a",
+      "preview": "用户偏好由 LLM 先判断是否需要画布内容或 Skill，再通过工具按需读取；不要在前端用正则预判意图，也不要在首轮请求中预加载完整画布、完整 Skill 正文或全部历史消息。",
+      "createdAt": "2026-09-02T10:22:05.732Z",
+      "updatedAt": "2026-09-02T10:22:05.732Z",
+      "tags": [
+        "canvas-agent",
+        "llm-routing",
+        "tool-calling",
+        "context"
+      ]
+    },
+    {
+      "id": "277a03bd",
+      "preview": "当前项目的 Skill 机制应区分元数据与完整定义：首轮只提供 Skill 的 name、id、description，LLM 确认需要使用后通过受控 read_skill 工具加载完整 conten",
+      "createdAt": "2026-09-02T10:00:04.335Z",
+      "updatedAt": "2026-09-02T10:00:04.335Z",
+      "tags": [
+        "skills",
+        "lazy-loading",
+        "authorization",
+        "agent"
+      ]
+    },
+    {
+      "id": "f04c078b",
+      "preview": "画布 Agent 应采用分阶段上下文：首轮使用轻量项目/选中节点元数据，工具调用后的后续轮次再获取真实画布内容；当前项目已有 get_canvas_summary、get_selected_nodes",
+      "createdAt": "2026-09-02T10:00:03.968Z",
+      "updatedAt": "2026-09-02T10:00:03.968Z",
+      "tags": [
+        "canvas-agent",
+        "architecture",
+        "tools",
+        "context"
+      ]
+    },
+    {
+      "id": "e1ee14ce",
+      "preview": "当前用户关注的两个 Skill 是 assistant-review 和 style-creator：前者用于结构化审查与反馈，后者用于创建并注册艺术风格。提到 Skill 名称或询问用途不等于授权执",
+      "createdAt": "2026-09-02T09:46:30.286Z",
+      "updatedAt": "2026-09-02T09:46:30.286Z",
+      "tags": [
+        "assistant-review",
+        "style-creator",
+        "skill-semantics"
+      ]
+    },
+    {
+      "id": "630633bc",
+      "preview": "当前画布 Agent 需要确保本轮用户消息不会同时出现在持久化历史和 runtime 输入中；组装请求消息时应明确区分已保存历史与当前消息，避免重复发送。",
+      "createdAt": "2026-09-02T09:46:29.928Z",
+      "updatedAt": "2026-09-02T09:46:29.928Z",
+      "tags": [
+        "canvas-agent",
+        "message-history",
+        "deduplication"
+      ]
+    },
+    {
+      "id": "58c99aae",
+      "preview": "画布 Agent 对 Skill 说明类请求应在发送入口本地短路：只使用 Skill 的名称和 description 回复，不读取画布、不调用 Agent Runtime、不发送 API 请求；只有",
+      "createdAt": "2026-09-02T09:16:24.242Z",
+      "updatedAt": "2026-09-02T09:46:29.550Z",
+      "tags": [
+        "canvas-agent",
+        "skills",
+        "intent-routing",
+        "payload"
+      ]
+    },
+    {
+      "id": "c4024997",
+      "preview": "画布 Agent 请求组装需要重点防止当前用户消息被同时写入历史和作为本轮消息再次追加；修复后应检查实际 messages 数组，确认不会出现重复用户消息。",
+      "createdAt": "2026-09-02T09:44:23.297Z",
+      "updatedAt": "2026-09-02T09:44:23.297Z",
+      "tags": [
+        "canvas-agent",
+        "会话",
+        "消息历史",
+        "bug"
+      ]
+    },
+    {
+      "id": "921a68a5",
+      "preview": "画布 Agent 的 Skill 正文只应在用户明确要求执行、创建、生成、修改或审查时注入；说明类请求必须避免发送完整 Skill 内容、节点 prompt、媒体 URL 和无关历史消息。",
+      "createdAt": "2026-09-02T09:44:22.919Z",
+      "updatedAt": "2026-09-02T09:44:22.919Z",
+      "tags": [
+        "canvas-agent",
+        "skills",
+        "prompt",
+        "隐私"
+      ]
+    },
+    {
+      "id": "616b2ce6",
+      "preview": "该画布 Agent 对“某个 Skill 有什么用/用途是什么”这类说明请求应走本地短路：仅使用 Skill 的 name 和 description 生成回答，不读取画布、不调用 Agent run",
+      "createdAt": "2026-09-02T09:44:22.562Z",
+      "updatedAt": "2026-09-02T09:44:22.562Z",
+      "tags": [
+        "canvas-agent",
+        "skills",
+        "请求治理",
+        "上下文"
+      ]
+    },
+    {
+      "id": "e573eb98",
+      "preview": "Canvas Agent 的 P0/P1 治理约定包括：Skill 说明请求只使用 description，明确执行时才注入 content；画布上下文需裁剪节点、文本、错误、媒体 URL 和连线，并",
+      "createdAt": "2026-09-02T09:25:53.772Z",
+      "updatedAt": "2026-09-02T09:25:53.772Z",
+      "tags": [
+        "canvas-agent",
+        "skills",
+        "state-validation",
+        "prompt-budget"
+      ]
+    },
+    {
+      "id": "dcb967d7",
+      "preview": "Canvas Agent 请求链路在浏览器组装 system prompt、历史消息、Skill 和画布上下文后发送到后端代理；应优先控制上下文体积、过滤失效节点引用，并避免开发日志输出完整 Prom",
+      "createdAt": "2026-08-31T05:29:04.887Z",
+      "updatedAt": "2026-09-02T09:25:53.426Z",
+      "tags": [
+        "canvas-agent",
+        "context",
+        "privacy",
+        "architecture"
+      ]
+    },
+    {
+      "id": "87b92724",
+      "preview": "Canvas Agent 请求应控制上下文规模：Skill 说明类请求优先使用 name/id/description，只有明确执行 Skill 时才注入 content；历史消息和画布摘要需要设置字",
+      "createdAt": "2026-09-02T09:22:11.494Z",
+      "updatedAt": "2026-09-02T09:22:11.494Z",
+      "tags": [
+        "canvas-agent",
+        "skills",
+        "context-window",
+        "privacy"
+      ]
+    },
+    {
+      "id": "9b501914",
+      "preview": "该项目需要防止当前用户消息在 protocolMessages 中被重复追加，并在恢复或发送前校验 agentState 与真实画布节点、连线及任务状态的一致性；真实画布状态优先于过期的 agentS",
+      "createdAt": "2026-09-02T09:16:25.768Z",
+      "updatedAt": "2026-09-02T09:16:25.768Z",
+      "tags": [
+        "agent-state",
+        "session-history",
+        "recovery",
+        "data-integrity"
+      ]
+    },
+    {
+      "id": "44708f90",
+      "preview": "该项目的 Agent 调试日志应默认只输出 request ID、模型、activeSkillIds、模式、消息数量、字符/token 统计和工具数量，不应默认打印完整 system prompt、历",
+      "createdAt": "2026-09-02T09:16:25.399Z",
+      "updatedAt": "2026-09-02T09:16:25.399Z",
+      "tags": [
+        "debugging",
+        "logging",
+        "privacy",
+        "observability"
+      ]
+    },
+    {
+      "id": "f1e9c14e",
+      "preview": "该项目需要对 Agent 请求设置历史消息、system prompt 和画布上下文的字符/token 上限，并按选中节点、approved 节点及上下游关系优先裁剪画布摘要，避免发送所有节点的完整 ",
+      "createdAt": "2026-09-02T09:16:24.999Z",
+      "updatedAt": "2026-09-02T09:16:24.999Z",
+      "tags": [
+        "context-window",
+        "canvas-context",
+        "token-budget",
+        "performance"
+      ]
+    },
+    {
+      "id": "e1fe7198",
+      "preview": "该项目的画布 Agent 请求由浏览器前端组装 system prompt、历史消息、画布上下文和 tools 后发送到云端代理；后续排查请求问题时应优先检查前端组装链路与 Network paylo",
+      "createdAt": "2026-09-02T09:16:24.620Z",
+      "updatedAt": "2026-09-02T09:16:24.620Z",
+      "tags": [
+        "canvas-agent",
+        "frontend",
+        "network",
+        "cloud-proxy"
+      ]
+    },
+    {
+      "id": "2e838175",
+      "preview": "本项目中的 Skill 数据由 Skill API 动态返回，实际用途应以 Skill 的 `description` 和 `content` 为准，不能仅凭 Skill ID 或名称推断；界面应支持",
+      "createdAt": "2026-09-02T08:54:36.784Z",
+      "updatedAt": "2026-09-02T08:56:28.227Z",
+      "tags": [
+        "skills",
+        "api",
+        "debugging",
+        "ui"
+      ]
+    },
+    {
+      "id": "4fda82ec",
+      "preview": "本项目的画布 Agent 请求由浏览器前端加载 Skill 后本地组装 system prompt、protocol messages 和 tools，再通过 `/api/v1` 项目后端代理转发到实",
+      "createdAt": "2026-09-02T08:54:37.139Z",
+      "updatedAt": "2026-09-02T08:56:27.904Z",
+      "tags": [
+        "architecture",
+        "canvas-agent",
+        "skills",
+        "proxy",
+        "llm"
+      ]
+    },
+    {
+      "id": "6dda3632",
+      "preview": "画布 Agent 的请求调试日志应记录最终合并后的 system prompt、protocol messages、工具定义、模型、消息角色和兼容性重试 attempt；仅在开发环境输出，避免生产环境",
+      "createdAt": "2026-09-02T08:54:36.449Z",
+      "updatedAt": "2026-09-02T08:54:36.449Z",
+      "tags": [
+        "canvas-agent",
+        "LLM",
+        "debugging",
+        "安全"
+      ]
+    },
+    {
+      "id": "9aa547bb",
+      "preview": "画布 Agent 的 Skill 必须按发送时冻结快照处理：会话使用 `activeSkillIds`，消息使用 `skillIds`；打开历史会话和重试消息都应恢复并使用对应快照，不应受当前全局 S",
+      "createdAt": "2026-09-02T07:19:56.223Z",
+      "updatedAt": "2026-09-02T08:25:22.098Z",
+      "tags": [
+        "canvas",
+        "agent",
+        "skills",
+        "session",
+        "snapshot"
+      ]
+    },
+    {
+      "id": "681d813a",
+      "preview": "用户关注 Skill 实际是否生效与历史会话恢复的一致性；后续涉及 Skill 时应同时核对 UI 可见性、prompt 注入、持久化恢复和运行时采用的 Skill 集合。",
+      "createdAt": "2026-08-31T12:49:21.601Z",
+      "updatedAt": "2026-09-02T07:43:52.958Z",
+      "tags": [
+        "agent",
+        "skills",
+        "runtime",
+        "verification"
+      ]
+    },
+    {
+      "id": "abb761a8",
+      "preview": "Checkpoint 保存与恢复链路尚未完成实际代码核对；后续核查应确认 `activeSkillIds`、消息 `skillIds` 是否被持久化和恢复，并验证恢复后不会退回使用当前全局选择。",
+      "createdAt": "2026-09-02T07:22:49.434Z",
+      "updatedAt": "2026-09-02T07:22:49.434Z",
+      "tags": [
+        "canvas",
+        "checkpoint",
+        "agent-skills",
+        "verification"
+      ]
+    },
+    {
+      "id": "c84aaf81",
+      "preview": "当前项目的 Skill 选择不会保存到 Canvas 会话或消息快照，只保存在全局 Zustand store；历史会话重开后使用当前全局 Skill 选择。该问题属于可追溯性增强，不是当前 runt",
+      "createdAt": "2026-09-02T07:05:35.414Z",
+      "updatedAt": "2026-09-02T07:05:35.414Z",
+      "tags": [
+        "agent-skill",
+        "session",
+        "traceability"
+      ]
+    },
+    {
+      "id": "e96ca976",
+      "preview": "当前项目的 Skill runtime 核心闭环已确认存在：Skill 选择会生成 activeSkillPrompt 并注入 runCanvasAgent，read_skill_file 受当前已选",
+      "createdAt": "2026-09-02T07:05:35.035Z",
+      "updatedAt": "2026-09-02T07:05:35.035Z",
+      "tags": [
+        "agent-skill",
+        "runtime",
+        "security"
+      ]
+    },
+    {
+      "id": "d30dc6f3",
+      "preview": "本轮明确不实施未登录用户 Skill 的 localforage 存储；现有 Skill 选择状态通过 Zustand persist 保存为浏览器偏好，后续分析应将该项排除在实施范围之外。",
+      "createdAt": "2026-09-02T07:05:34.657Z",
+      "updatedAt": "2026-09-02T07:05:34.657Z",
+      "tags": [
+        "agent-skill",
+        "storage",
+        "scope-decision"
+      ]
+    },
+    {
+      "id": "c61bb56c",
+      "preview": "用户要求分析上游改动时，以 GitHub 仓库最新三条 commit 为准，明确使用 commit SHA 追溯，不参考 Git tag 或版本号。",
+      "createdAt": "2026-09-02T07:05:34.102Z",
+      "updatedAt": "2026-09-02T07:05:34.102Z",
+      "tags": [
+        "upstream-analysis",
+        "git",
+        "commit-baseline"
+      ]
+    },
+    {
+      "id": "dca44b35",
+      "preview": "当前项目已有较完整的媒体 `storageKey`、URL 恢复和引用保护体系，覆盖图片、视频、音频及生成记录；涉及上游媒体存储修复时应聚焦撤销/重做和 Blob 生命周期边界，避免重复引入另一套存储",
+      "createdAt": "2026-09-01T14:31:28.912Z",
+      "updatedAt": "2026-09-02T07:01:32.856Z",
+      "tags": [
+        "storageKey",
+        "media",
+        "blob-lifecycle"
+      ]
+    },
+    {
+      "id": "29efe667",
+      "preview": "当前项目的 Canvas Agent 已支持 Chat Completions/Responses 双模式、文本流式 SSE、reasoning 增量和 tool call 参数合并；后续应重点做端到",
+      "createdAt": "2026-09-02T07:01:32.510Z",
+      "updatedAt": "2026-09-02T07:01:32.510Z",
+      "tags": [
+        "canvas-agent",
+        "streaming",
+        "responses-api",
+        "chat-completions"
+      ]
+    },
+    {
+      "id": "1ced26ce",
+      "preview": "当前项目的 Agent Skill 后端链路已基本存在，包括 model、service、repository、handler、路由及前端 API/页面；后续重点应核验 runtime 注入闭环、未登",
+      "createdAt": "2026-09-02T07:01:32.121Z",
+      "updatedAt": "2026-09-02T07:01:32.121Z",
+      "tags": [
+        "agent-skill",
+        "backend",
+        "frontend",
+        "localforage"
+      ]
+    },
+    {
+      "id": "9d50f9af",
+      "preview": "上游三条 commit 对应的核心能力在当前项目中大部分已有实现，不应重复从零接入；盘点或实施时要按“已实现、部分实现、待人工验收”拆分，不能把局部功能或文档记录泛化为整体完成。",
+      "createdAt": "2026-09-02T07:01:31.787Z",
+      "updatedAt": "2026-09-02T07:01:31.787Z",
+      "tags": [
+        "upstream-integration",
+        "status",
+        "scope"
+      ]
+    },
+    {
+      "id": "bf987bce",
+      "preview": "项目上游改进分析的固定基线是 GitHub 仓库 `tigerowo/infinite-canvas` 的最新三条 commit，而不是 Git tag 或版本号：`6bd8b2721b25a60fa",
+      "createdAt": "2026-09-02T07:01:31.431Z",
+      "updatedAt": "2026-09-02T07:01:31.431Z",
+      "tags": [
+        "upstream",
+        "commits",
+        "traceability"
+      ]
+    },
+    {
+      "id": "d2cb24c1",
+      "preview": "项目已保存上游最新三条 GitHub commit 的分析文档，主文档路径为仓库根目录 `upstream-analysis.md`，实施计划草稿路径为 `.autohand/plans/upstre",
+      "createdAt": "2026-09-02T06:52:34.716Z",
+      "updatedAt": "2026-09-02T06:52:34.716Z"
+    },
+    {
+      "id": "45c1264a",
+      "preview": "项目中的存储改动应按具体问题拆分记录：Agent Skill 持久化、未登录用户的 localforage 存储、本地媒体 Blob 生命周期和 storageKey 恢复不能笼统合并为一次“存储系统",
+      "createdAt": "2026-08-31T08:47:12.810Z",
+      "updatedAt": "2026-09-02T06:50:25.511Z",
+      "tags": [
+        "storage",
+        "agent-skill",
+        "localforage",
+        "media"
+      ]
+    },
+    {
+      "id": "80a1ef8f",
+      "preview": "项目中浏览器本地的大型业务数据（画布、资产、生成记录、媒体）应通过 Zustand persist 配合 localforage/IndexedDB 保存；localStorage 仅用于主题、开关、",
+      "createdAt": "2026-09-02T06:45:44.337Z",
+      "updatedAt": "2026-09-02T06:45:44.337Z",
+      "tags": [
+        "storage",
+        "zustand",
+        "localforage",
+        "localStorage"
+      ]
+    },
+    {
+      "id": "da797031",
+      "preview": "当用户询问“上游修改了什么”时，应先取得明确的上游仓库、分支或 commit 并进行可追溯 diff；仅凭当前工作区代码不能归因于上游变更。",
+      "createdAt": "2026-09-01T14:31:29.903Z",
+      "updatedAt": "2026-09-01T14:31:29.903Z",
+      "tags": [
+        "upstream",
+        "git",
+        "comparison",
+        "workflow"
+      ]
+    },
+    {
+      "id": "ccddce2d",
+      "preview": "删除媒体资产前需汇总资产库、画布项目及图片/视频生成历史中的 storageKey 引用，确认无引用后才物理删除，避免使历史记录或节点资源失效。",
+      "createdAt": "2026-09-01T14:31:29.280Z",
+      "updatedAt": "2026-09-01T14:31:29.280Z",
+      "tags": [
+        "storage",
+        "cleanup",
+        "media",
+        "data-integrity"
+      ]
+    },
+    {
+      "id": "d0ef3cd7",
+      "preview": "未登录用户的画布项目与“我的素材”保存在浏览器本地；登录且账号同步可用时同步到账号/云端，涉及存储调整时必须同时验证两条链路。",
+      "createdAt": "2026-09-01T14:31:28.556Z",
+      "updatedAt": "2026-09-01T14:31:28.556Z",
+      "tags": [
+        "storage",
+        "sync",
+        "canvas",
+        "assets",
+        "authentication"
+      ]
+    },
+    {
+      "id": "06ac601e",
+      "preview": "项目的大体量业务持久化默认使用 localforage；localStorage 仅用于极小型简单配置，避免存放业务列表、生成记录、图片、Base64 或大 JSON。",
+      "createdAt": "2026-09-01T14:31:28.233Z",
+      "updatedAt": "2026-09-01T14:31:28.233Z",
+      "tags": [
+        "storage",
+        "frontend",
+        "localforage",
+        "persistence"
+      ]
+    },
+    {
+      "id": "44e5a4f6",
+      "preview": "主题相关改动应优先集中在 `web/src/app/globals.css`、`web/src/lib/app-theme.ts` 和 `web/src/lib/canvas-theme.ts`；组件",
+      "createdAt": "2026-09-01T13:00:14.488Z",
+      "updatedAt": "2026-09-01T13:06:55.279Z",
+      "tags": [
+        "theming",
+        "css-variables",
+        "antd",
+        "canvas"
+      ]
+    },
+    {
+      "id": "794e56ce",
+      "preview": "该项目视觉改版的实现范围包括首页、导航、画布助手、全局主题 token 与 Ant Design 组件协调；完成实现后须保留在 `docs/progress/pending-test.md` 供人工验",
+      "createdAt": "2026-09-01T13:06:54.934Z",
+      "updatedAt": "2026-09-01T13:06:54.934Z",
+      "tags": [
+        "visual-redesign",
+        "documentation",
+        "acceptance-testing"
+      ]
+    },
+    {
+      "id": "5aae016e",
+      "preview": "本轮视觉改版已覆盖首页、顶部导航、画布助手面板与 Composer、全局浅深色 token、画布主题语义和 Ant Design 组件主题；后续只需完成跨主题与窄屏人工验收后关闭该项。",
+      "createdAt": "2026-08-30T11:29:57.636Z",
+      "updatedAt": "2026-09-01T13:06:02.809Z",
+      "tags": [
+        "ui",
+        "theme",
+        "pending-test",
+        "visual-refresh"
+      ]
+    },
+    {
+      "id": "b321510d",
+      "preview": "项目使用 `docs/progress/todo.md` 记录未完成工作、`docs/progress/pending-test.md` 记录已实现但待人工验证的变更；任务状态判断应以这两份文档为准。",
+      "createdAt": "2026-08-31T13:02:00.826Z",
+      "updatedAt": "2026-09-01T13:06:02.464Z",
+      "tags": [
+        "documentation",
+        "workflow",
+        "progress-tracking"
+      ]
+    },
+    {
+      "id": "fd64cea2",
+      "preview": "画布组件中的浅深色样式优先使用全局语义变量（如 `--surface-hover`、`--weak-foreground`）或画布主题 token，避免新增 `dark:*`、黑白透明色和低对比度文字",
+      "createdAt": "2026-09-01T13:00:15.541Z",
+      "updatedAt": "2026-09-01T13:00:15.541Z",
+      "tags": [
+        "canvas",
+        "theme",
+        "accessibility"
+      ]
+    },
+    {
+      "id": "e8ab4944",
+      "preview": "画布主题继续以 `canvasThemes` 作为画布背景纹理、节点/面板/边框和工具栏主交互色的单一来源；画布组件优先消费这些语义 token。",
+      "createdAt": "2026-09-01T13:00:15.223Z",
+      "updatedAt": "2026-09-01T13:00:15.223Z",
+      "tags": [
+        "canvas",
+        "theme",
+        "architecture"
+      ]
+    },
+    {
+      "id": "7e6b3537",
+      "preview": "Ant Design 主题统一通过 `getAntThemeConfig` 配置；Button、Tabs、Switch、Popover、Modal 等组件应从该入口继承与浅深色主题协调的 token，",
+      "createdAt": "2026-09-01T13:00:14.856Z",
+      "updatedAt": "2026-09-01T13:00:14.856Z",
+      "tags": [
+        "antd",
+        "theme",
+        "ui"
+      ]
+    },
+    {
+      "id": "05fc4547",
+      "preview": "画布助手面板的头部、消息区与 Composer 应使用一致的横向内边距节奏；历史、新建、清空等会话操作优先使用轻量图标按钮，并确保 hover 与键盘焦点可见。",
+      "createdAt": "2026-09-01T12:52:58.770Z",
+      "updatedAt": "2026-09-01T12:52:58.770Z",
+      "tags": [
+        "canvas",
+        "assistant-panel",
+        "accessibility",
+        "ui"
+      ]
+    },
+    {
+      "id": "ade5d7d3",
+      "preview": "Canvas Assistant Composer 的底部工具区应允许 `flex-wrap`，以适配窄侧栏；Skill、图片和视频等设置入口应维持统一的 32px 高度、圆角、字重和轻量 hover",
+      "createdAt": "2026-09-01T12:52:58.427Z",
+      "updatedAt": "2026-09-01T12:52:58.427Z",
+      "tags": [
+        "canvas",
+        "composer",
+        "responsive",
+        "ui"
+      ]
+    },
+    {
+      "id": "d2fac439",
+      "preview": "画布助手的消息气泡、边框及控件颜色必须从 `canvasThemes`/当前主题读取，避免硬编码黑白色；深色主题中的辅助说明文字避免 `text-black/45` 与 `dark:text-whit",
+      "createdAt": "2026-09-01T12:52:57.846Z",
+      "updatedAt": "2026-09-01T12:52:57.846Z",
+      "tags": [
+        "canvas",
+        "theme",
+        "accessibility",
+        "assistant-panel"
+      ]
+    },
+    {
+      "id": "55ad27ab",
+      "preview": "画布助手面板的视觉调整应保持局部化：复用现有会话与消息状态模型，不为运行中、失败、空会话或历史空记录额外重构状态逻辑；统一容器间距和既有状态的呈现即可。",
+      "createdAt": "2026-09-01T12:52:57.477Z",
+      "updatedAt": "2026-09-01T12:52:57.477Z",
+      "tags": [
+        "canvas",
+        "assistant-panel",
+        "ui",
+        "scope"
+      ]
+    },
+    {
+      "id": "764d9c1c",
+      "preview": "Decided to preserve the header-hidden behavior for detail canvas pages but add an equal 64px spacer ",
+      "createdAt": "2026-09-01T12:49:48.904Z",
+      "updatedAt": "2026-09-01T12:49:48.904Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "97fc408a",
+      "preview": "using inconsistent content starting positions.",
+      "createdAt": "2026-09-01T12:49:48.570Z",
+      "updatedAt": "2026-09-01T12:49:48.570Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "bb590751",
+      "preview": "画布列表页与详情页应保持一致的主要内容顶部起点；详情页即使隐藏全局导航，也应保留等高顶部空间。",
+      "createdAt": "2026-09-01T12:24:15.257Z",
+      "updatedAt": "2026-09-01T12:24:15.257Z",
+      "tags": [
+        "canvas",
+        "layout",
+        "navigation"
+      ]
+    },
+    {
+      "id": "ce999038",
+      "preview": "UserStatusActions 内的配置、主题、快捷键、登录和账户入口应使用统一尺寸的点击区域及一致的 hover/focus 反馈。",
+      "createdAt": "2026-09-01T12:24:14.923Z",
+      "updatedAt": "2026-09-01T12:24:14.923Z",
+      "tags": [
+        "ui",
+        "user-actions",
+        "accessibility"
+      ]
+    },
+    {
+      "id": "af1079b0",
+      "preview": "中窄屏导航应优先避免与用户操作区争抢宽度：隐藏桌面导航并保留抽屉菜单入口；导航与用户操作入口均需提供清晰的 focus-visible 状态。",
+      "createdAt": "2026-09-01T12:02:28.292Z",
+      "updatedAt": "2026-09-01T12:24:14.589Z",
+      "tags": [
+        "responsive",
+        "accessibility",
+        "navigation"
+      ]
+    },
+    {
+      "id": "5350fe37",
+      "preview": "顶部导航采用轻量扁平风格：当前项以字重和细底线标识，避免厚重的胶囊按钮；Logo、导航和用户操作区保持垂直居中。",
+      "createdAt": "2026-09-01T12:24:14.267Z",
+      "updatedAt": "2026-09-01T12:24:14.267Z",
+      "tags": [
+        "ui",
+        "navigation",
+        "design-system"
+      ]
+    },
+    {
+      "id": "dc80c330",
+      "preview": "should not create nodes.",
+      "createdAt": "2026-09-01T12:22:05.118Z",
+      "updatedAt": "2026-09-01T12:22:05.118Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "d8a38bc6",
+      "preview": "should create corresponding canvas nodes; unsupported files do nothing; confirm undo/redo availabili",
+      "createdAt": "2026-09-01T12:22:04.774Z",
+      "updatedAt": "2026-09-01T12:22:04.774Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "2afab16d",
+      "preview": "画布连线动画应保持低开销：仅选中连线与创建中的预览连线使用 SVG/CSS 流动虚线，普通连线静态，并尊重 reduced-motion 偏好。",
+      "createdAt": "2026-09-01T12:02:29.361Z",
+      "updatedAt": "2026-09-01T12:02:29.361Z",
+      "tags": [
+        "canvas",
+        "animation",
+        "performance",
+        "accessibility"
+      ]
+    },
+    {
+      "id": "d91e8a0d",
+      "preview": "画布系统剪贴板与上传仅处理图片、文本、视频和音频：图片/视频/音频创建对应素材节点，文本创建文本节点，其他文件类型不产生节点；从右键菜单触发时应落在右键位置。",
+      "createdAt": "2026-09-01T12:02:29.005Z",
+      "updatedAt": "2026-09-01T12:02:29.005Z",
+      "tags": [
+        "canvas",
+        "clipboard",
+        "upload",
+        "assets"
+      ]
+    },
+    {
+      "id": "7bcef86a",
+      "preview": "画布空白处右键菜单应提供上传、添加节点、撤销、重做和粘贴，并复用现有历史记录与节点创建逻辑；撤销/重做状态需与工具栏和快捷键一致。",
+      "createdAt": "2026-09-01T12:02:28.649Z",
+      "updatedAt": "2026-09-01T12:02:28.649Z",
+      "tags": [
+        "canvas",
+        "context-menu",
+        "history",
+        "frontend"
+      ]
+    },
+    {
+      "id": "1e4a0cba",
+      "preview": "首页 Banner、输入区和提示词展示区应统一最大宽度与响应式左右边距；小屏幕需收紧 Banner 高度和垂直间距，首张提示词大图仅在 md 及以上跨格显示。",
+      "createdAt": "2026-09-01T12:02:27.926Z",
+      "updatedAt": "2026-09-01T12:02:27.926Z",
+      "tags": [
+        "frontend",
+        "homepage",
+        "responsive",
+        "layout"
+      ]
+    },
+    {
+      "id": "6abbcff0",
+      "preview": "首页应复用统一的页面背景、内容容器与卡片基础样式，避免在页面内重复编写浅色/深色背景、宽度和卡片视觉规则。",
+      "createdAt": "2026-09-01T12:02:27.554Z",
+      "updatedAt": "2026-09-01T12:02:27.554Z",
+      "tags": [
+        "frontend",
+        "homepage",
+        "styles",
+        "theme"
+      ]
+    },
+    {
+      "id": "a4432163",
+      "preview": "画布连线动效应仅作用于选中连线和正在创建的预览连线；采用低开销 SVG/CSS 虚线流动实现，普通连线保持静态。",
+      "createdAt": "2026-09-01T11:50:52.257Z",
+      "updatedAt": "2026-09-01T11:50:52.257Z",
+      "tags": [
+        "canvas",
+        "connections",
+        "animation",
+        "performance"
+      ]
+    },
+    {
+      "id": "32886399",
+      "preview": "画布空白处右键菜单应复用现有上传、节点创建和历史记录能力，并在用户右键的画布坐标创建或粘贴节点，而非固定放在画布中心。",
+      "createdAt": "2026-09-01T11:50:51.945Z",
+      "updatedAt": "2026-09-01T11:50:51.945Z",
+      "tags": [
+        "canvas",
+        "context-menu",
+        "positioning",
+        "interaction"
+      ]
+    },
+    {
+      "id": "48425e24",
+      "preview": "画布素材交互约定：复制/粘贴图片、文本、视频或音频时，应直接生成对应类型的素材节点并放入画布；其他文件类型的复制/粘贴不产生效果。",
+      "createdAt": "2026-09-01T11:50:51.603Z",
+      "updatedAt": "2026-09-01T11:50:51.603Z",
+      "tags": [
+        "canvas",
+        "clipboard",
+        "assets",
+        "interaction"
+      ]
+    },
+    {
+      "id": "932d861d",
+      "preview": "用户期望画布界面文案使用中文，例如节点菜单使用“复制”“删除”，并倾向移除顶部 GitHub 与版本更新入口。",
+      "createdAt": "2026-09-01T10:58:26.653Z",
+      "updatedAt": "2026-09-01T11:35:59.092Z",
+      "tags": [
+        "canvas",
+        "i18n",
+        "ui",
+        "navigation"
+      ]
+    },
+    {
+      "id": "6bdf0b7e",
+      "preview": "画布连线动画应限制在选中或正在创建的活动连线上，使用 CSS/SVG 的轻量 stroke-dashoffset 动画，并尊重 prefers-reduced-motion；普通连线保持静态。",
+      "createdAt": "2026-09-01T11:26:56.120Z",
+      "updatedAt": "2026-09-01T11:35:58.758Z",
+      "tags": [
+        "canvas",
+        "connections",
+        "performance",
+        "accessibility",
+        "animation"
+      ]
+    },
+    {
+      "id": "a39bb2a0",
+      "preview": "画布空白处右键菜单应提供上传、添加节点、撤销、重做和粘贴操作；操作应复用现有画布上传、节点创建、历史记录与剪贴板逻辑。",
+      "createdAt": "2026-09-01T11:35:58.435Z",
+      "updatedAt": "2026-09-01T11:35:58.435Z",
+      "tags": [
+        "canvas",
+        "context-menu",
+        "ux",
+        "clipboard",
+        "history"
+      ]
+    },
+    {
+      "id": "4a739fdd",
+      "preview": "画布空白处右键菜单应提供：上传、添加节点、撤销、重做和粘贴功能。",
+      "createdAt": "2026-09-01T11:29:04.750Z",
+      "updatedAt": "2026-09-01T11:29:04.750Z",
+      "tags": [
+        "canvas",
+        "context-menu",
+        "interaction",
+        "feature-requirement"
+      ]
+    },
+    {
+      "id": "e920e7d3",
+      "preview": "工作区中的 .autohand 运行记录及根目录 infinite-canvas 本地二进制改动属于用户既有未提交内容，后续不得清理、回滚或纳入业务提交。",
+      "createdAt": "2026-08-29T17:00:24.143Z",
+      "updatedAt": "2026-09-01T11:26:57.289Z",
+      "tags": [
+        "git",
+        "workspace",
+        "safety"
+      ]
+    },
+    {
+      "id": "141b8091",
+      "preview": "顶部用户状态区域不再提供 GitHub 跳转或版本更新入口；相关前端版本检查 hook 与版本更新弹窗已移除。",
+      "createdAt": "2026-09-01T11:26:56.899Z",
+      "updatedAt": "2026-09-01T11:26:56.899Z",
+      "tags": [
+        "frontend",
+        "layout",
+        "versioning",
+        "ui"
+      ]
+    },
+    {
+      "id": "c6d5f377",
+      "preview": "用户希望前端交互文案中文化；本轮画布节点菜单使用“复制”“删除”，用户状态菜单使用“我的技能”。",
+      "createdAt": "2026-09-01T11:26:56.510Z",
+      "updatedAt": "2026-09-01T11:26:56.510Z",
+      "tags": [
+        "frontend",
+        "i18n",
+        "ui",
+        "canvas"
+      ]
+    },
+    {
+      "id": "d2a735e8",
+      "preview": "画布连线箭头应置于贝塞尔连线中点并按连线方向旋转；普通连线保持静态，避免为所有连线引入持续动画开销。",
+      "createdAt": "2026-09-01T11:26:55.764Z",
+      "updatedAt": "2026-09-01T11:26:55.764Z",
+      "tags": [
+        "canvas",
+        "connections",
+        "performance",
+        "ui"
+      ]
+    },
+    {
+      "id": "63a0e89b",
+      "preview": "新增持续性视觉动效时应尊重 `prefers-reduced-motion`，在用户要求减少动态效果时禁用动画。",
+      "createdAt": "2026-09-01T11:24:57.223Z",
+      "updatedAt": "2026-09-01T11:24:57.223Z",
+      "tags": [
+        "accessibility",
+        "animation",
+        "canvas"
+      ]
+    },
+    {
+      "id": "ab1482f6",
+      "preview": "画布连线动效应保持轻量：普通连线静态，仅选中或创建中的活动连线使用 CSS/SVG 的 `stroke-dashoffset` 流动效果，避免 JS 定时器或逐帧 React 更新。",
+      "createdAt": "2026-09-01T11:22:51.702Z",
+      "updatedAt": "2026-09-01T11:24:56.890Z",
+      "tags": [
+        "canvas",
+        "performance",
+        "animation",
+        "svg"
+      ]
+    },
+    {
+      "id": "d650fff6",
+      "preview": "画布连线使用自绘 SVG，当前交互约定为从源节点指向目标节点的单向箭头，箭头视觉位置位于贝塞尔连线中点，且不应影响透明点击热区。",
+      "createdAt": "2026-09-01T11:18:09.325Z",
+      "updatedAt": "2026-09-01T11:22:50.671Z",
+      "tags": [
+        "canvas",
+        "svg",
+        "connections",
+        "ui"
+      ]
+    },
+    {
+      "id": "627889d5",
+      "preview": "用户希望所有面向用户的前端菜单与交互文案保持中文；发现英文文案时优先最小范围中文化，不改动原有功能逻辑。",
+      "createdAt": "2026-09-01T11:22:50.093Z",
+      "updatedAt": "2026-09-01T11:22:50.093Z",
+      "tags": [
+        "i18n",
+        "frontend",
+        "ui"
+      ]
+    },
+    {
+      "id": "0fdf0c2d",
+      "preview": "涉及外部 GitHub Raw 地址时，需要明确区分前端用户触发请求、后端同步源和 README 静态图片链接，并向用户说明实际调用用途。",
+      "createdAt": "2026-09-01T11:22:16.711Z",
+      "updatedAt": "2026-09-01T11:22:16.711Z",
+      "tags": [
+        "external-api",
+        "github",
+        "audit"
+      ]
+    },
+    {
+      "id": "bc0156f3",
+      "preview": "移除不再使用的前端功能入口后，应一并删除其孤立的 Hook、组件和外部请求代码，而不只隐藏 UI；保留根目录 VERSION 与 CHANGELOG.md 作为项目文件。",
+      "createdAt": "2026-09-01T11:11:02.247Z",
+      "updatedAt": "2026-09-01T11:22:16.320Z",
+      "tags": [
+        "frontend",
+        "cleanup",
+        "versioning"
+      ]
+    },
+    {
+      "id": "166c05a3",
+      "preview": "用户要求前端所有面向用户的菜单与操作文案使用中文；发现英文文案时应直接中文化，功能回调保持不变。",
+      "createdAt": "2026-09-01T11:22:15.641Z",
+      "updatedAt": "2026-09-01T11:22:15.641Z",
+      "tags": [
+        "frontend",
+        "i18n",
+        "ui-copy"
+      ]
+    },
+    {
+      "id": "09e336ce",
+      "preview": "画布节点连线采用从源节点指向目标节点的单向箭头，箭头应显示在贝塞尔连线中点而非终点；创建连线时的预览线也保持同样表现。",
+      "createdAt": "2026-09-01T11:20:18.510Z",
+      "updatedAt": "2026-09-01T11:20:18.510Z",
+      "tags": [
+        "canvas",
+        "connections",
+        "ui",
+        "svg"
+      ]
+    },
+    {
+      "id": "4709e2f2",
+      "preview": "项目顶部“版本更新”入口曾通过浏览器直接请求 raw.githubusercontent.com 上的 VERSION 和 CHANGELOG.md；该入口已从用户操作区移除，后续不应重新加入或触发这",
+      "createdAt": "2026-09-01T11:18:08.952Z",
+      "updatedAt": "2026-09-01T11:18:08.952Z",
+      "tags": [
+        "version-check",
+        "external-network",
+        "ui"
+      ]
+    },
+    {
+      "id": "b603fd45",
+      "preview": "进行 Git 提交时，用户倾向只提交业务代码和文档，排除 `.autohand/` 运行记录与本地生成的二进制文件；除非明确要求，不创建 tag。",
+      "createdAt": "2026-09-01T11:18:08.584Z",
+      "updatedAt": "2026-09-01T11:18:08.584Z",
+      "tags": [
+        "git",
+        "commit-scope",
+        "generated-files"
+      ]
+    },
+    {
+      "id": "1ca7b879",
+      "preview": "版本更新入口原先通过浏览器直接请求上游 GitHub Raw 的 VERSION 与 CHANGELOG.md；该顶部入口已决定移除，后续不要在用户界面恢复或依赖该外部版本检查。",
+      "createdAt": "2026-09-01T11:17:28.082Z",
+      "updatedAt": "2026-09-01T11:17:28.082Z",
+      "tags": [
+        "versioning",
+        "frontend",
+        "external-api"
+      ]
+    },
+    {
+      "id": "e8eb3014",
+      "preview": "画布节点连线采用单向箭头，箭头应置于贝塞尔连线中点并沿路径方向旋转；创建连线时的预览线也应保持一致。",
+      "createdAt": "2026-09-01T11:17:27.726Z",
+      "updatedAt": "2026-09-01T11:17:27.726Z",
+      "tags": [
+        "canvas",
+        "connections",
+        "ui"
+      ]
+    },
+    {
+      "id": "a4d2964b",
+      "preview": "修改时必须保留工作区既有未提交改动和本地生成物，除非用户明确要求清理、回滚或删除。",
+      "createdAt": "2026-09-01T11:11:03.141Z",
+      "updatedAt": "2026-09-01T11:11:03.141Z",
+      "tags": [
+        "git",
+        "workflow",
+        "safety"
+      ]
+    },
+    {
+      "id": "3cb0032c",
+      "preview": "画布节点连线使用从源节点指向目标节点的单向箭头，箭头视觉上放在贝塞尔连线中点，并随曲线切线方向旋转；创建连线时的预览线也保持一致。",
+      "createdAt": "2026-09-01T11:11:02.614Z",
+      "updatedAt": "2026-09-01T11:11:02.614Z",
+      "tags": [
+        "canvas",
+        "connections",
+        "svg",
+        "ui"
+      ]
+    },
+    {
+      "id": "7846961c",
+      "preview": "画布节点之间的连接是有方向的：连线应从源节点指向目标节点，并在正式连线和创建预览连线上显示单向箭头。",
+      "createdAt": "2026-09-01T10:58:26.341Z",
+      "updatedAt": "2026-09-01T10:58:26.341Z",
+      "tags": [
+        "画布",
+        "连线",
+        "交互"
+      ]
+    },
+    {
+      "id": "26446677",
+      "preview": "本项目的 Agent Skill 选择界面采用“个人 / 通用”双 Tab、紧凑可滚动 List、简短单行描述；可参考上游交互和视觉，但不得复制 AGPL 项目代码。",
+      "createdAt": "2026-09-01T10:08:54.207Z",
+      "updatedAt": "2026-09-01T10:47:07.614Z",
+      "tags": [
+        "agent-skill",
+        "前端",
+        "设计规范",
+        "许可证"
+      ]
+    },
+    {
+      "id": "6e02b340",
+      "preview": "项目验收时必须严格区分已实现的具体功能与未纳入范围的整体视觉改版、存储架构调整及无关重构，不能因修改了相关文件就笼统宣称这些工作已完成。",
+      "createdAt": "2026-09-01T10:37:05.552Z",
+      "updatedAt": "2026-09-01T10:37:05.552Z",
+      "tags": [
+        "验收边界",
+        "视觉改版",
+        "存储架构",
+        "重构"
+      ]
+    },
+    {
+      "id": "fe23280a",
+      "preview": "视觉改版应优先检查首页、顶部导航、画布助手面板、Composer、节点和主题 token 的一致性，重点验收响应式布局、空状态、hover/选中/禁用状态、深浅色可读性和键盘焦点，而不是修改 Agen",
+      "createdAt": "2026-09-01T10:34:10.765Z",
+      "updatedAt": "2026-09-01T10:34:10.765Z",
+      "tags": [
+        "视觉改版",
+        "响应式",
+        "无障碍",
+        "范围"
+      ]
+    },
+    {
+      "id": "cbf88536",
+      "preview": "本项目的视觉优化应优先统一已有的 stone 中性色、点阵画布背景、细边框、浅色/深色主题和轻量控件风格，避免引入与现有画布主题冲突的新设计系统。",
+      "createdAt": "2026-09-01T10:34:10.431Z",
+      "updatedAt": "2026-09-01T10:34:10.431Z",
+      "tags": [
+        "视觉规范",
+        "画布主题",
+        "Tailwind"
+      ]
+    },
+    {
+      "id": "9273e5ff",
+      "preview": "文本模型协议由管理员配置，用户不需要在前端选择或理解 Chat Completions 与 Responses 协议。",
+      "createdAt": "2026-08-29T16:59:06.698Z",
+      "updatedAt": "2026-09-01T10:26:01.236Z",
+      "tags": [
+        "ai",
+        "configuration",
+        "admin"
+      ]
+    },
+    {
+      "id": "bc0b0e97",
+      "preview": "参考 AGPL 上游项目时，只借鉴交互和设计思路，不直接复制其代码；项目分析也应基于实际读取的文档和源码，而不是 Git 标签。",
+      "createdAt": "2026-08-31T08:37:03.043Z",
+      "updatedAt": "2026-09-01T10:26:00.927Z",
+      "tags": [
+        "upstream",
+        "license",
+        "agpl",
+        "code-review"
+      ]
+    },
+    {
+      "id": "75069bfb",
+      "preview": "用户 Skill 文件读取需要新增带用户鉴权和所有权隔离的 API，不能让用户 Skill 复用仅面向系统 Skill 的公开读取接口。",
+      "createdAt": "2026-08-31T07:06:14.442Z",
+      "updatedAt": "2026-09-01T10:17:21.232Z",
+      "tags": [
+        "Agent Skill",
+        "鉴权",
+        "API",
+        "权限隔离"
+      ]
+    },
+    {
+      "id": "915a8385",
+      "preview": "用户要求涉及上游项目时只参考其功能和设计，不直接复制代码；明确注意上游项目采用 AGPL 协议。",
+      "createdAt": "2026-08-31T08:44:46.490Z",
+      "updatedAt": "2026-09-01T10:17:20.063Z",
+      "tags": [
+        "许可证",
+        "上游项目",
+        "代码实现"
+      ]
+    },
+    {
+      "id": "6912e3e1",
+      "preview": "selected Skills, disabled Skills unselectable, persistence by Skill ID, and injection of selected en",
+      "createdAt": "2026-09-01T10:03:44.951Z",
+      "updatedAt": "2026-09-01T10:03:44.951Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "d76fb31f",
+      "preview": "using existing APIs.",
+      "createdAt": "2026-09-01T10:03:44.572Z",
+      "updatedAt": "2026-09-01T10:03:44.572Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "8bbe5997",
+      "preview": "selected indicators, selected count (`/5`), and removable selected-Skill chips below the prompt inpu",
+      "createdAt": "2026-09-01T10:03:44.192Z",
+      "updatedAt": "2026-09-01T10:03:44.192Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "cf184273",
+      "preview": "selected Skills visible and easy to remove while preserving existing Skill prompt injection. A follo",
+      "createdAt": "2026-09-01T10:03:43.814Z",
+      "updatedAt": "2026-09-01T10:03:43.814Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "0de8af20",
+      "preview": "Skill 管理页面采用“个人 / 通用”两个 Tab；个人 Skill 支持导入、刷新和删除，通用系统 Skill 只读展示，列表内容较多时使用滚动区域。",
+      "createdAt": "2026-09-01T09:44:03.835Z",
+      "updatedAt": "2026-09-01T09:44:03.835Z",
+      "tags": [
+        "agent-skill",
+        "管理后台",
+        "前端界面"
+      ]
+    },
+    {
+      "id": "fe77b6ab",
+      "preview": "用户偏好类似 Codex 的 Skill 导入体验：通过拖入文件夹自动识别包含 SKILL.md 的嵌套 Skill，尽量去掉手工填写名称、描述、排序和正文等表单。",
+      "createdAt": "2026-09-01T05:48:22.048Z",
+      "updatedAt": "2026-09-01T09:44:03.379Z",
+      "tags": [
+        "agent-skill",
+        "导入",
+        "用户体验"
+      ]
+    },
+    {
+      "id": "9dabb01e",
+      "preview": "前端 `pnpm exec tsc --noEmit` 在该环境中会以退出码 2 结束但无诊断输出；此前 `next build` 的首页 `.map` 错误已定位并修复，后续验证需区分该无输出类型检",
+      "createdAt": "2026-09-01T06:47:43.399Z",
+      "updatedAt": "2026-09-01T06:47:43.399Z",
+      "tags": [
+        "frontend",
+        "typescript",
+        "verification",
+        "environment"
+      ]
+    },
+    {
+      "id": "b88be642",
+      "preview": "Skill 选择 UI 的后续方向：清晰区分系统/个人 Skill，展示已选数量与输入框内可移除 Chip，提供空状态引导和“正文自动生效、附属文件按需读取”的说明。",
+      "createdAt": "2026-09-01T06:47:43.065Z",
+      "updatedAt": "2026-09-01T06:47:43.065Z",
+      "tags": [
+        "agent",
+        "skills",
+        "ui",
+        "ux"
+      ]
+    },
+    {
+      "id": "4e556ee5",
+      "preview": "Skill 附属文件树需要服务端严格校验：仅安全相对路径、禁止路径穿越和重复路径；目录不得包含内容，文件必须是 UTF-8 且受内容长度限制。",
+      "createdAt": "2026-09-01T06:47:42.419Z",
+      "updatedAt": "2026-09-01T06:47:42.419Z",
+      "tags": [
+        "agent",
+        "skills",
+        "security",
+        "validation"
+      ]
+    },
+    {
+      "id": "0589ffbd",
+      "preview": "系统与个人 Skill 均采用 Codex 风格目录导入：递归识别每个含 `SKILL.md` 的目录为独立 Skill，frontmatter 提供 name/description，正文来自 fr",
+      "createdAt": "2026-09-01T05:54:12.754Z",
+      "updatedAt": "2026-09-01T06:47:42.064Z",
+      "tags": [
+        "agent",
+        "skills",
+        "import",
+        "directory-structure"
+      ]
+    },
+    {
+      "id": "b013b1d3",
+      "preview": "系统 Skill 与个人 Skill 均采用 Codex 式目录导入：拖入一个根目录后递归识别每个包含 `SKILL.md` 的目录，自动批量创建独立 Skill；名称和描述优先取 frontmatt",
+      "createdAt": "2026-09-01T05:48:22.348Z",
+      "updatedAt": "2026-09-01T06:04:44.629Z",
+      "tags": [
+        "skills",
+        "import",
+        "frontend",
+        "ux"
+      ]
+    },
+    {
+      "id": "a0b38117",
+      "preview": "涉及上游 GitHub 项目时，只能借鉴功能与行为进行独立实现，不能复制 AGPL 代码；分析或计划中应明确版权边界。",
+      "createdAt": "2026-09-01T06:04:43.028Z",
+      "updatedAt": "2026-09-01T06:04:43.028Z",
+      "tags": [
+        "licensing",
+        "upstream",
+        "architecture"
+      ]
+    },
+    {
+      "id": "357b123b",
+      "preview": "实现用户可见的文件夹导入时，前后端职责必须一起复核：前端负责递归读取和识别，后端必须支持并严格校验目录树、相对路径、内容大小与编码，不能仅凭既有接口形状断言无需后端改动。",
+      "createdAt": "2026-09-01T05:54:13.099Z",
+      "updatedAt": "2026-09-01T05:54:13.099Z",
+      "tags": [
+        "agent-skills",
+        "backend-validation",
+        "file-tree",
+        "security"
+      ]
+    },
+    {
+      "id": "27d4b2fc",
+      "preview": "用户偏好后台 Skill 管理采用低门槛的目录导入体验：拖入一个 Skills 根目录后，自动发现每个包含 `SKILL.md` 的子目录并批量创建独立 Skill，而非手工填写元数据或逐项维护文件。",
+      "createdAt": "2026-09-01T05:54:12.432Z",
+      "updatedAt": "2026-09-01T05:54:12.432Z",
+      "tags": [
+        "agent-skills",
+        "ux",
+        "bulk-import",
+        "skill-md"
+      ]
+    },
+    {
+      "id": "29b30219",
+      "preview": "涉及文件夹导入时，不能仅凭前端类型判断后端无需修改；必须先检查服务层对目录项、扩展名、UTF-8、大小与路径的实际校验，确保导入数据能被服务端安全持久化。",
+      "createdAt": "2026-09-01T05:53:16.170Z",
+      "updatedAt": "2026-09-01T05:53:16.170Z",
+      "tags": [
+        "backend",
+        "agent-skill",
+        "validation",
+        "workflow"
+      ]
+    },
+    {
+      "id": "8e517000",
+      "preview": "涉及文件夹导入等 UI 能力时，不能仅凭前端类型判断后端是否无需修改；必须检查服务层的实际路径、目录项、扩展名、大小和内容校验是否与新交互兼容。",
+      "createdAt": "2026-09-01T05:50:31.693Z",
+      "updatedAt": "2026-09-01T05:50:31.693Z",
+      "tags": [
+        "backend",
+        "agent-skills",
+        "validation",
+        "workflow"
+      ]
+    },
+    {
+      "id": "18e97503",
+      "preview": "using 3 workers ...` 阶段 SIGSEGV（退出码 139），未再输出此前 `/` 页面的 `undefined.map`。",
+      "createdAt": "2026-09-01T05:49:46.046Z",
+      "updatedAt": "2026-09-01T05:49:46.046Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "6413177d",
+      "preview": "排查 Next.js 预渲染运行时错误时，应使用生成 SSR chunk 的 source map 精确定位原始源码，不要根据页面表面数据流猜测并反复添加无关防御代码。",
+      "createdAt": "2026-09-01T02:27:18.230Z",
+      "updatedAt": "2026-09-01T05:48:23.295Z",
+      "tags": [
+        "nextjs",
+        "debugging",
+        "build"
+      ]
+    },
+    {
+      "id": "714e7ca7",
+      "preview": "当前 Next.js 16.2.9 本地构建环境存在独立运行时阻塞：Turbopack 在 Collecting page data 阶段 SIGSEGV，Webpack 路径在 Next 内部抛出 ",
+      "createdAt": "2026-09-01T03:19:04.979Z",
+      "updatedAt": "2026-09-01T05:46:51.531Z",
+      "tags": [
+        "nextjs",
+        "build",
+        "environment",
+        "verification"
+      ]
+    },
+    {
+      "id": "de6e2c0e",
+      "preview": "前端共享组件新增可选功能参数时，必须为非该功能入口提供安全默认值；首页复用 CanvasAssistantComposer 而未传 Skills 曾导致 SSR 中 skills.map 调用 und",
+      "createdAt": "2026-09-01T02:08:14.375Z",
+      "updatedAt": "2026-09-01T05:46:51.208Z",
+      "tags": [
+        "frontend",
+        "react",
+        "ssr",
+        "skills",
+        "robustness"
+      ]
+    },
+    {
+      "id": "ff518f17",
+      "preview": "文件夹导入仅改变后台 Skill 编辑器的前端数据采集方式：浏览器读取目录后转换为既有 files[path, kind, content, sort] 协议并调用原保存接口；后端现有鉴权、路径/类型",
+      "createdAt": "2026-09-01T05:25:57.537Z",
+      "updatedAt": "2026-09-01T05:25:57.537Z",
+      "tags": [
+        "skills",
+        "backend",
+        "api",
+        "security",
+        "file-import"
+      ]
+    },
+    {
+      "id": "cfd2d588",
+      "preview": "当前本地前端环境中，Next.js 16.2.9 默认 Turbopack 可完成编译但会在页面数据收集阶段 SIGSEGV；Webpack 构建路径又命中 Next 内部 WebpackError ",
+      "createdAt": "2026-09-01T05:25:56.823Z",
+      "updatedAt": "2026-09-01T05:25:56.823Z",
+      "tags": [
+        "nextjs",
+        "build",
+        "turbopack",
+        "webpack",
+        "environment"
+      ]
+    },
+    {
+      "id": "1763f380",
+      "preview": "前端共享组件新增必填参数时，必须检查首页等所有调用点；对于可选功能应在组件边界提供安全默认值，避免静态预渲染中对 undefined 执行数组方法。",
+      "createdAt": "2026-09-01T05:25:56.089Z",
+      "updatedAt": "2026-09-01T05:25:56.089Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "ssr",
+        "components",
+        "robustness"
+      ]
+    },
+    {
+      "id": "4d54a2f4",
+      "preview": "Responses API 的验收重点是完整 response.output 协议项在后续轮次原样回传，以及 reasoning 的可读 summary/text 可展示；encrypted_cont",
+      "createdAt": "2026-08-31T08:47:13.167Z",
+      "updatedAt": "2026-09-01T05:24:55.285Z",
+      "tags": [
+        "responses-api",
+        "reasoning",
+        "canvas-agent",
+        "testing"
+      ]
+    },
+    {
+      "id": "d149c6f0",
+      "preview": "首页复用 CanvasAssistantComposer 时不传 Skill 参数；该组件必须将 skills、selectedSkillIds 和 onSkillToggle 设计为可选并提供空数组",
+      "createdAt": "2026-09-01T05:24:54.572Z",
+      "updatedAt": "2026-09-01T05:24:54.572Z",
+      "tags": [
+        "nextjs",
+        "ssr",
+        "canvas-agent",
+        "skills",
+        "robustness"
+      ]
+    },
+    {
+      "id": "d4ae9b6b",
+      "preview": "首页复用 CanvasAssistantComposer 时不启用 Skill 选择；该组件必须将 Skills 相关 props 设计为可选并提供空数组/无操作默认值，避免共享组件因首页缺参在 SS",
+      "createdAt": "2026-09-01T04:03:54.890Z",
+      "updatedAt": "2026-09-01T05:22:00.605Z",
+      "tags": [
+        "frontend",
+        "canvas",
+        "skills",
+        "ssr",
+        "component-api"
+      ]
+    },
+    {
+      "id": "9b507123",
+      "preview": "当构建错误涉及运行时压缩栈时，应优先利用生成产物的 source map 精确映射回源码，而不是对多个可能的数组字段反复猜测性加防御。",
+      "createdAt": "2026-09-01T05:22:00.206Z",
+      "updatedAt": "2026-09-01T05:22:00.206Z",
+      "tags": [
+        "nextjs",
+        "debugging",
+        "source-maps",
+        "build"
+      ]
+    },
+    {
+      "id": "85df1263",
+      "preview": "画布 Agent Skill 数据来自持久化 Zustand store 或异步接口时，应在消费边界做运行时数组归一化，避免 SSR/静态导出期间对 `undefined` 执行 `map`、`fil",
+      "createdAt": "2026-09-01T02:37:41.211Z",
+      "updatedAt": "2026-09-01T04:05:26.920Z",
+      "tags": [
+        "skills",
+        "zustand",
+        "ssr",
+        "robustness"
+      ]
+    },
+    {
+      "id": "ef72d2e9",
+      "preview": "涉及较大范围上游能力集成时，先产出可审核的计划保存到 `.autohand/plans`，经用户审核后再分阶段实施；不得直接复制 AGPL 上游代码、Prompt、Skill 正文或模板。",
+      "createdAt": "2026-09-01T02:25:50.387Z",
+      "updatedAt": "2026-09-01T04:05:26.375Z",
+      "tags": [
+        "planning",
+        "upstream",
+        "licensing"
+      ]
+    },
+    {
+      "id": "0285be24",
+      "preview": "Next.js 异常退出会遗留零字节 `web/.next/lock`，在确认没有 `next build`/pnpm 构建进程后可安全删除该锁文件，再重新执行构建；不要因无主残留锁误判为正在构建。",
+      "createdAt": "2026-09-01T03:19:05.292Z",
+      "updatedAt": "2026-09-01T03:19:05.292Z",
+      "tags": [
+        "build",
+        "nextjs",
+        "troubleshooting"
+      ]
+    },
+    {
+      "id": "4c90ae7f",
+      "preview": "当 Next.js 静态导出仅报告压缩 SSR chunk 的偏移时，可用 `.next/server/chunks/ssr/*.js.map` 和当前 source-map 版本支持的 `new S",
+      "createdAt": "2026-09-01T03:19:04.633Z",
+      "updatedAt": "2026-09-01T03:19:04.633Z",
+      "tags": [
+        "debugging",
+        "nextjs",
+        "sourcemap",
+        "ssr"
+      ]
+    },
+    {
+      "id": "51219420",
+      "preview": "前端共享组件新增能力时必须检查所有既有调用点；CanvasAssistantComposer 同时被首页和画布面板使用，新增的 Skill props 需要为非画布调用提供安全默认值，避免静态预渲染时",
+      "createdAt": "2026-09-01T03:19:04.288Z",
+      "updatedAt": "2026-09-01T03:19:04.288Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "shared-components",
+        "ssr"
+      ]
+    },
+    {
+      "id": "32f080b2",
+      "preview": "当前 web 使用 Next.js 16.2.9 且 output 为 export；默认 Turbopack 已能完成编译但可能在 Collecting page data 阶段以 SIGSEGV ",
+      "createdAt": "2026-09-01T02:37:41.512Z",
+      "updatedAt": "2026-09-01T02:37:41.512Z",
+      "tags": [
+        "nextjs",
+        "build",
+        "turbopack",
+        "webpack",
+        "environment"
+      ]
+    },
+    {
+      "id": "58eb1e30",
+      "preview": "构建被 Next.js 的并发/残留 build 锁阻断时，应主动检查真实运行中的构建进程和锁状态并恢复验证，而不是只把清理步骤留给用户。",
+      "createdAt": "2026-09-01T02:27:18.575Z",
+      "updatedAt": "2026-09-01T02:27:18.575Z",
+      "tags": [
+        "verification",
+        "nextjs",
+        "workflow",
+        "debugging"
+      ]
+    },
+    {
+      "id": "20c03e11",
+      "preview": "前端生产构建验证优先在 `web/` 目录执行 `pnpm build`；不要仅用 `npm run build` 的结果替代用户指定的包管理器验证。",
+      "createdAt": "2026-08-30T07:52:40.252Z",
+      "updatedAt": "2026-09-01T02:27:17.884Z",
+      "tags": [
+        "frontend",
+        "verification",
+        "pnpm",
+        "nextjs"
+      ]
+    },
+    {
+      "id": "b0165c37",
+      "preview": "Agent 能力实施和验收应区分：已完成代码、协议/权限安全闭环、待真实渠道人工验证；在构建或关键验证尚未通过时，不应宣称整体计划已完成。",
+      "createdAt": "2026-08-29T16:15:37.108Z",
+      "updatedAt": "2026-09-01T02:25:51.780Z",
+      "tags": [
+        "workflow",
+        "agent",
+        "verification",
+        "documentation"
+      ]
+    },
+    {
+      "id": "c6afc268",
+      "preview": "对外部 API、持久化配置等不可信运行时数据，应在服务/API 或共享状态边界归一化为稳定类型，避免将可选数组字段直接传入页面或共享组件的 `.map`、`.some`、`.includes` 调用。",
+      "createdAt": "2026-09-01T02:25:51.446Z",
+      "updatedAt": "2026-09-01T02:25:51.446Z",
+      "tags": [
+        "frontend",
+        "typescript",
+        "data-validation",
+        "zustand"
+      ]
+    },
+    {
+      "id": "6729d3ba",
+      "preview": "前端静态导出阶段的 `undefined.map` 必须先通过构建堆栈、生成 chunk 或 source map 精确定位实际调用点；不要仅因页面中存在可疑 `.map` 就连续添加猜测性的兜底修复",
+      "createdAt": "2026-09-01T02:25:51.088Z",
+      "updatedAt": "2026-09-01T02:25:51.088Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "debugging",
+        "build"
+      ]
+    },
+    {
+      "id": "a52d2aa6",
+      "preview": "当前仓库使用 MIT 许可证；参考上游功能设计时保持独立实现，但仍需避免复制受 AGPL 约束的具体表达和实现内容。",
+      "createdAt": "2026-08-31T16:40:59.263Z",
+      "updatedAt": "2026-09-01T02:25:50.745Z",
+      "tags": [
+        "license",
+        "architecture",
+        "upstream"
+      ]
+    },
+    {
+      "id": "c03c5b51",
+      "preview": "前端 `npm run build` 曾从首页 `undefined.map` 失败变为 Next.js build worker `SIGSEGV`；后续验证应记录完整构建输出，并避免将无源码诊断的",
+      "createdAt": "2026-09-01T02:20:58.400Z",
+      "updatedAt": "2026-09-01T02:20:58.400Z",
+      "tags": [
+        "frontend",
+        "build",
+        "nextjs",
+        "verification"
+      ]
+    },
+    {
+      "id": "7b7fe3bb",
+      "preview": "首页提示词接口返回属于不可信运行时数据，进入 React state 前必须归一化 `items` 与每项 `tags` 为数组，避免 SSR 因 `undefined.map` 崩溃。",
+      "createdAt": "2026-09-01T02:20:58.044Z",
+      "updatedAt": "2026-09-01T02:20:58.044Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "ssr",
+        "api-boundary"
+      ]
+    },
+    {
+      "id": "dafe2366",
+      "preview": "计划完成状态需区分“代码已实现”和“整体已验收”：关键权限、媒体行为、真实渠道协议兼容性和构建状态未验证时，不应宣称计划整体完成。",
+      "createdAt": "2026-09-01T02:20:57.675Z",
+      "updatedAt": "2026-09-01T02:20:57.675Z",
+      "tags": [
+        "workflow",
+        "verification",
+        "acceptance"
+      ]
+    },
+    {
+      "id": "db54825d",
+      "preview": "功能代码已按协议实现后，不要为了“继续对齐上游”重复扩展；将真实渠道兼容性、权限和交互结果明确作为人工验收项记录。",
+      "createdAt": "2026-09-01T02:13:46.956Z",
+      "updatedAt": "2026-09-01T02:13:46.956Z",
+      "tags": [
+        "upstream",
+        "acceptance",
+        "verification"
+      ]
+    },
+    {
+      "id": "a82192fe",
+      "preview": "Agent Skill 需要为用户 Skill 提供带登录鉴权和资源归属校验的文件读取 API，用户只能读取自己的 Skill 文件，不能访问其他用户或系统 Skill 资源。",
+      "createdAt": "2026-08-31T07:01:13.377Z",
+      "updatedAt": "2026-09-01T02:08:14.019Z",
+      "tags": [
+        "agent-skills",
+        "authorization",
+        "api",
+        "security"
+      ]
+    },
+    {
+      "id": "f0a43663",
+      "preview": "当前项目根目录 LICENSE 为 MIT；参考可能采用 AGPL 的上游仓库时，仅参考功能目标和协议语义，禁止直接复制其代码、Skill 正文、模板或参考文件。",
+      "createdAt": "2026-09-01T01:57:46.858Z",
+      "updatedAt": "2026-09-01T02:05:45.598Z",
+      "tags": [
+        "license",
+        "upstream",
+        "independent-implementation"
+      ]
+    },
+    {
+      "id": "941167bd",
+      "preview": "计划完成必须同时满足代码实现、关键权限/安全/媒体行为的验证依据、业务 diff 核对和待测试文档更新；当前前端 `npm run build` 的根页面 SSR `undefined.map` 阻塞",
+      "createdAt": "2026-09-01T01:59:39.235Z",
+      "updatedAt": "2026-09-01T01:59:39.235Z",
+      "tags": [
+        "verification",
+        "build",
+        "agent-integration-plan"
+      ]
+    },
+    {
+      "id": "d259c3c5",
+      "preview": "Canvas Agent 已实现 Chat/Responses 基础适配和部分 reasoning 流式增量，但完整原始 reasoning 的持久化、展示、后续轮次还原及渠道兼容验证仍不能视为完成。",
+      "createdAt": "2026-09-01T01:59:38.913Z",
+      "updatedAt": "2026-09-01T01:59:38.913Z",
+      "tags": [
+        "canvas-agent",
+        "responses-api",
+        "reasoning",
+        "scope"
+      ]
+    },
+    {
+      "id": "d558b0dc",
+      "preview": "计划完成不能只看代码落盘：需逐项满足计划验收标准，并明确构建阻塞和待人工验证项，不能因高级目录操作或完整 reasoning 透传等计划明确排除项而误判未完成。",
+      "createdAt": "2026-09-01T01:57:47.207Z",
+      "updatedAt": "2026-09-01T01:57:47.207Z",
+      "tags": [
+        "planning",
+        "acceptance",
+        "verification"
+      ]
+    },
+    {
+      "id": "bbf05dfb",
+      "preview": "当前项目采用 Next.js App Router 前端、Go + Gin + GORM 后端，后端按 router、middleware、handler、service、repository、mod",
+      "createdAt": "2026-08-31T13:01:59.636Z",
+      "updatedAt": "2026-08-31T13:01:59.636Z",
+      "tags": [
+        "架构",
+        "Next.js",
+        "Go",
+        "GORM"
+      ]
+    },
+    {
+      "id": "74f032fb",
+      "preview": "must be authenticated and limited to the current user; backend should enforce `source`/`ownerUserId`",
+      "createdAt": "2026-08-31T12:51:11.140Z",
+      "updatedAt": "2026-08-31T12:51:11.140Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "83a3228c",
+      "preview": "selected + enabled + locally available Skill; system reads use public API, user reads require curren",
+      "createdAt": "2026-08-31T12:51:10.738Z",
+      "updatedAt": "2026-08-31T12:51:10.738Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "076cdf9c",
+      "preview": "需要用户审核的实施方案应保存到 `.autohand/plans/`；在用户确认后再按计划增量实现。",
+      "createdAt": "2026-08-28T05:20:43.551Z",
+      "updatedAt": "2026-08-31T12:33:22.007Z",
+      "tags": [
+        "planning",
+        "review",
+        "workflow"
+      ]
+    },
+    {
+      "id": "4e1d93b4",
+      "preview": "项目计划和待验收变更应保存到 `.autohand/plans` 与 `docs/progress/pending-test.md`，实现项完成后先进入待测试文档，人工确认后再视为正式完成。",
+      "createdAt": "2026-08-31T10:28:52.935Z",
+      "updatedAt": "2026-08-31T10:28:52.935Z",
+      "tags": [
+        "planning",
+        "documentation",
+        "testing"
+      ]
+    },
+    {
+      "id": "d9eaeb88",
+      "preview": "项目当前约定代码修改后不要求执行构建或测试，用户会自行验证；但应检查实际 diff，并如实报告未执行或失败的验证步骤。",
+      "createdAt": "2026-08-31T06:29:46.158Z",
+      "updatedAt": "2026-08-31T08:37:04.370Z",
+      "tags": [
+        "verification",
+        "workflow",
+        "testing"
+      ]
+    },
+    {
+      "id": "76b7f95c",
+      "preview": "项目使用 Next.js App Router、React、TypeScript、Ant Design、Tailwind、Zustand，后端使用 Go、Gin、GORM，并按 router、midd",
+      "createdAt": "2026-08-31T08:37:04.058Z",
+      "updatedAt": "2026-08-31T08:37:04.058Z",
+      "tags": [
+        "stack",
+        "architecture",
+        "conventions"
+      ]
+    },
+    {
+      "id": "c38a5bdc",
+      "preview": "Canvas Agent 的工具调用在完整聚合 tool-call 参数后才进入页面动作执行器；若要实现文本节点实时写入，需要先定义正文流与目标节点的明确协议，不能直接复用现有工具调用流程。",
+      "createdAt": "2026-08-31T07:01:14.634Z",
+      "updatedAt": "2026-08-31T07:01:14.634Z",
+      "tags": [
+        "agent",
+        "streaming",
+        "canvas"
+      ]
+    },
+    {
+      "id": "9c5ec8b8",
+      "preview": "系统 Skill 文件读取已有后端接口 `/api/agent-skills/:id/file?path=...`，但用户 Skill 的文件读取权限和接口尚未确认；前端实现不能将用户 Skill 错",
+      "createdAt": "2026-08-31T06:56:40.400Z",
+      "updatedAt": "2026-08-31T07:01:14.333Z",
+      "tags": [
+        "agent",
+        "skills",
+        "authorization"
+      ]
+    },
+    {
+      "id": "23125e1b",
+      "preview": "当前文本模型配置仅提供模型列表，没有 Chat Completions/Responses 协议或端点选择字段；默认 Agent 文本请求仍基于 OpenAI Chat Completions 兼容路",
+      "createdAt": "2026-08-31T07:01:13.666Z",
+      "updatedAt": "2026-08-31T07:01:13.666Z",
+      "tags": [
+        "agent",
+        "ai-api",
+        "configuration"
+      ]
+    },
+    {
+      "id": "b9cd5f83",
+      "preview": "using `navigator.clipboard`.",
+      "createdAt": "2026-08-31T06:58:06.339Z",
+      "updatedAt": "2026-08-31T06:58:06.339Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "ede6343a",
+      "preview": "项目构建存在根页面 prerender 的既有错误 `undefined.map`，前端当前没有独立 typecheck 脚本；验证 Agent 改动时应区分该既有构建阻塞与本轮代码错误。",
+      "createdAt": "2026-08-31T06:51:21.033Z",
+      "updatedAt": "2026-08-31T06:56:41.089Z",
+      "tags": [
+        "frontend",
+        "nextjs",
+        "build",
+        "verification"
+      ]
+    },
+    {
+      "id": "b7989e8d",
+      "preview": "本项目的 `apiMode` 属于图片生成配置，不能直接用于判断 Agent 使用 Chat Completions 还是 Responses API；若增加双协议支持，应新增明确的文本协议能力配置。",
+      "createdAt": "2026-08-31T06:56:40.788Z",
+      "updatedAt": "2026-08-31T06:56:40.788Z",
+      "tags": [
+        "agent",
+        "responses-api",
+        "configuration"
+      ]
+    },
+    {
+      "id": "25a90fd3",
+      "preview": "本项目的 Agent Chat 请求当前保留非流式 JSON 和 Gemini 回退路径；Chat Completions 可按需启用 SSE，并将文本、reasoning_content 和工具参数",
+      "createdAt": "2026-08-31T06:51:20.365Z",
+      "updatedAt": "2026-08-31T06:56:40.042Z",
+      "tags": [
+        "agent",
+        "streaming",
+        "chat-completions",
+        "gemini"
+      ]
+    },
+    {
+      "id": "016bf45b",
+      "preview": "本项目 Agent runtime 已有工具执行、checkpoint、协议消息持久化和兼容重试机制；新增流式显示应通过 runtime 回调向 Panel 转发，最终完整回复仍负责状态落盘和协议消息",
+      "createdAt": "2026-08-31T06:51:20.698Z",
+      "updatedAt": "2026-08-31T06:51:20.698Z",
+      "tags": [
+        "agent",
+        "runtime",
+        "checkpoint",
+        "streaming"
+      ]
+    },
+    {
+      "id": "db8126fc",
+      "preview": "should remain concise and factual. Before edits, explain intended changes; use `apply_patch` for man",
+      "createdAt": "2026-08-31T06:48:19.958Z",
+      "updatedAt": "2026-08-31T06:48:19.958Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "b06a5c8f",
+      "preview": "must remain backward-compatible.",
+      "createdAt": "2026-08-31T06:48:19.601Z",
+      "updatedAt": "2026-08-31T06:48:19.601Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "c53b451b",
+      "preview": "用户已将目标范围扩大为完整对齐上游三个提交，包含文本流式、分组树、消息复制、完整 Skill 管理、Chat/Responses 适配、reasoning 透传、长会话、媒体提交和图片参考修复。",
+      "createdAt": "2026-08-31T06:21:06.002Z",
+      "updatedAt": "2026-08-31T06:29:45.847Z",
+      "tags": [
+        "上游对齐",
+        "Agent",
+        "功能范围"
+      ]
+    },
+    {
+      "id": "0d6009e4",
+      "preview": "Responses reasoning 完整透传的前置条件包括统一 Chat/Responses 内部协议、稳定的工具调用 ID 映射、SSE 增量解析、reasoning 数据模型与持久化策略，以及",
+      "createdAt": "2026-08-31T06:21:06.358Z",
+      "updatedAt": "2026-08-31T06:21:06.358Z",
+      "tags": [
+        "Responses API",
+        "reasoning",
+        "SSE",
+        "协议设计"
+      ]
+    },
+    {
+      "id": "d7ddba7f",
+      "preview": "selected IDs are persisted.",
+      "createdAt": "2026-08-31T05:35:44.003Z",
+      "updatedAt": "2026-08-31T05:35:44.003Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "b40d1039",
+      "preview": "selected Skill IDs, expose a multi-select Skill menu, and append selected Skill content to the Agent",
+      "createdAt": "2026-08-31T05:35:43.703Z",
+      "updatedAt": "2026-08-31T05:35:43.703Z",
+      "tags": [
+        "context-summary"
+      ]
+    },
+    {
+      "id": "935e802d",
+      "preview": "画布 Agent 的长会话处理应限制协议消息数量，并过滤没有对应 assistant tool call 的孤立 tool 消息；工具执行后的 Agent state 和协议上下文通过现有 check",
+      "createdAt": "2026-08-31T05:32:12.345Z",
+      "updatedAt": "2026-08-31T05:32:12.345Z",
+      "tags": [
+        "canvas-agent",
+        "long-context",
+        "checkpoint",
+        "runtime"
+      ]
+    },
+    {
+      "id": "5b983320",
+      "preview": "实施较大功能时按阶段推进，先完成可独立验收的后端基础链路和前端 Skill 链路，再继续 runtime、媒体和流式体验；每个阶段都要同步更新待测试文档并明确未完成范围。",
+      "createdAt": "2026-08-31T05:15:21.289Z",
+      "updatedAt": "2026-08-31T05:29:06.255Z",
+      "tags": [
+        "workflow",
+        "incremental-delivery",
+        "testing",
+        "documentation"
+      ]
+    },
+    {
+      "id": "a0f6568f",
+      "preview": "实施上游参考功能时，必须以 `.autohand/plans/upstream-agent-integration-plan.md` 为执行依据，保持独立实现，不直接复制上游源代码、Prompt、Sk",
+      "createdAt": "2026-08-31T05:15:20.966Z",
+      "updatedAt": "2026-08-31T05:15:20.966Z",
+      "tags": [
+        "实施规范",
+        "许可证",
+        "Agent",
+        "Skill"
+      ]
+    },
+    {
+      "id": "7a1480e8",
+      "preview": "本项目工作区可能长期存在 .autohand memory、settings、todos 和分析文档等用户改动；执行业务修改时必须识别并避开这些无关改动，不回滚、不覆盖，也不默认将其纳入业务变更。",
+      "createdAt": "2026-08-31T03:58:11.541Z",
+      "updatedAt": "2026-08-31T03:58:11.541Z",
+      "tags": [
+        "git",
+        "workspace-hygiene",
+        "user-changes"
+      ]
+    },
+    {
+      "id": "36da1429",
+      "preview": "本项目已有自定义 Canvas Agent runtime、context、tools 和 agent API 实现；集成上游 Agent 能力时应以现有实现为基础逐项补齐，不能假设项目处于上游描述的",
+      "createdAt": "2026-08-31T03:58:11.229Z",
+      "updatedAt": "2026-08-31T03:58:11.229Z",
+      "tags": [
+        "canvas-agent",
+        "integration",
+        "architecture"
+      ]
+    },
+    {
+      "id": "a61f8411",
+      "preview": "项目中的 AI 请求统一通过 Next.js 的 /api 代理和 Go 服务端转发到 NewAPI；模型对应的 NewAPI Token 需要按用户和模型绑定，服务端解密使用，前端不保存或返回明文 ",
+      "createdAt": "2026-08-30T14:05:06.520Z",
+      "updatedAt": "2026-08-31T01:58:14.740Z",
+      "tags": [
+        "架构",
+        "NewAPI",
+        "鉴权",
+        "安全"
+      ]
+    },
+    {
+      "id": "9deeb1c1",
+      "preview": "排查 AI 请求问题时，应优先对比实际发送的上游 URL、Content-Type、请求体字段和参考文件列表与已验证可用的脚本或请求；Grok 视频接口需要 JSON 请求，并正确传递 seconds",
+      "createdAt": "2026-08-31T01:58:14.384Z",
+      "updatedAt": "2026-08-31T01:58:14.384Z",
+      "tags": [
+        "视频生成",
+        "Grok",
+        "请求排查",
+        "API"
+      ]
+    },
+    {
       "id": "b946ab4b",
       "preview": "视频接口排障日志应记录规范化后的真实上游 URL、模型、Content-Type 和脱敏请求体；不得记录 Authorization 或完整图片 base64 数据。",
       "createdAt": "2026-08-30T15:06:53.349Z",
@@ -166,18 +2852,6 @@
       ]
     },
     {
-      "id": "a61f8411",
-      "preview": "项目中的 AI 请求统一通过 Next.js 的 /api 代理和 Go 服务端转发到 NewAPI；模型对应的 NewAPI Token 需要按用户和模型绑定，服务端解密使用，前端不保存或返回明文 ",
-      "createdAt": "2026-08-30T14:05:06.520Z",
-      "updatedAt": "2026-08-31T01:58:14.740Z",
-      "tags": [
-        "架构",
-        "NewAPI",
-        "鉴权",
-        "安全"
-      ]
-    },
-    {
       "id": "62ef495a",
       "preview": "selected channel protocol is `grok2api`, submit a Grok text-to-video and reference-image request, an",
       "createdAt": "2026-08-30T14:04:14.648Z",
@@ -255,18 +2929,6 @@
         "账户菜单",
         "配置弹窗",
         "画布页面"
-      ]
-    },
-    {
-      "id": "5aae016e",
-      "preview": "普通用户的模型 Token 配置入口放在现有 AppConfigModal 用户设置弹窗中，并采用与管理员设置一致的可见设置菜单/分组形式；页面文案使用中文并沿用 Ant Design 组件。",
-      "createdAt": "2026-08-30T11:29:57.636Z",
-      "updatedAt": "2026-08-30T11:29:57.636Z",
-      "tags": [
-        "frontend",
-        "nextjs",
-        "antd",
-        "user-settings"
       ]
     },
     {
@@ -693,18 +3355,6 @@
       ]
     },
     {
-      "id": "d677feb6",
-      "preview": "空 audioModels 不应阻塞图片或视频生成；模型配置校验必须按 image、video、text、audio 能力分别判断，避免使用全局模型列表或语音模型状态误判其他能力未配置。",
-      "createdAt": "2026-08-30T08:28:14.351Z",
-      "updatedAt": "2026-08-30T08:28:14.351Z",
-      "tags": [
-        "模型校验",
-        "图片生成",
-        "视频生成",
-        "音频"
-      ]
-    },
-    {
       "id": "dbebd2c4",
       "preview": "前端从 /api/v1/user-config 获取的 models 及按能力划分的 imageModels、videoModels、textModels、audioModels 是有效模型目录；当 ",
       "createdAt": "2026-08-30T07:41:51.767Z",
@@ -737,17 +3387,6 @@
         "模型目录",
         "前端配置",
         "能力模型"
-      ]
-    },
-    {
-      "id": "20c03e11",
-      "preview": "项目 AGENTS.md 规定每次写完代码不要求助手执行语法检查、构建或测试，除非用户明确要求；但用户明确要求验证时，应运行 web 的 npm run build 等可用检查，并报告真实结果。",
-      "createdAt": "2026-08-30T07:52:40.252Z",
-      "updatedAt": "2026-08-30T07:52:40.252Z",
-      "tags": [
-        "workflow",
-        "verification",
-        "AGENTS.md"
       ]
     },
     {
@@ -1046,16 +3685,6 @@
       ]
     },
     {
-      "id": "076cdf9c",
-      "preview": "重要实施计划应保存到项目的 .autohand/plans 目录，便于后续按计划分阶段执行。",
-      "createdAt": "2026-08-28T05:20:43.551Z",
-      "updatedAt": "2026-08-30T06:29:06.667Z",
-      "tags": [
-        "planning",
-        "project-convention"
-      ]
-    },
-    {
       "id": "1dd86c19",
       "preview": "项目使用 PostgreSQL 专用后端构建，前端采用同域名下的静态编译部署方式，由 Go 服务端提供 API。",
       "createdAt": "2026-08-30T06:29:06.378Z",
@@ -1141,17 +3770,6 @@
         "NewAPI",
         "模型配置",
         "云端渠道"
-      ]
-    },
-    {
-      "id": "e920e7d3",
-      "preview": "处理已有脏工作区时不要回滚、覆盖或顺手清理用户改动；提交项目代码时应排除 .autohand 记录及 infinite-canvas、infinite-canvas-server 等本地编译产物。",
-      "createdAt": "2026-08-29T17:00:24.143Z",
-      "updatedAt": "2026-08-30T04:10:23.354Z",
-      "tags": [
-        "git",
-        "workspace-hygiene",
-        "artifacts"
       ]
     },
     {
@@ -1316,29 +3934,6 @@
         "json-schema",
         "json-object",
         "api-protocol"
-      ]
-    },
-    {
-      "id": "9273e5ff",
-      "preview": "项目的 AI Relay 需要覆盖 Responses、Chat Completions、图片生成、图片编辑、视频生成和音频语音接口；视频主要是异步任务，除创建接口外还必须支持任务状态查询和视频内容下",
-      "createdAt": "2026-08-29T16:59:06.698Z",
-      "updatedAt": "2026-08-29T16:59:06.698Z",
-      "tags": [
-        "newapi",
-        "ai-relay",
-        "video",
-        "async-api"
-      ]
-    },
-    {
-      "id": "b0165c37",
-      "preview": "项目存在大量既有未提交改动，实施新功能时必须保留用户和其他 agent 的修改，只在必要范围内追加变更，不回滚或清理无关文件。",
-      "createdAt": "2026-08-29T16:15:37.108Z",
-      "updatedAt": "2026-08-29T16:15:37.108Z",
-      "tags": [
-        "git",
-        "collaboration",
-        "workflow"
       ]
     },
     {
@@ -2198,15 +4793,61 @@
       ]
     },
     {
-      "id": "9deeb1c1",
-      "preview": "排查 AI 请求问题时，应优先对比实际发送的上游 URL、Content-Type、请求体字段和参考文件列表与已验证可用的脚本或请求；Grok 视频接口需要 JSON 请求，并正确传递 seconds",
-      "createdAt": "2026-08-31T01:58:14.384Z",
-      "updatedAt": "2026-08-31T01:58:14.384Z",
+      "id": "1178e735",
+      "preview": "涉及 Agent 能力时，项目重点关注文本流式生成、能力选择、协议历史、checkpoint、媒体自动提交、图片引用顺序、阶段确认门以及 Skill 数据和校验注入等前后端闭环，而不是只修改单个 UI",
+      "createdAt": "2026-09-04T08:30:36.089Z",
+      "updatedAt": "2026-09-04T09:09:40.199Z",
       "tags": [
-        "视频生成",
-        "Grok",
-        "请求排查",
-        "API"
+        "canvas-agent",
+        "功能闭环",
+        "Skill",
+        "媒体生成"
+      ]
+    },
+    {
+      "id": "ff5e2013",
+      "preview": "当前画布 Agent 已具备 Chat/Responses 双接口、流式输出、工具调用、Skill/附属文件读取、画布与关系查询、agentState 和 protocolMessages；后续对比上",
+      "createdAt": "2026-09-04T08:34:08.220Z",
+      "updatedAt": "2026-09-04T08:34:08.220Z",
+      "tags": [
+        "canvas-agent",
+        "upstream-sync",
+        "capability-gap"
+      ]
+    },
+    {
+      "id": "22be11f0",
+      "preview": "上游同步结论必须明确区分“已同步、部分同步、待核对、未同步”，并以实际代码逐项验证，不能把推测直接表述为缺失。",
+      "createdAt": "2026-09-04T09:07:17.822Z",
+      "updatedAt": "2026-09-04T09:07:17.822Z",
+      "tags": [
+        "upstream-sync",
+        "verification",
+        "agent"
+      ]
+    },
+    {
+      "id": "d4517ede",
+      "preview": "当前项目后续只使用本地 `main` 分支；之前 `dev` 分支的提交 `28f3fc2` 不需要继续处理，也不应据此判断当前 `main` 工作区是否已提交。",
+      "createdAt": "2026-09-04T09:33:04.812Z",
+      "updatedAt": "2026-09-04T09:38:07.643Z",
+      "tags": [
+        "git",
+        "branch",
+        "main",
+        "dev"
+      ]
+    },
+    {
+      "id": "db45f2f1",
+      "preview": "本项目提交到 GitHub 时应按当前分支和明确文件范围操作；工作区混合多类改动时不要直接执行 `git add .`，应排除 `.autohand`、构建产物和未确认用途的本地文件，并优先推送当前 ",
+      "createdAt": "2026-09-04T09:49:46.286Z",
+      "updatedAt": "2026-09-04T09:49:46.286Z",
+      "tags": [
+        "git",
+        "github",
+        "main",
+        "commit-scope"
       ]
     }
   ]

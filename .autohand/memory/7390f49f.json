@@ -1,0 +1,12 @@
+{
+  "id": "7390f49f",
+  "content": "该项目的工作区可能长期存在大量 `.autohand` 记忆、任务状态和本地设置变更；这些通常不属于业务提交，应默认排除，除非用户明确要求提交。",
+  "createdAt": "2026-08-31T12:19:23.915Z",
+  "updatedAt": "2026-09-04T09:43:34.070Z",
+  "tags": [
+    "git",
+    "autohand",
+    "project-convention"
+  ],
+  "source": "turn-reflection"
+}

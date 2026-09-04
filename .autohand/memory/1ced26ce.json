@@ -1,0 +1,13 @@
+{
+  "id": "1ced26ce",
+  "content": "当前项目的 Agent Skill 后端链路已基本存在，包括 model、service、repository、handler、路由及前端 API/页面；后续重点应核验 runtime 注入闭环、未登录用户的 localforage 存储、身份隔离、缓存失效、附属文件按需读取和数据库文档，而不是重建 CRUD。",
+  "createdAt": "2026-09-02T07:01:32.121Z",
+  "updatedAt": "2026-09-02T07:01:32.121Z",
+  "tags": [
+    "agent-skill",
+    "backend",
+    "frontend",
+    "localforage"
+  ],
+  "source": "turn-reflection"
+}

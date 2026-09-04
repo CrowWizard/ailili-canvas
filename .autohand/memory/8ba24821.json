@@ -1,0 +1,13 @@
+{
+  "id": "8ba24821",
+  "content": "该项目的 `.autohand` 记忆、任务状态、摘要和本地设置文件通常不应提交；`web/out*.tar.gz` 等构建产物也不要默认提交，除非确认其属于发布流程。",
+  "createdAt": "2026-09-04T08:08:57.255Z",
+  "updatedAt": "2026-09-04T09:38:08.230Z",
+  "tags": [
+    "git",
+    "autohand",
+    "build-artifacts",
+    "release"
+  ],
+  "source": "turn-reflection"
+}

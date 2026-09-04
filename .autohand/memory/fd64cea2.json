@@ -1,0 +1,12 @@
+{
+  "id": "fd64cea2",
+  "content": "画布组件中的浅深色样式优先使用全局语义变量（如 `--surface-hover`、`--weak-foreground`）或画布主题 token，避免新增 `dark:*`、黑白透明色和低对比度文字分支。",
+  "createdAt": "2026-09-01T13:00:15.541Z",
+  "updatedAt": "2026-09-01T13:00:15.541Z",
+  "tags": [
+    "canvas",
+    "theme",
+    "accessibility"
+  ],
+  "source": "turn-reflection"
+}

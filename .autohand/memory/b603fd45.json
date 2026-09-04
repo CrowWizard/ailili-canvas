@@ -1,0 +1,12 @@
+{
+  "id": "b603fd45",
+  "content": "进行 Git 提交时，用户倾向只提交业务代码和文档，排除 `.autohand/` 运行记录与本地生成的二进制文件；除非明确要求，不创建 tag。",
+  "createdAt": "2026-09-01T11:18:08.584Z",
+  "updatedAt": "2026-09-01T11:18:08.584Z",
+  "tags": [
+    "git",
+    "commit-scope",
+    "generated-files"
+  ],
+  "source": "turn-reflection"
+}

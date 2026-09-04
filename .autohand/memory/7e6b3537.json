@@ -1,0 +1,12 @@
+{
+  "id": "7e6b3537",
+  "content": "Ant Design 主题统一通过 `getAntThemeConfig` 配置；Button、Tabs、Switch、Popover、Modal 等组件应从该入口继承与浅深色主题协调的 token，而非在组件内单独适配。",
+  "createdAt": "2026-09-01T13:00:14.856Z",
+  "updatedAt": "2026-09-01T13:00:14.856Z",
+  "tags": [
+    "antd",
+    "theme",
+    "ui"
+  ],
+  "source": "turn-reflection"
+}

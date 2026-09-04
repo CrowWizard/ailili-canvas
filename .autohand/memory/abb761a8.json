@@ -1,0 +1,13 @@
+{
+  "id": "abb761a8",
+  "content": "Checkpoint 保存与恢复链路尚未完成实际代码核对；后续核查应确认 `activeSkillIds`、消息 `skillIds` 是否被持久化和恢复，并验证恢复后不会退回使用当前全局选择。",
+  "createdAt": "2026-09-02T07:22:49.434Z",
+  "updatedAt": "2026-09-02T07:22:49.434Z",
+  "tags": [
+    "canvas",
+    "checkpoint",
+    "agent-skills",
+    "verification"
+  ],
+  "source": "turn-reflection"
+}

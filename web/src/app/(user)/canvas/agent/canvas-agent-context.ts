@@ -72,15 +72,31 @@ type BuildCanvasAgentContextInput = {
     agentState: CanvasAgentState;
 };
 
-const MAX_CONTEXT_NODES = 120;
-const MAX_TEXT_LENGTH = 4000;
+const MAX_CONTEXT_NODES = 80;
+const MAX_TEXT_LENGTH = 2000;
+const MAX_PLAN_LENGTH = 1600;
+const MAX_CONTEXT_CHARS = 16000;
+const MAX_ERROR_LENGTH = 300;
+const MAX_CONTEXT_CONNECTIONS = 120;
 
 export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): CanvasAgentContext {
-    const selectedNodeIds = Array.from(input.selectedNodeIds);
+    const nodeIds = new Set(input.nodes.map((node) => node.id));
+    const selectedNodeIds = Array.from(input.selectedNodeIds).filter((id) => nodeIds.has(id));
+    const approvedNodeIds = input.agentState.approvedNodeIds.filter((id) => nodeIds.has(id));
+    const referenceNodeIds = input.agentState.referenceNodeIds.filter((id) => nodeIds.has(id));
+    const agentState: CanvasAgentState = {
+        ...input.agentState,
+        brief: input.agentState.brief?.slice(0, MAX_PLAN_LENGTH),
+        approvedPlan: input.agentState.approvedPlan?.slice(0, MAX_PLAN_LENGTH),
+        approvedNodeIds,
+        referenceNodeIds,
+        pendingTaskIds: [...new Set(input.agentState.pendingTaskIds)].slice(0, MAX_CONTEXT_CONNECTIONS),
+        completedTaskIds: [...new Set(input.agentState.completedTaskIds)].slice(0, MAX_CONTEXT_CONNECTIONS),
+    };
     const prioritizedIds = new Set<string>([
         ...selectedNodeIds,
-        ...input.agentState.approvedNodeIds,
-        ...input.agentState.referenceNodeIds,
+        ...approvedNodeIds,
+        ...referenceNodeIds,
     ]);
     input.connections.forEach((connection) => {
         if (prioritizedIds.has(connection.fromNodeId) || prioritizedIds.has(connection.toNodeId)) {
@@ -108,10 +124,16 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
             nodeCount: input.nodes.length,
             connectionCount: input.connections.length,
         },
-        agentState: input.agentState,
+        agentState,
         selectedNodeIds,
         nodes: orderedNodes.map(summarizeNode),
-        connections: input.connections.filter((connection) => includedIds.has(connection.fromNodeId) && includedIds.has(connection.toNodeId)),
+        connections: Array.from(
+            new Map(
+                input.connections
+                    .filter((connection) => includedIds.has(connection.fromNodeId) && includedIds.has(connection.toNodeId))
+                    .map((connection) => [connection.id, connection]),
+            ).values(),
+        ).slice(0, MAX_CONTEXT_CONNECTIONS),
         generation: {
             textModel: input.config.textModel || input.config.model,
             imageModel: input.config.imageModel || input.config.model,
@@ -140,7 +162,7 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
                     status: node.metadata?.status || "idle",
                     taskId,
                     progress: node.metadata?.progress,
-                    error: node.metadata?.errorDetails,
+                    error: typeof node.metadata?.errorDetails === "string" ? node.metadata.errorDetails.slice(0, MAX_ERROR_LENGTH) : node.metadata?.errorDetails ? "任务失败" : undefined,
                 },
             ];
         }),
@@ -148,19 +170,29 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
 }
 
 export function serializeCanvasAgentContext(context: CanvasAgentContext) {
-    return JSON.stringify(context);
+    let serialized = JSON.stringify(context);
+    if (serialized.length <= MAX_CONTEXT_CHARS) return serialized;
+
+    const nodes = [...context.nodes];
+    while (nodes.length > 1) {
+        const candidate = JSON.stringify({ ...context, nodes });
+        if (candidate.length <= MAX_CONTEXT_CHARS) return candidate;
+        nodes.pop();
+    }
+    return JSON.stringify({ ...context, nodes });
 }
 
 function summarizeNode(node: CanvasNodeData): CanvasAgentContextNode {
     const content = node.metadata?.content || "";
     const isText = node.type === CanvasNodeType.Text;
-    const mediaUrl = !isText && content && !content.startsWith("data:") ? content : undefined;
+    const isMediaReference = !isText && content && !content.startsWith("data:");
+    const error = node.metadata?.errorDetails;
     return {
         id: node.id,
         type: node.type,
-        title: node.title,
+        title: node.title.slice(0, 180),
         text: isText && content ? content.slice(0, MAX_TEXT_LENGTH) : undefined,
-        mediaUrl,
+        mediaUrl: isMediaReference ? content.slice(0, 500) : undefined,
         hasMedia: !isText ? Boolean(content) : undefined,
         status: node.metadata?.status,
         prompt: node.metadata?.prompt?.slice(0, MAX_TEXT_LENGTH),
@@ -169,7 +201,7 @@ function summarizeNode(node: CanvasNodeData): CanvasAgentContextNode {
         seconds: node.metadata?.seconds,
         generateAudio: node.metadata?.generateAudio,
         taskId: mediaTaskId(node) || undefined,
-        error: node.metadata?.errorDetails,
+        error: typeof error === "string" ? error.slice(0, MAX_ERROR_LENGTH) : error ? "生成失败" : undefined,
         groupId: node.metadata?.groupId,
     };
 }

@@ -1,0 +1,12 @@
+{
+  "id": "9c5ec8b8",
+  "content": "系统 Skill 文件读取已有后端接口 `/api/agent-skills/:id/file?path=...`，但用户 Skill 的文件读取权限和接口尚未确认；前端实现不能将用户 Skill 错误地请求为系统 Skill。",
+  "createdAt": "2026-08-31T06:56:40.400Z",
+  "updatedAt": "2026-08-31T07:01:14.333Z",
+  "tags": [
+    "agent",
+    "skills",
+    "authorization"
+  ],
+  "source": "turn-reflection"
+}

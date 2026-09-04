@@ -1,0 +1,13 @@
+{
+  "id": "f1e9c14e",
+  "content": "该项目需要对 Agent 请求设置历史消息、system prompt 和画布上下文的字符/token 上限，并按选中节点、approved 节点及上下游关系优先裁剪画布摘要，避免发送所有节点的完整 text、prompt、error 和 media URL。",
+  "createdAt": "2026-09-02T09:16:24.999Z",
+  "updatedAt": "2026-09-02T09:16:24.999Z",
+  "tags": [
+    "context-window",
+    "canvas-context",
+    "token-budget",
+    "performance"
+  ],
+  "source": "turn-reflection"
+}

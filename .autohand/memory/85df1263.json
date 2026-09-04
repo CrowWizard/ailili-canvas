@@ -1,0 +1,13 @@
+{
+  "id": "85df1263",
+  "content": "画布 Agent Skill 数据来自持久化 Zustand store 或异步接口时，应在消费边界做运行时数组归一化，避免 SSR/静态导出期间对 `undefined` 执行 `map`、`filter` 或 `includes`。",
+  "createdAt": "2026-09-01T02:37:41.211Z",
+  "updatedAt": "2026-09-01T04:05:26.920Z",
+  "tags": [
+    "skills",
+    "zustand",
+    "ssr",
+    "robustness"
+  ],
+  "source": "turn-reflection"
+}

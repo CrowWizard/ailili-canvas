@@ -1,0 +1,12 @@
+{
+  "id": "4709e2f2",
+  "content": "项目顶部“版本更新”入口曾通过浏览器直接请求 raw.githubusercontent.com 上的 VERSION 和 CHANGELOG.md；该入口已从用户操作区移除，后续不应重新加入或触发这类请求，除非用户明确要求。",
+  "createdAt": "2026-09-01T11:18:08.952Z",
+  "updatedAt": "2026-09-01T11:18:08.952Z",
+  "tags": [
+    "version-check",
+    "external-network",
+    "ui"
+  ],
+  "source": "turn-reflection"
+}

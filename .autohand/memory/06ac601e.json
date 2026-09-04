@@ -1,0 +1,13 @@
+{
+  "id": "06ac601e",
+  "content": "项目的大体量业务持久化默认使用 localforage；localStorage 仅用于极小型简单配置，避免存放业务列表、生成记录、图片、Base64 或大 JSON。",
+  "createdAt": "2026-09-01T14:31:28.233Z",
+  "updatedAt": "2026-09-01T14:31:28.233Z",
+  "tags": [
+    "storage",
+    "frontend",
+    "localforage",
+    "persistence"
+  ],
+  "source": "turn-reflection"
+}

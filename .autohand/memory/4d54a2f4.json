@@ -1,0 +1,13 @@
+{
+  "id": "4d54a2f4",
+  "content": "Responses API 的验收重点是完整 response.output 协议项在后续轮次原样回传，以及 reasoning 的可读 summary/text 可展示；encrypted_content 仅用于协议续接，不能在 UI 明文展示。",
+  "createdAt": "2026-08-31T08:47:13.167Z",
+  "updatedAt": "2026-09-01T05:24:55.285Z",
+  "tags": [
+    "responses-api",
+    "reasoning",
+    "canvas-agent",
+    "testing"
+  ],
+  "source": "turn-reflection"
+}

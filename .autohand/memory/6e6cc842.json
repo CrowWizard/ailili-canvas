@@ -1,0 +1,12 @@
+{
+  "id": "6e6cc842",
+  "content": "对象存储架构使用 S3 兼容 Provider 支持 MinIO，而不是强制新增独立 MinIO 类型；通过 publicBaseUrl 区分公开直连和私有存储代理读取。",
+  "createdAt": "2026-09-04T06:54:55.970Z",
+  "updatedAt": "2026-09-04T06:54:55.970Z",
+  "tags": [
+    "MinIO",
+    "S3",
+    "对象存储"
+  ],
+  "source": "turn-reflection"
+}

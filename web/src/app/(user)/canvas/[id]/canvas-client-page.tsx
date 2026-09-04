@@ -1174,11 +1174,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         };
     }, []);
 
-    const pasteCopiedNodes = useCallback(() => {
+    const pasteCopiedNodes = useCallback((position?: Position) => {
         const clipboard = clipboardRef.current;
         if (!clipboard?.nodes.length) return false;
 
-        const center = getCanvasCenter();
+        const center = position || getCanvasCenter();
         const bounds = clipboard.nodes.reduce(
             (acc, node) => ({
                 left: Math.min(acc.left, node.position.x),
@@ -1647,12 +1647,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, [message]);
 
     const createTextNodeFromClipboard = useCallback(
-        (text: string) => {
+        (text: string, position = getCanvasCenter()) => {
             const trimmed = text.trim();
             if (!trimmed) return false;
 
             const node = {
-                ...createCanvasNode(CanvasNodeType.Text, getCanvasCenter(), { content: trimmed, status: NODE_STATUS_SUCCESS }),
+                ...createCanvasNode(CanvasNodeType.Text, position, { content: trimmed, status: NODE_STATUS_SUCCESS }),
                 title: trimmed.slice(0, 32) || "剪切板文本",
             };
 
@@ -1666,24 +1666,32 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [getCanvasCenter],
     );
 
-    const pasteSystemClipboard = useCallback(async () => {
+    const pasteSystemClipboard = useCallback(async (position = getCanvasCenter()) => {
         if (!navigator.clipboard) return;
 
-        const items = await navigator.clipboard.read();
-        const imageItem = items.find((item) => item.types.some((type) => type.startsWith("image/")));
-        if (imageItem) {
-            const imageType = imageItem.types.find((type) => type.startsWith("image/"));
-            if (!imageType) return;
-            const blob = await imageItem.getType(imageType);
-            const file = new File([blob], "clipboard-image.png", { type: imageType });
-            void createImageFileNode(file, getCanvasCenter());
-            message.success("已从剪切板添加图片");
-            return;
+        try {
+            const items = await navigator.clipboard.read();
+            const media = items.flatMap((item) => item.types.map((type) => ({ item, type })).filter(({ type }) => type.startsWith("image/") || type.startsWith("video/") || type.startsWith("audio/")))[0];
+            if (media) {
+                const blob = await media.item.getType(media.type);
+                const file = new File([blob], `clipboard.${media.type.split("/")[1] || "media"}`, { type: media.type });
+                if (media.type.startsWith("image/")) void createImageFileNode(file, position);
+                else if (media.type.startsWith("video/")) void createVideoFileNode(file, position);
+                else void createAudioFileNode(file, position);
+                message.success(`已从剪切板添加${media.type.startsWith("image/") ? "图片" : media.type.startsWith("video/") ? "视频" : "音频"}`);
+                return;
+            }
+        } catch {
+            // 部分浏览器不支持读取二进制剪贴板，继续尝试读取文本。
         }
 
-        const text = await navigator.clipboard.readText();
-        if (createTextNodeFromClipboard(text)) message.success("已从剪切板添加文本");
-    }, [createImageFileNode, createTextNodeFromClipboard, getCanvasCenter, message]);
+        try {
+            const text = await navigator.clipboard.readText();
+            if (createTextNodeFromClipboard(text, position)) message.success("已从剪切板添加文本");
+        } catch {
+            message.warning("无法读取剪切板内容");
+        }
+    }, [createAudioFileNode, createImageFileNode, createTextNodeFromClipboard, createVideoFileNode, getCanvasCenter, message]);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -2619,11 +2627,14 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setTitleEditing(false);
     }, [projectId, renameProject, titleDraft]);
 
-    const preventCanvasContextMenu = useCallback((event: ReactMouseEvent) => {
-        if ((event.target as HTMLElement).closest("[data-node-id]")) return;
-        event.preventDefault();
-        setContextMenu(null);
-    }, []);
+    const handleCanvasContextMenu = useCallback(
+        (event: ReactMouseEvent) => {
+            if ((event.target as HTMLElement).closest("[data-node-id]")) return;
+            event.preventDefault();
+            setContextMenu({ type: "canvas", x: event.clientX, y: event.clientY, position: screenToCanvas(event.clientX, event.clientY) });
+        },
+        [screenToCanvas],
+    );
 
     const handleGenerateNode = useCallback(
         async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => {
@@ -3840,7 +3851,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setContextMenu(null);
                         setNodeCreatePosition(screenToCanvas(event.clientX, event.clientY));
                     }}
-                    onContextMenu={preventCanvasContextMenu}
+                    onContextMenu={handleCanvasContextMenu}
                     onDrop={handleDrop}
                 >
                     <svg className="absolute left-0 top-0 h-[10000px] w-[10000px] overflow-visible" style={{ pointerEvents: "none", transform: "translateZ(0)", zIndex: 6 }}>
@@ -4114,11 +4125,35 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             setContextMenu(null);
                         }}
                         onDelete={() => {
-                            if (contextMenu.type === "node") {
-                                deleteNodes(new Set([contextMenu.nodeId]));
-                            } else {
-                                deleteConnection(contextMenu.connectionId);
-                            }
+                            if (contextMenu.type === "node") deleteNodes(new Set([contextMenu.nodeId]));
+                            else if (contextMenu.type === "connection") deleteConnection(contextMenu.connectionId);
+                            setContextMenu(null);
+                        }}
+                        canUndo={historyState.canUndo}
+                        canRedo={historyState.canRedo}
+                        canPaste
+                        onUpload={() => {
+                            if (contextMenu.type !== "canvas") return;
+                            handleUploadRequest(undefined, contextMenu.position);
+                            setContextMenu(null);
+                        }}
+                        onAddNode={() => {
+                            if (contextMenu.type !== "canvas") return;
+                            setNodeCreatePosition(contextMenu.position);
+                            setContextMenu(null);
+                        }}
+                        onUndo={() => {
+                            undoCanvas();
+                            setContextMenu(null);
+                        }}
+                        onRedo={() => {
+                            redoCanvas();
+                            setContextMenu(null);
+                        }}
+                        onPaste={() => {
+                            if (contextMenu.type !== "canvas") return;
+                            if (clipboardRef.current?.nodes.length) pasteCopiedNodes(contextMenu.position);
+                            else void pasteSystemClipboard(contextMenu.position);
                             setContextMenu(null);
                         }}
                     />

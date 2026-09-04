@@ -1,0 +1,13 @@
+{
+  "id": "45c1264a",
+  "content": "项目中的存储改动应按具体问题拆分记录：Agent Skill 持久化、未登录用户的 localforage 存储、本地媒体 Blob 生命周期和 storageKey 恢复不能笼统合并为一次“存储系统调整”。",
+  "createdAt": "2026-08-31T08:47:12.810Z",
+  "updatedAt": "2026-09-02T06:50:25.511Z",
+  "tags": [
+    "storage",
+    "agent-skill",
+    "localforage",
+    "media"
+  ],
+  "source": "turn-reflection"
+}

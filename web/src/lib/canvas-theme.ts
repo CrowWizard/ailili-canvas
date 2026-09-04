@@ -3,6 +3,7 @@ export type CanvasBackgroundMode = "dots" | "lines" | "blank";
 
 export const canvasThemes = {
     light: {
+        // 页面背景与画布纹理
         canvas: {
             background: "#f4f2ed",
             dot: "rgba(68,64,60,.28)",
@@ -10,6 +11,7 @@ export const canvasThemes = {
             selectionStroke: "#1c1917",
             selectionFill: "rgba(28,25,23,.06)",
         },
+        // 节点、面板、边框与弱文字
         node: {
             label: "#57534e",
             fill: "#e7e5df",
@@ -21,6 +23,7 @@ export const canvasThemes = {
             muted: "#78716c",
             faint: "#a8a29e",
         },
+        // 工具栏与主交互色
         toolbar: {
             panel: "rgba(251,250,247,.96)",
             border: "#d6d3ca",

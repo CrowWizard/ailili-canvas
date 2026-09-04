@@ -1,0 +1,12 @@
+{
+  "id": "22be11f0",
+  "content": "上游同步结论必须明确区分“已同步、部分同步、待核对、未同步”，并以实际代码逐项验证，不能把推测直接表述为缺失。",
+  "createdAt": "2026-09-04T09:07:17.822Z",
+  "updatedAt": "2026-09-04T09:07:17.822Z",
+  "tags": [
+    "upstream-sync",
+    "verification",
+    "agent"
+  ],
+  "source": "turn-reflection"
+}

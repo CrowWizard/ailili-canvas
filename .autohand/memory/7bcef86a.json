@@ -1,0 +1,13 @@
+{
+  "id": "7bcef86a",
+  "content": "画布空白处右键菜单应提供上传、添加节点、撤销、重做和粘贴，并复用现有历史记录与节点创建逻辑；撤销/重做状态需与工具栏和快捷键一致。",
+  "createdAt": "2026-09-01T12:02:28.649Z",
+  "updatedAt": "2026-09-01T12:02:28.649Z",
+  "tags": [
+    "canvas",
+    "context-menu",
+    "history",
+    "frontend"
+  ],
+  "source": "turn-reflection"
+}

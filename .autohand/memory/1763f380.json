@@ -1,0 +1,14 @@
+{
+  "id": "1763f380",
+  "content": "前端共享组件新增必填参数时，必须检查首页等所有调用点；对于可选功能应在组件边界提供安全默认值，避免静态预渲染中对 undefined 执行数组方法。",
+  "createdAt": "2026-09-01T05:25:56.089Z",
+  "updatedAt": "2026-09-01T05:25:56.089Z",
+  "tags": [
+    "frontend",
+    "nextjs",
+    "ssr",
+    "components",
+    "robustness"
+  ],
+  "source": "turn-reflection"
+}

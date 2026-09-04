@@ -1,0 +1,12 @@
+{
+  "id": "e8ab4944",
+  "content": "画布主题继续以 `canvasThemes` 作为画布背景纹理、节点/面板/边框和工具栏主交互色的单一来源；画布组件优先消费这些语义 token。",
+  "createdAt": "2026-09-01T13:00:15.223Z",
+  "updatedAt": "2026-09-01T13:00:15.223Z",
+  "tags": [
+    "canvas",
+    "theme",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

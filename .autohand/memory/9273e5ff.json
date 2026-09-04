@@ -1,13 +1,12 @@
 {
   "id": "9273e5ff",
-  "content": "项目的 AI Relay 需要覆盖 Responses、Chat Completions、图片生成、图片编辑、视频生成和音频语音接口；视频主要是异步任务，除创建接口外还必须支持任务状态查询和视频内容下载。",
+  "content": "文本模型协议由管理员配置，用户不需要在前端选择或理解 Chat Completions 与 Responses 协议。",
   "createdAt": "2026-08-29T16:59:06.698Z",
-  "updatedAt": "2026-08-29T16:59:06.698Z",
+  "updatedAt": "2026-09-01T10:26:01.236Z",
   "tags": [
-    "newapi",
-    "ai-relay",
-    "video",
-    "async-api"
+    "ai",
+    "configuration",
+    "admin"
   ],
   "source": "turn-reflection"
 }

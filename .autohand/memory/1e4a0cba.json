@@ -1,0 +1,13 @@
+{
+  "id": "1e4a0cba",
+  "content": "首页 Banner、输入区和提示词展示区应统一最大宽度与响应式左右边距；小屏幕需收紧 Banner 高度和垂直间距，首张提示词大图仅在 md 及以上跨格显示。",
+  "createdAt": "2026-09-01T12:02:27.926Z",
+  "updatedAt": "2026-09-01T12:02:27.926Z",
+  "tags": [
+    "frontend",
+    "homepage",
+    "responsive",
+    "layout"
+  ],
+  "source": "turn-reflection"
+}

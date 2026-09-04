@@ -1,0 +1,13 @@
+{
+  "id": "dcb967d7",
+  "content": "Canvas Agent 请求链路在浏览器组装 system prompt、历史消息、Skill 和画布上下文后发送到后端代理；应优先控制上下文体积、过滤失效节点引用，并避免开发日志输出完整 Prompt、消息和工具内容。",
+  "createdAt": "2026-08-31T05:29:04.887Z",
+  "updatedAt": "2026-09-02T09:25:53.426Z",
+  "tags": [
+    "canvas-agent",
+    "context",
+    "privacy",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

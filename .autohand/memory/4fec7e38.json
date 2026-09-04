@@ -1,0 +1,12 @@
+{
+  "id": "4fec7e38",
+  "content": "用户要求分析上游差异时严格以 `upstream-analysis.md` 的明确内容为准；未在上游出现的架构建议不得作为“缺口”或需求提出。",
+  "createdAt": "2026-09-04T08:08:56.844Z",
+  "updatedAt": "2026-09-04T09:07:17.257Z",
+  "tags": [
+    "upstream-sync",
+    "scope-control",
+    "agent"
+  ],
+  "source": "turn-reflection"
+}

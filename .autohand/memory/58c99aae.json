@@ -1,0 +1,13 @@
+{
+  "id": "58c99aae",
+  "content": "画布 Agent 对 Skill 说明类请求应在发送入口本地短路：只使用 Skill 的名称和 description 回复，不读取画布、不调用 Agent Runtime、不发送 API 请求；只有明确要求使用、创建、修改或审查时才注入完整 Skill 内容并执行。",
+  "createdAt": "2026-09-02T09:16:24.242Z",
+  "updatedAt": "2026-09-02T09:46:29.550Z",
+  "tags": [
+    "canvas-agent",
+    "skills",
+    "intent-routing",
+    "payload"
+  ],
+  "source": "turn-reflection"
+}

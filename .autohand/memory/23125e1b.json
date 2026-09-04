@@ -1,0 +1,12 @@
+{
+  "id": "23125e1b",
+  "content": "当前文本模型配置仅提供模型列表，没有 Chat Completions/Responses 协议或端点选择字段；默认 Agent 文本请求仍基于 OpenAI Chat Completions 兼容路径。",
+  "createdAt": "2026-08-31T07:01:13.666Z",
+  "updatedAt": "2026-08-31T07:01:13.666Z",
+  "tags": [
+    "agent",
+    "ai-api",
+    "configuration"
+  ],
+  "source": "turn-reflection"
+}

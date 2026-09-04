@@ -236,6 +236,7 @@ export type CanvasAssistantMessage = {
     id: string;
     role: "user" | "assistant";
     text: string;
+    skillIds?: string[];
     status?: CanvasAssistantMessageStatus;
     activity?: string;
     references?: CanvasAssistantReference[];
@@ -245,6 +246,7 @@ export type CanvasAssistantMessage = {
 export type CanvasAssistantSession = {
     id: string;
     title: string;
+    activeSkillIds?: string[];
     messages: CanvasAssistantMessage[];
     agentState: CanvasAgentState;
     protocolMessages: CanvasAgentProtocolMessage[];
@@ -267,6 +269,12 @@ export type SelectionBox = {
 };
 
 export type ContextMenuState =
+    | {
+        type: "canvas";
+        x: number;
+        y: number;
+        position: Position;
+    }
     | {
         type: "node";
         x: number;

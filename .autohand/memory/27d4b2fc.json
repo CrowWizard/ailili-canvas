@@ -1,0 +1,13 @@
+{
+  "id": "27d4b2fc",
+  "content": "用户偏好后台 Skill 管理采用低门槛的目录导入体验：拖入一个 Skills 根目录后，自动发现每个包含 `SKILL.md` 的子目录并批量创建独立 Skill，而非手工填写元数据或逐项维护文件。",
+  "createdAt": "2026-09-01T05:54:12.432Z",
+  "updatedAt": "2026-09-01T05:54:12.432Z",
+  "tags": [
+    "agent-skills",
+    "ux",
+    "bulk-import",
+    "skill-md"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "d259c3c5",
+  "content": "Canvas Agent 已实现 Chat/Responses 基础适配和部分 reasoning 流式增量，但完整原始 reasoning 的持久化、展示、后续轮次还原及渠道兼容验证仍不能视为完成。",
+  "createdAt": "2026-09-01T01:59:38.913Z",
+  "updatedAt": "2026-09-01T01:59:38.913Z",
+  "tags": [
+    "canvas-agent",
+    "responses-api",
+    "reasoning",
+    "scope"
+  ],
+  "source": "turn-reflection"
+}

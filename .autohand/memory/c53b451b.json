@@ -1,0 +1,12 @@
+{
+  "id": "c53b451b",
+  "content": "用户已将目标范围扩大为完整对齐上游三个提交，包含文本流式、分组树、消息复制、完整 Skill 管理、Chat/Responses 适配、reasoning 透传、长会话、媒体提交和图片参考修复。",
+  "createdAt": "2026-08-31T06:21:06.002Z",
+  "updatedAt": "2026-08-31T06:29:45.847Z",
+  "tags": [
+    "上游对齐",
+    "Agent",
+    "功能范围"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "c6afc268",
+  "content": "对外部 API、持久化配置等不可信运行时数据，应在服务/API 或共享状态边界归一化为稳定类型，避免将可选数组字段直接传入页面或共享组件的 `.map`、`.some`、`.includes` 调用。",
+  "createdAt": "2026-09-01T02:25:51.446Z",
+  "updatedAt": "2026-09-01T02:25:51.446Z",
+  "tags": [
+    "frontend",
+    "typescript",
+    "data-validation",
+    "zustand"
+  ],
+  "source": "turn-reflection"
+}

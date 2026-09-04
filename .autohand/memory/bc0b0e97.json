@@ -1,0 +1,13 @@
+{
+  "id": "bc0b0e97",
+  "content": "参考 AGPL 上游项目时，只借鉴交互和设计思路，不直接复制其代码；项目分析也应基于实际读取的文档和源码，而不是 Git 标签。",
+  "createdAt": "2026-08-31T08:37:03.043Z",
+  "updatedAt": "2026-09-01T10:26:00.927Z",
+  "tags": [
+    "upstream",
+    "license",
+    "agpl",
+    "code-review"
+  ],
+  "source": "turn-reflection"
+}

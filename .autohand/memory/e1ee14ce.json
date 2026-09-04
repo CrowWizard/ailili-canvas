@@ -1,0 +1,12 @@
+{
+  "id": "e1ee14ce",
+  "content": "当前用户关注的两个 Skill 是 assistant-review 和 style-creator：前者用于结构化审查与反馈，后者用于创建并注册艺术风格。提到 Skill 名称或询问用途不等于授权执行 Skill。",
+  "createdAt": "2026-09-02T09:46:30.286Z",
+  "updatedAt": "2026-09-02T09:46:30.286Z",
+  "tags": [
+    "assistant-review",
+    "style-creator",
+    "skill-semantics"
+  ],
+  "source": "turn-reflection"
+}

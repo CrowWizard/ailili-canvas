@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 
 import { fetchSystemAgentSkills, fetchUserAgentSkills, type AgentSkill } from "@/services/api/agent-skills";
 
@@ -9,11 +8,10 @@ type AgentSkillStore = {
     isLoading: boolean;
     loadSkills: (token?: string) => Promise<void>;
     toggleSkill: (id: string) => void;
+    setSelectedIds: (ids: string[]) => void;
 };
 
-export const useAgentSkillStore = create<AgentSkillStore>()(
-    persist(
-        (set, get) => ({
+export const useAgentSkillStore = create<AgentSkillStore>()((set, get) => ({
             skills: [],
             selectedIds: [],
             isLoading: false,
@@ -23,7 +21,9 @@ export const useAgentSkillStore = create<AgentSkillStore>()(
                     const systemSkills = await fetchSystemAgentSkills();
                     const userSkills = token ? await fetchUserAgentSkills(token) : [];
                     const skills = [...systemSkills, ...userSkills].filter((skill, index, items) => items.findIndex((item) => item.id === skill.id) === index);
-                    set({ skills, selectedIds: get().selectedIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)) });
+                    if (skills.length) {
+                        set({ skills, selectedIds: get().selectedIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)) });
+                    }
                 } finally {
                     set({ isLoading: false });
                 }
@@ -33,7 +33,6 @@ export const useAgentSkillStore = create<AgentSkillStore>()(
                 if (state.selectedIds.length >= 5) return state;
                 return { selectedIds: [...state.selectedIds, id] };
             }),
-        }),
-        { name: "infinite-canvas-agent-skills", partialize: (state) => ({ selectedIds: state.selectedIds }) },
-    ),
+            setSelectedIds: (ids) => set({ selectedIds: [...new Set(ids)].slice(0, 5) }),
+    }),
 );

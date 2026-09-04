@@ -1,0 +1,12 @@
+{
+  "id": "630633bc",
+  "content": "当前画布 Agent 需要确保本轮用户消息不会同时出现在持久化历史和 runtime 输入中；组装请求消息时应明确区分已保存历史与当前消息，避免重复发送。",
+  "createdAt": "2026-09-02T09:46:29.928Z",
+  "updatedAt": "2026-09-02T09:46:29.928Z",
+  "tags": [
+    "canvas-agent",
+    "message-history",
+    "deduplication"
+  ],
+  "source": "turn-reflection"
+}

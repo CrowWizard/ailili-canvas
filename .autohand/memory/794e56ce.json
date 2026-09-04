@@ -1,0 +1,12 @@
+{
+  "id": "794e56ce",
+  "content": "该项目视觉改版的实现范围包括首页、导航、画布助手、全局主题 token 与 Ant Design 组件协调；完成实现后须保留在 `docs/progress/pending-test.md` 供人工验收，不应直接视为正式完成。",
+  "createdAt": "2026-09-01T13:06:54.934Z",
+  "updatedAt": "2026-09-01T13:06:54.934Z",
+  "tags": [
+    "visual-redesign",
+    "documentation",
+    "acceptance-testing"
+  ],
+  "source": "turn-reflection"
+}

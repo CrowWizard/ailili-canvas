@@ -1,0 +1,12 @@
+{
+  "id": "1c82fd54",
+  "content": "修改该项目时必须严格保留工作区既有的大量未提交改动，避免整文件回滚或覆盖；应只针对确认的代码范围做最小改动。",
+  "createdAt": "2026-09-04T07:54:58.065Z",
+  "updatedAt": "2026-09-04T07:54:58.065Z",
+  "tags": [
+    "git",
+    "workflow",
+    "preserve-changes"
+  ],
+  "source": "turn-reflection"
+}

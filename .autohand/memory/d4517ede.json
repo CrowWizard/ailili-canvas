@@ -1,0 +1,13 @@
+{
+  "id": "d4517ede",
+  "content": "当前项目后续只使用本地 `main` 分支；之前 `dev` 分支的提交 `28f3fc2` 不需要继续处理，也不应据此判断当前 `main` 工作区是否已提交。",
+  "createdAt": "2026-09-04T09:33:04.812Z",
+  "updatedAt": "2026-09-04T09:38:07.643Z",
+  "tags": [
+    "git",
+    "branch",
+    "main",
+    "dev"
+  ],
+  "source": "turn-reflection"
+}

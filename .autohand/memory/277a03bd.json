@@ -1,0 +1,13 @@
+{
+  "id": "277a03bd",
+  "content": "当前项目的 Skill 机制应区分元数据与完整定义：首轮只提供 Skill 的 name、id、description，LLM 确认需要使用后通过受控 read_skill 工具加载完整 content；提到 Skill 名称不等于授权执行。",
+  "createdAt": "2026-09-02T10:00:04.335Z",
+  "updatedAt": "2026-09-02T10:00:04.335Z",
+  "tags": [
+    "skills",
+    "lazy-loading",
+    "authorization",
+    "agent"
+  ],
+  "source": "turn-reflection"
+}

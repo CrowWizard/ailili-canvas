@@ -1,0 +1,13 @@
+{
+  "id": "e1fe7198",
+  "content": "该项目的画布 Agent 请求由浏览器前端组装 system prompt、历史消息、画布上下文和 tools 后发送到云端代理；后续排查请求问题时应优先检查前端组装链路与 Network payload，而不是假设内容只在后端生成。",
+  "createdAt": "2026-09-02T09:16:24.620Z",
+  "updatedAt": "2026-09-02T09:16:24.620Z",
+  "tags": [
+    "canvas-agent",
+    "frontend",
+    "network",
+    "cloud-proxy"
+  ],
+  "source": "turn-reflection"
+}

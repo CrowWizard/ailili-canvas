@@ -1,0 +1,10 @@
+{
+  "id": "d8a38bc6",
+  "content": "should create corresponding canvas nodes; unsupported files do nothing; confirm undo/redo availability. Hom",
+  "createdAt": "2026-09-01T12:22:04.774Z",
+  "updatedAt": "2026-09-01T12:22:04.774Z",
+  "tags": [
+    "context-summary"
+  ],
+  "source": "context-summarization"
+}

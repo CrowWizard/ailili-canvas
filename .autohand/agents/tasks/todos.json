@@ -1,23 +1,37 @@
 [
   {
-    "content": "定位 Grok 视频请求为何走 multipart 分支",
-    "activeForm": "定位 Grok 请求分支",
-    "status": "completed",
-    "id": "task-1788102364028-0",
-    "title": "定位 Grok 视频请求为何走 multipart 分支"
+    "content": "核对 1、2、3、4、5、7 在当前代码中的实际状态，并确定最小修改范围",
+    "activeForm": "正在核对六项能力的实际实现",
+    "status": "in_progress",
+    "id": "task-1788512938410-0",
+    "title": "核对 1、2、3、4、5、7 在当前代码中的实际状态，并确定最小修改范围"
   },
   {
-    "content": "按可用 NewAPI 协议修正请求构造",
-    "activeForm": "修正 Grok 请求构造",
-    "status": "completed",
-    "id": "task-1788102364028-1",
-    "title": "按可用 NewAPI 协议修正请求构造"
+    "content": "实现长期 checkpoint、协议历史与上下文压缩恢复",
+    "activeForm": "正在实现 checkpoint 与上下文恢复",
+    "status": "pending",
+    "id": "task-1788512938410-1",
+    "title": "实现长期 checkpoint、协议历史与上下文压缩恢复"
   },
   {
-    "content": "复核最终请求与变更",
-    "activeForm": "复核请求改动",
-    "status": "completed",
-    "id": "task-1788102364028-2",
-    "title": "复核最终请求与变更"
+    "content": "实现媒体自动提交与图片参考节点顺序闭环",
+    "activeForm": "正在实现媒体提交和图片引用修复",
+    "status": "pending",
+    "id": "task-1788512938410-2",
+    "title": "实现媒体自动提交与图片参考节点顺序闭环"
+  },
+  {
+    "content": "补齐阶段状态约束并检查现有 Skill 规则注入",
+    "activeForm": "正在补齐阶段状态约束",
+    "status": "pending",
+    "id": "task-1788512938410-3",
+    "title": "补齐阶段状态约束并检查现有 Skill 规则注入"
+  },
+  {
+    "content": "检查 diff，确认仅包含本次六项需求的必要修改",
+    "activeForm": "正在检查最终修改范围",
+    "status": "pending",
+    "id": "task-1788512938410-4",
+    "title": "检查 diff，确认仅包含本次六项需求的必要修改"
   }
 ]

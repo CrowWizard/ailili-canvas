@@ -1,0 +1,10 @@
+{
+  "id": "18e97503",
+  "content": "using 3 workers ...` 阶段 SIGSEGV（退出码 139），未再输出此前 `/` 页面的 `undefined.map`。",
+  "createdAt": "2026-09-01T05:49:46.046Z",
+  "updatedAt": "2026-09-01T05:49:46.046Z",
+  "tags": [
+    "context-summary"
+  ],
+  "source": "context-summarization"
+}

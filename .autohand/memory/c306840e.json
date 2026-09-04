@@ -1,0 +1,13 @@
+{
+  "id": "c306840e",
+  "content": "Linux.do 登录和后台配置入口已移除，但数据库模型及后端历史字段暂时保留以兼容已有数据，相关文档应明确标注为历史兼容字段而非当前功能。",
+  "createdAt": "2026-09-04T07:54:58.823Z",
+  "updatedAt": "2026-09-04T08:00:18.809Z",
+  "tags": [
+    "linuxdo",
+    "auth",
+    "backward-compatibility",
+    "documentation"
+  ],
+  "source": "turn-reflection"
+}

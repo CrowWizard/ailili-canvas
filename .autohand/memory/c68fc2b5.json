@@ -1,0 +1,13 @@
+{
+  "id": "c68fc2b5",
+  "content": "For this project, database schema changes rely on GORM AutoMigrate at application startup; distinguish automatic column creation from any required application-level backfill of existing JSON data.",
+  "createdAt": "2026-09-02T14:17:36.089Z",
+  "updatedAt": "2026-09-02T14:17:36.089Z",
+  "tags": [
+    "database",
+    "gorm",
+    "migration",
+    "user-config"
+  ],
+  "source": "turn-reflection"
+}

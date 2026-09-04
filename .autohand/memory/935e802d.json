@@ -1,0 +1,13 @@
+{
+  "id": "935e802d",
+  "content": "画布 Agent 的长会话处理应限制协议消息数量，并过滤没有对应 assistant tool call 的孤立 tool 消息；工具执行后的 Agent state 和协议上下文通过现有 checkpoint 回调持久化。",
+  "createdAt": "2026-08-31T05:32:12.345Z",
+  "updatedAt": "2026-08-31T05:32:12.345Z",
+  "tags": [
+    "canvas-agent",
+    "long-context",
+    "checkpoint",
+    "runtime"
+  ],
+  "source": "turn-reflection"
+}

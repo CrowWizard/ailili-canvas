@@ -1,0 +1,12 @@
+{
+  "id": "dafe2366",
+  "content": "计划完成状态需区分“代码已实现”和“整体已验收”：关键权限、媒体行为、真实渠道协议兼容性和构建状态未验证时，不应宣称计划整体完成。",
+  "createdAt": "2026-09-01T02:20:57.675Z",
+  "updatedAt": "2026-09-01T02:20:57.675Z",
+  "tags": [
+    "workflow",
+    "verification",
+    "acceptance"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "6bdf0b7e",
+  "content": "画布连线动画应限制在选中或正在创建的活动连线上，使用 CSS/SVG 的轻量 stroke-dashoffset 动画，并尊重 prefers-reduced-motion；普通连线保持静态。",
+  "createdAt": "2026-09-01T11:26:56.120Z",
+  "updatedAt": "2026-09-01T11:35:58.758Z",
+  "tags": [
+    "canvas",
+    "connections",
+    "performance",
+    "accessibility",
+    "animation"
+  ],
+  "source": "turn-reflection"
+}

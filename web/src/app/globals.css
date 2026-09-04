@@ -80,6 +80,12 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
+    --page-background: oklch(0.985 0 0);
+    --panel-background: oklch(1 0 0);
+    --node-background: oklch(0.97 0 0);
+    --weak-foreground: oklch(0.556 0 0);
+    --surface-hover: oklch(0.94 0 0);
+    --page-pattern: oklch(0.9 0 0 / 0.8);
 }
 
 .dark {
@@ -114,6 +120,12 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+    --page-background: oklch(0.17 0 0);
+    --panel-background: oklch(0.205 0 0);
+    --node-background: oklch(0.25 0 0);
+    --weak-foreground: oklch(0.708 0 0);
+    --surface-hover: oklch(0.28 0 0);
+    --page-pattern: oklch(0.82 0 0 / 0.2);
 }
 
 @layer base {
@@ -140,6 +152,25 @@
 }
 
 @layer utilities {
+    .app-page-background {
+        @apply bg-background text-foreground;
+        background-color: var(--page-background);
+        background-image: radial-gradient(var(--page-pattern) 1px, transparent 1px);
+        background-size: 16px 16px;
+    }
+
+
+    .app-page-container {
+        @apply mx-auto w-full max-w-6xl px-4 sm:px-6;
+    }
+
+    .app-content-card {
+        border-color: var(--border);
+        background: var(--panel-background);
+        color: var(--foreground);
+        @apply rounded-xl border;
+    }
+
     .ai-title-aurora {
         background: linear-gradient(90deg, #111827 0%, #111827 36%, #6b7280 54%, #111827 72%, #111827 100%);
         background-size: 220% 100%;
@@ -433,6 +464,22 @@
 
     .canvas-node-info-modal .ant-modal-close {
         top: 21px;
+    }
+
+    @keyframes canvas-active-connection-flow {
+        to {
+            stroke-dashoffset: -16;
+        }
+    }
+
+    .canvas-active-connection-flow {
+        animation: canvas-active-connection-flow 1.4s linear infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .canvas-active-connection-flow {
+            animation: none;
+        }
     }
 
     @keyframes canvas-batch-child-in {

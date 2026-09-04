@@ -1,0 +1,12 @@
+{
+  "id": "63a0e89b",
+  "content": "新增持续性视觉动效时应尊重 `prefers-reduced-motion`，在用户要求减少动态效果时禁用动画。",
+  "createdAt": "2026-09-01T11:24:57.223Z",
+  "updatedAt": "2026-09-01T11:24:57.223Z",
+  "tags": [
+    "accessibility",
+    "animation",
+    "canvas"
+  ],
+  "source": "turn-reflection"
+}

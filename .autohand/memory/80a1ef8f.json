@@ -1,0 +1,13 @@
+{
+  "id": "80a1ef8f",
+  "content": "项目中浏览器本地的大型业务数据（画布、资产、生成记录、媒体）应通过 Zustand persist 配合 localforage/IndexedDB 保存；localStorage 仅用于主题、开关、少量 ID 等简单小型配置。",
+  "createdAt": "2026-09-02T06:45:44.337Z",
+  "updatedAt": "2026-09-02T06:45:44.337Z",
+  "tags": [
+    "storage",
+    "zustand",
+    "localforage",
+    "localStorage"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "8effc6e1",
+  "content": "must be repaired. Database schema migration/auto-update behavior also needs verification.",
+  "createdAt": "2026-09-04T07:18:47.812Z",
+  "updatedAt": "2026-09-04T07:18:47.812Z",
+  "tags": [
+    "context-summary"
+  ],
+  "source": "context-summarization"
+}

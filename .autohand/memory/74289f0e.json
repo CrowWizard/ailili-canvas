@@ -1,0 +1,12 @@
+{
+  "id": "74289f0e",
+  "content": "后端数据库按职责拆分，但接口继续聚合返回现有 modelConfig 结构，以保持前端兼容；历史 model_config 数据需要保留读取回退能力。",
+  "createdAt": "2026-09-02T12:33:41.078Z",
+  "updatedAt": "2026-09-02T12:33:41.078Z",
+  "tags": [
+    "API兼容",
+    "数据迁移",
+    "配置读取"
+  ],
+  "source": "turn-reflection"
+}

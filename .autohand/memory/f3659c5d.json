@@ -1,0 +1,13 @@
+{
+  "id": "f3659c5d",
+  "content": "图片流式生成与文字 LLM 流式请求是两条独立链路：streamImages 只控制图片接口，文字流式由 Agent 调用是否传入增量回调决定。",
+  "createdAt": "2026-09-02T15:10:23.988Z",
+  "updatedAt": "2026-09-02T15:40:54.270Z",
+  "tags": [
+    "streaming",
+    "image-generation",
+    "chat-completions",
+    "responses"
+  ],
+  "source": "turn-reflection"
+}

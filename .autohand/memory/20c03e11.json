@@ -1,12 +1,13 @@
 {
   "id": "20c03e11",
-  "content": "项目 AGENTS.md 规定每次写完代码不要求助手执行语法检查、构建或测试，除非用户明确要求；但用户明确要求验证时，应运行 web 的 npm run build 等可用检查，并报告真实结果。",
+  "content": "前端生产构建验证优先在 `web/` 目录执行 `pnpm build`；不要仅用 `npm run build` 的结果替代用户指定的包管理器验证。",
   "createdAt": "2026-08-30T07:52:40.252Z",
-  "updatedAt": "2026-08-30T07:52:40.252Z",
+  "updatedAt": "2026-09-01T02:27:17.884Z",
   "tags": [
-    "workflow",
+    "frontend",
     "verification",
-    "AGENTS.md"
+    "pnpm",
+    "nextjs"
   ],
   "source": "turn-reflection"
 }

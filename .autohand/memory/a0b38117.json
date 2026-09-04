@@ -1,0 +1,12 @@
+{
+  "id": "a0b38117",
+  "content": "涉及上游 GitHub 项目时，只能借鉴功能与行为进行独立实现，不能复制 AGPL 代码；分析或计划中应明确版权边界。",
+  "createdAt": "2026-09-01T06:04:43.028Z",
+  "updatedAt": "2026-09-01T06:04:43.028Z",
+  "tags": [
+    "licensing",
+    "upstream",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

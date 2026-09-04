@@ -1,0 +1,12 @@
+{
+  "id": "c84aaf81",
+  "content": "当前项目的 Skill 选择不会保存到 Canvas 会话或消息快照，只保存在全局 Zustand store；历史会话重开后使用当前全局 Skill 选择。该问题属于可追溯性增强，不是当前 runtime 闭环或权限安全的阻塞问题。",
+  "createdAt": "2026-09-02T07:05:35.414Z",
+  "updatedAt": "2026-09-02T07:05:35.414Z",
+  "tags": [
+    "agent-skill",
+    "session",
+    "traceability"
+  ],
+  "source": "turn-reflection"
+}

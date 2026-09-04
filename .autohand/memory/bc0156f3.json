@@ -1,0 +1,12 @@
+{
+  "id": "bc0156f3",
+  "content": "移除不再使用的前端功能入口后，应一并删除其孤立的 Hook、组件和外部请求代码，而不只隐藏 UI；保留根目录 VERSION 与 CHANGELOG.md 作为项目文件。",
+  "createdAt": "2026-09-01T11:11:02.247Z",
+  "updatedAt": "2026-09-01T11:22:16.320Z",
+  "tags": [
+    "frontend",
+    "cleanup",
+    "versioning"
+  ],
+  "source": "turn-reflection"
+}

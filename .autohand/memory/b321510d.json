@@ -1,0 +1,12 @@
+{
+  "id": "b321510d",
+  "content": "项目使用 `docs/progress/todo.md` 记录未完成工作、`docs/progress/pending-test.md` 记录已实现但待人工验证的变更；任务状态判断应以这两份文档为准。",
+  "createdAt": "2026-08-31T13:02:00.826Z",
+  "updatedAt": "2026-09-01T13:06:02.464Z",
+  "tags": [
+    "documentation",
+    "workflow",
+    "progress-tracking"
+  ],
+  "source": "turn-reflection"
+}

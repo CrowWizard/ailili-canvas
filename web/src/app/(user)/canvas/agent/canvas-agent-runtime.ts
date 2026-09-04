@@ -21,15 +21,31 @@ import {
 } from "./canvas-agent-tools";
 
 const MAX_AGENT_STEPS = 12;
-const MAX_PROTOCOL_MESSAGES = 120;
+const MAX_PROTOCOL_MESSAGES = 40;
+const MAX_PROTOCOL_CHARS = 30000;
+
+function protocolMessageChars(message: CanvasAgentProtocolMessage) {
+    return JSON.stringify(message).length;
+}
 
 function trimProtocolMessages(messages: CanvasAgentProtocolMessage[]) {
-    if (messages.length <= MAX_PROTOCOL_MESSAGES) return messages;
-    const trimmed = messages.slice(-MAX_PROTOCOL_MESSAGES);
+    const deduped = messages.filter((message, index) => {
+        if (message.role !== "user" || index === 0) return true;
+        const previous = messages[index - 1];
+        return !(previous?.role === "user" && JSON.stringify(previous.content) === JSON.stringify(message.content));
+    });
+    const trimmed = deduped.slice(-MAX_PROTOCOL_MESSAGES);
     const assistantToolCallIds = new Set(
         trimmed.flatMap((message) => (message.role === "assistant" ? (message.toolCalls || []).map((call) => call.id) : [])),
     );
-    return trimmed.filter((message) => message.role !== "tool" || assistantToolCallIds.has(message.toolCallId));
+    const validMessages = trimmed.filter((message) => message.role !== "tool" || assistantToolCallIds.has(message.toolCallId));
+    let total = 0;
+    return validMessages.filter((message) => {
+        const size = protocolMessageChars(message);
+        if (total + size > MAX_PROTOCOL_CHARS && total > 0) return false;
+        total += size;
+        return true;
+    });
 }
 
 export type CanvasAgentRuntimeEvent = {
@@ -45,6 +61,7 @@ export type RunCanvasAgentInput = {
     references: CanvasAssistantReference[];
     skillPrompt?: string;
     getContext: (state: CanvasAgentState) => CanvasAgentContext;
+    getInitialContext?: (state: CanvasAgentState) => CanvasAgentContext;
     executeAction: (action: CanvasAgentAction) => Promise<CanvasAgentToolResult>;
     onEvent?: (event: CanvasAgentRuntimeEvent) => void;
     onTextDelta?: (delta: { content?: string; reasoningContent?: string }) => void;
@@ -80,7 +97,8 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
     for (let step = 0; step < MAX_AGENT_STEPS; step++) {
         throwIfAborted(input.signal);
         input.onEvent?.({ status: "thinking", label: step ? "正在根据画布结果继续" : "正在理解画布和创作目标" });
-        const context = input.getContext(state);
+        const context = step === 0 && input.getInitialContext ? input.getInitialContext(state) : input.getContext(state);
+        state = context.agentState;
         const turn = await requestCanvasAgentTurn({
             config: input.config,
             systemPrompt: [buildCanvasAgentSkillPrompt(state.phase, input.userText, context), input.skillPrompt].filter(Boolean).join("\n\n"),
@@ -227,8 +245,8 @@ function applyAgentState(state: CanvasAgentState, patch: Record<string, unknown>
         brief: typeof patch.brief === "string" ? patch.brief : state.brief,
         targetDurationSeconds: typeof patch.targetDurationSeconds === "number" ? patch.targetDurationSeconds : state.targetDurationSeconds,
         approvedPlan: typeof patch.approvedPlan === "string" ? patch.approvedPlan : state.approvedPlan,
-        approvedNodeIds: Array.isArray(patch.approvedNodeIds) ? (patch.approvedNodeIds as string[]) : state.approvedNodeIds,
-        referenceNodeIds: Array.isArray(patch.referenceNodeIds) ? (patch.referenceNodeIds as string[]) : state.referenceNodeIds,
+        approvedNodeIds: Array.isArray(patch.approvedNodeIds) ? [...new Set(patch.approvedNodeIds.filter((id): id is string => typeof id === "string"))] : state.approvedNodeIds,
+        referenceNodeIds: Array.isArray(patch.referenceNodeIds) ? [...new Set(patch.referenceNodeIds.filter((id): id is string => typeof id === "string"))] : state.referenceNodeIds,
     };
 }
 

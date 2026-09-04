@@ -1,0 +1,13 @@
+{
+  "id": "7b7fe3bb",
+  "content": "首页提示词接口返回属于不可信运行时数据，进入 React state 前必须归一化 `items` 与每项 `tags` 为数组，避免 SSR 因 `undefined.map` 崩溃。",
+  "createdAt": "2026-09-01T02:20:58.044Z",
+  "updatedAt": "2026-09-01T02:20:58.044Z",
+  "tags": [
+    "frontend",
+    "nextjs",
+    "ssr",
+    "api-boundary"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "c28e9224",
+  "content": "本项目中 Skill 是单轮选择：发送消息后立即清空，刷新、切换会话或重新打开历史时不恢复；历史消息只保留实际使用过的 Skill 快照。",
+  "createdAt": "2026-08-31T05:29:05.577Z",
+  "updatedAt": "2026-09-02T15:40:53.266Z",
+  "tags": [
+    "skills",
+    "canvas-agent",
+    "session-state"
+  ],
+  "source": "turn-reflection"
+}

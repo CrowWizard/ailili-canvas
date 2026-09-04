@@ -10,6 +10,7 @@ export type AIModel = {
     sortOrder: number;
     capabilities: string;
     newApiTokenId?: string;
+    isDefaultText?: boolean;
 };
 
 export type ModelDirectory = Record<AIModel["modelType"], AIModel[]>;

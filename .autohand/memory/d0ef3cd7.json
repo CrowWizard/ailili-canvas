@@ -1,0 +1,14 @@
+{
+  "id": "d0ef3cd7",
+  "content": "未登录用户的画布项目与“我的素材”保存在浏览器本地；登录且账号同步可用时同步到账号/云端，涉及存储调整时必须同时验证两条链路。",
+  "createdAt": "2026-09-01T14:31:28.556Z",
+  "updatedAt": "2026-09-01T14:31:28.556Z",
+  "tags": [
+    "storage",
+    "sync",
+    "canvas",
+    "assets",
+    "authentication"
+  ],
+  "source": "turn-reflection"
+}

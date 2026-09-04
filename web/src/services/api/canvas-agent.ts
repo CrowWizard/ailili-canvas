@@ -62,6 +62,26 @@ class CanvasAgentRequestError extends Error {
     }
 }
 
+function logCanvasAgentRequest(
+    config: { model: string },
+    systemPrompt: string,
+    messages: CanvasAgentProtocolMessage[],
+    tools: CanvasAgentToolDefinition[],
+    attempt: number,
+) {
+    if (process.env.NODE_ENV === "production") return;
+    console.groupCollapsed(`[Canvas Agent] LLM 请求 attempt=${attempt + 1}`);
+    console.log("request summary", {
+        model: config.model,
+        historyMessageCount: messages.length,
+        systemPromptChars: systemPrompt.length,
+        messageChars: messages.reduce((total, message) => total + JSON.stringify(message).length, 0),
+        toolCount: tools.length,
+        roles: messages.map((message) => message.role),
+    });
+    console.groupEnd();
+}
+
 export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput): Promise<CanvasAgentModelTurn> {
     const requestConfig = {
         ...input.config,
@@ -78,6 +98,7 @@ export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput)
 
     for (let attempt = 0; attempt < 3; attempt++) {
         try {
+            logCanvasAgentRequest(requestConfig, systemPrompt, messages, tools, attempt);
             const message = await requestCompletion(requestConfig, systemPrompt, messages, tools, input.signal, input.onDelta);
             return { ...message, usedJsonFallback };
         } catch (error) {

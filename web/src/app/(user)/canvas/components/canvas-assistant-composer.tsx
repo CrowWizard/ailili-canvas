@@ -72,7 +72,7 @@ export function CanvasAssistantComposer({
     const submit = (nextPrompt = prompt, referenceIds = references.map((reference) => reference.id)) => onSubmit(nextPrompt, referenceIds);
 
     return (
-        <div className="px-2 pb-2" onWheelCapture={(event) => event.stopPropagation()}>
+        <div className="px-3 pb-3" onWheelCapture={(event) => event.stopPropagation()}>
             <div className="rounded-2xl border px-3 pb-3 pt-3" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
                 <CanvasPromptChipInput
                     value={prompt}
@@ -106,8 +106,8 @@ export function CanvasAssistantComposer({
                         ))}
                     </div>
                 ) : null}
-                <div className="mt-2 flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-1">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                         <Dropdown
                             trigger={["click"]}
                             menu={{
@@ -118,10 +118,10 @@ export function CanvasAssistantComposer({
                                 onClick: ({ key }) => (key === "upload" ? onOpenUpload() : onOpenAssets()),
                             }}
                         >
-                            <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" style={{ color: theme.node.text }} icon={<Menu className="size-4" />} aria-label="添加素材" />
+                            <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8 !rounded-md hover:!bg-[var(--surface-hover)]" style={{ color: theme.node.text }} icon={<Menu className="size-4" />} aria-label="添加素材" />
                         </Dropdown>
                         <Popover trigger="click" placement="topLeft" arrow={false} content={<SkillPicker systemSkills={systemSkills} userSkills={userSkills} selectedIds={selectedSkillIds} onToggle={onSkillToggle} />}>
-                            <Button type="text" className="!h-8 !min-w-8 !gap-1 !px-2" style={{ color: theme.node.text }} icon={<Sparkles className="size-4" />} aria-label="选择 Agent Skill">
+                            <Button type="text" className="!h-8 !min-w-8 !gap-1 !rounded-md !px-2 text-xs font-medium hover:!bg-[var(--surface-hover)]" style={{ color: theme.node.text }} icon={<Sparkles className="size-4" />} aria-label="选择 Agent Skill">
                                 <span className="text-xs">Skill{selectedSkills.length ? ` ${selectedSkills.length}/5` : ""}</span>
                             </Button>
                         </Popover>
@@ -178,13 +178,13 @@ function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { syst
                         <button
                             type="button"
                             disabled={!skill.enabled}
-                            className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10"
+                            className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                             onClick={() => onToggle(skill.id)}
                         >
                             <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded border border-current/30">{selected ? <Check className="size-3" /> : null}</span>
                             <span className="min-w-0">
                                 <span className="block truncate text-sm">{skill.name}</span>
-                                {skill.description ? <span className="mt-0.5 block truncate text-xs text-black/45 dark:text-white/45">{skill.description}</span> : null}
+                                {skill.description ? <span className="mt-0.5 block truncate text-xs text-[var(--weak-foreground)]">{skill.description}</span> : null}
                             </span>
                         </button>
                     </List.Item>
@@ -193,13 +193,13 @@ function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { syst
         />
     );
     return (
-        <div className="w-72 py-1">
+        <div className="w-[min(18rem,calc(100vw-2rem))] py-1">
             <div>
                 <div className="text-sm font-medium">加载 Skill</div>
-                <div className="mt-0.5 text-xs text-black/45 dark:text-white/45">选中的 Skill 会作为本轮 Agent 的工作指令，最多 5 个。</div>
+                <div className="mt-0.5 text-xs text-[var(--weak-foreground)]">选中的 Skill 会作为本轮 Agent 的工作指令，最多 5 个。</div>
             </div>
             <Tabs
-                className="mt-2"
+                className="mt-3 [&_.ant-tabs-nav]:mb-2 [&_.ant-tabs-tab]:px-2 [&_.ant-tabs-tab-btn]:text-sm"
                 items={[
                     { key: "user", label: `个人${userSkills.length ? ` (${userSkills.length})` : ""}`, children: renderSkills(userSkills, "暂无个人 Skill") },
                     { key: "system", label: `通用${systemSkills.length ? ` (${systemSkills.length})` : ""}`, children: renderSkills(systemSkills, "暂无通用 Skill") },

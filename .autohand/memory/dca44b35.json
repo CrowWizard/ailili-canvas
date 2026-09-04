@@ -1,0 +1,12 @@
+{
+  "id": "dca44b35",
+  "content": "当前项目已有较完整的媒体 `storageKey`、URL 恢复和引用保护体系，覆盖图片、视频、音频及生成记录；涉及上游媒体存储修复时应聚焦撤销/重做和 Blob 生命周期边界，避免重复引入另一套存储架构。",
+  "createdAt": "2026-09-01T14:31:28.912Z",
+  "updatedAt": "2026-09-02T07:01:32.856Z",
+  "tags": [
+    "storageKey",
+    "media",
+    "blob-lifecycle"
+  ],
+  "source": "turn-reflection"
+}

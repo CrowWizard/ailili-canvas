@@ -1,0 +1,12 @@
+{
+  "id": "1ec35421",
+  "content": "项目中的模型默认值应优先通过用户模型权限/偏好关系管理，而不是继续依赖 user_configs.model_config 内的 textModel 等冗余字段；动态生成参数可保留为结构化 JSONB。",
+  "createdAt": "2026-09-02T11:58:55.725Z",
+  "updatedAt": "2026-09-02T11:58:55.725Z",
+  "tags": [
+    "model-permissions",
+    "user-config",
+    "postgresql"
+  ],
+  "source": "turn-reflection"
+}

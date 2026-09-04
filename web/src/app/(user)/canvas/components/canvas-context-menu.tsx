@@ -2,14 +2,44 @@
 
 import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { BetweenHorizontalStart, GalleryHorizontal, GalleryHorizontalEnd, Plus, Trash2 } from "lucide-react";
+import { BetweenHorizontalStart, ClipboardPaste, GalleryHorizontal, GalleryHorizontalEnd, Plus, Redo2, Trash2, Undo2, Upload } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { ContextMenuState } from "../types";
 import type { VideoFramePosition } from "../utils/canvas-video-frame";
 
-export function CanvasNodeContextMenu({ menu, canCaptureVideoFrame, onClose, onCaptureVideoFrame, onDuplicate, onDelete }: { menu: ContextMenuState; canCaptureVideoFrame: boolean; onClose: () => void; onCaptureVideoFrame: (position: VideoFramePosition) => void; onDuplicate: () => void; onDelete: () => void }) {
+export function CanvasNodeContextMenu({
+    menu,
+    canCaptureVideoFrame,
+    onClose,
+    onCaptureVideoFrame,
+    onDuplicate,
+    onDelete,
+    canUndo,
+    canRedo,
+    canPaste,
+    onUpload,
+    onAddNode,
+    onUndo,
+    onRedo,
+    onPaste,
+}: {
+    menu: ContextMenuState;
+    canCaptureVideoFrame: boolean;
+    onClose: () => void;
+    onCaptureVideoFrame: (position: VideoFramePosition) => void;
+    onDuplicate: () => void;
+    onDelete: () => void;
+    canUndo: boolean;
+    canRedo: boolean;
+    canPaste: boolean;
+    onUpload: () => void;
+    onAddNode: () => void;
+    onUndo: () => void;
+    onRedo: () => void;
+    onPaste: () => void;
+}) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
     useEffect(() => {
@@ -28,7 +58,16 @@ export function CanvasNodeContextMenu({ menu, canCaptureVideoFrame, onClose, onC
             style={{ left: menu.x, top: menu.y, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
             onPointerDown={(event) => event.stopPropagation()}
         >
-            {canCaptureVideoFrame ? (
+            {menu.type === "canvas" ? (
+                <>
+                    <MenuButton icon={<Upload className="size-4" />} label="上传" onClick={onUpload} />
+                    <MenuButton icon={<Plus className="size-4" />} label="添加节点" onClick={onAddNode} />
+                    <div className="my-1 border-t" style={{ borderColor: theme.toolbar.border }} />
+                    <MenuButton icon={<Undo2 className="size-4" />} label="撤销" onClick={onUndo} disabled={!canUndo} />
+                    <MenuButton icon={<Redo2 className="size-4" />} label="重做" onClick={onRedo} disabled={!canRedo} />
+                    <MenuButton icon={<ClipboardPaste className="size-4" />} label="粘贴" onClick={onPaste} disabled={!canPaste} />
+                </>
+            ) : canCaptureVideoFrame ? (
                 <>
                     <MenuButton icon={<BetweenHorizontalStart className="size-4" />} label="截取首帧" onClick={() => onCaptureVideoFrame("first")} />
                     <MenuButton icon={<GalleryHorizontalEnd className="size-4" />} label="截取尾帧" onClick={() => onCaptureVideoFrame("last")} />
@@ -36,17 +75,21 @@ export function CanvasNodeContextMenu({ menu, canCaptureVideoFrame, onClose, onC
                     <div className="my-1 border-t" style={{ borderColor: theme.toolbar.border }} />
                 </>
             ) : null}
-            {menu.type === "node" ? <MenuButton icon={<Plus className="size-4" />} label="Duplicate" onClick={onDuplicate} /> : null}
-            <MenuButton icon={<Trash2 className="size-4" />} label="Delete" onClick={onDelete} danger />
+            {menu.type !== "canvas" ? (
+                <>
+                    {menu.type === "node" ? <MenuButton icon={<Plus className="size-4" />} label="复制" onClick={onDuplicate} /> : null}
+                    <MenuButton icon={<Trash2 className="size-4" />} label="删除" onClick={onDelete} danger />
+                </>
+            ) : null}
         </div>
     );
 }
 
-function MenuButton({ icon, label, onClick, danger = false }: { icon: ReactNode; label: string; onClick?: () => void; danger?: boolean }) {
+function MenuButton({ icon, label, onClick, danger = false, disabled = false }: { icon: ReactNode; label: string; onClick?: () => void; danger?: boolean; disabled?: boolean }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
     return (
-        <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:opacity-80" style={{ color: danger ? "#f87171" : theme.node.text }} onClick={onClick}>
+        <button type="button" disabled={disabled} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40" style={{ color: danger ? "#f87171" : theme.node.text }} onClick={onClick}>
             {icon}
             <span>{label}</span>
         </button>

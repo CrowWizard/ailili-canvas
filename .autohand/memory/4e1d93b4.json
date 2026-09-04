@@ -1,0 +1,12 @@
+{
+  "id": "4e1d93b4",
+  "content": "项目计划和待验收变更应保存到 `.autohand/plans` 与 `docs/progress/pending-test.md`，实现项完成后先进入待测试文档，人工确认后再视为正式完成。",
+  "createdAt": "2026-08-31T10:28:52.935Z",
+  "updatedAt": "2026-08-31T10:28:52.935Z",
+  "tags": [
+    "planning",
+    "documentation",
+    "testing"
+  ],
+  "source": "turn-reflection"
+}

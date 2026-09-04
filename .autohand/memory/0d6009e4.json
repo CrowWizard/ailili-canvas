@@ -1,0 +1,13 @@
+{
+  "id": "0d6009e4",
+  "content": "Responses reasoning 完整透传的前置条件包括统一 Chat/Responses 内部协议、稳定的工具调用 ID 映射、SSE 增量解析、reasoning 数据模型与持久化策略，以及明确的前端展示规则；不能仅通过增加 reasoning 字段宣称完成。",
+  "createdAt": "2026-08-31T06:21:06.358Z",
+  "updatedAt": "2026-08-31T06:21:06.358Z",
+  "tags": [
+    "Responses API",
+    "reasoning",
+    "SSE",
+    "协议设计"
+  ],
+  "source": "turn-reflection"
+}

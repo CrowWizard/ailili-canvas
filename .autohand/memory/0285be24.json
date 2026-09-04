@@ -1,0 +1,12 @@
+{
+  "id": "0285be24",
+  "content": "Next.js 异常退出会遗留零字节 `web/.next/lock`，在确认没有 `next build`/pnpm 构建进程后可安全删除该锁文件，再重新执行构建；不要因无主残留锁误判为正在构建。",
+  "createdAt": "2026-09-01T03:19:05.292Z",
+  "updatedAt": "2026-09-01T03:19:05.292Z",
+  "tags": [
+    "build",
+    "nextjs",
+    "troubleshooting"
+  ],
+  "source": "turn-reflection"
+}

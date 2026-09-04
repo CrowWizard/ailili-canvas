@@ -1,0 +1,13 @@
+{
+  "id": "141b8091",
+  "content": "顶部用户状态区域不再提供 GitHub 跳转或版本更新入口；相关前端版本检查 hook 与版本更新弹窗已移除。",
+  "createdAt": "2026-09-01T11:26:56.899Z",
+  "updatedAt": "2026-09-01T11:26:56.899Z",
+  "tags": [
+    "frontend",
+    "layout",
+    "versioning",
+    "ui"
+  ],
+  "source": "turn-reflection"
+}

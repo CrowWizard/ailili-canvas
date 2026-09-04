@@ -1,0 +1,14 @@
+{
+  "id": "d2582e2c",
+  "content": "本项目的媒体引用应以 storageKey/持久化对象为事实来源，url 仅作为可更新的展示或缓存地址；发送图片给远程 LLM 前必须重新解析或上传并确认 URL 可访问，不能直接复用可能过期的临时 URL。",
+  "createdAt": "2026-09-02T15:23:41.009Z",
+  "updatedAt": "2026-09-02T15:40:53.599Z",
+  "tags": [
+    "media-storage",
+    "oss",
+    "minio",
+    "llm",
+    "canvas"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "b40d1039",
+  "content": "selected Skill IDs, expose a multi-select Skill menu, and append selected Skill content to the Agent system p",
+  "createdAt": "2026-08-31T05:35:43.703Z",
+  "updatedAt": "2026-08-31T05:35:43.703Z",
+  "tags": [
+    "context-summary"
+  ],
+  "source": "context-summarization"
+}

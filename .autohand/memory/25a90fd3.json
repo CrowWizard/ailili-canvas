@@ -1,0 +1,13 @@
+{
+  "id": "25a90fd3",
+  "content": "本项目的 Agent Chat 请求当前保留非流式 JSON 和 Gemini 回退路径；Chat Completions 可按需启用 SSE，并将文本、reasoning_content 和工具参数增量向 runtime 与助手面板传递。",
+  "createdAt": "2026-08-31T06:51:20.365Z",
+  "updatedAt": "2026-08-31T06:56:40.042Z",
+  "tags": [
+    "agent",
+    "streaming",
+    "chat-completions",
+    "gemini"
+  ],
+  "source": "turn-reflection"
+}

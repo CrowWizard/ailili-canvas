@@ -16,6 +16,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const isReady = useUserStore((state) => state.isReady);
     const wasLoggedOutRef = useRef(false);
     const isProtectedPage = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+    const isCanvasDetailPage = /^\/canvas\/[^/]+/.test(pathname);
 
     useEffect(() => {
         if (!isReady || !isProtectedPage || user) return;
@@ -52,6 +53,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
             <AppTopNav />
+            {isCanvasDetailPage ? <div className="h-16 shrink-0" aria-hidden="true" /> : null}
             <div className="min-h-0 flex-1 overflow-hidden">{isProtectedPage && (!isReady || !user) ? null : children}</div>
         </div>
     );

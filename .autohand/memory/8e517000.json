@@ -1,0 +1,13 @@
+{
+  "id": "8e517000",
+  "content": "涉及文件夹导入等 UI 能力时，不能仅凭前端类型判断后端是否无需修改；必须检查服务层的实际路径、目录项、扩展名、大小和内容校验是否与新交互兼容。",
+  "createdAt": "2026-09-01T05:50:31.693Z",
+  "updatedAt": "2026-09-01T05:50:31.693Z",
+  "tags": [
+    "backend",
+    "agent-skills",
+    "validation",
+    "workflow"
+  ],
+  "source": "turn-reflection"
+}

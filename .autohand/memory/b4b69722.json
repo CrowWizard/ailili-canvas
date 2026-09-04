@@ -1,0 +1,12 @@
+{
+  "id": "b4b69722",
+  "content": "项目中应移除 Linux.do 登录功能及其管理后台配置入口；保留普通用户名密码登录，不再提供 Linux.do OAuth 登录。",
+  "createdAt": "2026-09-04T07:35:40.086Z",
+  "updatedAt": "2026-09-04T07:35:40.086Z",
+  "tags": [
+    "认证",
+    "Linux.do",
+    "OAuth"
+  ],
+  "source": "turn-reflection"
+}

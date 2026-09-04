@@ -1,0 +1,13 @@
+{
+  "id": "a1cf8b80",
+  "content": "本项目的存储策略是：管理员可以配置全局 S3/MinIO/WebDAV，普通用户不能配置个人 Provider；Linux.do 相关历史数据字段保留兼容，但不再提供后台配置入口。",
+  "createdAt": "2026-09-04T07:35:40.463Z",
+  "updatedAt": "2026-09-04T08:06:06.857Z",
+  "tags": [
+    "storage",
+    "admin",
+    "linux.do",
+    "compatibility"
+  ],
+  "source": "turn-reflection"
+}

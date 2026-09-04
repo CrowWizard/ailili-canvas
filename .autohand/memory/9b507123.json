@@ -1,0 +1,13 @@
+{
+  "id": "9b507123",
+  "content": "当构建错误涉及运行时压缩栈时，应优先利用生成产物的 source map 精确映射回源码，而不是对多个可能的数组字段反复猜测性加防御。",
+  "createdAt": "2026-09-01T05:22:00.206Z",
+  "updatedAt": "2026-09-01T05:22:00.206Z",
+  "tags": [
+    "nextjs",
+    "debugging",
+    "source-maps",
+    "build"
+  ],
+  "source": "turn-reflection"
+}

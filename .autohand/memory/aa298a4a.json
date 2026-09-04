@@ -1,0 +1,13 @@
+{
+  "id": "aa298a4a",
+  "content": "当前项目的 GitHub 发布工作流以本地 `main` 分支推送到 `origin/main` 为准；提交和推送后需要核对本地 HEAD 与远端提交一致，并保留未提交的构建产物或本地设置改动，不擅自清理。",
+  "createdAt": "2026-09-04T11:13:52.698Z",
+  "updatedAt": "2026-09-04T11:13:52.698Z",
+  "tags": [
+    "git",
+    "main",
+    "origin",
+    "workspace-safety"
+  ],
+  "source": "turn-reflection"
+}

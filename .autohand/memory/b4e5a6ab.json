@@ -1,0 +1,13 @@
+{
+  "id": "b4e5a6ab",
+  "content": "该项目的 Agent 协议转换逻辑已抽取到 web/src/services/api/canvas-agent-protocol.ts，并通过 Node 22 原生 node:test 执行 TypeScript 测试；测试脚本为 web/package.json 中的 test:protocol。",
+  "createdAt": "2026-09-04T11:34:20.758Z",
+  "updatedAt": "2026-09-04T11:34:20.758Z",
+  "tags": [
+    "Agent",
+    "协议转换",
+    "自动化测试",
+    "Node"
+  ],
+  "source": "turn-reflection"
+}

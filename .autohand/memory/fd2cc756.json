@@ -1,0 +1,14 @@
+{
+  "id": "fd2cc756",
+  "content": "协议转换逻辑应优先抽取为无副作用的纯函数，独立覆盖 Chat Completions 与 Responses 的消息映射、图片输入、工具调用、reasoning 和 responseItems 保留逻辑；当前使用 Node 原生 `node:test` 配合 `--experimental-strip-types`，避免新增测试框架依赖。",
+  "createdAt": "2026-09-04T11:32:10.206Z",
+  "updatedAt": "2026-09-04T11:32:35.353Z",
+  "tags": [
+    "协议转换",
+    "测试",
+    "Responses API",
+    "Chat Completions",
+    "Node.js"
+  ],
+  "source": "turn-reflection"
+}

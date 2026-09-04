@@ -322,7 +322,12 @@
       "shell:npx prettier --check 'src/app/(user)/canvas/agent/canvas-agent-context.ts' 'src/app/(user)/canvas/[id]/canvas-client-page.tsx' 'src/app/(user)/canvas/agent/skills/core.ts'",
       "shell:mkdir -p .autohand/plans/finished && mv .autohand/plans/newapi-integration.md .autohand/plans/upstream-agent-integration-plan.md .autohand/plans/finished/ -p .autohand/plans/finished",
       "run_command:git remote -v && printf '\\nBRANCH: ' && git branch --show-current -lc git remote -v && printf '\\nBRANCH: ' && git branch --show-current",
-      "shell:git add -A && git reset -- web/out.tar.gz web/out1.tar.gz 2>/dev/null || true && printf '%s\\n' '--- staged files ---' && git diff --cached --name-status && printf '%s\\n' '--- staged stat ---' && git diff --cached --stat"
+      "shell:git add -A && git reset -- web/out.tar.gz web/out1.tar.gz 2>/dev/null || true && printf '%s\\n' '--- staged files ---' && git diff --cached --name-status && printf '%s\\n' '--- staged stat ---' && git diff --cached --stat",
+      "run_command:git rev-parse HEAD && git rev-parse origin/main && git status --short --untracked-files=all -- web/out.tar.gz web/out1.tar.gz -lc git rev-parse HEAD && git rev-parse origin/main && git status --short --untracked-files=all -- web/out.tar.gz web/out1.tar.gz",
+      "shell:node --version && pnpm --version && test -d node_modules && echo root-node-modules-present || true && test -d web/node_modules && echo web-node-modules-present || true",
+      "shell:pnpm run test:protocol",
+      "run_command:git rev-parse HEAD",
+      "run_command:git rev-parse origin/main"
     ],
     "denyList": []
   },

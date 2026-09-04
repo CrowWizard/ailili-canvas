@@ -1,30 +1,30 @@
 [
   {
-    "activeForm": "核对 NewAPI 集成计划",
-    "content": "读取 newapi-integration.md 并确认其验收项完成情况",
+    "activeForm": "已读取协议转换实现与项目测试配置",
+    "content": "读取协议转换实现与项目测试配置",
     "status": "completed",
-    "id": "task-1788519291270-0",
-    "title": "读取 newapi-integration.md 并确认其验收项完成情况"
+    "id": "task-1788521509595-0",
+    "title": "读取协议转换实现与项目测试配置"
   },
   {
-    "activeForm": "核对上游 Agent 集成计划",
-    "content": "读取 upstream-agent-integration-plan.md 并确认其验收项完成情况",
+    "activeForm": "已提取可测试的协议转换纯函数",
+    "content": "提取可测试的协议转换纯函数并接回请求层",
     "status": "completed",
-    "id": "task-1788519291270-1",
-    "title": "读取 upstream-agent-integration-plan.md 并确认其验收项完成情况"
+    "id": "task-1788521509595-1",
+    "title": "提取可测试的协议转换纯函数并接回请求层"
   },
   {
-    "activeForm": "归档已完成计划",
-    "content": "创建 finished 目录并移动确认完成的计划文件",
+    "activeForm": "已补充 Chat/Responses 转换自动化测试",
+    "content": "补充 Chat/Responses 转换自动化测试与测试脚本",
     "status": "completed",
-    "id": "task-1788519291270-2",
-    "title": "创建 finished 目录并移动确认完成的计划文件"
+    "id": "task-1788521509595-2",
+    "title": "补充 Chat/Responses 转换自动化测试与测试脚本"
   },
   {
-    "activeForm": "确认归档结果",
-    "content": "检查计划目录结构与 Git 差异",
+    "activeForm": "已核对差异与验证测试结果",
+    "content": "核对差异并运行新增自动化测试",
     "status": "completed",
-    "id": "task-1788519291270-3",
-    "title": "检查计划目录结构与 Git 差异"
+    "id": "task-1788521509595-3",
+    "title": "核对差异并运行新增自动化测试"
   }
 ]

@@ -1,0 +1,13 @@
+{
+  "id": "bd68317f",
+  "content": "协议转换测试应覆盖 Chat Completions assistant/tool 映射、Responses 多模态输入、assistant responseItems 保留、reasoning 与 function call 输出解析，以及非法工具参数的容错处理。",
+  "createdAt": "2026-09-04T11:32:10.562Z",
+  "updatedAt": "2026-09-04T11:34:21.106Z",
+  "tags": [
+    "Responses API",
+    "Chat Completions",
+    "reasoning",
+    "工具调用"
+  ],
+  "source": "turn-reflection"
+}

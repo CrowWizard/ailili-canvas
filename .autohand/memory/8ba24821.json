@@ -1,13 +1,13 @@
 {
   "id": "8ba24821",
-  "content": "提交代码时只提交明确相关的业务文件，排除 `.autohand/**` 本地状态文件和 `web/out*.tar.gz` 等构建产物；提交前必须核对 diff，提交后确认本地分支与远端同步。",
+  "content": "项目提交时应默认排除 `.autohand` 记忆、任务状态、本地设置以及 `web/out*.tar.gz` 等本地构建产物；若用户改动或删除记录涉及这些文件，应先确认是否属于发布流程，不能简单提交全部工作区。",
   "createdAt": "2026-09-04T08:08:57.255Z",
-  "updatedAt": "2026-09-04T10:02:26.210Z",
+  "updatedAt": "2026-09-04T11:17:23.127Z",
   "tags": [
-    "git",
-    "commit",
-    "build-artifacts",
-    "scope-control"
+    "Git",
+    "提交规范",
+    ".autohand",
+    "构建产物"
   ],
   "source": "turn-reflection"
 }

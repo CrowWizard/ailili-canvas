@@ -1,11 +1,12 @@
 {
   "id": "0cecea75",
-  "content": "提交当前工作区时，用户要求可以包含普通源码改动和删除文件，但明确排除 web/out.tar.gz、web/out1.tar.gz 等构建产物；不要使用 git add . 后不加筛选地提交构建包。",
+  "content": "提交当前工作区到 GitHub 时，用户可能要求纳入所有现有改动（包括 `.autohand` 文件和删除记录），但明确排除 `web/out*.tar.gz` 等构建产物；应避免无筛选地执行 `git add .`。",
   "createdAt": "2026-09-04T09:52:20.384Z",
-  "updatedAt": "2026-09-04T09:53:53.225Z",
+  "updatedAt": "2026-09-04T11:13:52.287Z",
   "tags": [
     "git",
-    "release",
+    "github",
+    "commit-scope",
     "build-artifacts"
   ],
   "source": "turn-reflection"

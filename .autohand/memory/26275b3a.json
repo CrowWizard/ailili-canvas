@@ -1,0 +1,12 @@
+{
+  "id": "26275b3a",
+  "content": "项目已停用匿名文件存储 `/api/anonymous/files`，新增图片和媒体上传不得回退到 localforage、本地 Blob 或匿名存储；不再设计本地数据迁移流程。",
+  "createdAt": "2026-09-04T12:45:55.978Z",
+  "updatedAt": "2026-09-04T12:45:55.978Z",
+  "tags": [
+    "storage",
+    "anonymous-storage",
+    "migration"
+  ],
+  "source": "turn-reflection"
+}

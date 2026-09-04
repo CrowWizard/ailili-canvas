@@ -1,0 +1,13 @@
+{
+  "id": "a54b90c4",
+  "content": "根目录 `upstream-analysis.md` 的上游基线是 `tigerowo/infinite-canvas` 在 `57b13aa` 后的 3 个 Agent 功能提交（流式文本/Skill/协议/媒体自动提交/图片参考），并不包含视觉改版基线；不能用它证明与上游视觉设计逐项一致。",
+  "createdAt": "2026-09-04T11:47:58.035Z",
+  "updatedAt": "2026-09-04T11:47:58.035Z",
+  "tags": [
+    "upstream",
+    "agent",
+    "visual-design",
+    "verification"
+  ],
+  "source": "turn-reflection"
+}

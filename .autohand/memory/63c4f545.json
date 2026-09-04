@@ -1,0 +1,12 @@
+{
+  "id": "63c4f545",
+  "content": "该项目要求图片、视频、音频及其参考文件必须登录后才能生成或保存；未登录时应直接阻止生成，并清理、不恢复已有匿名本地生成历史。",
+  "createdAt": "2026-09-04T12:45:55.331Z",
+  "updatedAt": "2026-09-04T12:45:55.331Z",
+  "tags": [
+    "storage",
+    "authentication",
+    "generation"
+  ],
+  "source": "turn-reflection"
+}

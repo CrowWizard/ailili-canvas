@@ -1,13 +1,12 @@
 {
   "id": "8ba24821",
-  "content": "项目提交时应默认排除 `.autohand` 记忆、任务状态、本地设置以及 `web/out*.tar.gz` 等本地构建产物；若用户改动或删除记录涉及这些文件，应先确认是否属于发布流程，不能简单提交全部工作区。",
+  "content": "提交业务代码、配置和文档时，默认排除 `.autohand/` 的任务与记忆文件，以及 `web/out*.tar.gz` 等生成产物；不要将其随业务改动推送。",
   "createdAt": "2026-09-04T08:08:57.255Z",
-  "updatedAt": "2026-09-04T11:17:23.127Z",
+  "updatedAt": "2026-09-04T13:22:03.100Z",
   "tags": [
-    "Git",
-    "提交规范",
-    ".autohand",
-    "构建产物"
+    "git",
+    "commit-scope",
+    "generated-files"
   ],
   "source": "turn-reflection"
 }

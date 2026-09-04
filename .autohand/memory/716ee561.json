@@ -1,12 +1,13 @@
 {
   "id": "716ee561",
-  "content": "项目验收应区分自动构建检查与人工 UI/端到端验证；`docs/progress/pending-test.md` 中仍存在的人工验收项应视为未完成证据，不能仅凭构建成功归档计划。",
+  "content": "画布主题改动完成后需在 `docs/progress/pending-test.md` 记录浅色/深色下的人工验证项；不要为了格式化少量改动而对既有大文件执行全文件自动重排。",
   "createdAt": "2026-09-02T09:25:53.095Z",
-  "updatedAt": "2026-09-04T10:59:23.588Z",
+  "updatedAt": "2026-09-04T12:09:32.885Z",
   "tags": [
-    "验收",
-    "pending-test",
-    "测试流程"
+    "canvas",
+    "documentation",
+    "formatting",
+    "verification"
   ],
   "source": "turn-reflection"
 }

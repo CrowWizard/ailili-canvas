@@ -2,25 +2,278 @@
   "version": 1,
   "entries": [
     {
-      "id": "433e3421",
-      "preview": "Agent 媒体自动提交配置在实际实现中使用 `autoSubmitMedia`，而部分计划文档仍写作 `autoGenerateMedia`；后续验收或归档前应统一命名并明确默认行为，避免计划与代码",
-      "createdAt": "2026-09-04T10:55:08.770Z",
-      "updatedAt": "2026-09-04T10:59:23.933Z",
+      "id": "3b1860d7",
+      "preview": "说明本地媒体迁移时，应具体解释从 image_files/media_files 上传到服务端对象存储、生成 server:<id> 引用，并替换画布、素材及部分生成记录中的 storageKey/b",
+      "createdAt": "2026-09-04T12:14:46.534Z",
+      "updatedAt": "2026-09-04T12:14:46.534Z",
       "tags": [
-        "Canvas Agent",
-        "媒体生成",
-        "配置命名"
+        "存储迁移",
+        "画布",
+        "素材",
+        "对象引用"
+      ]
+    },
+    {
+      "id": "0e54397d",
+      "preview": "涉及存储架构时，应区分 localforage、本地资源、匿名存储、服务端对象存储、WebDAV 和迁移逻辑等既有能力；只有统一抽象、完整数据迁移、一致性、失败恢复和配置闭环均有证据时，才能称为完整存",
+      "createdAt": "2026-09-04T12:14:46.180Z",
+      "updatedAt": "2026-09-04T12:21:58.527Z",
+      "tags": [
+        "存储",
+        "localforage",
+        "迁移",
+        "WebDAV",
+        "架构边界"
+      ]
+    },
+    {
+      "id": "5393d99e",
+      "preview": "对于存储相关工作，应区分已有存储能力、局部存储调整和完整存储架构重构。只有统一抽象、全业务数据迁移、登录/匿名/WebDAV 链路、一致性、失败恢复和配置闭环均有代码证据时，才能宣称完整架构调整完成。",
+      "createdAt": "2026-09-04T12:12:58.731Z",
+      "updatedAt": "2026-09-04T12:12:58.731Z",
+      "tags": [
+        "storage-architecture",
+        "localforage",
+        "migration",
+        "webdav"
       ]
     },
     {
       "id": "716ee561",
-      "preview": "项目验收应区分自动构建检查与人工 UI/端到端验证；`docs/progress/pending-test.md` 中仍存在的人工验收项应视为未完成证据，不能仅凭构建成功归档计划。",
+      "preview": "画布主题改动完成后需在 `docs/progress/pending-test.md` 记录浅色/深色下的人工验证项；不要为了格式化少量改动而对既有大文件执行全文件自动重排。",
       "createdAt": "2026-09-02T09:25:53.095Z",
-      "updatedAt": "2026-09-04T10:59:23.588Z",
+      "updatedAt": "2026-09-04T12:09:32.885Z",
       "tags": [
-        "验收",
-        "pending-test",
-        "测试流程"
+        "canvas",
+        "documentation",
+        "formatting",
+        "verification"
+      ]
+    },
+    {
+      "id": "c1de09ab",
+      "preview": "画布 UI 主题统一要求：普通界面组件必须使用 `canvasThemes`/`useThemeStore` token，禁止 `stone-*` 与 `dark:*` 分支；媒体预览、裁剪、蒙版绘制",
+      "createdAt": "2026-09-04T12:09:32.551Z",
+      "updatedAt": "2026-09-04T12:09:32.551Z",
+      "tags": [
+        "canvas",
+        "theme",
+        "styling",
+        "tokens"
+      ]
+    },
+    {
+      "id": "8cd2b482",
+      "preview": "当前画布已有系统性主题、布局、工具栏和面板视觉体系；但子组件仍混用 `canvasThemes` 与 Tailwind `stone-*`/`dark:*` 及媒体场景固定黑白色。后续主题统一应只处理",
+      "createdAt": "2026-09-04T11:47:58.378Z",
+      "updatedAt": "2026-09-04T11:47:58.378Z",
+      "tags": [
+        "canvas",
+        "theme",
+        "ui",
+        "styling"
+      ]
+    },
+    {
+      "id": "a54b90c4",
+      "preview": "根目录 `upstream-analysis.md` 的上游基线是 `tigerowo/infinite-canvas` 在 `57b13aa` 后的 3 个 Agent 功能提交（流式文本/Skil",
+      "createdAt": "2026-09-04T11:47:58.035Z",
+      "updatedAt": "2026-09-04T11:47:58.035Z",
+      "tags": [
+        "upstream",
+        "agent",
+        "visual-design",
+        "verification"
+      ]
+    },
+    {
+      "id": "7390f49f",
+      "preview": "对存储行为进行改造前，应同时检查图片、视频、音频上传入口、生成历史写入、画布/素材引用更新和本地迁移触发条件，不能只修改单一迁移函数；已有工作区改动和 .autohand 文件必须保留，不得回滚或覆盖",
+      "createdAt": "2026-08-31T12:19:23.915Z",
+      "updatedAt": "2026-09-04T12:21:59.261Z",
+      "tags": [
+        "工作流",
+        "存储链路",
+        "增量修改",
+        "保护用户改动"
+      ]
+    },
+    {
+      "id": "8ba24821",
+      "preview": "提交业务代码、配置和文档时，默认排除 `.autohand/` 的任务与记忆文件，以及 `web/out*.tar.gz` 等生成产物；不要将其随业务改动推送。",
+      "createdAt": "2026-09-04T08:08:57.255Z",
+      "updatedAt": "2026-09-04T13:22:03.100Z",
+      "tags": [
+        "git",
+        "commit-scope",
+        "generated-files"
+      ]
+    },
+    {
+      "id": "87cb47e1",
+      "preview": "用户希望上游对比按明确基线逐项进行；如果上游分析只覆盖 Agent 功能而不包含视觉目标，应明确说明无法证明视觉 100% 对齐，而不是推断存在或不存在差异。",
+      "createdAt": "2026-09-04T11:45:06.559Z",
+      "updatedAt": "2026-09-04T11:45:06.559Z",
+      "tags": [
+        "upstream-sync",
+        "comparison",
+        "acceptance"
+      ]
+    },
+    {
+      "id": "72f51012",
+      "preview": "涉及视觉改版时，需分别核对主题体系、布局、工具栏、侧栏/面板、响应式和主题一致性；不能把硬编码颜色全部视为问题，应区分 UI 主题色与图片处理、视频遮罩、Canvas 绘制等合理固定颜色。",
+      "createdAt": "2026-08-27T14:32:03.429Z",
+      "updatedAt": "2026-09-04T11:45:06.191Z",
+      "tags": [
+        "canvas",
+        "theming",
+        "responsive",
+        "ui-consistency"
+      ]
+    },
+    {
+      "id": "ff00ccd1",
+      "preview": "Agent 协议转换已抽取到 `web/src/services/api/canvas-agent-protocol.ts`，并用 Node 原生 TypeScript 测试通过 Chat/Respo",
+      "createdAt": "2026-09-04T11:41:12.530Z",
+      "updatedAt": "2026-09-04T11:41:12.530Z",
+      "tags": [
+        "agent",
+        "api",
+        "testing",
+        "responses-api",
+        "chat-completions"
+      ]
+    },
+    {
+      "id": "10039ea5",
+      "preview": "画布整体视觉体系改版已完成，包含主题系统、整体布局、工具栏、侧栏、助手面板及节点交互；后续工作应聚焦主题一致性、响应式和上游目标验收，而非重新界定为视觉改版未完成。",
+      "createdAt": "2026-09-04T11:41:12.197Z",
+      "updatedAt": "2026-09-04T11:41:12.197Z",
+      "tags": [
+        "canvas",
+        "ui",
+        "theme",
+        "visual-redesign"
+      ]
+    },
+    {
+      "id": "c28e9224",
+      "preview": "当前项目已完成过一次整体画布视觉体系改版，涵盖画布主题、整体布局、工具栏、侧栏、节点面板及相关交互组件；Skill、媒体自动提交和图片参考属于其上的后续功能增强。判断是否完全对齐上游视觉目标时，仍需按",
+      "createdAt": "2026-08-31T05:29:05.577Z",
+      "updatedAt": "2026-09-04T11:38:40.635Z",
+      "tags": [
+        "canvas",
+        "ui",
+        "visual-design",
+        "upstream-comparison"
+      ]
+    },
+    {
+      "id": "bbdc3cd0",
+      "preview": "评估功能完成度时，应将已完成的局部功能（如 Skill 入口、媒体自动提交、图片参考、协议转换和 Agent reasoning/tool-call 闭环）与“整体视觉改版”“完整存储架构调整”等更大",
+      "createdAt": "2026-09-04T11:37:14.099Z",
+      "updatedAt": "2026-09-04T11:37:14.099Z",
+      "tags": [
+        "功能验收",
+        "范围判断",
+        "Agent",
+        "视觉改版",
+        "存储"
+      ]
+    },
+    {
+      "id": "bd68317f",
+      "preview": "协议转换测试应覆盖 Chat Completions assistant/tool 映射、Responses 多模态输入、assistant responseItems 保留、reasoning 与 ",
+      "createdAt": "2026-09-04T11:32:10.562Z",
+      "updatedAt": "2026-09-04T11:34:21.106Z",
+      "tags": [
+        "Responses API",
+        "Chat Completions",
+        "reasoning",
+        "工具调用"
+      ]
+    },
+    {
+      "id": "b4e5a6ab",
+      "preview": "该项目的 Agent 协议转换逻辑已抽取到 web/src/services/api/canvas-agent-protocol.ts，并通过 Node 22 原生 node:test 执行 Type",
+      "createdAt": "2026-09-04T11:34:20.758Z",
+      "updatedAt": "2026-09-04T11:34:20.758Z",
+      "tags": [
+        "Agent",
+        "协议转换",
+        "自动化测试",
+        "Node"
+      ]
+    },
+    {
+      "id": "fd2cc756",
+      "preview": "协议转换逻辑应优先抽取为无副作用的纯函数，独立覆盖 Chat Completions 与 Responses 的消息映射、图片输入、工具调用、reasoning 和 responseItems 保留逻",
+      "createdAt": "2026-09-04T11:32:10.206Z",
+      "updatedAt": "2026-09-04T11:32:35.353Z",
+      "tags": [
+        "协议转换",
+        "测试",
+        "Responses API",
+        "Chat Completions",
+        "Node.js"
+      ]
+    },
+    {
+      "id": "2765b3ac",
+      "preview": "项目 `AGENTS.md` 规定每次写完代码默认不执行语法检查、构建或测试，除非用户明确要求；完成实现后应进行必要的差异核对，并在报告中如实注明未执行的验证项。",
+      "createdAt": "2026-09-02T09:22:11.152Z",
+      "updatedAt": "2026-09-04T11:23:47.138Z",
+      "tags": [
+        "verification",
+        "workflow",
+        "AGENTS.md"
+      ]
+    },
+    {
+      "id": "78447d94",
+      "preview": "该项目当前将 reasoning 内容持久化到 Agent 协议消息，但前端仅展示截断后的临时 activity，不直接展示完整思维链；后续修改应保持这一安全与隐私边界。",
+      "createdAt": "2026-09-04T11:23:46.781Z",
+      "updatedAt": "2026-09-04T11:23:46.781Z",
+      "tags": [
+        "reasoning",
+        "privacy",
+        "ui"
+      ]
+    },
+    {
+      "id": "8d5a32fd",
+      "preview": "该项目的 Agent 协议已统一支持 Chat Completions 与 Responses 两种模式，助手应优先沿用现有 `CanvasAgentProtocolMessage`、`reasoni",
+      "createdAt": "2026-09-04T11:17:22.760Z",
+      "updatedAt": "2026-09-04T11:23:46.436Z",
+      "tags": [
+        "agent",
+        "responses-api",
+        "protocol"
+      ]
+    },
+    {
+      "id": "aa298a4a",
+      "preview": "当前项目的 GitHub 发布工作流以本地 `main` 分支推送到 `origin/main` 为准；提交和推送后需要核对本地 HEAD 与远端提交一致，并保留未提交的构建产物或本地设置改动，不擅自",
+      "createdAt": "2026-09-04T11:13:52.698Z",
+      "updatedAt": "2026-09-04T11:13:52.698Z",
+      "tags": [
+        "git",
+        "main",
+        "origin",
+        "workspace-safety"
+      ]
+    },
+    {
+      "id": "0cecea75",
+      "preview": "提交当前工作区到 GitHub 时，用户可能要求纳入所有现有改动（包括 `.autohand` 文件和删除记录），但明确排除 `web/out*.tar.gz` 等构建产物；应避免无筛选地执行 `gi",
+      "createdAt": "2026-09-04T09:52:20.384Z",
+      "updatedAt": "2026-09-04T11:13:52.287Z",
+      "tags": [
+        "git",
+        "github",
+        "commit-scope",
+        "build-artifacts"
       ]
     },
     {
@@ -32,6 +285,17 @@
         "plans",
         "archive",
         "autohand"
+      ]
+    },
+    {
+      "id": "433e3421",
+      "preview": "Agent 媒体自动提交配置在实际实现中使用 `autoSubmitMedia`，而部分计划文档仍写作 `autoGenerateMedia`；后续验收或归档前应统一命名并明确默认行为，避免计划与代码",
+      "createdAt": "2026-09-04T10:55:08.770Z",
+      "updatedAt": "2026-09-04T10:59:23.933Z",
+      "tags": [
+        "Canvas Agent",
+        "媒体生成",
+        "配置命名"
       ]
     },
     {
@@ -220,18 +484,6 @@
       ]
     },
     {
-      "id": "8ba24821",
-      "preview": "项目提交时应默认排除 `.autohand` 记忆、任务状态、本地设置以及 `web/out*.tar.gz` 等本地构建产物；若用户改动或删除记录涉及这些文件，应先确认是否属于发布流程，不能简单提交",
-      "createdAt": "2026-09-04T08:08:57.255Z",
-      "updatedAt": "2026-09-04T11:17:23.127Z",
-      "tags": [
-        "Git",
-        "提交规范",
-        ".autohand",
-        "构建产物"
-      ]
-    },
-    {
       "id": "382e565a",
       "preview": "Agent 相关修改应限制在 Agent/画布业务文件内，保留既有用户改动，不触碰无关主题、导航、登录等代码；构建产物和 .autohand 文件默认不纳入业务提交。",
       "createdAt": "2026-09-04T10:00:49.084Z",
@@ -317,18 +569,6 @@
       ]
     },
     {
-      "id": "0cecea75",
-      "preview": "提交当前工作区到 GitHub 时，用户可能要求纳入所有现有改动（包括 `.autohand` 文件和删除记录），但明确排除 `web/out*.tar.gz` 等构建产物；应避免无筛选地执行 `gi",
-      "createdAt": "2026-09-04T09:52:20.384Z",
-      "updatedAt": "2026-09-04T11:13:52.287Z",
-      "tags": [
-        "git",
-        "github",
-        "commit-scope",
-        "build-artifacts"
-      ]
-    },
-    {
       "id": "954be782",
       "preview": "提交代码前必须明确区分本地分支与远程分支，不能把历史 dev 分支提交与当前 main 工作区状态混为一谈；当前工作流以 main/origin-main 为准。",
       "createdAt": "2026-09-04T09:52:20.706Z",
@@ -360,28 +600,6 @@
         "github",
         "main",
         "commit-scope"
-      ]
-    },
-    {
-      "id": "7390f49f",
-      "preview": "该项目的工作区可能长期存在大量 `.autohand` 记忆、任务状态和本地设置变更；这些通常不属于业务提交，应默认排除，除非用户明确要求提交。",
-      "createdAt": "2026-08-31T12:19:23.915Z",
-      "updatedAt": "2026-09-04T09:43:34.070Z",
-      "tags": [
-        "git",
-        "autohand",
-        "project-convention"
-      ]
-    },
-    {
-      "id": "2765b3ac",
-      "preview": "项目 `AGENTS.md` 规定每次写完代码默认不执行语法检查、构建或测试，除非用户明确要求；完成实现后应进行必要的差异核对，并在报告中如实注明未执行的验证项。",
-      "createdAt": "2026-09-02T09:22:11.152Z",
-      "updatedAt": "2026-09-04T11:23:47.138Z",
-      "tags": [
-        "verification",
-        "workflow",
-        "AGENTS.md"
       ]
     },
     {
@@ -654,13 +872,14 @@
     },
     {
       "id": "6e6cc842",
-      "preview": "对象存储架构使用 S3 兼容 Provider 支持 MinIO，而不是强制新增独立 MinIO 类型；通过 publicBaseUrl 区分公开直连和私有存储代理读取。",
+      "preview": "项目对象存储统一使用配置文件/环境变量提供的默认 MinIO 兼容 S3 配置，不再通过管理员页面或数据库动态维护 Provider；继续复用现有 S3 Provider 实现。",
       "createdAt": "2026-09-04T06:54:55.970Z",
-      "updatedAt": "2026-09-04T06:54:55.970Z",
+      "updatedAt": "2026-09-04T13:20:57.062Z",
       "tags": [
-        "MinIO",
-        "S3",
-        "对象存储"
+        "storage",
+        "minio",
+        "s3",
+        "configuration"
       ]
     },
     {
@@ -743,18 +962,6 @@
         "minio",
         "llm",
         "canvas"
-      ]
-    },
-    {
-      "id": "c28e9224",
-      "preview": "当前项目已完成过一次整体画布视觉体系改版，涵盖画布主题、整体布局、工具栏、侧栏、节点面板及相关交互组件；Skill、媒体自动提交和图片参考属于其上的后续功能增强。判断是否完全对齐上游视觉目标时，仍需按",
-      "createdAt": "2026-08-31T05:29:05.577Z",
-      "updatedAt": "2026-09-04T11:38:40.635Z",
-      "tags": [
-        "canvas",
-        "ui",
-        "visual-design",
-        "upstream-comparison"
       ]
     },
     {
@@ -4807,18 +5014,6 @@
       ]
     },
     {
-      "id": "72f51012",
-      "preview": "涉及视觉改版时，需分别核对主题体系、布局、工具栏、侧栏/面板、响应式和主题一致性；不能把硬编码颜色全部视为问题，应区分 UI 主题色与图片处理、视频遮罩、Canvas 绘制等合理固定颜色。",
-      "createdAt": "2026-08-27T14:32:03.429Z",
-      "updatedAt": "2026-09-04T11:45:06.191Z",
-      "tags": [
-        "canvas",
-        "theming",
-        "responsive",
-        "ui-consistency"
-      ]
-    },
-    {
       "id": "34f45cad",
       "preview": "The image, video, text, and audio model lists must be returned and validated by the Infinite Canvas ",
       "createdAt": "2026-08-27T17:49:35.940Z",
@@ -5097,123 +5292,84 @@
       ]
     },
     {
-      "id": "aa298a4a",
-      "preview": "当前项目的 GitHub 发布工作流以本地 `main` 分支推送到 `origin/main` 为准；提交和推送后需要核对本地 HEAD 与远端提交一致，并保留未提交的构建产物或本地设置改动，不擅自",
-      "createdAt": "2026-09-04T11:13:52.698Z",
-      "updatedAt": "2026-09-04T11:13:52.698Z",
+      "id": "463ee311",
+      "preview": "项目期望新增媒体和生成数据采用服务端优先流程：登录后先将图片、视频、音频及生成结果保存到服务端，成功取得服务端引用后再写入画布、素材和生成历史；不能用本地 localforage 回退来掩盖服务端保存",
+      "createdAt": "2026-09-04T12:21:58.893Z",
+      "updatedAt": "2026-09-04T12:21:58.893Z",
       "tags": [
-        "git",
-        "main",
-        "origin",
-        "workspace-safety"
+        "服务端优先",
+        "媒体存储",
+        "生成记录",
+        "登录限制"
       ]
     },
     {
-      "id": "8d5a32fd",
-      "preview": "该项目的 Agent 协议已统一支持 Chat Completions 与 Responses 两种模式，助手应优先沿用现有 `CanvasAgentProtocolMessage`、`reasoni",
-      "createdAt": "2026-09-04T11:17:22.760Z",
-      "updatedAt": "2026-09-04T11:23:46.436Z",
+      "id": "63c4f545",
+      "preview": "该项目要求图片、视频、音频及其参考文件必须登录后才能生成或保存；未登录时应直接阻止生成，并清理、不恢复已有匿名本地生成历史。",
+      "createdAt": "2026-09-04T12:45:55.331Z",
+      "updatedAt": "2026-09-04T12:45:55.331Z",
       "tags": [
-        "agent",
-        "responses-api",
-        "protocol"
+        "storage",
+        "authentication",
+        "generation"
       ]
     },
     {
-      "id": "78447d94",
-      "preview": "该项目当前将 reasoning 内容持久化到 Agent 协议消息，但前端仅展示截断后的临时 activity，不直接展示完整思维链；后续修改应保持这一安全与隐私边界。",
-      "createdAt": "2026-09-04T11:23:46.781Z",
-      "updatedAt": "2026-09-04T11:23:46.781Z",
+      "id": "aaf037a6",
+      "preview": "生成结果必须先成功上传服务端，再展示结果、写入生成历史、画布或素材库；服务端上传失败时不得展示成功结果、写入本地记录或加入素材。",
+      "createdAt": "2026-09-04T12:45:55.658Z",
+      "updatedAt": "2026-09-04T12:45:55.658Z",
       "tags": [
-        "reasoning",
-        "privacy",
-        "ui"
+        "storage",
+        "generation",
+        "data-integrity"
       ]
     },
     {
-      "id": "fd2cc756",
-      "preview": "协议转换逻辑应优先抽取为无副作用的纯函数，独立覆盖 Chat Completions 与 Responses 的消息映射、图片输入、工具调用、reasoning 和 responseItems 保留逻",
-      "createdAt": "2026-09-04T11:32:10.206Z",
-      "updatedAt": "2026-09-04T11:32:35.353Z",
+      "id": "26275b3a",
+      "preview": "项目已停用匿名文件存储 `/api/anonymous/files`，新增图片和媒体上传不得回退到 localforage、本地 Blob 或匿名存储；不再设计本地数据迁移流程。",
+      "createdAt": "2026-09-04T12:45:55.978Z",
+      "updatedAt": "2026-09-04T12:45:55.978Z",
       "tags": [
-        "协议转换",
-        "测试",
-        "Responses API",
-        "Chat Completions",
-        "Node.js"
+        "storage",
+        "anonymous-storage",
+        "migration"
       ]
     },
     {
-      "id": "bd68317f",
-      "preview": "协议转换测试应覆盖 Chat Completions assistant/tool 映射、Responses 多模态输入、assistant responseItems 保留、reasoning 与 ",
-      "createdAt": "2026-09-04T11:32:10.562Z",
-      "updatedAt": "2026-09-04T11:34:21.106Z",
+      "id": "92febf63",
+      "preview": "用户希望对象存储默认直接使用项目配置中的 MinIO，而不是要求用户额外配置 WebDAV 或其他存储；实现时应优先提供可直接运行的 MinIO 服务与应用连接配置。",
+      "createdAt": "2026-09-04T12:55:15.308Z",
+      "updatedAt": "2026-09-04T12:55:15.308Z",
       "tags": [
-        "Responses API",
-        "Chat Completions",
-        "reasoning",
-        "工具调用"
+        "存储",
+        "MinIO",
+        "配置",
+        "部署"
       ]
     },
     {
-      "id": "b4e5a6ab",
-      "preview": "该项目的 Agent 协议转换逻辑已抽取到 web/src/services/api/canvas-agent-protocol.ts，并通过 Node 22 原生 node:test 执行 Type",
-      "createdAt": "2026-09-04T11:34:20.758Z",
-      "updatedAt": "2026-09-04T11:34:20.758Z",
+      "id": "d5684335",
+      "preview": "该项目的图片、视频、音频及生成结果必须登录后先成功保存到服务端，再写入画布、素材库或生成历史；服务端存储不可用或上传失败时，不应展示成功结果，也不应回退到浏览器本地或匿名存储。",
+      "createdAt": "2026-09-04T12:55:15.675Z",
+      "updatedAt": "2026-09-04T12:55:15.675Z",
       "tags": [
-        "Agent",
-        "协议转换",
-        "自动化测试",
-        "Node"
+        "存储策略",
+        "登录限制",
+        "生成结果",
+        "服务端优先"
       ]
     },
     {
-      "id": "bbdc3cd0",
-      "preview": "评估功能完成度时，应将已完成的局部功能（如 Skill 入口、媒体自动提交、图片参考、协议转换和 Agent reasoning/tool-call 闭环）与“整体视觉改版”“完整存储架构调整”等更大",
-      "createdAt": "2026-09-04T11:37:14.099Z",
-      "updatedAt": "2026-09-04T11:37:14.099Z",
+      "id": "0910ebcc",
+      "preview": "用户希望部署默认提供可用的 MinIO 云端存储配置，而不是要求每位用户自行填写对象存储设置；后端连接地址与浏览器公开访问地址需区分处理。",
+      "createdAt": "2026-09-04T12:56:23.125Z",
+      "updatedAt": "2026-09-04T12:56:23.125Z",
       "tags": [
-        "功能验收",
-        "范围判断",
-        "Agent",
-        "视觉改版",
-        "存储"
-      ]
-    },
-    {
-      "id": "10039ea5",
-      "preview": "画布整体视觉体系改版已完成，包含主题系统、整体布局、工具栏、侧栏、助手面板及节点交互；后续工作应聚焦主题一致性、响应式和上游目标验收，而非重新界定为视觉改版未完成。",
-      "createdAt": "2026-09-04T11:41:12.197Z",
-      "updatedAt": "2026-09-04T11:41:12.197Z",
-      "tags": [
-        "canvas",
-        "ui",
-        "theme",
-        "visual-redesign"
-      ]
-    },
-    {
-      "id": "ff00ccd1",
-      "preview": "Agent 协议转换已抽取到 `web/src/services/api/canvas-agent-protocol.ts`，并用 Node 原生 TypeScript 测试通过 Chat/Respo",
-      "createdAt": "2026-09-04T11:41:12.530Z",
-      "updatedAt": "2026-09-04T11:41:12.530Z",
-      "tags": [
-        "agent",
-        "api",
-        "testing",
-        "responses-api",
-        "chat-completions"
-      ]
-    },
-    {
-      "id": "87cb47e1",
-      "preview": "用户希望上游对比按明确基线逐项进行；如果上游分析只覆盖 Agent 功能而不包含视觉目标，应明确说明无法证明视觉 100% 对齐，而不是推断存在或不存在差异。",
-      "createdAt": "2026-09-04T11:45:06.559Z",
-      "updatedAt": "2026-09-04T11:45:06.559Z",
-      "tags": [
-        "upstream-sync",
-        "comparison",
-        "acceptance"
+        "storage",
+        "minio",
+        "deployment",
+        "configuration"
       ]
     }
   ]

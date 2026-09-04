@@ -1,0 +1,13 @@
+{
+  "id": "8cd2b482",
+  "content": "当前画布已有系统性主题、布局、工具栏和面板视觉体系；但子组件仍混用 `canvasThemes` 与 Tailwind `stone-*`/`dark:*` 及媒体场景固定黑白色。后续主题统一应只处理真正的 UI 硬编码色，不要替换图片处理、遮罩、裁剪或媒体预览所必需的固定颜色。",
+  "createdAt": "2026-09-04T11:47:58.378Z",
+  "updatedAt": "2026-09-04T11:47:58.378Z",
+  "tags": [
+    "canvas",
+    "theme",
+    "ui",
+    "styling"
+  ],
+  "source": "turn-reflection"
+}

@@ -44,7 +44,7 @@ import {
 import { useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { nanoid } from "nanoid";
-import { formatBytes, formatDuration, getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
+import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, deleteCanvasImageTask, listCanvasImageTasks, requestEdit, requestGeneration, type CanvasImageTask } from "@/services/api/image";
 import { deleteImageGenerationLogs, fetchImageGenerationLogs, saveImageGenerationLogs } from "@/services/api/generation-logs";
 import { deleteStoredImages, imageToDataUrl, resolveImageUrl, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
@@ -232,7 +232,10 @@ export default function ImagePage() {
             void loadAccountImageHistory(token).then((items) => syncBackendImageTasks(items || logsRef.current));
             return;
         }
-        void refreshLogs().then((items) => syncBackendImageTasks(items));
+        void logStore.clear().then(() => {
+            logsRef.current = [];
+            setLogs([]);
+        });
     }, [isUserReady, token]);
 
     useEffect(() => {
@@ -487,10 +490,7 @@ export default function ImagePage() {
                     throw new Error("接口没有返回图片");
                 }
 
-                const durableImage = {
-                    ...image,
-                    storageKey: "",
-                };
+                const durableImage = image;
                 
                 // 更新结果状态
                 setResults((value) => updateResult(value, id, { image: durableImage }));
@@ -737,25 +737,10 @@ export default function ImagePage() {
         });
     };
 
-    const persistLoggedOutLogImages = async (log: GenerationLog): Promise<GenerationLog> => {
-        const images = log.images || [];
-        if (!images.some((image) => !image.storageKey && image.dataUrl?.startsWith("data:image/"))) return log;
-        const persistedImages = await Promise.all(
-            images.map(async (image) => {
-                if (image.storageKey || !image.dataUrl?.startsWith("data:image/")) return image;
-                try {
-                    const stored = await uploadImage(image.dataUrl, { localOnly: true });
-                    return { ...image, dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width || image.width, height: stored.height || image.height, bytes: stored.bytes || image.bytes, mimeType: stored.mimeType || image.mimeType };
-                } catch {
-                    return image;
-                }
-            }),
-        );
-        return { ...log, images: persistedImages };
-    };
 
     const saveLog = async (log: GenerationLog) => {
-        const persistedLog = token ? log : await persistLoggedOutLogImages(log);
+        if (!token) throw new Error("请先登录后再保存生成记录");
+        const persistedLog = log;
         const prevChain = saveLogChainRef.current;
         const nextChain = (async () => {
             try {
@@ -786,11 +771,9 @@ export default function ImagePage() {
     const loadAccountImageHistory = async (currentToken: string) => {
         try {
             accountHistorySyncEnabledRef.current = true;
-            const localLogs = await readStoredLogs();
             const storedCategories = await readStoredCategories();
             const remoteLogs = await fetchImageGenerationLogs<GenerationLog>(currentToken);
-            const mergedLogs = await mergeGenerationLogs(remoteLogs, localLogs);
-            const categorized = withWorkflowLogCategories(mergedLogs, storedCategories);
+            const categorized = withWorkflowLogCategories(remoteLogs, storedCategories);
             await replaceStoredImageHistory(categorized.logs, categorized.categories);
             setCategories(categorized.categories);
             setLogs(categorized.logs);
@@ -956,6 +939,10 @@ export default function ImagePage() {
     };
 
     const buildRequestSnapshot = ({ promptText = prompt, referenceItems = references, taskCount = generationCount, configOverride }: { promptText?: string; referenceItems?: ReferenceImage[]; taskCount?: number; configOverride?: Partial<GenerationLogConfig> } = {}) => {
+        if (!token) {
+            message.warning("请先登录后再生成图片");
+            return null;
+        }
         const text = promptText.trim();
         if (!text) {
             message.error("请输入生图提示词");
@@ -984,8 +971,8 @@ export default function ImagePage() {
             const result = snapshot.references.length ? await requestEdit(snapshot.requestConfig, snapshot.text, snapshot.references) : await requestGeneration(snapshot.requestConfig, snapshot.text);
             const image = result[0];
             if (!image) throw new Error("接口没有返回图片");
-            const meta = await readImageMeta(image.dataUrl);
-            const nextImage: GeneratedImage = { id: image.id, dataUrl: image.dataUrl, durationMs: performance.now() - itemStartedAt, width: meta.width, height: meta.height, bytes: getDataUrlByteSize(image.dataUrl), mimeType: meta.mimeType };
+            const stored = await uploadRemoteImageToServer(image.dataUrl, `generated-image-${image.id}.png`);
+            const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs: performance.now() - itemStartedAt, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
             setResults((value) => updateResult(value, resultId, { status: "success", image: nextImage, durationMs: nextImage.durationMs }));
             return nextImage;
         } catch (error) {

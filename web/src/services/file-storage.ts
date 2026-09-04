@@ -3,7 +3,7 @@
 import localforage from "localforage";
 import { nanoid } from "nanoid";
 
-import { deleteAnonymousStorageFile } from "@/services/anonymous-storage";
+
 import { apiGet } from "@/services/api/request";
 import { canUseGlobalStorage, getProxyUrl, type StorageConfig } from "@/services/image-storage";
 import { useUserStore } from "@/stores/use-user-store";
@@ -16,21 +16,11 @@ let storageConfigPromise: Promise<StorageConfig> | null = null;
 
 export async function uploadMediaFile(input: string | Blob, prefix = "file"): Promise<UploadedFile> {
     const blob = typeof input === "string" ? await (await fetch(input)).blob() : input;
-    const storageKey = `${prefix}:${nanoid()}`;
-    await store.setItem(storageKey, blob);
-    const url = URL.createObjectURL(blob);
-    objectUrls.set(storageKey, url);
-    const meta = blob.type.startsWith("video/") ? await readVideoMeta(url) : {};
-    return { url, storageKey, bytes: blob.size, mimeType: blob.type || "application/octet-stream", ...meta };
+    return uploadMediaBlobToServer(blob, `${prefix}-${nanoid()}`);
 }
 
 export async function uploadAssetMediaFile(file: File, prefix = "asset-media"): Promise<UploadedFile> {
-    try {
-        return await uploadMediaBlobToServer(file, file.name || `${prefix}-${nanoid()}`);
-    } catch (error) {
-        if (error instanceof Error && !error.message.includes("服务端对象存储未启用")) throw error;
-        return uploadMediaFile(file, prefix);
-    }
+    return uploadMediaBlobToServer(file, file.name || `${prefix}-${nanoid()}`);
 }
 
 export async function downloadRemoteMedia(url: string) {
@@ -75,13 +65,6 @@ async function uploadMediaBlobToServer(blob: Blob, filename: string): Promise<Up
 }
 
 
-async function cacheAnonymousMedia(uploaded: UploadedFile, blob: Blob) {
-    await store.setItem(uploaded.storageKey, blob);
-    const url = URL.createObjectURL(blob);
-    objectUrls.set(uploaded.storageKey, url);
-    const meta = blob.type.startsWith("video/") ? await readVideoMeta(url) : {};
-    return { ...uploaded, url, bytes: uploaded.bytes || blob.size, mimeType: uploaded.mimeType || blob.type || "application/octet-stream", ...meta };
-}
 
 async function loadStorageConfig() {
     storageConfigPromise ||= apiGet<StorageConfig>("/api/storage/config");
@@ -160,15 +143,7 @@ async function deleteServerMedia(storageKey: string) {
             return;
         }
     }
-    if (!token) {
-        if (!provider) return;
-        await deleteAnonymousStorageFile(id, toProviderPayload(provider));
-        const url = objectUrls.get(storageKey);
-        if (url) URL.revokeObjectURL(url);
-        objectUrls.delete(storageKey);
-        await store.removeItem(storageKey);
-        return;
-    }
+    if (!token) return;
     const response = await fetch(`/api/v1/files/${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

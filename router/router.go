@@ -52,12 +52,7 @@ func New() *gin.Engine {
 		handler.AIVideoContent(c.Writer, c.Request, c.Param("id"))
 	})
 	ai.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
-	anonymousFiles := api.Group("/anonymous/files", middleware.AnonymousStorage)
-	anonymousFiles.POST("/session", func(c *gin.Context) { c.Status(http.StatusNoContent) })
-	anonymousFiles.POST("", gin.WrapF(handler.UploadFile))
-	anonymousFiles.DELETE("/:id", func(c *gin.Context) {
-		handler.DeleteFile(c.Writer, c.Request, c.Param("id"))
-	})
+
 	v1 := api.Group("/v1", middleware.UserAuth)
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
 	v1.GET("/agent-skills", gin.WrapF(handler.UserAgentSkills))

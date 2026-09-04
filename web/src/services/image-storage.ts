@@ -4,7 +4,7 @@ import localforage from "localforage";
 
 import { nanoid } from "nanoid";
 import { readImageMeta } from "@/lib/image-utils";
-import { deleteAnonymousStorageFile, uploadAnonymousStorageFile } from "@/services/anonymous-storage";
+
 import { apiGet } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -42,9 +42,6 @@ export type UserWebDAVStorageProvider = UserStorageProviderBase & {
 
 export type UserStorageProvider = UserS3StorageProvider | UserWebDAVStorageProvider;
 
-type UploadImageOptions = {
-    localOnly?: boolean;
-};
 
 export type StorageConfig = {
     mode: string;
@@ -119,7 +116,7 @@ export function getProxyUrl(url: string): string {
     return `/api/proxy-image?url=${encodeURIComponent(url)}`;
 }
 
-export async function uploadImage(input: string | Blob, options: UploadImageOptions = {}): Promise<UploadedImage> {
+export async function uploadImage(input: string | Blob): Promise<UploadedImage> {
     const url = typeof input === "string" ? getProxyUrl(input) : input;
     let blob: Blob;
     if (typeof url === "string") {
@@ -137,16 +134,9 @@ export async function uploadImage(input: string | Blob, options: UploadImageOpti
     } else {
         blob = url;
     }
-    if (!options.localOnly) {
-        const serverUpload = await maybeUploadImageToServer(blob);
-        if (serverUpload) return serverUpload;
-    }
-    const storageKey = `image:${nanoid()}`;
-    await store.setItem(storageKey, blob);
-    const urlObj = URL.createObjectURL(blob);
-    objectUrls.set(storageKey, urlObj);
-    const meta = await readImageMeta(urlObj);
-    return { url: urlObj, storageKey, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type || meta.mimeType };
+    const serverUpload = await maybeUploadImageToServer(blob);
+    if (!serverUpload) throw new Error("服务端图片存储未启用");
+    return serverUpload;
 }
 
 export async function uploadRemoteImageToServer(url: string, filename: string): Promise<UploadedImage> {
@@ -230,13 +220,10 @@ async function maybeUploadImageToServer(blob: Blob): Promise<UploadedImage | nul
     const config = await loadStorageConfig().catch(() => null);
     const canUseGlobalProvider = config ? canUseGlobalStorage(config) : false;
     const useServerStorage = canUseGlobalProvider;
-    if (!config || !useServerStorage) return null;
+    if (!config || !useServerStorage) throw new Error("服务端图片存储未启用");
     const token = useUserStore.getState().token;
 
-    if (!token) {
-        if (canUseGlobalProvider) throw new Error("服务端存储需要先登录");
-        return null;
-    }
+    if (!token) throw new Error("服务端存储需要先登录");
     const formData = new FormData();
     formData.append("file", blob, `image-${nanoid()}.${imageExtension(blob.type)}`);
 
@@ -481,15 +468,7 @@ async function deleteServerImage(storageKey: string) {
             return;
         }
     }
-    if (!token) {
-        if (!provider) return;
-        await deleteAnonymousStorageFile(id, toProviderPayload(provider));
-        const url = objectUrls.get(storageKey);
-        if (url) URL.revokeObjectURL(url);
-        objectUrls.delete(storageKey);
-        await store.removeItem(storageKey);
-        return;
-    }
+    if (!token) return;
     const response = await fetch(`/api/v1/files/${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

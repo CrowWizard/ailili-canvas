@@ -5,9 +5,11 @@ import { Button, Input, Modal, Slider } from "antd";
 import { Brush, Eraser, RotateCcw, WandSparkles, X } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
+import { canvasThemes } from "@/lib/canvas-theme";
 import { readImageMeta } from "@/lib/image-utils";
 import { downloadRemoteMedia } from "@/services/file-storage";
 import type { AiConfig } from "@/stores/use-config-store";
+import { useThemeStore } from "@/stores/use-theme-store";
 
 export type CanvasImageMaskEditPayload = {
     prompt: string;
@@ -43,6 +45,7 @@ export function CanvasNodeMaskEditDialog({
     onClose: () => void;
     onConfirm: (payload: CanvasImageMaskEditPayload) => void;
 }) {
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
     const previewCanvasRef = useRef<HTMLCanvasElement>(null);
     const drawingRef = useRef<{ active: boolean; last: { x: number; y: number } | null }>({ active: false, last: null });
@@ -136,7 +139,7 @@ export function CanvasNodeMaskEditDialog({
     return (
         <Modal title={null} open={open && Boolean(dataUrl)} onCancel={onClose} footer={null} width={980} centered destroyOnHidden>
             <div className="grid gap-5 lg:grid-cols-[minmax(360px,1fr)_320px]">
-                <div className="flex min-h-[360px] items-center justify-center rounded-xl border border-black/10 bg-transparent p-0 dark:border-white/10">
+                <div className="flex min-h-[360px] items-center justify-center rounded-xl border bg-transparent p-0" style={{ borderColor: theme.toolbar.border }}>
                     <div className="relative inline-block max-w-full overflow-hidden rounded-lg bg-transparent select-none">
                         <img src={dataUrl} alt="" className="block max-h-[68vh] max-w-full bg-transparent" draggable={false} />
                         {image ? (

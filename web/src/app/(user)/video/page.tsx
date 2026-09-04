@@ -196,14 +196,19 @@ export default function VideoPage() {
     }, [pendingLogCount]);
 
     useEffect(() => {
-        void refreshLogs().then((items) => syncBackendVideoTasks(items));
+        if (!isUserReady) return;
+        if (token) void refreshLogs().then((items) => syncBackendVideoTasks(items));
+        else void logStore.clear().then(() => {
+            logsRef.current = [];
+            setLogs([]);
+        });
         try {
             const storedLayout = window.localStorage?.getItem(WORKBENCH_LAYOUT_KEY);
             if (storedLayout === "side" || storedLayout === "bottom") setWorkbenchLayoutState(storedLayout);
         } catch {
             // Keep the default layout when localStorage is unavailable.
         }
-    }, []);
+    }, [isUserReady, token]);
 
     useEffect(() => {
         logsRef.current = logs;
@@ -568,6 +573,10 @@ export default function VideoPage() {
     };
 
     const buildRequestSnapshot = ({ promptText = prompt, negativePromptText, referenceItems = references, firstFrameItem = firstFrame, lastFrameItem = lastFrame, videoReferenceItems = videoReferences, audioReferenceItems = audioReferences, taskCountValue = taskCount, configValue = videoConfig, modelValue = model }: { promptText?: string; negativePromptText?: string; referenceItems?: ReferenceImage[]; firstFrameItem?: ReferenceImage | null; lastFrameItem?: ReferenceImage | null; videoReferenceItems?: ReferenceVideo[]; audioReferenceItems?: ReferenceAudio[]; taskCountValue?: number; configValue?: AiConfig; modelValue?: string } = {}) => {
+        if (!token) {
+            message.warning("请先登录后再生成视频");
+            return null;
+        }
         const text = promptText.trim();
         const currentNegativePrompt = (negativePromptText ?? configValue.videoNegativePrompt ?? negativePrompt).trim();
         const klingV26 = isAPIMartKlingV26Config(configValue, modelValue);
@@ -641,7 +650,6 @@ export default function VideoPage() {
             const task: VideoResponse = { id: clientTaskId, task_id: clientTaskId, model: snapshot.model, status: "queued", progress: 0, created_at: Date.now(), size: snapshot.config.size, seconds: snapshot.config.videoSeconds };
             return buildLog({ prompt: snapshot.text, model: snapshot.model, config: snapshot.config, references: snapshot.references, firstFrame: snapshot.firstFrame, lastFrame: snapshot.lastFrame, videoReferences: snapshot.videoReferences, audioReferences: snapshot.audioReferences, durationMs: 0, status: "生成中", task, taskCount: snapshot.taskCount, lastPolledAt: Date.now() });
         });
-        await Promise.all(pendingLogs.map((log) => logStore.setItem(log.id, serializeLog(log))));
         setLogs((value) => sortVideoLogs([...pendingLogs, ...value]));
         setResults((value) => sortVideoResults([...pendingLogs.map((log) => createResultFromLog(log, "pending")), ...value]));
         try {
@@ -929,14 +937,12 @@ export default function VideoPage() {
 
     const loadAccountVideoHistory = async (currentToken: string) => {
         try {
-            const localLogs = await readStoredLogs();
             const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken);
-            const mergedLogs = await mergeVideoLogs(remoteLogs, localLogs);
-            await replaceStoredVideoHistory(mergedLogs);
-            setLogs(mergedLogs);
-            return mergedLogs;
+            await replaceStoredVideoHistory(remoteLogs);
+            setLogs(remoteLogs);
+            return remoteLogs;
         } catch {
-            // Keep local video history available when account sync fails.
+            // 服务端历史加载失败时不恢复本地匿名历史。
             return undefined;
         }
     };
@@ -979,7 +985,9 @@ export default function VideoPage() {
                     return;
                 }
                 const video = videoFromTaskResponse(task, durationMs);
-                const nextLog = { ...baseLog, status: "成功" as const, video, error: undefined, errorDetail: undefined };
+                const stored = await uploadRemoteMediaToServer(video.url, `generated-video-${log.id}.mp4`);
+                const storedVideo = { ...video, url: stored.url, storageKey: stored.storageKey, width: stored.width || video.width, height: stored.height || video.height, bytes: stored.bytes, mimeType: stored.mimeType };
+                const nextLog = { ...baseLog, status: "成功" as const, video: storedVideo, error: undefined, errorDetail: undefined };
                 await finalizeGenerationLog(nextLog);
                 setResults((value) => value.filter((item) => item.taskLogId !== log.id && item.id !== log.id));
                 return;

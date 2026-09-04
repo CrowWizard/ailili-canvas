@@ -3,9 +3,9 @@
 import localforage from "localforage";
 import { nanoid } from "nanoid";
 
-import { deleteAnonymousStorageFile, uploadAnonymousStorageFile } from "@/services/anonymous-storage";
+import { deleteAnonymousStorageFile } from "@/services/anonymous-storage";
 import { apiGet } from "@/services/api/request";
-import { canUseGlobalStorage, getProxyUrl, loadUserStorageProvider, toProviderPayload, type StorageConfig, type UserWebDAVStorageProvider } from "@/services/image-storage";
+import { canUseGlobalStorage, getProxyUrl, type StorageConfig } from "@/services/image-storage";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type UploadedFile = { url: string; storageKey: string; bytes: number; mimeType: string; width?: number; height?: number; durationMs?: number };
@@ -58,21 +58,15 @@ export async function uploadRemoteMediaToServer(url: string, filename: string): 
 
 async function uploadMediaBlobToServer(blob: Blob, filename: string): Promise<UploadedFile> {
     const config = await loadStorageConfig().catch(() => null);
-    const userProvider = config?.allowUserProvider ? loadUserStorageProvider() : null;
-    if (!config || (!canUseGlobalStorage(config) && !userProvider)) throw new Error("服务端对象存储未启用");
+    if (!config || !canUseGlobalStorage(config)) throw new Error("服务端对象存储未启用");
     const token = useUserStore.getState().token;
-    if (userProvider?.type === "webdav") {
-        const directUpload = await uploadWebDAVMediaDirect(blob, filename, userProvider);
-        if (directUpload) return directUpload;
-    }
+
     if (!token) {
-        if (!userProvider) throw new Error("请先登录后再同步媒体");
-        const uploaded = await uploadAnonymousStorageFile<UploadedFile>(blob, filename, toProviderPayload(userProvider));
-        return cacheAnonymousMedia(uploaded, blob);
+        throw new Error("请先登录后再同步媒体");
     }
     const formData = new FormData();
     formData.append("file", blob, filename);
-    if (userProvider) formData.append("provider", JSON.stringify(toProviderPayload(userProvider)));
+
     const response = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: formData });
     const payload = (await response.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedFile } | null;
     if (!response.ok || payload?.code !== 0 || !payload.data) throw new Error(payload?.msg || "媒体同步失败");
@@ -80,11 +74,6 @@ async function uploadMediaBlobToServer(blob: Blob, filename: string): Promise<Up
     return { ...payload.data, bytes: payload.data.bytes || blob.size, mimeType: payload.data.mimeType || blob.type || "application/octet-stream", ...meta };
 }
 
-async function uploadWebDAVMediaDirect(blob: Blob, filename: string, provider: UserWebDAVStorageProvider): Promise<UploadedFile | null> {
-    const direct = await import("@/services/webdav-direct-storage");
-    const uploaded = await direct.persistDirectWebDAV(provider, blob, filename);
-    return uploaded ? cacheAnonymousMedia(uploaded, blob) : null;
-}
 
 async function cacheAnonymousMedia(uploaded: UploadedFile, blob: Blob) {
     await store.setItem(uploaded.storageKey, blob);

@@ -55,18 +55,23 @@ type AIModel struct {
 	SortOrder     int         `json:"sortOrder"`
 	Capabilities  string      `json:"capabilities" gorm:"type:jsonb"`
 	NewAPITokenID string      `json:"newApiTokenId,omitempty" gorm:"column:new_api_token_id;->"`
+	IsDefaultText bool        `json:"isDefaultText,omitempty" gorm:"column:is_default_text;->"`
 	CreatedAt     string      `json:"createdAt"`
 	UpdatedAt     string      `json:"updatedAt"`
 }
 
 type UserAIModel struct {
-	ID            string `json:"id" gorm:"primaryKey"`
-	UserID        string `json:"userId" gorm:"uniqueIndex:idx_user_ai_model;not null"`
-	AIModelID     string `json:"aiModelId" gorm:"uniqueIndex:idx_user_ai_model;not null"`
-	IsEnabled     bool   `json:"enabled"`
-	NewAPITokenID string `json:"newApiTokenId" gorm:"index"`
-	CreatedAt     string `json:"createdAt"`
-	UpdatedAt     string `json:"updatedAt"`
+	ID             string `json:"id" gorm:"primaryKey"`
+	UserID         string `json:"userId" gorm:"uniqueIndex:idx_user_ai_model;not null"`
+	AIModelID      string `json:"aiModelId" gorm:"uniqueIndex:idx_user_ai_model;not null"`
+	IsEnabled      bool   `json:"enabled"`
+	IsDefaultText  bool   `json:"isDefaultText"`
+	IsDefaultImage bool   `json:"isDefaultImage"`
+	IsDefaultVideo bool   `json:"isDefaultVideo"`
+	IsDefaultAudio bool   `json:"isDefaultAudio"`
+	NewAPITokenID  string `json:"newApiTokenId" gorm:"index"`
+	CreatedAt      string `json:"createdAt"`
+	UpdatedAt      string `json:"updatedAt"`
 }
 
 type PublicNewAPIToken struct {

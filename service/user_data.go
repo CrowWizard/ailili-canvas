@@ -8,6 +8,7 @@ import (
 
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
+	"gorm.io/datatypes"
 )
 
 type UserConfigPayload struct {
@@ -152,6 +153,11 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 	if strings.TrimSpace(config.ModelConfig) != "" {
 		result.ModelConfig = sanitizeUserModelConfig(json.RawMessage(config.ModelConfig))
 	}
+	if len(config.GenerationOptions) > 0 {
+		result.ModelConfig = mergeUserModelConfig(result.ModelConfig, config.GenerationOptions)
+	}
+	result.ModelConfig = mergeUserChannelIDs(result.ModelConfig, config)
+	result.ModelConfig = mergeUserDefaultModels(user.ID, result.ModelConfig)
 	if strings.TrimSpace(config.StorageProvider) != "" {
 		providers := readUserStorageProviders(config.StorageProvider)
 		var syncFlags struct {
@@ -186,6 +192,7 @@ func sanitizeUserModelConfig(raw json.RawMessage) json.RawMessage {
 	for _, key := range []string{
 		"baseUrl", "apiKey", "localChannels", "publicChannels",
 		"activeChannelId", "imageChannelId", "videoChannelId", "textChannelId", "audioChannelId",
+		"textModel", "imageModel", "videoModel", "audioModel",
 	} {
 		delete(config, key)
 	}
@@ -194,6 +201,118 @@ func sanitizeUserModelConfig(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return cleaned
+}
+
+func mergeUserDefaultModels(userID string, raw json.RawMessage) json.RawMessage {
+	var values map[string]any
+	if json.Unmarshal(raw, &values) != nil {
+		values = map[string]any{}
+	}
+	for _, item := range []struct {
+		key       string
+		modelType model.AIModelType
+	}{
+		{"textModel", model.AIModelTypeText},
+		{"imageModel", model.AIModelTypeImage},
+		{"videoModel", model.AIModelTypeVideo},
+		{"audioModel", model.AIModelTypeAudio},
+	} {
+		if modelID, ok, err := repository.GetUserDefaultModelID(userID, item.modelType); err == nil && ok {
+			values[item.key] = modelID
+		}
+	}
+	merged, err := json.Marshal(values)
+	if err != nil {
+		return raw
+	}
+	return merged
+}
+
+func syncUserDefaultModels(userID string, raw json.RawMessage) error {
+	var values map[string]string
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return nil
+	}
+	for _, item := range []struct {
+		key       string
+		modelType model.AIModelType
+	}{
+		{"textModel", model.AIModelTypeText},
+		{"imageModel", model.AIModelTypeImage},
+		{"videoModel", model.AIModelTypeVideo},
+		{"audioModel", model.AIModelTypeAudio},
+	} {
+		modelID := strings.TrimSpace(values[item.key])
+		if modelID == "" {
+			continue
+		}
+		aiModel, exists, err := repository.GetAIModelByModelID(modelID)
+		if err != nil {
+			return err
+		}
+		if exists && aiModel.ModelType == item.modelType {
+			if err := repository.SetUserAIModelDefault(userID, aiModel.ID, item.modelType); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func splitUserModelConfig(raw json.RawMessage) (json.RawMessage, map[string]string) {
+	var config map[string]any
+	if json.Unmarshal(raw, &config) != nil {
+		return sanitizeUserModelConfig(raw), map[string]string{}
+	}
+	channels := make(map[string]string, 5)
+	for _, key := range []string{"activeChannelId", "imageChannelId", "videoChannelId", "textChannelId", "audioChannelId"} {
+		if value, ok := config[key].(string); ok {
+			channels[key] = value
+		}
+	}
+	return sanitizeUserModelConfig(raw), channels
+}
+
+func mergeUserModelConfig(base json.RawMessage, options []byte) json.RawMessage {
+	var target map[string]any
+	var source map[string]any
+	if json.Unmarshal(base, &target) != nil {
+		target = map[string]any{}
+	}
+	if json.Unmarshal(options, &source) != nil {
+		return base
+	}
+	for key, value := range source {
+		target[key] = value
+	}
+	merged, err := json.Marshal(target)
+	if err != nil {
+		return base
+	}
+	return merged
+}
+
+func mergeUserChannelIDs(raw json.RawMessage, config model.UserConfig) json.RawMessage {
+	var values map[string]any
+	if json.Unmarshal(raw, &values) != nil {
+		values = map[string]any{}
+	}
+	for key, value := range map[string]string{
+		"activeChannelId": config.ActiveChannelID,
+		"imageChannelId":  config.ImageChannelID,
+		"videoChannelId":  config.VideoChannelID,
+		"textChannelId":   config.TextChannelID,
+		"audioChannelId":  config.AudioChannelID,
+	} {
+		if value != "" {
+			values[key] = value
+		}
+	}
+	merged, err := json.Marshal(values)
+	if err != nil {
+		return raw
+	}
+	return merged
 }
 
 func readUserStorageProviders(raw string) UserStorageProviders {
@@ -218,7 +337,17 @@ func SaveCurrentUserModelConfig(ctx context.Context, raw json.RawMessage) (UserC
 		config.UserID = user.ID
 		config.CreatedAt = current
 	}
-	config.ModelConfig = string(raw)
+	if err := syncUserDefaultModels(user.ID, raw); err != nil {
+		return UserConfigPayload{}, err
+	}
+	cleaned, channels := splitUserModelConfig(raw)
+	config.ModelConfig = ""
+	config.GenerationOptions = datatypes.JSON(cleaned)
+	config.ActiveChannelID = channels["activeChannelId"]
+	config.ImageChannelID = channels["imageChannelId"]
+	config.VideoChannelID = channels["videoChannelId"]
+	config.TextChannelID = channels["textChannelId"]
+	config.AudioChannelID = channels["audioChannelId"]
 	config.UpdatedAt = current
 	if _, err := repository.SaveUserConfig(config); err != nil {
 		return UserConfigPayload{}, err

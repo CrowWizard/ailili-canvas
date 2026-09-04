@@ -100,7 +100,7 @@ func ListUserAIModels(userID string, role model.UserRole, modelType string) ([]m
 		query = query.Where("ai_models.model_type = ?", modelType)
 	}
 	if role != model.UserRoleAdmin {
-		query = query.Select("ai_models.*, user_ai_models.new_api_token_id")
+		query = query.Select("ai_models.*, user_ai_models.new_api_token_id, user_ai_models.is_default_text")
 		var permissionCount int64
 		if err := db.Model(&model.UserAIModel{}).Where("user_id = ?", userID).Count(&permissionCount).Error; err != nil {
 			return nil, err
@@ -159,6 +159,68 @@ func GetUserNewAPITokenByID(userID, tokenID string) (model.UserNewAPIToken, bool
 		return model.UserNewAPIToken{}, false, nil
 	}
 	return token, err == nil, err
+}
+
+func SetUserAIModelDefaultText(userID, modelID string) error {
+	return SetUserAIModelDefault(userID, modelID, model.AIModelTypeText)
+}
+
+func defaultModelColumn(modelType model.AIModelType) (string, bool) {
+	column, ok := map[model.AIModelType]string{
+		model.AIModelTypeText:  "is_default_text",
+		model.AIModelTypeImage: "is_default_image",
+		model.AIModelTypeVideo: "is_default_video",
+		model.AIModelTypeAudio: "is_default_audio",
+	}[modelType]
+	return column, ok
+}
+
+func SetUserAIModelDefault(userID, modelID string, modelType model.AIModelType) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	column, ok := defaultModelColumn(modelType)
+	if !ok {
+		return errors.New("模型类型无效")
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	return db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.UserAIModel{}).
+			Where("user_id = ? AND ai_model_id = ? AND is_enabled = ?", userID, modelID, true).
+			Updates(map[string]any{column: true, "updated_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("模型不可用")
+		}
+		var modelIDs []string
+		if err := tx.Model(&model.AIModel{}).Where("model_type = ?", modelType).Pluck("id", &modelIDs).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.UserAIModel{}).
+			Where("user_id = ? AND ai_model_id IN ? AND ai_model_id <> ?", userID, modelIDs, modelID).
+			Updates(map[string]any{column: false, "updated_at": now}).Error
+	})
+}
+
+func GetUserDefaultModelID(userID string, modelType model.AIModelType) (string, bool, error) {
+	db, err := DB()
+	if err != nil {
+		return "", false, err
+	}
+	column, ok := defaultModelColumn(modelType)
+	if !ok {
+		return "", false, errors.New("模型类型无效")
+	}
+	var modelID string
+	err = db.Model(&model.UserAIModel{}).
+		Select("ai_models.model_id").
+		Joins("JOIN ai_models ON ai_models.id = user_ai_models.ai_model_id").
+		Where("user_ai_models.user_id = ? AND user_ai_models.is_enabled = ? AND user_ai_models."+column+" = ?", userID, true, true).
+		Limit(1).Scan(&modelID).Error
+	return modelID, modelID != "", err
 }
 
 func SaveUserAIModelToken(userID, aiModelID, tokenID string) error {

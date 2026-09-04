@@ -6,7 +6,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -132,14 +131,7 @@ func PublicStorageConfig() (model.PublicStorageSetting, error) {
 	settings = normalizeSettings(settings)
 	storage := normalizePrivateStorageSetting(settings.Private.Storage)
 
-	mode := "local_indexeddb"
-	if HasAdminStorageProvider(storage) {
-		mode = "server_sqlite_s3"
-	} else if storage.AllowUserProvider {
-		mode = "hybrid"
-	}
-
-	return model.PublicStorageSetting{Mode: mode, AllowUserProvider: storage.AllowUserProvider, AllowUserGlobalProvider: storage.AllowUserGlobalProvider}, nil
+	return model.PublicStorageSetting{Mode: storage.Mode}, nil
 }
 
 // StorageObjectInfo 获取存储对象元数据。
@@ -153,39 +145,7 @@ func SaveCurrentUserStorageProvider(ctx context.Context, incoming UserStoragePro
 	if !ok || user.ID == "" {
 		return UserConfigPayload{}, errors.New("请先登录")
 	}
-	config, _, err := repository.GetUserConfig(user.ID)
-	if err != nil {
-		return UserConfigPayload{}, err
-	}
-	providers := readUserStorageProviders(config.StorageProvider)
-	if incoming.S3 != nil {
-		provider := *incoming.S3
-		provider.Type = model.StorageProviderTypeS3
-		providers.S3 = &provider
-	}
-	if incoming.WebDAV != nil {
-		provider := *incoming.WebDAV
-		provider.Type = model.StorageProviderTypeWebDAV
-		providers.WebDAV = &provider
-	}
-	if err := validateUserStorageProviderTypes(providers); err != nil {
-		return UserConfigPayload{}, err
-	}
-	raw, err := json.Marshal(providers)
-	if err != nil {
-		return UserConfigPayload{}, err
-	}
-	current := now()
-	if config.UserID == "" {
-		config.UserID = user.ID
-		config.CreatedAt = current
-	}
-	config.StorageProvider = string(raw)
-	config.UpdatedAt = current
-	if _, err := repository.SaveUserConfig(config); err != nil {
-		return UserConfigPayload{}, err
-	}
-	return CurrentUserConfig(ctx)
+	return UserConfigPayload{}, errors.New("不允许用户配置对象存储")
 }
 
 // UploadStorageObject 上传对象到存储。
@@ -609,7 +569,7 @@ func storageProviderConfigured(provider model.StorageProvider) bool {
 	}
 	switch provider.Type {
 	case model.StorageProviderTypeS3:
-		return provider.Bucket != "" && provider.AccessKeyID != "" && provider.SecretAccessKey != ""
+		return provider.Bucket != "" && provider.AccessKeyID != "" && provider.SecretAccessKey != "" && isPublicStorageBaseURL(provider.PublicBaseURL)
 	case model.StorageProviderTypeWebDAV:
 		return provider.Username != "" && provider.Password != ""
 	default:

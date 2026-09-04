@@ -116,7 +116,7 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `provider_id` | string | 创建文件时使用的 S3/R2 或 WebDAV Provider ID |
 | `bucket` | string | S3/R2 Bucket；WebDAV 为空 |
 | `object_key` | string | Provider 内相对对象路径，唯一索引 |
-| `public_url` | string | S3/R2 可选公开地址；WebDAV 为空并通过 `/api/files/:id/content` 读取 |
+| `public_url` | string | S3/MinIO 必须保存的公开直链；WebDAV 为空并通过 `/api/files/:id/content` 读取 |
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
 | `width` | number | 预留字段，当前上传链路未写入，默认 `0` |
@@ -347,11 +347,11 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `model` | string | 模型名称 |
 | `credits` | number | 每次后端模型接口调用前预扣的算力点，未配置默认不扣除 |
 
-`auth.linuxDo` 当前字段：
+`auth.linuxDo` 为历史兼容字段，当前版本不再提供 Linux.do 登录入口：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `enabled` | bool | 是否开启 Linux.do 登录 |
+| `enabled` | bool | 历史字段，当前不生效 |
 
 `private.value` 当前字段：
 
@@ -381,12 +381,12 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `enabled` | bool | 是否开启定时同步，默认开启 |
 | `cron` | string | Cron 表达式，默认每天 0 点 |
 
-`auth.linuxDo` 当前字段：
+`auth.linuxDo` 为历史兼容字段，当前版本不再提供 Linux.do 登录入口：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `clientId` | string | Linux.do OAuth App Client ID |
-| `clientSecret` | string | Linux.do OAuth App Client Secret，后台返回时隐藏 |
+| `clientId` | string | 历史字段，当前不生效 |
+| `clientSecret` | string | 历史字段，当前不生效 |
 
 后端请求模型时，先按模型名筛选启用且包含该模型的渠道，再按 `weight` 加权随机选择一个渠道。
 

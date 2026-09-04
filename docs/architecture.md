@@ -73,7 +73,7 @@
 |  PostgreSQL                                                |
 |                                                            |
 |  外部依赖：OpenAI、Gemini、Grok、MiniMax、KIE、APIMart、     |
-|           MiMo、火山方舟 Agent Plan、S3/R2、WebDAV、Linux.do|
+|           MiMo、火山方舟 Agent Plan、S3/R2、WebDAV              |
 +------------------------------------------------------------+
 ```
 
@@ -256,7 +256,7 @@ middleware/admin.go
 - 用户注册和用户名密码登录。
 - JWT 会话和当前用户查询。
 - 默认管理员初始化。
-- Linux.do OAuth 登录。
+
 - 用户角色、状态和禁用控制。
 - 邀请关系、算力点余额和算力点日志。
 
@@ -392,7 +392,7 @@ web/src/services/webdav-direct-storage.ts
 支持：
 
 - 浏览器 IndexedDB。
-- S3 兼容对象存储和 Cloudflare R2。
+- S3 兼容对象存储（包括 MinIO）和 Cloudflare R2；当前服务端 Provider 要求配置可被浏览器及上游 AI 访问的公开基地址。
 - WebDAV。
 - 服务器数据库中的媒体索引。
 
@@ -406,7 +406,7 @@ naturalWidth
 naturalHeight
 ```
 
-`storageKey` 指向浏览器 Blob 或服务器对象存储。数据库中的 `storage_objects` 只保存文件索引、Provider、Object Key、URL、MIME、大小、哈希和用户信息。
+`storageKey` 指向浏览器 Blob 或服务器对象存储。S3/MinIO Provider 必须配置公开基地址，生成的媒体使用公开直链供浏览器和上游 AI 访问；数据库中的 `storage_objects` 只保存文件索引、Provider、Object Key、URL、MIME、大小、哈希和用户信息。
 
 ### 7. 提示词
 

@@ -157,21 +157,15 @@ export async function uploadRemoteImageToServer(url: string, filename: string): 
     }
     const blob = await response.blob();
     const config = await loadStorageConfig();
-    const userProvider = config.allowUserProvider ? loadUserStorageProvider() : null;
-    if (!canUseGlobalStorage(config) && !userProvider) throw new Error("服务端对象存储未启用");
+    if (!canUseGlobalStorage(config)) throw new Error("服务端对象存储未启用");
     const token = useUserStore.getState().token;
-    if (userProvider?.type === "webdav") {
-        const directUpload = await uploadWebDAVImageDirect(blob, filename || `image-${nanoid()}.${imageExtension(blob.type)}`, userProvider);
-        if (directUpload) return directUpload;
-    }
+
     if (!token) {
-        if (!userProvider) throw new Error("服务端存储需要先登录");
-        const uploaded = await uploadAnonymousStorageFile<UploadedImage>(blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type), toProviderPayload(userProvider));
-        return cacheAnonymousImage(uploaded, blob);
+        throw new Error("服务端存储需要先登录");
     }
     const formData = new FormData();
     formData.append("file", blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type));
-    if (userProvider) formData.append("provider", JSON.stringify(toProviderPayload(userProvider)));
+
     const uploadResponse = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: "Bearer " + token }, body: formData });
     const payload = (await uploadResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedImage } | null;
     if (!uploadResponse.ok || payload?.code !== 0 || !payload.data) throw new Error(payload?.msg || "服务端图片上传失败");
@@ -234,30 +228,18 @@ async function resolveLocalImageUrl(storageKey: string) {
 
 async function maybeUploadImageToServer(blob: Blob): Promise<UploadedImage | null> {
     const config = await loadStorageConfig().catch(() => null);
-    const userProvider = config?.allowUserProvider ? loadUserStorageProvider() : null;
     const canUseGlobalProvider = config ? canUseGlobalStorage(config) : false;
-    const useServerStorage = canUseGlobalProvider || Boolean(userProvider);
+    const useServerStorage = canUseGlobalProvider;
     if (!config || !useServerStorage) return null;
     const token = useUserStore.getState().token;
-    if (userProvider?.type === "webdav") {
-        const directUpload = await uploadWebDAVImageDirect(blob, `image-${nanoid()}.${imageExtension(blob.type)}`, userProvider);
-        if (directUpload) return directUpload;
-    }
+
     if (!token) {
-        if (!userProvider) {
-            if (canUseGlobalProvider) throw new Error("服务端存储需要先登录");
-            return null;
-        }
-        try {
-            const uploaded = await uploadAnonymousStorageFile<UploadedImage>(blob, `image-${nanoid()}.${imageExtension(blob.type)}`, toProviderPayload(userProvider));
-            return cacheAnonymousImage(uploaded, blob);
-        } catch {
-            return null;
-        }
+        if (canUseGlobalProvider) throw new Error("服务端存储需要先登录");
+        return null;
     }
     const formData = new FormData();
     formData.append("file", blob, `image-${nanoid()}.${imageExtension(blob.type)}`);
-    if (userProvider) formData.append("provider", JSON.stringify(toProviderPayload(userProvider)));
+
     const response = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: formData });
     const payload = (await response.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedImage } | null;
     if (!response.ok || payload?.code !== 0 || !payload.data) {

@@ -971,6 +971,9 @@ func validateEnabledStorageProviderTypes(providers []model.StorageProvider) erro
 		if !provider.Enabled {
 			continue
 		}
+		if provider.Type == model.StorageProviderTypeS3 && !isPublicStorageBaseURL(provider.PublicBaseURL) {
+			return safeMessageError{message: "S3/MinIO 必须配置公开访问域名"}
+		}
 		if enabledType == "" {
 			enabledType = provider.Type
 			continue
@@ -982,11 +985,16 @@ func validateEnabledStorageProviderTypes(providers []model.StorageProvider) erro
 	return nil
 }
 
+func isPublicStorageBaseURL(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
+}
+
 func normalizePrivateStorageSetting(setting model.PrivateStorageSetting) model.PrivateStorageSetting {
-	if setting.Mode == "" {
+	if setting.Mode != "server_sqlite_s3" {
 		setting.Mode = "local_indexeddb"
-		setting.AllowUserGlobalProvider = true
 	}
+	setting.AllowUserProvider = false
 	if setting.CapacityLimitBytes <= 0 {
 		setting.CapacityLimitBytes = 9 * 1024 * 1024 * 1024
 	}

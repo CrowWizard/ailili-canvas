@@ -215,15 +215,12 @@ export type AdminPublicModelChannelInfo = {
 
 export type AdminPublicSettings = {
     modelChannel: AdminPublicModelChannelSettings;
+
     auth: {
         allowRegister: boolean;
-        linuxDo: {
-            enabled: boolean;
-        };
     };
     storage: {
         mode: string;
-        allowUserProvider: boolean;
     };
 };
 
@@ -262,16 +259,9 @@ export type AdminPrivateSettings = {
             cron: string;
         };
     };
-    auth: {
-        linuxDo: {
-            clientId: string;
-            clientSecret: string;
-        };
-    };
+    auth: Record<string, never>;
     storage: {
         mode: string;
-        allowUserProvider: boolean;
-        allowUserGlobalProvider: boolean;
         providers: AdminStorageProvider[];
         roundRobinCursor: number;
         capacityCheck: {

@@ -41,15 +41,16 @@ const emptySettings: AdminSettings = {
             allowCustomChannel: true,
             allowUserRemoteChannel: true,
         },
-        auth: { allowRegister: true, linuxDo: { enabled: false } },
-        storage: { mode: "local_indexeddb", allowUserProvider: false },
+
+        auth: { allowRegister: true },
+        storage: { mode: "local_indexeddb" },
     },
     private: {
         channels: [],
         promptSync: { enabled: true, cron: "0 0 * * *" },
         aiLog: { localDirectReportEnabled: false, cleanup: { enabled: false, retentionDays: 14, cron: "0 3 * * *" } },
-        auth: { linuxDo: { clientId: "", clientSecret: "" } },
-        storage: { mode: "local_indexeddb", allowUserProvider: false, allowUserGlobalProvider: true, providers: [], roundRobinCursor: 0, capacityCheck: { enabled: false, cron: "0 */6 * * *" }, capacityLimitBytes: 9 * 1024 * 1024 * 1024 },
+        auth: {},
+        storage: { mode: "local_indexeddb", providers: [], roundRobinCursor: 0, capacityCheck: { enabled: false, cron: "0 */6 * * *" }, capacityLimitBytes: 9 * 1024 * 1024 * 1024 },
     },
 };
 const emptyChannel: AdminModelChannel = { id: "", protocol: "openai", name: "", baseUrl: modelChannelDefaultBaseUrls.openai, apiKey: "", models: [], weight: 1, timeout: 600, enabled: true, remark: "", textApiMode: "chat-completions" };
@@ -511,41 +512,6 @@ export default function AdminSettingsPage() {
                     ) : activeMode === "visual" ? (
                         <Form form={form} layout="vertical" initialValues={emptySettings} requiredMark={false}>
                             <Flex vertical gap={12}>
-                                <Card
-                                    size="small"
-                                    title={
-                                        <Space>
-                                            <img src="/icons/linuxdo.svg" alt="" width={18} height={18} />
-                                            Linux.do 登录
-                                        </Space>
-                                    }
-                                >
-                                    <Flex vertical gap={14}>
-                                        <Typography.Text type="secondary">
-                                            本项目接口回调地址是 /api/auth/linux-do/callback，请在 Linux.do 应用后台自行拼接站点前缀。
-                                            <Typography.Link href="https://connect.linux.do" target="_blank" rel="noreferrer">
-                                                点击此处管理你的 LinuxDO OAuth App
-                                            </Typography.Link>
-                                        </Typography.Text>
-                                        <Row gutter={16}>
-                                            <Col xs={24} md={6}>
-                                                <Form.Item name={["public", "auth", "linuxDo", "enabled"]} label="开启 Linux.do 登录" valuePropName="checked">
-                                                    <Switch />
-                                                </Form.Item>
-                                            </Col>
-                                            <Col xs={24} md={9}>
-                                                <Form.Item name={["private", "auth", "linuxDo", "clientId"]} label="Linux.do Client ID">
-                                                    <Input placeholder="输入 Linux.do OAuth App 的 ID" />
-                                                </Form.Item>
-                                            </Col>
-                                            <Col xs={24} md={9}>
-                                                <Form.Item name={["private", "auth", "linuxDo", "clientSecret"]} label="Linux.do Client Secret">
-                                                    <Input.Password placeholder="留空则沿用已保存的密钥" />
-                                                </Form.Item>
-                                            </Col>
-                                        </Row>
-                                    </Flex>
-                                </Card>
                                 <Card size="small" title="提示词定时同步">
                                     <Row gutter={16} align="middle">
                                         <Col xs={24} md={8}>
@@ -587,18 +553,8 @@ export default function AdminSettingsPage() {
                                 <Card size="small" title="数据存储">
                                     <Row gutter={16}>
                                         <Col xs={24} md={8}>
-                                            <Form.Item label="存储模式" extra="自动检测：当配置并启用任意对象存储时，系统自动开启云端同步。">
-                                                <Input disabled value="自动识别 (动态切换)" />
-                                            </Form.Item>
-                                        </Col>
-                                        <Col xs={24} md={8}>
-                                            <Form.Item name={["private", "storage", "allowUserProvider"]} label="允许用户配置 S3/WebDAV" valuePropName="checked">
-                                                <Switch />
-                                            </Form.Item>
-                                        </Col>
-                                        <Col xs={24} md={8}>
-                                            <Form.Item name={["private", "storage", "allowUserGlobalProvider"]} label="允许用户使用全局配置渠道" valuePropName="checked">
-                                                <Switch />
+                                            <Form.Item name={["private", "storage", "mode"]} label="存储模式" extra="选择后保存；管理员配置对象存储时使用服务端云存储，否则使用浏览器本地存储。">
+                                                <Select options={[{ label: "浏览器本地存储", value: "local_indexeddb" }, { label: "服务端对象存储", value: "server_sqlite_s3" }]} />
                                             </Form.Item>
                                         </Col>
                                         <Col xs={24} md={8}>
@@ -727,8 +683,8 @@ export default function AdminSettingsPage() {
                                                                             </Form.Item>
                                                                         </Col>
                                                                         <Col xs={24} md={6}>
-                                                                            <Form.Item name={[field.name, "publicBaseUrl"]} label="公开访问域名">
-                                                                                <Input placeholder="可选，不填则走后端代理读取" />
+                                                                            <Form.Item name={[field.name, "publicBaseUrl"]} label="公开访问域名" rules={[{ required: true, type: "url", message: "请输入可公开访问的 MinIO/S3 URL" }]}>
+                                                                                <Input placeholder="https://minio.example.com/your-bucket" />
                                                                             </Form.Item>
                                                                         </Col>
                                                                         <Col xs={24} md={3}>
@@ -1043,13 +999,9 @@ function normalizePublicSetting(setting: Partial<AdminSettings["public"]> = {}):
         },
         auth: {
             allowRegister: setting.auth?.allowRegister !== false,
-            linuxDo: {
-                enabled: setting.auth?.linuxDo?.enabled === true,
-            },
         },
         storage: {
             mode: setting.storage?.mode || "local_indexeddb",
-            allowUserProvider: setting.storage?.allowUserProvider === true,
         },
     };
 }
@@ -1073,16 +1025,9 @@ function normalizePrivateSetting(setting: Partial<AdminSettings["private"]> = {}
                 cron: setting.aiLog?.cleanup?.cron || "0 3 * * *",
             },
         },
-        auth: {
-            linuxDo: {
-                clientId: setting.auth?.linuxDo?.clientId || "",
-                clientSecret: setting.auth?.linuxDo?.clientSecret || "",
-            },
-        },
+        auth: {},
         storage: {
             mode: setting.storage?.mode || "local_indexeddb",
-            allowUserProvider: setting.storage?.allowUserProvider === true,
-            allowUserGlobalProvider: setting.storage?.allowUserGlobalProvider === true,
             providers: (setting.storage?.providers || []).map(normalizeStorageProvider),
             roundRobinCursor: Number(setting.storage?.roundRobinCursor) || 0,
             capacityCheck: {

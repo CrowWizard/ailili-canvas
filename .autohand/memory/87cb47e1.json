@@ -1,0 +1,12 @@
+{
+  "id": "87cb47e1",
+  "content": "用户希望上游对比按明确基线逐项进行；如果上游分析只覆盖 Agent 功能而不包含视觉目标，应明确说明无法证明视觉 100% 对齐，而不是推断存在或不存在差异。",
+  "createdAt": "2026-09-04T11:45:06.559Z",
+  "updatedAt": "2026-09-04T11:45:06.559Z",
+  "tags": [
+    "upstream-sync",
+    "comparison",
+    "acceptance"
+  ],
+  "source": "turn-reflection"
+}

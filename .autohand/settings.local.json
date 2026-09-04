@@ -327,7 +327,8 @@
       "shell:node --version && pnpm --version && test -d node_modules && echo root-node-modules-present || true && test -d web/node_modules && echo web-node-modules-present || true",
       "shell:pnpm run test:protocol",
       "run_command:git rev-parse HEAD",
-      "run_command:git rev-parse origin/main"
+      "run_command:git rev-parse origin/main",
+      "git_pull:*"
     ],
     "denyList": []
   },

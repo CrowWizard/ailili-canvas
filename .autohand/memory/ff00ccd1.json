@@ -1,0 +1,14 @@
+{
+  "id": "ff00ccd1",
+  "content": "Agent 协议转换已抽取到 `web/src/services/api/canvas-agent-protocol.ts`，并用 Node 原生 TypeScript 测试通过 Chat/Responses、图片输入、工具调用、reasoning 与参数容错；执行命令为 `pnpm run test:protocol`。",
+  "createdAt": "2026-09-04T11:41:12.530Z",
+  "updatedAt": "2026-09-04T11:41:12.530Z",
+  "tags": [
+    "agent",
+    "api",
+    "testing",
+    "responses-api",
+    "chat-completions"
+  ],
+  "source": "turn-reflection"
+}

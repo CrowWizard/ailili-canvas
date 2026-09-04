@@ -1,12 +1,13 @@
 {
   "id": "c28e9224",
-  "content": "本项目中 Skill 是单轮选择：发送消息后立即清空，刷新、切换会话或重新打开历史时不恢复；历史消息只保留实际使用过的 Skill 快照。",
+  "content": "当前项目已完成过一次整体画布视觉体系改版，涵盖画布主题、整体布局、工具栏、侧栏、节点面板及相关交互组件；Skill、媒体自动提交和图片参考属于其上的后续功能增强。判断是否完全对齐上游视觉目标时，仍需按上游提交或验收清单逐项核对。",
   "createdAt": "2026-08-31T05:29:05.577Z",
-  "updatedAt": "2026-09-02T15:40:53.266Z",
+  "updatedAt": "2026-09-04T11:38:40.635Z",
   "tags": [
-    "skills",
-    "canvas-agent",
-    "session-state"
+    "canvas",
+    "ui",
+    "visual-design",
+    "upstream-comparison"
   ],
   "source": "turn-reflection"
 }

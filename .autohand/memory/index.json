@@ -747,13 +747,14 @@
     },
     {
       "id": "c28e9224",
-      "preview": "本项目中 Skill 是单轮选择：发送消息后立即清空，刷新、切换会话或重新打开历史时不恢复；历史消息只保留实际使用过的 Skill 快照。",
+      "preview": "当前项目已完成过一次整体画布视觉体系改版，涵盖画布主题、整体布局、工具栏、侧栏、节点面板及相关交互组件；Skill、媒体自动提交和图片参考属于其上的后续功能增强。判断是否完全对齐上游视觉目标时，仍需按",
       "createdAt": "2026-08-31T05:29:05.577Z",
-      "updatedAt": "2026-09-02T15:40:53.266Z",
+      "updatedAt": "2026-09-04T11:38:40.635Z",
       "tags": [
-        "skills",
-        "canvas-agent",
-        "session-state"
+        "canvas",
+        "ui",
+        "visual-design",
+        "upstream-comparison"
       ]
     },
     {
@@ -4807,13 +4808,14 @@
     },
     {
       "id": "72f51012",
-      "preview": "画布详情页使用静态可导出的 `/canvas?id=项目ID` 形式，不使用运行时动态路由 `/canvas/[id]`。",
+      "preview": "涉及视觉改版时，需分别核对主题体系、布局、工具栏、侧栏/面板、响应式和主题一致性；不能把硬编码颜色全部视为问题，应区分 UI 主题色与图片处理、视频遮罩、Canvas 绘制等合理固定颜色。",
       "createdAt": "2026-08-27T14:32:03.429Z",
-      "updatedAt": "2026-08-27T17:56:24.505Z",
+      "updatedAt": "2026-09-04T11:45:06.191Z",
       "tags": [
-        "nextjs",
         "canvas",
-        "routing"
+        "theming",
+        "responsive",
+        "ui-consistency"
       ]
     },
     {
@@ -5163,6 +5165,55 @@
         "协议转换",
         "自动化测试",
         "Node"
+      ]
+    },
+    {
+      "id": "bbdc3cd0",
+      "preview": "评估功能完成度时，应将已完成的局部功能（如 Skill 入口、媒体自动提交、图片参考、协议转换和 Agent reasoning/tool-call 闭环）与“整体视觉改版”“完整存储架构调整”等更大",
+      "createdAt": "2026-09-04T11:37:14.099Z",
+      "updatedAt": "2026-09-04T11:37:14.099Z",
+      "tags": [
+        "功能验收",
+        "范围判断",
+        "Agent",
+        "视觉改版",
+        "存储"
+      ]
+    },
+    {
+      "id": "10039ea5",
+      "preview": "画布整体视觉体系改版已完成，包含主题系统、整体布局、工具栏、侧栏、助手面板及节点交互；后续工作应聚焦主题一致性、响应式和上游目标验收，而非重新界定为视觉改版未完成。",
+      "createdAt": "2026-09-04T11:41:12.197Z",
+      "updatedAt": "2026-09-04T11:41:12.197Z",
+      "tags": [
+        "canvas",
+        "ui",
+        "theme",
+        "visual-redesign"
+      ]
+    },
+    {
+      "id": "ff00ccd1",
+      "preview": "Agent 协议转换已抽取到 `web/src/services/api/canvas-agent-protocol.ts`，并用 Node 原生 TypeScript 测试通过 Chat/Respo",
+      "createdAt": "2026-09-04T11:41:12.530Z",
+      "updatedAt": "2026-09-04T11:41:12.530Z",
+      "tags": [
+        "agent",
+        "api",
+        "testing",
+        "responses-api",
+        "chat-completions"
+      ]
+    },
+    {
+      "id": "87cb47e1",
+      "preview": "用户希望上游对比按明确基线逐项进行；如果上游分析只覆盖 Agent 功能而不包含视觉目标，应明确说明无法证明视觉 100% 对齐，而不是推断存在或不存在差异。",
+      "createdAt": "2026-09-04T11:45:06.559Z",
+      "updatedAt": "2026-09-04T11:45:06.559Z",
+      "tags": [
+        "upstream-sync",
+        "comparison",
+        "acceptance"
       ]
     }
   ]

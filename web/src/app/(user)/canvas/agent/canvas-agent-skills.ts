@@ -4,8 +4,9 @@ import { CORE_SKILL } from "./skills/core";
 import { WORKFLOW_SKILL } from "./skills/workflow";
 
 /**
- * 首轮只提供基础 Agent 规则和工具使用约束。
- * 具体 Skill 与画布内容由模型在需要时通过工具读取。
+ * 提供基础 Agent 规则和工具使用约束。
+ * 用户主动选择的 Skill 正文会由调用方追加到本轮提示词；模型需要其它 Skill
+ * 时，再通过 read_skill 工具按需读取完整定义。
  */
 export function buildCanvasAgentSkillPrompt(_phase: CanvasAgentPhase, _userText: string, _context: CanvasAgentContext) {
     return [

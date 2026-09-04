@@ -177,15 +177,33 @@ function PanelTabButton({ label, active, theme, onClick }: { label: string; acti
 function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes: CanvasNodeData[]; selectedNodeIds: Set<string>; onFocusNode: (nodeId: string) => void; theme: CanvasTheme }) {
     const [keyword, setKeyword] = useState("");
     const [typeFilter, setTypeFilter] = useState<string>("all");
+    const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
     const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
     const filtered = useMemo(() => {
         const query = keyword.trim().toLowerCase();
-        return nodes.filter((node) => {
-            if (typeFilter !== "all" && node.type !== typeFilter) return false;
-            return !query || [node.title, NODE_TYPE_LABEL[node.type], node.metadata?.content, node.metadata?.prompt].filter(Boolean).join(" ").toLowerCase().includes(query);
+        const matches = (node: CanvasNodeData) =>
+            (typeFilter === "all" || node.type === typeFilter) &&
+            (!query || [node.title, NODE_TYPE_LABEL[node.type], node.metadata?.content, node.metadata?.prompt].filter(Boolean).join(" ").toLowerCase().includes(query));
+        const matchedIds = new Set(nodes.filter(matches).map((node) => node.id));
+        const visibleGroupIds = new Set<string>();
+        nodes.forEach((node) => {
+            let groupId = node.metadata?.groupId;
+            while (groupId) {
+                visibleGroupIds.add(groupId);
+                groupId = nodes.find((parent) => parent.id === groupId)?.metadata?.groupId;
+            }
         });
-    }, [keyword, nodes, typeFilter]);
+        const visible = nodes.filter((node) => matches(node) || (node.type === CanvasNodeType.Group && visibleGroupIds.has(node.id)));
+        return visible.filter((node) => {
+            let groupId = node.metadata?.groupId;
+            while (groupId) {
+                if (collapsedGroups.has(groupId) && !matchedIds.has(node.id)) return false;
+                groupId = nodes.find((parent) => parent.id === groupId)?.metadata?.groupId;
+            }
+            return true;
+        });
+    }, [collapsedGroups, keyword, nodes, typeFilter]);
 
     useEffect(() => {
         const selectedId = Array.from(selectedNodeIds)[0];
@@ -209,6 +227,12 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
                             const Icon = NODE_TYPE_ICON[node.type] || FileText;
                             const hasImage = isCanvasImageNodeType(node.type) && node.metadata?.content;
                             const active = selectedNodeIds.has(node.id);
+                            let depth = 0;
+                            let groupId = node.metadata?.groupId;
+                            while (groupId) {
+                                depth += 1;
+                                groupId = nodes.find((parent) => parent.id === groupId)?.metadata?.groupId;
+                            }
                             return (
                                 <div key={node.id} className={cn("flex w-full items-center rounded-lg transition", active ? "" : "hover:bg-black/5 dark:hover:bg-white/5")} style={active ? { background: theme.toolbar.activeBg } : undefined}>
                                     <button
@@ -216,8 +240,18 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
                                             rowRefs.current[node.id] = element;
                                         }}
                                         type="button"
-                                        onClick={() => onFocusNode(node.id)}
+                                        onClick={() => {
+                                            if (node.type === CanvasNodeType.Group) {
+                                                setCollapsedGroups((previous) => {
+                                                    const next = new Set(previous);
+                                                    if (next.has(node.id)) next.delete(node.id);
+                                                    else next.add(node.id);
+                                                    return next;
+                                                });
+                                            } else onFocusNode(node.id);
+                                        }}
                                         className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left"
+                                        style={{ paddingLeft: `${8 + depth * 16}px` }}
                                     >
                                         <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md">
                                             {hasImage ? <img src={node.metadata?.content} alt={node.title} className="size-full object-cover" /> : <Icon className="size-5 opacity-60" />}

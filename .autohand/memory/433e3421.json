@@ -1,0 +1,12 @@
+{
+  "id": "433e3421",
+  "content": "Agent 媒体自动提交配置在实际实现中使用 `autoSubmitMedia`，而部分计划文档仍写作 `autoGenerateMedia`；后续验收或归档前应统一命名并明确默认行为，避免计划与代码契约不一致。",
+  "createdAt": "2026-09-04T10:55:08.770Z",
+  "updatedAt": "2026-09-04T10:59:23.933Z",
+  "tags": [
+    "Canvas Agent",
+    "媒体生成",
+    "配置命名"
+  ],
+  "source": "turn-reflection"
+}

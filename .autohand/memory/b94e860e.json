@@ -1,0 +1,13 @@
+{
+  "id": "b94e860e",
+  "content": "画布文本节点的流式显示由 `canvas-client-page.tsx` 消费 `requestImageQuestion` 的 `onDelta` 回调，实时更新节点 `metadata.content`，生成期间保持 loading 状态。",
+  "createdAt": "2026-09-04T10:18:11.462Z",
+  "updatedAt": "2026-09-04T10:21:45.182Z",
+  "tags": [
+    "canvas",
+    "text-node",
+    "streaming",
+    "node-state"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,12 +1,12 @@
 {
   "id": "1178e735",
-  "content": "涉及 Agent 能力时，项目重点关注文本流式生成、能力选择、协议历史、checkpoint、媒体自动提交、图片引用顺序、阶段确认门以及 Skill 数据和校验注入等前后端闭环，而不是只修改单个 UI 入口。",
+  "content": "该项目的 Agent 功能核对范围重点包括长上下文 checkpoint 与恢复、完整 protocolMessages 持久化、媒体自动提交、图片参考节点顺序、阶段确认/失败恢复，以及 Skill 定义注入与校验；工具权限分级不属于当前范围。",
   "createdAt": "2026-09-04T08:30:36.089Z",
-  "updatedAt": "2026-09-04T09:09:40.199Z",
+  "updatedAt": "2026-09-04T09:55:23.388Z",
   "tags": [
     "canvas-agent",
-    "功能闭环",
-    "Skill",
+    "checkpoint",
+    "skills",
     "媒体生成"
   ],
   "source": "turn-reflection"

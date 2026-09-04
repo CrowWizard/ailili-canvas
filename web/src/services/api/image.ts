@@ -1157,63 +1157,36 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
 
 export async function requestImageQuestion(config: AiConfig, messages: ChatCompletionMessage[], onDelta: (text: string) => void) {
     if (isGeminiConfig(config)) return requestGeminiText(config, messages, onDelta);
-    let buffer = "";
     let answer = "";
-    let processedLength = 0;
 
     try {
-        const response = await axios.post(
-            aiApiUrl(config, "/chat/completions"),
-            {
-                model: config.model,
-                messages: withSystemMessage(config, messages),
-                stream: true,
-            },
-            {
+        await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
+            const response = await fetch(aiApiUrl(config, "/chat/completions"), {
+                method: "POST",
                 headers: {
                     ...aiHeaders(config, "application/json"),
                 } as Record<string, string>,
-                responseType: "text",
-                timeout: IMAGE_REQUEST_TIMEOUT_SECONDS * 1000,
-                onDownloadProgress: (event) => {
-                    const responseText = String(event.event?.target?.responseText || "");
-                    const nextText = responseText.slice(processedLength);
-                    processedLength = responseText.length;
-                    buffer += nextText;
-                    const chunks = buffer.split("\n\n");
-                    buffer = chunks.pop() || "";
-                    for (const chunk of chunks) {
-                        parseStreamChunk(chunk, (delta) => {
-                            answer += delta;
-                            onDelta(answer);
-                        });
-                    }
-                },
-            },
-        );
-        if (typeof response.data === "object" && response.data && "code" in response.data && (response.data as { code?: number; msg?: string }).code !== 0) {
-            throw new Error((response.data as { msg?: string }).msg || "请求失败");
-        }
-        if (typeof response.data === "string") {
-            let apiError = "";
-            try {
-                const payload = JSON.parse(response.data) as { code?: number; msg?: string };
-                if (typeof payload.code === "number" && payload.code !== 0) {
-                    apiError = payload.msg || "请求失败";
-                }
-            } catch {
-                // ignore plain text stream content
+                body: JSON.stringify({
+                    model: config.model,
+                    messages: withSystemMessage(config, messages),
+                    stream: true,
+                }),
+                signal,
+            });
+            if (!response.ok) {
+                const detail = await fetchErrorDetail(response, "请求失败");
+                throw new Error(detail.message);
             }
-            if (apiError) throw new Error(apiError);
-        }
-        if (buffer) {
-            parseStreamChunk(buffer, (delta) => {
+
+            await readJsonServerSentEvents(response, (event) => {
+                const delta = (event.choices as Array<{ delta?: { content?: string } }> | undefined)?.[0]?.delta?.content || "";
+                if (!delta) return;
                 answer += delta;
                 onDelta(answer);
             });
-        }
+        });
     } catch (error) {
-        throw new Error(readAxiosError(error, "请求失败"));
+        throw new Error(error instanceof Error ? error.message : "请求失败");
     }
     refreshRemoteUser(config);
     return answer || "没有返回内容";

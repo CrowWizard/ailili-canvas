@@ -1,12 +1,12 @@
 {
   "id": "076cdf9c",
-  "content": "需要用户审核的实施方案应保存到 `.autohand/plans/`；在用户确认后再按计划增量实现。",
+  "content": "本项目已采用 `.autohand/plans/finished/` 作为已完成计划的归档目录；计划完成并经确认后，将计划原文件移动到该目录，保留原内容。",
   "createdAt": "2026-08-28T05:20:43.551Z",
-  "updatedAt": "2026-08-31T12:33:22.007Z",
+  "updatedAt": "2026-09-04T11:09:57.875Z",
   "tags": [
-    "planning",
-    "review",
-    "workflow"
+    "plans",
+    "archive",
+    "autohand"
   ],
   "source": "turn-reflection"
 }

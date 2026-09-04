@@ -1,0 +1,12 @@
+{
+  "id": "0cecea75",
+  "content": "提交当前工作区时，用户要求可以包含普通源码改动和删除文件，但明确排除 web/out.tar.gz、web/out1.tar.gz 等构建产物；不要使用 git add . 后不加筛选地提交构建包。",
+  "createdAt": "2026-09-04T09:52:20.384Z",
+  "updatedAt": "2026-09-04T09:53:53.225Z",
+  "tags": [
+    "git",
+    "release",
+    "build-artifacts"
+  ],
+  "source": "turn-reflection"
+}

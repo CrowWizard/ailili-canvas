@@ -1,0 +1,13 @@
+{
+  "id": "c857930d",
+  "content": "左侧画布元素列表的分组关系使用节点 `metadata.groupId`；分组树展示应在侧栏层实现层级缩进、Group 节点折叠/展开，以及搜索时保留匹配节点的祖先分组，不修改画布真实节点关系。",
+  "createdAt": "2026-09-04T10:21:45.537Z",
+  "updatedAt": "2026-09-04T10:21:45.537Z",
+  "tags": [
+    "canvas",
+    "side-panel",
+    "group-tree",
+    "groupId"
+  ],
+  "source": "turn-reflection"
+}

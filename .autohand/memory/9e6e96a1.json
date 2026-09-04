@@ -1,0 +1,13 @@
+{
+  "id": "9e6e96a1",
+  "content": "文本生成统一通过 `web/src/services/api/image.ts` 的 `requestImageQuestion` 实现，非 Gemini 请求使用标准 Fetch + `ReadableStream`/SSE 读取，并通过 `onDelta` 将累计文本实时回传给画布节点。",
+  "createdAt": "2026-09-04T10:21:44.824Z",
+  "updatedAt": "2026-09-04T10:21:44.824Z",
+  "tags": [
+    "canvas",
+    "text-generation",
+    "fetch",
+    "sse"
+  ],
+  "source": "turn-reflection"
+}

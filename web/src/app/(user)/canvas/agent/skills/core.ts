@@ -173,6 +173,7 @@ sourceNodeIds 同时承担两件事：
 
 媒体工具可能返回成功、loading 或失败：
 
+- get_generation_config 或 generation.autoSubmitMedia=false 时，媒体工具只创建 status=idle 的节点，不会提交任务；告知用户节点已就绪，等待其手动提交，不把它作为可用媒体或启动依赖任务。
 - ok:true 且 status=loading：任务已经真实提交。保存 nodeId/taskId，等待现有轮询；不要立即用它启动依赖任务。
 - ok:true 且 status=success/completed：可使用真实 nodeId 作为下游参考。
 - ok:false：读取 code、message、supported 和其他返回字段，停止所有依赖步骤。

@@ -1,0 +1,13 @@
+{
+  "id": "fc089015",
+  "content": "图片参考功能需要沿着“用户引用→画布上下文→协议消息→Chat/Responses 请求”的链路验证，特别关注关系链参考图、当前编辑图片、用户明确引用和最终 image_url/input_image 的顺序一致性及是否丢失。",
+  "createdAt": "2026-09-04T10:36:07.542Z",
+  "updatedAt": "2026-09-04T10:36:07.542Z",
+  "tags": [
+    "image-references",
+    "agent",
+    "protocol",
+    "ordering"
+  ],
+  "source": "turn-reflection"
+}

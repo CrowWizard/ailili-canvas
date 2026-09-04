@@ -1,12 +1,13 @@
 {
   "id": "4fec7e38",
-  "content": "用户要求分析上游差异时严格以 `upstream-analysis.md` 的明确内容为准；未在上游出现的架构建议不得作为“缺口”或需求提出。",
+  "content": "同步上游功能时，必须同时依据 upstream-analysis.md 和当前实际代码核对，不能仅凭 UI、类型或配置字段存在就判定功能完成；需要验证运行时消费逻辑以及前端到 Agent、协议和最终请求的完整闭环，并明确区分已完成、部分完成和待实现。",
   "createdAt": "2026-09-04T08:08:56.844Z",
-  "updatedAt": "2026-09-04T09:07:17.257Z",
+  "updatedAt": "2026-09-04T10:36:06.796Z",
   "tags": [
     "upstream-sync",
-    "scope-control",
-    "agent"
+    "verification",
+    "agent",
+    "architecture"
   ],
   "source": "turn-reflection"
 }

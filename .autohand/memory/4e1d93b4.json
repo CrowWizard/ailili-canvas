@@ -1,12 +1,12 @@
 {
   "id": "4e1d93b4",
-  "content": "项目计划和待验收变更应保存到 `.autohand/plans` 与 `docs/progress/pending-test.md`，实现项完成后先进入待测试文档，人工确认后再视为正式完成。",
+  "content": "归档 `.autohand/plans` 中的计划前，必须逐项核对计划完成定义、代码实现和 `docs/progress/pending-test.md`；只要仍有人工验收项或范围决策未确认，就不要移动到 `finished`。",
   "createdAt": "2026-08-31T10:28:52.935Z",
-  "updatedAt": "2026-08-31T10:28:52.935Z",
+  "updatedAt": "2026-09-04T10:55:08.423Z",
   "tags": [
-    "planning",
-    "documentation",
-    "testing"
+    "plans",
+    "workflow",
+    "acceptance-testing"
   ],
   "source": "turn-reflection"
 }

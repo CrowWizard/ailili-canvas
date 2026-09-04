@@ -47,6 +47,7 @@ export type CanvasAgentContext = {
         videoSeconds: string;
         videoGenerateAudio: string;
         videoSupportsAudio: boolean;
+        autoSubmitMedia: boolean;
         audioVoice: string;
         audioLanguage: string;
         audioFormat: string;
@@ -147,6 +148,7 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
             videoSeconds: input.config.videoSeconds,
             videoGenerateAudio: input.config.videoGenerateAudio,
             videoSupportsAudio: supportsVideoAudioGeneration(videoModel),
+            autoSubmitMedia: input.config.autoSubmitMedia,
             audioVoice: isGeminiTtsModel(audioModel) && isGeminiConfig({ ...input.config, model: audioModel }, audioModel) ? input.config.geminiTtsVoice : isGlmTtsModel(audioModel) ? input.config.glmTtsVoice : grokTts ? input.config.grokTtsVoice : input.config.audioVoice,
             audioLanguage: grokTts ? input.config.grokTtsLanguage : "",
             audioFormat: isGlmTtsModel(audioModel) ? input.config.glmTtsFormat : grokTts ? input.config.grokTtsFormat : input.config.audioFormat,

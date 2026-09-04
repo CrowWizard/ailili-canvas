@@ -1,0 +1,12 @@
+{
+  "id": "4c40e569",
+  "content": "本项目的 Agent 长上下文设计应通过会话持久化 contextCheckpoint，保存 Agent 状态与裁剪后的 protocolMessages，并覆盖正常完成、工具执行后、异常和用户中断路径。",
+  "createdAt": "2026-09-04T10:00:48.015Z",
+  "updatedAt": "2026-09-04T10:00:48.015Z",
+  "tags": [
+    "canvas-agent",
+    "checkpoint",
+    "persistence"
+  ],
+  "source": "turn-reflection"
+}

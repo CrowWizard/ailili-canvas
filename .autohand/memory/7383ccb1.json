@@ -1,0 +1,12 @@
+{
+  "id": "7383ccb1",
+  "content": "本项目尚未确认存在独立的文本 Fetch/SSE 生成链路，当前可见流式解析主要位于图片 API；文本节点也未发现生成过程中通过 onDelta 实时更新内容的实现。",
+  "createdAt": "2026-09-04T10:06:36.830Z",
+  "updatedAt": "2026-09-04T10:06:36.830Z",
+  "tags": [
+    "canvas",
+    "text-streaming",
+    "sse"
+  ],
+  "source": "turn-reflection"
+}

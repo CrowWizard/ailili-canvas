@@ -1,0 +1,12 @@
+{
+  "id": "e92110c7",
+  "content": "Skill 相关变更的文档同步应覆盖三处：未完成人工验收写入 `docs/progress/pending-test.md`，确认完成后更新 `docs/overview/features.md`，版本级摘要写入 `CHANGELOG.md` 的 `Unreleased`。",
+  "createdAt": "2026-09-04T10:32:44.212Z",
+  "updatedAt": "2026-09-04T10:32:44.212Z",
+  "tags": [
+    "documentation",
+    "changelog",
+    "testing"
+  ],
+  "source": "turn-reflection"
+}

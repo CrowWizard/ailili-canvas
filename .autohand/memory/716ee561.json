@@ -1,13 +1,12 @@
 {
   "id": "716ee561",
-  "content": "项目 AGENTS.md 明确要求先读取实际代码、沿用现有结构、避免无关重构；项目开发习惯是不主动运行构建或测试，由用户自行验证，并将实际可测试变更记录到 docs/progress/pending-test.md。",
+  "content": "项目验收应区分自动构建检查与人工 UI/端到端验证；`docs/progress/pending-test.md` 中仍存在的人工验收项应视为未完成证据，不能仅凭构建成功归档计划。",
   "createdAt": "2026-09-02T09:25:53.095Z",
-  "updatedAt": "2026-09-02T15:07:23.342Z",
+  "updatedAt": "2026-09-04T10:59:23.588Z",
   "tags": [
-    "开发流程",
-    "代码规范",
-    "测试",
-    "文档"
+    "验收",
+    "pending-test",
+    "测试流程"
   ],
   "source": "turn-reflection"
 }

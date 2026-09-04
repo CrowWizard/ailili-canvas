@@ -1,13 +1,12 @@
 {
   "id": "dcb967d7",
-  "content": "Canvas Agent 请求链路在浏览器组装 system prompt、历史消息、Skill 和画布上下文后发送到后端代理；应优先控制上下文体积、过滤失效节点引用，并避免开发日志输出完整 Prompt、消息和工具内容。",
+  "content": "本项目 Agent 阶段状态应保持单向推进，避免模型回退到已完成阶段；阶段约束应尽量在运行时实现，而不只依赖 system prompt。",
   "createdAt": "2026-08-31T05:29:04.887Z",
-  "updatedAt": "2026-09-02T09:25:53.426Z",
+  "updatedAt": "2026-09-04T10:00:48.427Z",
   "tags": [
     "canvas-agent",
-    "context",
-    "privacy",
-    "architecture"
+    "state-machine",
+    "workflow"
   ],
   "source": "turn-reflection"
 }

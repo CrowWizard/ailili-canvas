@@ -23,6 +23,9 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 首页和画布助手工具栏都可打开 Skill 弹层，使用“个人 / 通用”双 Tab 和可滚动 List 展示用户与系统 Skill，显示描述和选择状态，停用 Skill 不可选择。
 - 已选 Skill 会显示在输入框下方，可直接移除；入口显示已选数量（最多 5 个），让用户明确知晓它们将作用于当前 Agent 对话。
 - Skill 选择只对当前发送有效；发送 Agent 请求时，已启用且被选中的 Skill 正文会作为“本轮用户主动启用的 Skill”追加到系统提示，随后选择状态立即清空，刷新、切换或重开历史会话都不应恢复。每次发送应将实际生效的 Skill ID 快照保存到用户消息，消息气泡应显示使用的 Skill；标签悬停时应有主题化反馈并展示描述。
+- 选择多个 Skill 时，所有 Skill 的完整正文都应注入本轮 system prompt，注入顺序应稳定；禁用 Skill、已删除 Skill 或不再存在于当前列表的 Skill 不应被注入。
+- 通过 `read_skill` 按需读取的 Skill 正文应实际进入后续 Agent 推理上下文，并能影响后续回答或工具操作；读取 Skill 附属文件时应保持相对路径解析，不能访问 Skill 目录之外的文件。
+- Skill 正文较长或包含 Markdown、代码块及非 ASCII 字符时，应保持内容完整，不破坏 system prompt、协议消息和工具调用。
 - Skill 列表请求失败或返回空列表时，不应清空此前已选 Skill；恢复可用后应继续按已加载且启用的 Skill 校验选择。
 - 开发环境浏览器 Console 中应能看到 `[Canvas Agent] LLM 请求` 分组，包含最终 system prompt、protocol messages、工具定义、模型和消息角色摘要；工具或图片兼容性降级重试时应显示新的 attempt。
 - 未登录或 Skill 接口不可用时，画布助手仍可正常使用内置 Skill；登录后可加载自己的用户 Skill。

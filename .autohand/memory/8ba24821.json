@@ -1,13 +1,13 @@
 {
   "id": "8ba24821",
-  "content": "该项目的 `.autohand` 记忆、任务状态、摘要和本地设置文件通常不应提交；`web/out*.tar.gz` 等构建产物也不要默认提交，除非确认其属于发布流程。",
+  "content": "提交代码时只提交明确相关的业务文件，排除 `.autohand/**` 本地状态文件和 `web/out*.tar.gz` 等构建产物；提交前必须核对 diff，提交后确认本地分支与远端同步。",
   "createdAt": "2026-09-04T08:08:57.255Z",
-  "updatedAt": "2026-09-04T09:38:08.230Z",
+  "updatedAt": "2026-09-04T10:02:26.210Z",
   "tags": [
     "git",
-    "autohand",
+    "commit",
     "build-artifacts",
-    "release"
+    "scope-control"
   ],
   "source": "turn-reflection"
 }

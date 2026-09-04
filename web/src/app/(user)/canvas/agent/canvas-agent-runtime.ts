@@ -65,7 +65,7 @@ export type RunCanvasAgentInput = {
     executeAction: (action: CanvasAgentAction) => Promise<CanvasAgentToolResult>;
     onEvent?: (event: CanvasAgentRuntimeEvent) => void;
     onTextDelta?: (delta: { content?: string; reasoningContent?: string }) => void;
-    onCheckpoint?: (checkpoint: { state: CanvasAgentState; protocolMessages: CanvasAgentProtocolMessage[] }) => void;
+    onCheckpoint?: (checkpoint: { state: CanvasAgentState; protocolMessages: CanvasAgentProtocolMessage[]; contextCheckpoint: string }) => void;
     signal?: AbortSignal;
 };
 
@@ -73,6 +73,7 @@ export type RunCanvasAgentResult = {
     reply: string;
     state: CanvasAgentState;
     protocolMessages: CanvasAgentProtocolMessage[];
+    contextCheckpoint: string;
 };
 
 export function createCanvasAgentState(): CanvasAgentState {
@@ -93,6 +94,11 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
         ...input.protocolMessages,
         { role: "user" as const, content: buildUserContent(input.userText, input.references, input.config.textModel || input.config.model) },
     ]);
+    const createCheckpoint = () => ({
+        state,
+        protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages),
+        contextCheckpoint: JSON.stringify({ version: 1, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages), savedAt: new Date().toISOString() }),
+    });
 
     for (let step = 0; step < MAX_AGENT_STEPS; step++) {
         throwIfAborted(input.signal);
@@ -120,11 +126,15 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
             if (!hasExecutedActions && userLikelyRequestedCanvasAction(input.userText) && !looksLikeClarifyingQuestion(reply)) {
                 const unsupported = "当前文本模型没有返回可执行的画布工具指令。可以继续讨论文本内容，但无法可靠地自动创建节点或执行生成；请在全局配置中更换支持 Tool Calling 或稳定 JSON 输出的文本模型。";
                 protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: unsupported, ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) }]);
-                return { reply: unsupported, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages) };
+                const checkpoint = createCheckpoint();
+                input.onCheckpoint?.(checkpoint);
+                return { reply: unsupported, ...checkpoint };
             }
             const finalReply = reply || "我已经读取当前画布。请告诉我下一步要继续完善哪一部分。";
             protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: finalReply, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) }]);
-            return { reply: finalReply, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages) };
+            const checkpoint = createCheckpoint();
+            input.onCheckpoint?.(checkpoint);
+            return { reply: finalReply, ...checkpoint };
         }
 
         input.onEvent?.({ status: "running", label: actions.length === 1 ? canvasAgentActionLabel(actions[0]) : "正在执行 " + actions.length + " 个画布操作" });
@@ -157,12 +167,14 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
                 },
             ]);
         }
-        input.onCheckpoint?.({ state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages) });
+        input.onCheckpoint?.(createCheckpoint());
     }
 
     const reply = "本轮已达到安全操作步数上限，当前已完成的节点和任务都已保存。你可以让我继续下一步。";
     protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: reply }]);
-    return { reply, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages) };
+    const checkpoint = createCheckpoint();
+    input.onCheckpoint?.(checkpoint);
+    return { reply, ...checkpoint };
 }
 
 async function executeActions(
@@ -238,10 +250,14 @@ function persistCanvasAgentProtocolMessages(messages: CanvasAgentProtocolMessage
     });
 }
 
+const CANVAS_AGENT_PHASES: CanvasAgentState["phase"][] = ["intake", "concept", "script", "breakdown", "references", "storyboard", "video", "audio", "review", "complete"];
+
 function applyAgentState(state: CanvasAgentState, patch: Record<string, unknown>): CanvasAgentState {
+    const phase = typeof patch.phase === "string" ? patch.phase as CanvasAgentState["phase"] : state.phase;
+    if (!CANVAS_AGENT_PHASES.includes(phase) || CANVAS_AGENT_PHASES.indexOf(phase) < CANVAS_AGENT_PHASES.indexOf(state.phase)) return state;
     return {
         ...state,
-        phase: typeof patch.phase === "string" ? (patch.phase as CanvasAgentState["phase"]) : state.phase,
+        phase,
         brief: typeof patch.brief === "string" ? patch.brief : state.brief,
         targetDurationSeconds: typeof patch.targetDurationSeconds === "number" ? patch.targetDurationSeconds : state.targetDurationSeconds,
         approvedPlan: typeof patch.approvedPlan === "string" ? patch.approvedPlan : state.approvedPlan,

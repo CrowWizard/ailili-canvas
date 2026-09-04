@@ -263,8 +263,8 @@ export function CanvasAssistantPanel({
         const skillPrompt = selectedSkills.length
             ? [
                   "【本轮用户可使用的 Skill】",
-                  "Skill 只在用户明确需要时执行。需要完整定义时调用 read_skill，需要附属文件时调用 read_skill_file；不要因为用户提到 Skill 名称就自动执行。",
-                  ...selectedSkills.map((skill) => `【${skill.name}】\nID: ${skill.id}\ndescription: ${skill.description || "未提供描述"}`),
+                  "以下是用户已选择 Skill 的完整定义。只有用户明确要求时才执行；不得声称读取了未出现在本段或工具结果中的内容。需要附属文件时调用 read_skill_file。",
+                  ...selectedSkills.map((skill) => `【${skill.name}】\nID: ${skill.id}\ndescription: ${skill.description || "未提供描述"}\n完整定义:\n${skill.content || "未提供定义"}`),
                   "【本轮用户可使用的 Skill 结束】",
               ].join("\n\n")
             : "";
@@ -369,6 +369,7 @@ export function CanvasAssistantPanel({
                         ...current,
                         agentState: checkpoint.state,
                         protocolMessages: checkpoint.protocolMessages,
+                        contextCheckpoint: checkpoint.contextCheckpoint,
                         updatedAt: new Date().toISOString(),
                     })),
             });
@@ -376,6 +377,7 @@ export function CanvasAssistantPanel({
                 ...current,
                 agentState: result.state,
                 protocolMessages: result.protocolMessages,
+                contextCheckpoint: result.contextCheckpoint,
                 messages: current.messages.map((message) =>
                     message.id === assistantId ? { ...message, text: result.reply, status: "success", activity: undefined } : message,
                 ),
@@ -388,6 +390,11 @@ export function CanvasAssistantPanel({
                 status: stopped ? "waiting" : "error",
                 activity: undefined,
             });
+            updateSession(session.id, (current) => ({
+                ...current,
+                contextCheckpoint: JSON.stringify({ version: 1, state: current.agentState, protocolMessages: current.protocolMessages, interrupted: stopped, savedAt: new Date().toISOString() }),
+                updatedAt: new Date().toISOString(),
+            }));
         } finally {
             if (abortRef.current === controller) abortRef.current = null;
             setIsRunning(false);

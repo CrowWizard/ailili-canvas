@@ -250,6 +250,8 @@ export type CanvasAssistantSession = {
     messages: CanvasAssistantMessage[];
     agentState: CanvasAgentState;
     protocolMessages: CanvasAgentProtocolMessage[];
+    /** 压缩后的可恢复上下文，不包含图片二进制内容。 */
+    contextCheckpoint?: string;
     createdAt: string;
     updatedAt: string;
 };

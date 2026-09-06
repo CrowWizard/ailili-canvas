@@ -1,4 +1,30 @@
 services:
+  minio:
+    image: minio/minio:latest
+    container_name: infinite-canvas-minio-local
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-change-this-password}
+    volumes:
+      - ./data/minio:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    restart: unless-stopped
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: >-
+      /bin/sh -c "until mc alias set local http://minio:9000 $${STORAGE_ACCESS_KEY:-minioadmin} $${STORAGE_SECRET_KEY:-change-this-password}; do sleep 1; done; mc mb --ignore-existing local/$${STORAGE_BUCKET:-infinite-canvas}; mc anonymous set download local/$${STORAGE_BUCKET:-infinite-canvas}"
+    environment:
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-minioadmin}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-change-this-password}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-infinite-canvas}
+    restart: "no"
+
   app:
     image: infinite-canvas:local
     build:
@@ -6,6 +32,17 @@ services:
       dockerfile: Dockerfile
     env_file:
       - .env
+    environment:
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-infinite-canvas}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-minioadmin}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-change-this-password}
+      STORAGE_USE_PATH_STYLE: ${STORAGE_USE_PATH_STYLE:-true}
+      STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/infinite-canvas}
+    depends_on:
+      - minio
     volumes:
       - ./data:/app/data
     ports:

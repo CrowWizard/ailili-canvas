@@ -1,23 +1,37 @@
 [
   {
-    "content": "审查现有全局存储设置、S3 Provider 与配置界面引用",
-    "activeForm": "审查存储设置",
+    "activeForm": "确认待删除文件与远程仓库状态",
+    "content": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置",
+    "status": "completed",
+    "id": "task-1788668428208-0",
+    "title": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置"
+  },
+  {
+    "activeForm": "更新 Git 忽略规则",
+    "content": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz",
+    "status": "completed",
+    "id": "task-1788668428208-1",
+    "title": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz"
+  },
+  {
+    "activeForm": "提交全部工作区改动",
+    "content": "将包括 .autohand 在内的所有现有改动暂存并提交",
     "status": "in_progress",
-    "id": "task-1788526656352-0",
-    "title": "审查现有全局存储设置、S3 Provider 与配置界面引用"
+    "id": "task-1788668428208-2",
+    "title": "将包括 .autohand 在内的所有现有改动暂存并提交"
   },
   {
-    "content": "以配置文件默认值初始化 MinIO S3 Provider 并移除配置入口",
-    "activeForm": "实现默认 MinIO 存储",
+    "activeForm": "推送到 GitHub",
+    "content": "将提交推送到当前 main 分支远程仓库",
     "status": "pending",
-    "id": "task-1788526656352-1",
-    "title": "以配置文件默认值初始化 MinIO S3 Provider 并移除配置入口"
+    "id": "task-1788668428208-3",
+    "title": "将提交推送到当前 main 分支远程仓库"
   },
   {
-    "content": "更新部署配置与待测试文档并审查改动",
-    "activeForm": "审查部署配置",
+    "activeForm": "复核提交结果",
+    "content": "检查 Git 状态、提交记录和远程同步状态",
     "status": "pending",
-    "id": "task-1788526656352-2",
-    "title": "更新部署配置与待测试文档并审查改动"
+    "id": "task-1788668428208-4",
+    "title": "检查 Git 状态、提交记录和远程同步状态"
   }
 ]

@@ -49,16 +49,14 @@ func SaveSettings(settings model.Settings) (model.Settings, error) {
 		return model.Settings{}, err
 	}
 	settings = normalizeSettings(settings)
+	// 对象存储由环境变量统一管理，不接受数据库或管理页面动态修改。
+	settings.Private.Storage = normalizeSettings(saved).Private.Storage
 	keepPrivateAPIKeys(&settings, normalizeSettings(saved))
 	keepPrivateAuthSecrets(&settings, normalizeSettings(saved))
 	keepPrivateStorageSecrets(&settings, normalizeSettings(saved))
-	if err := validateEnabledStorageProviderTypes(settings.Private.Storage.Providers); err != nil {
-		return model.Settings{}, err
-	}
 	result, err := repository.SaveSettings(settings, now())
 	if err == nil {
 		RefreshPromptSyncScheduler()
-		RefreshStorageCapacityScheduler()
 		RefreshAILogCleanupScheduler()
 	}
 	return hidePrivateAPIKeys(result), err

@@ -1,0 +1,12 @@
+{
+  "id": "cfb999af",
+  "content": "图片、视频和音频文件仅允许登录用户通过服务端对象存储保存；存储未配置或上传失败时不得回退浏览器本地存储，也不得把结果作为成功记录展示。",
+  "createdAt": "2026-09-04T17:35:11.136Z",
+  "updatedAt": "2026-09-04T17:35:11.136Z",
+  "tags": [
+    "media",
+    "authentication",
+    "storage"
+  ],
+  "source": "turn-reflection"
+}

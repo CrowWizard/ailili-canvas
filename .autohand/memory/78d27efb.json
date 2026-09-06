@@ -1,0 +1,13 @@
+{
+  "id": "78d27efb",
+  "content": "前端生产运行时出现未定义符号时，先检查实际调用文件是否缺少导入；源码正确但线上仍报错时，再排查 Docker 重建、浏览器缓存以及新旧 Next.js chunk 混用。",
+  "createdAt": "2026-09-04T16:38:14.842Z",
+  "updatedAt": "2026-09-04T16:59:26.500Z",
+  "tags": [
+    "frontend",
+    "debugging",
+    "nextjs",
+    "deployment-cache"
+  ],
+  "source": "turn-reflection"
+}

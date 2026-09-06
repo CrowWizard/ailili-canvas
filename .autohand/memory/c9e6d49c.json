@@ -1,0 +1,12 @@
+{
+  "id": "c9e6d49c",
+  "content": "项目的图片、视频、音频及生成数据默认走服务端统一对象存储，未登录用户禁止生成和保存，不保留匿名本地历史或匿名文件接口；服务端上传失败时不得展示结果或写入本地记录。",
+  "createdAt": "2026-09-04T18:35:25.706Z",
+  "updatedAt": "2026-09-04T18:35:25.706Z",
+  "tags": [
+    "storage",
+    "authentication",
+    "media-generation"
+  ],
+  "source": "turn-reflection"
+}

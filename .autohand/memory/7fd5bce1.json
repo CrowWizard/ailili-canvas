@@ -1,0 +1,12 @@
+{
+  "id": "7fd5bce1",
+  "content": "MinIO 默认部署需要同步接入 `config/config.go`、`.env.example`、Docker Compose 和存储服务；Compose 中应用使用容器内地址 `http://minio:9000`，并为 MinIO 配置持久化卷。",
+  "createdAt": "2026-09-04T17:35:10.755Z",
+  "updatedAt": "2026-09-04T17:35:10.755Z",
+  "tags": [
+    "minio",
+    "docker-compose",
+    "deployment"
+  ],
+  "source": "turn-reflection"
+}

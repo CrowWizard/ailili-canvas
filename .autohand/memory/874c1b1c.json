@@ -1,0 +1,13 @@
+{
+  "id": "874c1b1c",
+  "content": "Images API 在未启用 Base64 选项时必须显式发送 `response_format: \"url\"`，启用时发送 `b64_json`；需要覆盖普通生成、JSON 编辑、multipart 编辑及画布服务端任务等所有真实入口。",
+  "createdAt": "2026-09-05T02:07:35.157Z",
+  "updatedAt": "2026-09-05T02:07:35.157Z",
+  "tags": [
+    "image-api",
+    "response-format",
+    "url",
+    "base64"
+  ],
+  "source": "turn-reflection"
+}

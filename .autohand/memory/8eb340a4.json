@@ -1,0 +1,12 @@
+{
+  "id": "8eb340a4",
+  "content": "服务端获取上游图片 URL 时必须复用 SSRF 安全 HTTP 客户端，禁止使用未保护的直接 HTTP 请求访问本地或内网地址。",
+  "createdAt": "2026-09-05T06:06:14.704Z",
+  "updatedAt": "2026-09-05T10:32:35.676Z",
+  "tags": [
+    "SSRF",
+    "安全",
+    "图片下载"
+  ],
+  "source": "turn-reflection"
+}

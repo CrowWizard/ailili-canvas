@@ -1,0 +1,14 @@
+{
+  "id": "c271a363",
+  "content": "存储配置需区分内部连接地址与浏览器公开地址：`STORAGE_ENDPOINT` 供后端访问 MinIO（宿主机可用 `127.0.0.1:9000`，Compose 容器应为 `minio:9000`）；`STORAGE_PUBLIC_BASE_URL` 仅用于返回浏览器可访问的对象 URL。",
+  "createdAt": "2026-09-04T18:43:31.291Z",
+  "updatedAt": "2026-09-04T18:43:31.291Z",
+  "tags": [
+    "storage",
+    "s3",
+    "minio",
+    "docker",
+    "configuration"
+  ],
+  "source": "turn-reflection"
+}

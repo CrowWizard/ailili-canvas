@@ -1,0 +1,13 @@
+{
+  "id": "f46b6546",
+  "content": "Docker 部署应默认提供 MinIO 服务和持久化卷，应用容器通过 `http://minio:9000` 访问；宿主机直连时使用暴露到本机的 Endpoint。",
+  "createdAt": "2026-09-04T16:59:25.810Z",
+  "updatedAt": "2026-09-04T16:59:25.810Z",
+  "tags": [
+    "docker",
+    "minio",
+    "deployment",
+    "storage"
+  ],
+  "source": "turn-reflection"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "a0780c72",
+  "content": "服务端存储 Provider 使用稳定 ID `server-s3`，上传、下载和删除均通过该固定 Provider；S3 请求需支持 `STORAGE_USE_PATH_STYLE` 切换 path-style 与 virtual-host-style。",
+  "createdAt": "2026-09-04T17:57:23.722Z",
+  "updatedAt": "2026-09-04T17:57:23.722Z",
+  "tags": [
+    "storage",
+    "provider-id",
+    "s3",
+    "compatibility"
+  ],
+  "source": "turn-reflection"
+}

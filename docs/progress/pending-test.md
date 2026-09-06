@@ -7,9 +7,12 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 ## MinIO/S3 公开媒体直链
 
-- 管理后台启用 S3/MinIO Provider 时，`公开访问域名` 必须填写浏览器和上游 AI 可访问的绝对 `http(s)` URL；空值、相对路径和非 HTTP(S) 地址均应阻止保存。
-- 通过该 Provider 上传图片后，接口返回 URL 与 `storage_objects.public_url` 均应为 MinIO/S3 公网直链，不应回退为 `/api/files/:id/content`；外部 AI Provider 应能直接下载该媒体。
-- 已存在但缺少或填写无效公开地址的启用 S3 Provider 不应被上传任务选中。
+- 在 `.env` 配置 `STORAGE_PROVIDER=s3` 及完整的 Endpoint、Bucket、Access Key、Secret Key；`STORAGE_PUBLIC_BASE_URL` 必须是浏览器和上游 AI 可访问的绝对 `http(s)` URL，并包含 Bucket 路径。
+- 管理后台不再配置对象存储；普通用户也不能提交个人 S3/WebDAV 配置。
+- 通过登录用户上传图片、视频和音频后，接口返回 URL 与 `storage_objects.public_url` 均应为 MinIO/S3 公网直链；浏览器和外部 AI Provider 应能直接访问媒体。
+- 验证 `STORAGE_USE_PATH_STYLE=true` 的 MinIO path-style 请求；兼容 S3 时再验证关闭该选项后的 virtual-host-style 请求。
+- Access Key 和 Secret Key 只能存在于服务端环境变量，不能出现在 `/api/settings`、`/api/storage/config`、上传响应或前端网络响应中。
+- 环境变量示例：`STORAGE_PROVIDER=s3`、`STORAGE_ENDPOINT=http://minio:9000`、`STORAGE_REGION=us-east-1`、`STORAGE_BUCKET=infinite-canvas`、`STORAGE_ACCESS_KEY`、`STORAGE_SECRET_KEY`、`STORAGE_USE_PATH_STYLE=true`、`STORAGE_PUBLIC_BASE_URL=http://localhost:9000/infinite-canvas`。
 
 ## Agent Skill 后端基础链路
 
@@ -150,6 +153,7 @@ description: 当前版本已实现但仍需人工验证的变更项
 ## 登录后服务端存储与生成门禁
 
 - 图片、视频、音频参考文件及生成结果必须登录后上传服务端；服务端上传失败时不得展示成功结果、写入生成历史或加入素材。
+- 画布图片任务只有在所有上游图片 URL/Base64 内容均已由服务端上传 MinIO/S3 后才标记为 `completed`，任务返回的 `url`/`image_urls` 必须是服务端存储 URL，不得包含 Base64；任一张上传失败时任务应为 `failed`。
 - 未登录访问图片/视频生成时应被拦截，并清理旧的未登录本地生成历史；登录后历史只从服务端恢复。
 - `/api/anonymous/files` 不再注册，前端不得调用匿名文件存储接口。
 - 手动验证未登录生成、上传失败、登录后生成图片/视频/音频，以及服务端历史恢复和素材引用均符合上述规则。

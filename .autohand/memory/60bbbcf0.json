@@ -1,0 +1,12 @@
+{
+  "id": "60bbbcf0",
+  "content": "存储对象应记录稳定的服务端 Provider ID（当前为 `server-s3`），确保后续读取和删除能定位同一存储配置。",
+  "createdAt": "2026-09-04T18:09:24.049Z",
+  "updatedAt": "2026-09-04T18:09:24.049Z",
+  "tags": [
+    "storage",
+    "provider-id",
+    "data-model"
+  ],
+  "source": "turn-reflection"
+}

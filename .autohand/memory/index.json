@@ -2,15 +2,601 @@
   "version": 1,
   "entries": [
     {
-      "id": "3b1860d7",
-      "preview": "说明本地媒体迁移时，应具体解释从 image_files/media_files 上传到服务端对象存储、生成 server:<id> 引用，并替换画布、素材及部分生成记录中的 storageKey/b",
-      "createdAt": "2026-09-04T12:14:46.534Z",
-      "updatedAt": "2026-09-04T12:14:46.534Z",
+      "id": "c7d09c74",
+      "preview": "生成任务记录不应保存完整 Base64 图片响应；应保存服务端对象引用、URL、MIME 类型、字节数和尺寸等必要元数据。",
+      "createdAt": "2026-09-05T10:32:36.044Z",
+      "updatedAt": "2026-09-05T10:32:36.044Z",
       "tags": [
-        "存储迁移",
+        "数据持久化",
+        "Base64",
+        "媒体元数据"
+      ]
+    },
+    {
+      "id": "8eb340a4",
+      "preview": "服务端获取上游图片 URL 时必须复用 SSRF 安全 HTTP 客户端，禁止使用未保护的直接 HTTP 请求访问本地或内网地址。",
+      "createdAt": "2026-09-05T06:06:14.704Z",
+      "updatedAt": "2026-09-05T10:32:35.676Z",
+      "tags": [
+        "SSRF",
+        "安全",
+        "图片下载"
+      ]
+    },
+    {
+      "id": "5b99ecf0",
+      "preview": "画布图片任务必须在所有上游图片 URL 或 Base64 内容成功上传到 MinIO/S3 后才标记为 completed，并只向前端返回服务端存储 URL；上传失败时任务必须失败且不得展示或持久化成",
+      "createdAt": "2026-09-04T03:55:08.064Z",
+      "updatedAt": "2026-09-05T10:32:35.308Z",
+      "tags": [
         "画布",
-        "素材",
-        "对象引用"
+        "图片任务",
+        "MinIO",
+        "任务状态"
+      ]
+    },
+    {
+      "id": "ab2602c3",
+      "preview": "本项目统一使用服务端配置的 MinIO/S3 存储，普通用户不能配置个人存储库；Access Key 和 Secret Key 只能保存在服务端环境变量中，不得通过 API 或前端返回。",
+      "createdAt": "2026-09-04T18:11:59.730Z",
+      "updatedAt": "2026-09-05T10:32:34.940Z",
+      "tags": [
+        "对象存储",
+        "MinIO",
+        "安全",
+        "配置"
+      ]
+    },
+    {
+      "id": "58d9b8cf",
+      "preview": "本项目的图片、视频和音频生成及保存必须要求登录；未登录不能生成，也不应保留或恢复匿名本地历史。",
+      "createdAt": "2026-09-05T10:32:34.573Z",
+      "updatedAt": "2026-09-05T10:32:34.573Z",
+      "tags": [
+        "鉴权",
+        "媒体生成",
+        "本地存储"
+      ]
+    },
+    {
+      "id": "1a3141a1",
+      "preview": "对象存储仅由服务端环境配置统一管理，个人用户和管理后台均不应配置个人存储库；Access Key 与 Secret Key 绝不能通过公开接口返回给用户。",
+      "createdAt": "2026-09-04T17:57:23.343Z",
+      "updatedAt": "2026-09-05T06:06:14.327Z",
+      "tags": [
+        "storage",
+        "security",
+        "configuration",
+        "s3",
+        "minio"
+      ]
+    },
+    {
+      "id": "8250e2c2",
+      "preview": "对图片接口设置 `response_format: \"url\"` 只能表达请求偏好，兼容上游仍可能返回 Base64；解析和持久化链路必须同时正确处理 URL 与 Base64 两种返回形态。",
+      "createdAt": "2026-09-05T06:02:19.171Z",
+      "updatedAt": "2026-09-05T06:02:19.171Z",
+      "tags": [
+        "image-api",
+        "response-format",
+        "compatibility",
+        "storage"
+      ]
+    },
+    {
+      "id": "26275b3a",
+      "preview": "画布生成任务的图片、视频和音频必须登录后才允许生成与保存；不保留匿名生成、匿名本地历史或 `/api/anonymous/files` 这类匿名存储链路。",
+      "createdAt": "2026-09-04T12:45:55.978Z",
+      "updatedAt": "2026-09-05T06:02:18.091Z",
+      "tags": [
+        "auth",
+        "storage",
+        "media-generation",
+        "canvas"
+      ]
+    },
+    {
+      "id": "29a5c204",
+      "preview": "为避免扩大无关修改范围，项目默认不执行全量构建和 Prettier 格式化；只做与当前变更直接相关的静态核对或针对性测试。",
+      "createdAt": "2026-09-04T18:35:27.140Z",
+      "updatedAt": "2026-09-05T02:07:36.804Z",
+      "tags": [
+        "verification",
+        "formatting",
+        "scope-control"
+      ]
+    },
+    {
+      "id": "c089cba7",
+      "preview": "画布视觉改版的完成标准包括所有子组件统一使用主题 token、移除 `stone-*` 和 `dark:*` 硬编码，并完成一致性、响应式及上游目标逐项核对；局部 Skill、媒体设置或图片参考 UI",
+      "createdAt": "2026-09-04T18:51:18.487Z",
+      "updatedAt": "2026-09-05T02:07:36.430Z",
+      "tags": [
+        "canvas",
+        "theme",
+        "ui",
+        "responsive"
+      ]
+    },
+    {
+      "id": "aaf7320c",
+      "preview": "项目区分上游 URL、MinIO 公网 URL、`/api/files/.../content` 和 `/api/proxy-image?url=...`；代理展示 URL 只表示通过项目代理读取，不",
+      "createdAt": "2026-09-05T02:07:36.005Z",
+      "updatedAt": "2026-09-05T02:07:36.005Z",
+      "tags": [
+        "image-url",
+        "proxy",
+        "storage",
+        "diagnostics"
+      ]
+    },
+    {
+      "id": "874c1b1c",
+      "preview": "Images API 在未启用 Base64 选项时必须显式发送 `response_format: \"url\"`，启用时发送 `b64_json`；需要覆盖普通生成、JSON 编辑、multipar",
+      "createdAt": "2026-09-05T02:07:35.157Z",
+      "updatedAt": "2026-09-05T02:07:35.157Z",
+      "tags": [
+        "image-api",
+        "response-format",
+        "url",
+        "base64"
+      ]
+    },
+    {
+      "id": "b0709e12",
+      "preview": "配置控制的可信 S3 Endpoint 可以访问 localhost/内网，但必须使用独立服务端 HTTP Client；用户可控 URL、图片代理和 WebDAV 等路径仍需保留 SSRF 防护。",
+      "createdAt": "2026-09-04T18:43:30.967Z",
+      "updatedAt": "2026-09-05T02:07:34.780Z",
+      "tags": [
+        "security",
+        "ssrf",
+        "s3",
+        "http-client"
+      ]
+    },
+    {
+      "id": "22eefb72",
+      "preview": "当前非 Docker 部署下，Go 后端和 MinIO 同机运行时使用 `STORAGE_ENDPOINT=http://127.0.0.1:9000`；`STORAGE_PUBLIC_BASE_UR",
+      "createdAt": "2026-09-04T18:51:15.271Z",
+      "updatedAt": "2026-09-05T02:07:34.378Z",
+      "tags": [
+        "deployment",
+        "minio",
+        "endpoint",
+        "non-docker"
+      ]
+    },
+    {
+      "id": "b07e06b5",
+      "preview": "生成结果和媒体文件必须先成功保存到服务端对象存储，再展示、写生成历史或加入素材；服务端上传失败时不得回退到本地或展示成功结果。",
+      "createdAt": "2026-09-05T02:07:33.455Z",
+      "updatedAt": "2026-09-05T02:07:33.455Z",
+      "tags": [
+        "storage",
+        "minio",
+        "generation",
+        "failure-handling"
+      ]
+    },
+    {
+      "id": "c584c7a2",
+      "preview": "完整 reasoning 透传需要处理 SSE 文本增量、reasoning 增量、工具参数增量和结束事件，并明确 reasoning 的持久化范围与前端展示策略，避免直接展示不稳定的模型内部内容。",
+      "createdAt": "2026-09-04T18:51:18.131Z",
+      "updatedAt": "2026-09-04T18:51:18.131Z",
+      "tags": [
+        "reasoning",
+        "sse",
+        "streaming",
+        "ux"
+      ]
+    },
+    {
+      "id": "c53b451b",
+      "preview": "Responses/reasoning 支持不能只增加字段，需要先建立 Chat/Responses 统一内部协议、稳定的工具调用 ID 和多轮上下文映射，并提取纯转换函数及补充 Node 原生自动化",
+      "createdAt": "2026-08-31T06:21:06.002Z",
+      "updatedAt": "2026-09-04T18:51:17.789Z",
+      "tags": [
+        "responses-api",
+        "reasoning",
+        "protocol",
+        "testing"
+      ]
+    },
+    {
+      "id": "6e59bbaa",
+      "preview": "前端会缓存 `/api/storage/config`；修改后端存储配置或代码后需要重启实际运行的 Go 服务，并刷新页面，否则可能继续使用旧存储模式。",
+      "createdAt": "2026-08-30T07:41:52.090Z",
+      "updatedAt": "2026-09-04T18:51:16.728Z",
+      "tags": [
+        "cache",
+        "storage-config",
+        "deployment"
+      ]
+    },
+    {
+      "id": "77d56948",
+      "preview": "对象存储诊断日志可记录 endpoint、region、bucket、path style、对象 ID、用户 ID、大小、HTTP 状态和 request ID，但不得记录 Access Key、Se",
+      "createdAt": "2026-09-04T18:43:31.635Z",
+      "updatedAt": "2026-09-04T18:51:16.304Z",
+      "tags": [
+        "logging",
+        "security",
+        "storage"
+      ]
+    },
+    {
+      "id": "132a8c1e",
+      "preview": "`STORAGE_ENDPOINT` 用于后端连接对象存储，`STORAGE_PUBLIC_BASE_URL` 用于返回浏览器可访问的公开 URL；公网反向代理必须正确映射公开路径到对应 Bucket",
+      "createdAt": "2026-09-04T18:51:15.630Z",
+      "updatedAt": "2026-09-04T18:51:15.630Z",
+      "tags": [
+        "storage",
+        "public-url",
+        "reverse-proxy"
+      ]
+    },
+    {
+      "id": "50ec6df7",
+      "preview": "未登录用户应完全禁止图片、视频和音频生成及保存；生成结果必须先成功保存到服务端再返回，服务端上传失败时不得展示结果或写入本地记录。",
+      "createdAt": "2026-09-04T18:51:14.601Z",
+      "updatedAt": "2026-09-04T18:51:14.601Z",
+      "tags": [
+        "authentication",
+        "media",
+        "storage",
+        "data-integrity"
+      ]
+    },
+    {
+      "id": "c271a363",
+      "preview": "存储配置需区分内部连接地址与浏览器公开地址：`STORAGE_ENDPOINT` 供后端访问 MinIO（宿主机可用 `127.0.0.1:9000`，Compose 容器应为 `minio:9000",
+      "createdAt": "2026-09-04T18:43:31.291Z",
+      "updatedAt": "2026-09-04T18:43:31.291Z",
+      "tags": [
+        "storage",
+        "s3",
+        "minio",
+        "docker",
+        "configuration"
+      ]
+    },
+    {
+      "id": "9fe33e74",
+      "preview": "Docker 容器内 app 访问 MinIO 时必须使用服务名地址（例如 http://minio:9000），不能使用 127.0.0.1；浏览器访问对象时使用单独的外部 Public URL。",
+      "createdAt": "2026-09-04T18:35:26.384Z",
+      "updatedAt": "2026-09-04T18:35:26.384Z",
+      "tags": [
+        "docker",
+        "minio",
+        "networking",
+        "deployment"
+      ]
+    },
+    {
+      "id": "c9e6d49c",
+      "preview": "项目的图片、视频、音频及生成数据默认走服务端统一对象存储，未登录用户禁止生成和保存，不保留匿名本地历史或匿名文件接口；服务端上传失败时不得展示结果或写入本地记录。",
+      "createdAt": "2026-09-04T18:35:25.706Z",
+      "updatedAt": "2026-09-04T18:35:25.706Z",
+      "tags": [
+        "storage",
+        "authentication",
+        "media-generation"
+      ]
+    },
+    {
+      "id": "43fc7f18",
+      "preview": "前端会缓存 `/api/storage/config`；修改后端存储配置后需要重建或重启应用容器并刷新页面，否则可能继续使用旧的 `mode: local`。",
+      "createdAt": "2026-09-04T18:09:23.723Z",
+      "updatedAt": "2026-09-04T18:12:00.965Z",
+      "tags": [
+        "storage",
+        "cache",
+        "debugging",
+        "deployment"
+      ]
+    },
+    {
+      "id": "4fe7d73f",
+      "preview": "Docker Compose 必须将同一组 `STORAGE_*` 配置同时注入 MinIO 初始化容器和 app 容器；容器内 Endpoint 使用 `http://minio:9000`，Pub",
+      "createdAt": "2026-09-04T18:09:23.391Z",
+      "updatedAt": "2026-09-04T18:12:00.419Z",
+      "tags": [
+        "docker-compose",
+        "minio",
+        "environment",
+        "deployment"
+      ]
+    },
+    {
+      "id": "11dd0138",
+      "preview": "统一服务端存储可用时，`/api/storage/config` 应返回 `mode: server_sqlite_s3`、`allowUserGlobalProvider: true`、`allow",
+      "createdAt": "2026-09-04T18:09:23.064Z",
+      "updatedAt": "2026-09-04T18:12:00.055Z",
+      "tags": [
+        "storage",
+        "api",
+        "permissions",
+        "frontend"
+      ]
+    },
+    {
+      "id": "60bbbcf0",
+      "preview": "存储对象应记录稳定的服务端 Provider ID（当前为 `server-s3`），确保后续读取和删除能定位同一存储配置。",
+      "createdAt": "2026-09-04T18:09:24.049Z",
+      "updatedAt": "2026-09-04T18:09:24.049Z",
+      "tags": [
+        "storage",
+        "provider-id",
+        "data-model"
+      ]
+    },
+    {
+      "id": "a1cf8b80",
+      "preview": "对象存储统一使用服务端通过环境变量配置的唯一 S3/MinIO Provider，不允许普通用户或管理员在页面中动态配置个人 S3/WebDAV Provider。",
+      "createdAt": "2026-09-04T07:35:40.463Z",
+      "updatedAt": "2026-09-04T18:09:22.341Z",
+      "tags": [
+        "storage",
+        "s3",
+        "minio",
+        "architecture"
+      ]
+    },
+    {
+      "id": "5f48f6c3",
+      "preview": "Docker Compose 部署包含 MinIO、Bucket 初始化和持久化目录；公开媒体地址由 `STORAGE_PUBLIC_BASE_URL` 配置，并应包含 Bucket 路径且可被浏览器",
+      "createdAt": "2026-09-04T17:57:24.069Z",
+      "updatedAt": "2026-09-04T17:57:24.069Z",
+      "tags": [
+        "docker",
+        "minio",
+        "deployment",
+        "public-url"
+      ]
+    },
+    {
+      "id": "a0780c72",
+      "preview": "服务端存储 Provider 使用稳定 ID `server-s3`，上传、下载和删除均通过该固定 Provider；S3 请求需支持 `STORAGE_USE_PATH_STYLE` 切换 path",
+      "createdAt": "2026-09-04T17:57:23.722Z",
+      "updatedAt": "2026-09-04T17:57:23.722Z",
+      "tags": [
+        "storage",
+        "provider-id",
+        "s3",
+        "compatibility"
+      ]
+    },
+    {
+      "id": "cfb999af",
+      "preview": "图片、视频和音频文件仅允许登录用户通过服务端对象存储保存；存储未配置或上传失败时不得回退浏览器本地存储，也不得把结果作为成功记录展示。",
+      "createdAt": "2026-09-04T17:35:11.136Z",
+      "updatedAt": "2026-09-04T17:35:11.136Z",
+      "tags": [
+        "media",
+        "authentication",
+        "storage"
+      ]
+    },
+    {
+      "id": "7fd5bce1",
+      "preview": "MinIO 默认部署需要同步接入 `config/config.go`、`.env.example`、Docker Compose 和存储服务；Compose 中应用使用容器内地址 `http://m",
+      "createdAt": "2026-09-04T17:35:10.755Z",
+      "updatedAt": "2026-09-04T17:35:10.755Z",
+      "tags": [
+        "minio",
+        "docker-compose",
+        "deployment"
+      ]
+    },
+    {
+      "id": "da11fa94",
+      "preview": "MinIO 应复用现有 S3 Provider，配置类型填写 `s3`；默认 Region 使用 `us-east-1`，自建 MinIO 使用 Path Style 访问。",
+      "createdAt": "2026-09-04T16:59:25.464Z",
+      "updatedAt": "2026-09-04T17:35:10.013Z",
+      "tags": [
+        "minio",
+        "s3",
+        "configuration"
+      ]
+    },
+    {
+      "id": "92febf63",
+      "preview": "对象存储统一由服务端配置文件或环境变量提供，默认使用 MinIO 的 S3 兼容接口；个人用户和管理员页面都不再动态配置 S3/WebDAV 存储库。",
+      "createdAt": "2026-09-04T12:55:15.308Z",
+      "updatedAt": "2026-09-04T17:35:09.681Z",
+      "tags": [
+        "storage",
+        "minio",
+        "s3",
+        "architecture"
+      ]
+    },
+    {
+      "id": "78d27efb",
+      "preview": "前端生产运行时出现未定义符号时，先检查实际调用文件是否缺少导入；源码正确但线上仍报错时，再排查 Docker 重建、浏览器缓存以及新旧 Next.js chunk 混用。",
+      "createdAt": "2026-09-04T16:38:14.842Z",
+      "updatedAt": "2026-09-04T16:59:26.500Z",
+      "tags": [
+        "frontend",
+        "debugging",
+        "nextjs",
+        "deployment-cache"
+      ]
+    },
+    {
+      "id": "8ba24821",
+      "preview": "提交项目改动时应明确区分业务代码、`.autohand/` 状态文件和构建产物；用户指定提交业务代码时不要夹带 `.autohand/` 或 `web/out*.tar.gz`，指定提交 `.auto",
+      "createdAt": "2026-09-04T08:08:57.255Z",
+      "updatedAt": "2026-09-04T16:59:26.155Z",
+      "tags": [
+        "git",
+        "commit-scope",
+        "autohand",
+        "artifacts"
+      ]
+    },
+    {
+      "id": "f46b6546",
+      "preview": "Docker 部署应默认提供 MinIO 服务和持久化卷，应用容器通过 `http://minio:9000` 访问；宿主机直连时使用暴露到本机的 Endpoint。",
+      "createdAt": "2026-09-04T16:59:25.810Z",
+      "updatedAt": "2026-09-04T16:59:25.810Z",
+      "tags": [
+        "docker",
+        "minio",
+        "deployment",
+        "storage"
+      ]
+    },
+    {
+      "id": "c6ac2415",
+      "preview": "项目对象存储应改为由配置文件统一提供默认 MinIO/S3 Provider，不再通过管理员页面或数据库 `private.storage.providers` 动态维护。",
+      "createdAt": "2026-09-04T16:59:25.109Z",
+      "updatedAt": "2026-09-04T16:59:25.109Z",
+      "tags": [
+        "storage",
+        "minio",
+        "s3",
+        "configuration",
+        "architecture"
+      ]
+    },
+    {
+      "id": "d3e217d7",
+      "preview": "当前后端 `config.Config` 尚未接入 `STORAGE_PROVIDER`、`STORAGE_REGION`、`STORAGE_USE_PATH_STYLE` 等对象存储环境变量，单独修",
+      "createdAt": "2026-09-04T16:38:14.441Z",
+      "updatedAt": "2026-09-04T16:38:14.441Z",
+      "tags": [
+        "backend",
+        "config",
+        "storage",
+        "technical-debt"
+      ]
+    },
+    {
+      "id": "f69c5de8",
+      "preview": "MinIO 推荐使用 `STORAGE_PROVIDER=s3`、`STORAGE_REGION=us-east-1` 和 Path Style；应用在 Compose 内访问时 Endpoint 使",
+      "createdAt": "2026-09-04T16:38:14.040Z",
+      "updatedAt": "2026-09-04T16:38:14.040Z",
+      "tags": [
+        "minio",
+        "docker-compose",
+        "environment"
+      ]
+    },
+    {
+      "id": "6e6cc842",
+      "preview": "项目对象存储应由配置文件统一提供默认 MinIO/S3 参数，不再依赖管理员页面或数据库中的动态 Provider 配置；MinIO 复用现有 `s3` Provider。",
+      "createdAt": "2026-09-04T06:54:55.970Z",
+      "updatedAt": "2026-09-04T16:38:13.685Z",
+      "tags": [
+        "minio",
+        "s3",
+        "configuration",
+        "architecture"
+      ]
+    },
+    {
+      "id": "fa6dbead",
+      "preview": "用户确认 `.autohand/` 可以单独提交；不要因此顺带提交 tar 构建产物、嵌套仓库状态或其他未确认改动。",
+      "createdAt": "2026-09-04T16:38:13.351Z",
+      "updatedAt": "2026-09-04T16:38:13.351Z",
+      "tags": [
+        "git",
+        "autohand",
+        "generated-files"
+      ]
+    },
+    {
+      "id": "84b85dc5",
+      "preview": "MinIO 的推荐配置为 `STORAGE_PROVIDER=s3`、`STORAGE_REGION=us-east-1`，并启用 `STORAGE_USE_PATH_STYLE=true`；Path",
+      "createdAt": "2026-09-04T15:45:58.238Z",
+      "updatedAt": "2026-09-04T15:45:58.238Z",
+      "tags": [
+        "minio",
+        "s3",
+        "path-style",
+        "environment"
+      ]
+    },
+    {
+      "id": "0da875db",
+      "preview": "项目当前 `config/config.go` 尚未声明 MinIO/S3 环境变量；仅修改 `.env` 不会生效，需同步接入后端配置和存储服务读取逻辑。",
+      "createdAt": "2026-09-04T15:36:01.071Z",
+      "updatedAt": "2026-09-04T15:36:01.071Z",
+      "tags": [
+        "storage",
+        "config",
+        "environment"
+      ]
+    },
+    {
+      "id": "0910ebcc",
+      "preview": "用户希望部署默认提供可用的 MinIO 云端存储配置，而不是要求每位用户自行填写对象存储设置；后端连接地址与浏览器公开访问地址需区分处理。",
+      "createdAt": "2026-09-04T12:56:23.125Z",
+      "updatedAt": "2026-09-04T12:56:23.125Z",
+      "tags": [
+        "storage",
+        "minio",
+        "deployment",
+        "configuration"
+      ]
+    },
+    {
+      "id": "d5684335",
+      "preview": "该项目的图片、视频、音频及生成结果必须登录后先成功保存到服务端，再写入画布、素材库或生成历史；服务端存储不可用或上传失败时，不应展示成功结果，也不应回退到浏览器本地或匿名存储。",
+      "createdAt": "2026-09-04T12:55:15.675Z",
+      "updatedAt": "2026-09-04T12:55:15.675Z",
+      "tags": [
+        "存储策略",
+        "登录限制",
+        "生成结果",
+        "服务端优先"
+      ]
+    },
+    {
+      "id": "aaf037a6",
+      "preview": "生成结果必须先成功上传服务端，再展示结果、写入生成历史、画布或素材库；服务端上传失败时不得展示成功结果、写入本地记录或加入素材。",
+      "createdAt": "2026-09-04T12:45:55.658Z",
+      "updatedAt": "2026-09-04T12:45:55.658Z",
+      "tags": [
+        "storage",
+        "generation",
+        "data-integrity"
+      ]
+    },
+    {
+      "id": "63c4f545",
+      "preview": "该项目要求图片、视频、音频及其参考文件必须登录后才能生成或保存；未登录时应直接阻止生成，并清理、不恢复已有匿名本地生成历史。",
+      "createdAt": "2026-09-04T12:45:55.331Z",
+      "updatedAt": "2026-09-04T12:45:55.331Z",
+      "tags": [
+        "storage",
+        "authentication",
+        "generation"
+      ]
+    },
+    {
+      "id": "7390f49f",
+      "preview": "对存储行为进行改造前，应同时检查图片、视频、音频上传入口、生成历史写入、画布/素材引用更新和本地迁移触发条件，不能只修改单一迁移函数；已有工作区改动和 .autohand 文件必须保留，不得回滚或覆盖",
+      "createdAt": "2026-08-31T12:19:23.915Z",
+      "updatedAt": "2026-09-04T12:21:59.261Z",
+      "tags": [
+        "工作流",
+        "存储链路",
+        "增量修改",
+        "保护用户改动"
+      ]
+    },
+    {
+      "id": "463ee311",
+      "preview": "项目期望新增媒体和生成数据采用服务端优先流程：登录后先将图片、视频、音频及生成结果保存到服务端，成功取得服务端引用后再写入画布、素材和生成历史；不能用本地 localforage 回退来掩盖服务端保存",
+      "createdAt": "2026-09-04T12:21:58.893Z",
+      "updatedAt": "2026-09-04T12:21:58.893Z",
+      "tags": [
+        "服务端优先",
+        "媒体存储",
+        "生成记录",
+        "登录限制"
       ]
     },
     {
@@ -24,6 +610,18 @@
         "迁移",
         "WebDAV",
         "架构边界"
+      ]
+    },
+    {
+      "id": "3b1860d7",
+      "preview": "说明本地媒体迁移时，应具体解释从 image_files/media_files 上传到服务端对象存储、生成 server:<id> 引用，并替换画布、素材及部分生成记录中的 storageKey/b",
+      "createdAt": "2026-09-04T12:14:46.534Z",
+      "updatedAt": "2026-09-04T12:14:46.534Z",
+      "tags": [
+        "存储迁移",
+        "画布",
+        "素材",
+        "对象引用"
       ]
     },
     {
@@ -84,29 +682,6 @@
         "agent",
         "visual-design",
         "verification"
-      ]
-    },
-    {
-      "id": "7390f49f",
-      "preview": "对存储行为进行改造前，应同时检查图片、视频、音频上传入口、生成历史写入、画布/素材引用更新和本地迁移触发条件，不能只修改单一迁移函数；已有工作区改动和 .autohand 文件必须保留，不得回滚或覆盖",
-      "createdAt": "2026-08-31T12:19:23.915Z",
-      "updatedAt": "2026-09-04T12:21:59.261Z",
-      "tags": [
-        "工作流",
-        "存储链路",
-        "增量修改",
-        "保护用户改动"
-      ]
-    },
-    {
-      "id": "8ba24821",
-      "preview": "提交业务代码、配置和文档时，默认排除 `.autohand/` 的任务与记忆文件，以及 `web/out*.tar.gz` 等生成产物；不要将其随业务改动推送。",
-      "createdAt": "2026-09-04T08:08:57.255Z",
-      "updatedAt": "2026-09-04T13:22:03.100Z",
-      "tags": [
-        "git",
-        "commit-scope",
-        "generated-files"
       ]
     },
     {
@@ -649,18 +1224,6 @@
       ]
     },
     {
-      "id": "a1cf8b80",
-      "preview": "本项目的存储策略是：管理员可以配置全局 S3/MinIO/WebDAV，普通用户不能配置个人 Provider；Linux.do 相关历史数据字段保留兼容，但不再提供后台配置入口。",
-      "createdAt": "2026-09-04T07:35:40.463Z",
-      "updatedAt": "2026-09-04T08:06:06.857Z",
-      "tags": [
-        "storage",
-        "admin",
-        "linux.do",
-        "compatibility"
-      ]
-    },
-    {
       "id": "a5f8a2f0",
       "preview": "工作区经常存在大量未提交改动；修改或提交时必须保留现有用户改动，只在必要范围内追加，并将无关功能拆分为独立提交，避免全量暂存或回滚。",
       "createdAt": "2026-09-04T08:06:06.501Z",
@@ -856,30 +1419,6 @@
         "数据库",
         "任务日志",
         "可观测性"
-      ]
-    },
-    {
-      "id": "5b99ecf0",
-      "preview": "私有 MinIO 不对外开放时，服务端应使用凭据读取对象，并在调用需要公网媒体 URL 的上游 AI Provider 时转换为 Base64 或 multipart 上传；不能把仅内网可访问的代理 ",
-      "createdAt": "2026-09-04T03:55:08.064Z",
-      "updatedAt": "2026-09-04T06:54:56.326Z",
-      "tags": [
-        "MinIO",
-        "私有存储",
-        "Base64",
-        "AI Provider"
-      ]
-    },
-    {
-      "id": "6e6cc842",
-      "preview": "项目对象存储统一使用配置文件/环境变量提供的默认 MinIO 兼容 S3 配置，不再通过管理员页面或数据库动态维护 Provider；继续复用现有 S3 Provider 实现。",
-      "createdAt": "2026-09-04T06:54:55.970Z",
-      "updatedAt": "2026-09-04T13:20:57.062Z",
-      "tags": [
-        "storage",
-        "minio",
-        "s3",
-        "configuration"
       ]
     },
     {
@@ -3075,17 +3614,6 @@
       ]
     },
     {
-      "id": "c53b451b",
-      "preview": "用户已将目标范围扩大为完整对齐上游三个提交，包含文本流式、分组树、消息复制、完整 Skill 管理、Chat/Responses 适配、reasoning 透传、长会话、媒体提交和图片参考修复。",
-      "createdAt": "2026-08-31T06:21:06.002Z",
-      "updatedAt": "2026-08-31T06:29:45.847Z",
-      "tags": [
-        "上游对齐",
-        "Agent",
-        "功能范围"
-      ]
-    },
-    {
       "id": "0d6009e4",
       "preview": "Responses reasoning 完整透传的前置条件包括统一 Chat/Responses 内部协议、稳定的工具调用 ID 映射、SSE 增量解析、reasoning 数据模型与持久化策略，以及",
       "createdAt": "2026-08-31T06:21:06.358Z",
@@ -3955,17 +4483,6 @@
         "frontend",
         "state-management",
         "async-race"
-      ]
-    },
-    {
-      "id": "6e59bbaa",
-      "preview": "`/api/storage/config` 是对象存储能力探测接口，与 AI 模型请求无关；它会在配置弹窗初始化或媒体上传流程中调用，不应因为 NewAPI 迁移而删除。",
-      "createdAt": "2026-08-30T07:41:52.090Z",
-      "updatedAt": "2026-08-30T07:41:52.090Z",
-      "tags": [
-        "storage",
-        "api-boundary",
-        "debugging"
       ]
     },
     {
@@ -5289,87 +5806,6 @@
         "架构",
         "部署",
         "后端"
-      ]
-    },
-    {
-      "id": "463ee311",
-      "preview": "项目期望新增媒体和生成数据采用服务端优先流程：登录后先将图片、视频、音频及生成结果保存到服务端，成功取得服务端引用后再写入画布、素材和生成历史；不能用本地 localforage 回退来掩盖服务端保存",
-      "createdAt": "2026-09-04T12:21:58.893Z",
-      "updatedAt": "2026-09-04T12:21:58.893Z",
-      "tags": [
-        "服务端优先",
-        "媒体存储",
-        "生成记录",
-        "登录限制"
-      ]
-    },
-    {
-      "id": "63c4f545",
-      "preview": "该项目要求图片、视频、音频及其参考文件必须登录后才能生成或保存；未登录时应直接阻止生成，并清理、不恢复已有匿名本地生成历史。",
-      "createdAt": "2026-09-04T12:45:55.331Z",
-      "updatedAt": "2026-09-04T12:45:55.331Z",
-      "tags": [
-        "storage",
-        "authentication",
-        "generation"
-      ]
-    },
-    {
-      "id": "aaf037a6",
-      "preview": "生成结果必须先成功上传服务端，再展示结果、写入生成历史、画布或素材库；服务端上传失败时不得展示成功结果、写入本地记录或加入素材。",
-      "createdAt": "2026-09-04T12:45:55.658Z",
-      "updatedAt": "2026-09-04T12:45:55.658Z",
-      "tags": [
-        "storage",
-        "generation",
-        "data-integrity"
-      ]
-    },
-    {
-      "id": "26275b3a",
-      "preview": "项目已停用匿名文件存储 `/api/anonymous/files`，新增图片和媒体上传不得回退到 localforage、本地 Blob 或匿名存储；不再设计本地数据迁移流程。",
-      "createdAt": "2026-09-04T12:45:55.978Z",
-      "updatedAt": "2026-09-04T12:45:55.978Z",
-      "tags": [
-        "storage",
-        "anonymous-storage",
-        "migration"
-      ]
-    },
-    {
-      "id": "92febf63",
-      "preview": "用户希望对象存储默认直接使用项目配置中的 MinIO，而不是要求用户额外配置 WebDAV 或其他存储；实现时应优先提供可直接运行的 MinIO 服务与应用连接配置。",
-      "createdAt": "2026-09-04T12:55:15.308Z",
-      "updatedAt": "2026-09-04T12:55:15.308Z",
-      "tags": [
-        "存储",
-        "MinIO",
-        "配置",
-        "部署"
-      ]
-    },
-    {
-      "id": "d5684335",
-      "preview": "该项目的图片、视频、音频及生成结果必须登录后先成功保存到服务端，再写入画布、素材库或生成历史；服务端存储不可用或上传失败时，不应展示成功结果，也不应回退到浏览器本地或匿名存储。",
-      "createdAt": "2026-09-04T12:55:15.675Z",
-      "updatedAt": "2026-09-04T12:55:15.675Z",
-      "tags": [
-        "存储策略",
-        "登录限制",
-        "生成结果",
-        "服务端优先"
-      ]
-    },
-    {
-      "id": "0910ebcc",
-      "preview": "用户希望部署默认提供可用的 MinIO 云端存储配置，而不是要求每位用户自行填写对象存储设置；后端连接地址与浏览器公开访问地址需区分处理。",
-      "createdAt": "2026-09-04T12:56:23.125Z",
-      "updatedAt": "2026-09-04T12:56:23.125Z",
-      "tags": [
-        "storage",
-        "minio",
-        "deployment",
-        "configuration"
       ]
     }
   ]

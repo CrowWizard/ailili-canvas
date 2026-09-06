@@ -1,0 +1,13 @@
+{
+  "id": "ab2602c3",
+  "content": "本项目统一使用服务端配置的 MinIO/S3 存储，普通用户不能配置个人存储库；Access Key 和 Secret Key 只能保存在服务端环境变量中，不得通过 API 或前端返回。",
+  "createdAt": "2026-09-04T18:11:59.730Z",
+  "updatedAt": "2026-09-05T10:32:34.940Z",
+  "tags": [
+    "对象存储",
+    "MinIO",
+    "安全",
+    "配置"
+  ],
+  "source": "turn-reflection"
+}

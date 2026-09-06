@@ -1,0 +1,13 @@
+{
+  "id": "84b85dc5",
+  "content": "MinIO 的推荐配置为 `STORAGE_PROVIDER=s3`、`STORAGE_REGION=us-east-1`，并启用 `STORAGE_USE_PATH_STYLE=true`；Path Style 适用于本地或自建 MinIO 服务。",
+  "createdAt": "2026-09-04T15:45:58.238Z",
+  "updatedAt": "2026-09-04T15:45:58.238Z",
+  "tags": [
+    "minio",
+    "s3",
+    "path-style",
+    "environment"
+  ],
+  "source": "turn-reflection"
+}

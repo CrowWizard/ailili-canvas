@@ -9,3 +9,6 @@ data/
 *.tsbuildinfo
 .DS_Store
 .idea
+
+/infinite-canvas
+/web/out1.tar.gz

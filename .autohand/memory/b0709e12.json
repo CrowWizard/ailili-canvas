@@ -1,0 +1,13 @@
+{
+  "id": "b0709e12",
+  "content": "配置控制的可信 S3 Endpoint 可以访问 localhost/内网，但必须使用独立服务端 HTTP Client；用户可控 URL、图片代理和 WebDAV 等路径仍需保留 SSRF 防护。",
+  "createdAt": "2026-09-04T18:43:30.967Z",
+  "updatedAt": "2026-09-05T02:07:34.780Z",
+  "tags": [
+    "security",
+    "ssrf",
+    "s3",
+    "http-client"
+  ],
+  "source": "turn-reflection"
+}

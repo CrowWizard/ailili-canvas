@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
 import { ModelPicker } from "@/components/model-picker";
 import { clearStorageConfigCache as clearFileStorageCache } from "@/services/file-storage";
+import { clearStorageConfigCache as clearImageStorageCache } from "@/services/image-storage";
 import { audioFormatOptions, audioVoiceOptions, glmTtsFormatOptions, glmTtsVoiceOptions, isGlmTtsModel, normalizeAudioSpeedValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
 import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrok2APITtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
@@ -14,6 +15,7 @@ import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoic
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { bindUserAIModelToken, fetchModelDirectory, fetchUserNewAPITokens, type AIModel, type UserNewAPIToken } from "@/services/api/models";
+import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
 
 type ModelGroup = {
     capability: ModelCapability;
@@ -268,7 +270,7 @@ export function AppConfigModal() {
                             <FeatureSwitch title="流式传输" description="开启后请求中追加 stream，支持读取中间图片事件并避免长时间无数据。" checked={Boolean(config.streamImages)} onChange={(checked) => updateConfig("streamImages", checked ? "1" : "")} />
                             <FeatureSwitch
                                 title="返回 Base64 图片数据"
-                                description="开启后 Image API 请求会追加 response_format: b64_json。"
+                                description="默认请求返回 URL；开启后 Image API 请求改为 response_format: b64_json。"
                                 checked={Boolean(config.responseFormatB64Json)}
                                 onChange={(checked) => updateConfig("responseFormatB64Json", checked ? "1" : "")}
                             />

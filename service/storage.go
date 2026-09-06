@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/robfig/cron/v3"
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
@@ -72,9 +73,10 @@ type StorageCapacityResult struct {
 const defaultStorageCapacityLimitBytes int64 = 9 * 1024 * 1024 * 1024
 
 var (
-	storageCapacityCron *cron.Cron
-	storageCapacityOnce sync.Once
-	storageCapacityMu   sync.Mutex
+	storageCapacityCron     *cron.Cron
+	storageCapacityOnce     sync.Once
+	storageCapacityMu       sync.Mutex
+	serverStorageHTTPClient = &http.Client{Timeout: 5 * time.Minute}
 )
 
 // HasAdminStorageProvider 检查管理员是否配置了有效的对象存储。
@@ -97,41 +99,28 @@ func canUseGlobalStorage(ctx context.Context, storage model.PrivateStorageSettin
 
 // HasActiveCloudStorage 判断当前请求是否有可用的云存储。
 func HasActiveCloudStorage(ctx context.Context) (bool, error) {
-	settings, err := repository.GetSettings()
-	if err != nil {
-		return false, err
-	}
-	settings = normalizeSettings(settings)
-	storage := normalizePrivateStorageSetting(settings.Private.Storage)
-	if canUseGlobalStorage(ctx, storage) && HasAdminStorageProvider(storage) {
-		return true, nil
-	}
-	if storage.AllowUserProvider {
-		user, ok := UserFromContext(ctx)
-		if ok && user.ID != "" {
-			config, found, err := repository.GetUserConfig(user.ID)
-			if err == nil && found {
-				for _, provider := range userStorageProvidersForOwner(config.StorageProvider, user.ID) {
-					if provider.Enabled && storageProviderConfigured(provider) {
-						return true, nil
-					}
-				}
-			}
-		}
-	}
-	return false, nil
+	return storageProviderConfigured(serverStorageProvider()), nil
 }
 
 // PublicStorageConfig 返回公开存储配置。
 func PublicStorageConfig() (model.PublicStorageSetting, error) {
-	settings, err := repository.GetSettings()
-	if err != nil {
-		return model.PublicStorageSetting{}, err
+	if !storageProviderConfigured(serverStorageProvider()) {
+		return model.PublicStorageSetting{Mode: "local"}, nil
 	}
-	settings = normalizeSettings(settings)
-	storage := normalizePrivateStorageSetting(settings.Private.Storage)
+	return model.PublicStorageSetting{Mode: "server_sqlite_s3", AllowUserGlobalProvider: true}, nil
+}
 
-	return model.PublicStorageSetting{Mode: storage.Mode}, nil
+func serverStorageProvider() model.StorageProvider {
+	if strings.ToLower(strings.TrimSpace(config.Cfg.StorageProvider)) != model.StorageProviderTypeS3 {
+		return model.StorageProvider{}
+	}
+	return model.StorageProvider{
+		ID: "server-s3", Type: model.StorageProviderTypeS3, Name: "服务端对象存储",
+		Enabled: true, Endpoint: config.Cfg.StorageEndpoint, Region: config.Cfg.StorageRegion,
+		Bucket: config.Cfg.StorageBucket, AccessKeyID: config.Cfg.StorageAccessKey,
+		SecretAccessKey: config.Cfg.StorageSecretKey, PublicBaseURL: config.Cfg.StoragePublicURL,
+		UsePathStyle: config.Cfg.StoragePathStyle,
+	}
 }
 
 // StorageObjectInfo 获取存储对象元数据。
@@ -153,28 +142,13 @@ func UploadStorageObject(ctx context.Context, filename string, contentType strin
 	return UploadStorageObjectWithProvider(ctx, filename, contentType, data, nil)
 }
 
-// UploadStorageObjectWithProvider 上传对象到存储（可选用户自定义 Provider）。
-func UploadStorageObjectWithProvider(ctx context.Context, filename string, contentType string, data []byte, providerInput *StorageObjectProviderInput) (UploadedStorageObject, error) {
-	settings, err := repository.GetSettings()
-	if err != nil {
-		return UploadedStorageObject{}, err
-	}
-	storage := normalizePrivateStorageSetting(settings.Private.Storage)
-	usingUserProvider := providerInput != nil && storage.AllowUserProvider
-	var provider model.StorageProvider
-	if usingUserProvider {
-		provider = normalizeUserStorageProvider(*providerInput, ctx)
-		if !provider.Enabled || !storageProviderConfigured(provider) {
-			return UploadedStorageObject{}, errors.New("用户对象存储配置不完整")
-		}
-	} else {
-		if !canUseGlobalStorage(ctx, storage) {
-			return UploadedStorageObject{}, errors.New("服务端对象存储未启用")
-		}
-		provider, err = selectStorageProvider(storage)
-		if err != nil {
-			return UploadedStorageObject{}, errors.New("服务端对象存储未启用")
-		}
+// UploadStorageObjectWithProvider 上传对象到服务端统一配置的存储。
+func UploadStorageObjectWithProvider(ctx context.Context, filename string, contentType string, data []byte, _ *StorageObjectProviderInput) (UploadedStorageObject, error) {
+	startedAt := time.Now()
+	provider := serverStorageProvider()
+	if !storageProviderConfigured(provider) {
+		log.Printf("storage upload rejected provider=%q endpoint=%q region=%q bucket=%q path_style=%t public_url=%q access_key_set=%t secret_key_set=%t", provider.Type, provider.Endpoint, provider.Region, provider.Bucket, provider.UsePathStyle, provider.PublicBaseURL, provider.AccessKeyID != "", provider.SecretAccessKey != "")
+		return UploadedStorageObject{}, errors.New("服务端对象存储未启用")
 	}
 	objectID := uuid.NewString()
 	ext := path.Ext(filename)
@@ -187,8 +161,10 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 	}
 	nowTime := time.Now()
 	objectKey := strings.Trim(strings.Trim(provider.PathPrefix, "/")+"/"+userID+"/"+nowTime.Format("2006/01/02")+"/"+objectID+ext, "/")
+	log.Printf("storage upload started object_id=%s user_id=%s endpoint=%q region=%q bucket=%q object_key=%q path_style=%t content_type=%q bytes=%d", objectID, userID, provider.Endpoint, provider.Region, provider.Bucket, objectKey, provider.UsePathStyle, contentType, len(data))
 	sum := sha256.Sum256(data)
 	if err := putStorageObject(provider, objectKey, contentType, data); err != nil {
+		log.Printf("storage upload failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		return UploadedStorageObject{}, err
 	}
 	publicURL := objectURL(provider, objectKey)
@@ -197,12 +173,14 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 		MimeType: contentType, Bytes: int64(len(data)), SHA256: hex.EncodeToString(sum[:]), CreatedBy: userID, CreatedAt: now(),
 	}
 	if _, err := repository.SaveStorageObject(object); err != nil {
+		log.Printf("storage metadata save failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		return UploadedStorageObject{}, err
 	}
 	url := "/api/files/" + objectID + "/content"
 	if publicURL != "" {
 		url = publicURL
 	}
+	log.Printf("storage upload completed object_id=%s user_id=%s duration=%s public_url_set=%t", objectID, userID, time.Since(startedAt), publicURL != "")
 	return UploadedStorageObject{ID: objectID, URL: url, StorageKey: "server:" + objectID, Bytes: int64(len(data)), MimeType: contentType}, nil
 }
 
@@ -265,21 +243,8 @@ func DeleteStorageObject(ctx context.Context, id string, providerInput *StorageO
 	if user, ok := UserFromContext(ctx); ok && object.CreatedBy != "" && object.CreatedBy != user.ID {
 		return errors.New("无权删除该对象")
 	}
-	settings, err := repository.GetSettings()
-	if err != nil {
-		return err
-	}
-	storage := normalizePrivateStorageSetting(settings.Private.Storage)
-	providers := storage.Providers
-	if object.CreatedBy != "" && object.CreatedBy != "anonymous" {
-		if config, found, loadErr := repository.GetUserConfig(object.CreatedBy); loadErr == nil && found {
-			providers = append(userStorageProvidersForOwner(config.StorageProvider, object.CreatedBy), providers...)
-		}
-	}
-	if providerInput != nil && storage.AllowUserProvider {
-		providers = append([]model.StorageProvider{normalizeUserStorageProvider(*providerInput, ctx)}, providers...)
-	}
-	provider, ok := findStorageProviderForObject(object, providers)
+	provider := serverStorageProvider()
+	provider, ok := findStorageProviderForObject(object, []model.StorageProvider{provider})
 	if !ok {
 		return errors.New("对象存储配置不存在")
 	}
@@ -438,50 +403,15 @@ func DownloadStorageObject(id string, rangeHeader string) (DownloadedStorageObje
 		return DownloadedStorageObject{}, err
 	}
 
-	providers := []model.StorageProvider{}
-	if object.CreatedBy != "" && object.CreatedBy != "anonymous" {
-		if config, found, loadErr := repository.GetUserConfig(object.CreatedBy); loadErr == nil && found {
-			providers = append(providers, userStorageProvidersForOwner(config.StorageProvider, object.CreatedBy)...)
+	provider := serverStorageProvider()
+	if matched, ok := findStorageProviderForObject(object, []model.StorageProvider{provider}); ok && storageProviderConfigured(matched) {
+		stream, readErr := getS3ObjectStream(matched, object.ObjectKey, rangeHeader)
+		if readErr != nil {
+			return DownloadedStorageObject{}, readErr
 		}
+		return downloadedStorageObject(object, stream), nil
 	}
-	if settings, loadErr := repository.GetSettings(); loadErr == nil {
-		providers = append(providers, normalizePrivateStorageSetting(settings.Private.Storage).Providers...)
-	}
-	if provider, ok := findStorageProviderForObject(object, providers); ok && storageProviderConfigured(provider) {
-		var stream storageObjectStream
-		var readErr error
-		switch provider.Type {
-		case model.StorageProviderTypeS3:
-			stream, readErr = getS3ObjectStream(provider, object.ObjectKey, rangeHeader)
-		case model.StorageProviderTypeWebDAV:
-			stream, readErr = getWebDAVObjectStream(provider, object.ObjectKey, object.Bytes, rangeHeader)
-		}
-		if readErr == nil && stream.Body != nil {
-			return downloadedStorageObject(object, stream), nil
-		}
-	}
-
-	if object.PublicURL != "" {
-		request, err := http.NewRequest(http.MethodGet, object.PublicURL, nil)
-		if err != nil {
-			return DownloadedStorageObject{}, err
-		}
-		if strings.TrimSpace(rangeHeader) != "" {
-			request.Header.Set("Range", rangeHeader)
-		}
-		response, err := SafeProxyHTTPClient().Do(request)
-		if err != nil {
-			return DownloadedStorageObject{}, err
-		}
-		if !storageDownloadStatus(response.StatusCode) {
-			body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-			_ = response.Body.Close()
-			return DownloadedStorageObject{}, fmt.Errorf("对象存储读取失败: %s %s", response.Status, string(body))
-		}
-		return downloadedStorageObject(object, httpStorageObjectStream(response, response.Header.Get("Accept-Ranges") != "")), nil
-	}
-
-	return DownloadedStorageObject{}, errors.New("无法读取对象存储文件")
+	return DownloadedStorageObject{}, errors.New("对象存储配置不存在")
 }
 
 func downloadedStorageObject(object model.StorageObject, stream storageObjectStream) DownloadedStorageObject {
@@ -614,18 +544,20 @@ func measureStorageProvider(provider model.StorageProvider) (int64, error) {
 func putS3Object(provider model.StorageProvider, objectKey string, contentType string, data []byte) error {
 	request, err := newS3Request(http.MethodPut, provider, objectKey, bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return err
+		return fmt.Errorf("构造对象存储请求失败: %w", err)
 	}
 	request.Header.Set("Content-Type", contentType)
-	response, err := SafeProxyHTTPClient().Do(request)
+	log.Printf("storage s3 request method=%s url=%q host=%q content_length=%d", request.Method, request.URL.String(), request.URL.Host, request.ContentLength)
+	response, err := serverStorageHTTPClient.Do(request)
 	if err != nil {
-		return err
+		return fmt.Errorf("请求对象存储失败 url=%q: %w", request.URL.String(), err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return fmt.Errorf("对象存储上传失败: %s %s", response.Status, string(body))
+		return fmt.Errorf("对象存储上传失败 url=%q status=%s request_id=%q body=%s", request.URL.String(), response.Status, response.Header.Get("X-Amz-Request-Id"), string(body))
 	}
+	log.Printf("storage s3 response url=%q status=%s request_id=%q", request.URL.String(), response.Status, response.Header.Get("X-Amz-Request-Id"))
 	return nil
 }
 
@@ -638,7 +570,7 @@ func getS3ObjectStream(provider model.StorageProvider, objectKey string, rangeHe
 	if strings.TrimSpace(rangeHeader) != "" {
 		request.Header.Set("Range", rangeHeader)
 	}
-	response, err := SafeProxyHTTPClient().Do(request)
+	response, err := serverStorageHTTPClient.Do(request)
 	if err != nil {
 		return storageObjectStream{}, err
 	}
@@ -655,7 +587,7 @@ func deleteS3Object(provider model.StorageProvider, objectKey string) error {
 	if err != nil {
 		return err
 	}
-	response, err := SafeProxyHTTPClient().Do(request)
+	response, err := serverStorageHTTPClient.Do(request)
 	if err != nil {
 		return err
 	}
@@ -684,7 +616,7 @@ func measureS3Provider(provider model.StorageProvider) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		response, err := SafeProxyHTTPClient().Do(request)
+		response, err := serverStorageHTTPClient.Do(request)
 		if err != nil {
 			return 0, err
 		}
@@ -720,7 +652,12 @@ func newS3RequestWithQuery(method string, provider model.StorageProvider, object
 		return nil, err
 	}
 	escapedKey := strings.TrimLeft(objectKey, "/")
-	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + provider.Bucket + "/" + escapedKey
+	if provider.UsePathStyle {
+		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + provider.Bucket + "/" + escapedKey
+	} else {
+		endpoint.Host = provider.Bucket + "." + endpoint.Host
+		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + escapedKey
+	}
 	if query != nil {
 		endpoint.RawQuery = query.Encode()
 	}

@@ -132,6 +132,7 @@ type StorageProvider struct {
 	SecretAccessKey   string `json:"secretAccessKey"`
 	PublicBaseURL     string `json:"publicBaseUrl"`
 	PathPrefix        string `json:"pathPrefix"`
+	UsePathStyle      bool   `json:"-"`
 	Username          string `json:"username"`
 	Password          string `json:"password"`
 	Weight            int    `json:"weight"`

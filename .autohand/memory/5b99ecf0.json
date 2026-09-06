@@ -1,13 +1,13 @@
 {
   "id": "5b99ecf0",
-  "content": "私有 MinIO 不对外开放时，服务端应使用凭据读取对象，并在调用需要公网媒体 URL 的上游 AI Provider 时转换为 Base64 或 multipart 上传；不能把仅内网可访问的代理 URL直接交给上游。",
+  "content": "画布图片任务必须在所有上游图片 URL 或 Base64 内容成功上传到 MinIO/S3 后才标记为 completed，并只向前端返回服务端存储 URL；上传失败时任务必须失败且不得展示或持久化成功结果。",
   "createdAt": "2026-09-04T03:55:08.064Z",
-  "updatedAt": "2026-09-04T06:54:56.326Z",
+  "updatedAt": "2026-09-05T10:32:35.308Z",
   "tags": [
+    "画布",
+    "图片任务",
     "MinIO",
-    "私有存储",
-    "Base64",
-    "AI Provider"
+    "任务状态"
   ],
   "source": "turn-reflection"
 }

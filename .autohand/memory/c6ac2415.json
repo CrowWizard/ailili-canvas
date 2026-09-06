@@ -1,0 +1,14 @@
+{
+  "id": "c6ac2415",
+  "content": "项目对象存储应改为由配置文件统一提供默认 MinIO/S3 Provider，不再通过管理员页面或数据库 `private.storage.providers` 动态维护。",
+  "createdAt": "2026-09-04T16:59:25.109Z",
+  "updatedAt": "2026-09-04T16:59:25.109Z",
+  "tags": [
+    "storage",
+    "minio",
+    "s3",
+    "configuration",
+    "architecture"
+  ],
+  "source": "turn-reflection"
+}

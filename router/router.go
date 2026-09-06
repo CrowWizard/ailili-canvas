@@ -101,9 +101,9 @@ func New() *gin.Engine {
 	v1.DELETE("/workflows/:id", func(c *gin.Context) {
 		handler.DeleteUserWorkflow(c.Writer, c.Request, c.Param("id"))
 	})
-	v1.POST("/storage/measure", gin.WrapF(handler.MeasureUserStorageProvider))
+
 	v1.POST("/files", gin.WrapF(handler.UploadFile))
-	v1.POST("/files/direct", gin.WrapF(handler.RegisterDirectFile))
+
 	v1.DELETE("/files/:id", func(c *gin.Context) {
 		handler.DeleteFile(c.Writer, c.Request, c.Param("id"))
 	})
@@ -114,7 +114,7 @@ func New() *gin.Engine {
 	v1.GET("/user-config/newapi-tokens", gin.WrapF(handler.UserNewAPITokens))
 	v1.POST("/user-config/model-token", gin.WrapF(handler.BindUserAIModelToken))
 	v1.POST("/user-config/model", gin.WrapF(handler.SaveUserModelConfig))
-	v1.POST("/user-config/storage", gin.WrapF(handler.SaveUserStorageProvider))
+
 	v1.GET("/canvas/projects", gin.WrapF(handler.UserCanvasProjects))
 	v1.POST("/canvas/projects", gin.WrapF(handler.SaveUserCanvasProject))
 	v1.POST("/canvas/projects/sync", gin.WrapF(handler.SyncUserCanvasProjects))
@@ -171,7 +171,7 @@ func New() *gin.Engine {
 	admin.POST("/settings", gin.WrapF(handler.AdminSaveSettings))
 	admin.POST("/settings/channel-models", gin.WrapF(handler.AdminChannelModels))
 	admin.POST("/settings/channel-test", gin.WrapF(handler.AdminTestChannelModel))
-	admin.POST("/storage/measure", gin.WrapF(handler.AdminMeasureStorageProvider))
+
 	admin.GET("/prompt-categories", gin.WrapF(handler.AdminPromptCategories))
 	admin.POST("/prompt-categories/sync", gin.WrapF(handler.AdminSyncPromptCategories))
 	admin.POST("/prompt-categories/sync-all", gin.WrapF(handler.AdminSyncAllPromptCategories))

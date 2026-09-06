@@ -264,24 +264,29 @@ func runCanvasImageTask(task model.CanvasImageTask, user model.AuthUser, body []
 		return
 	}
 	collectAll := isKIESeedreamLayerDecompositionModel(task.Model)
-	imageURLs, mimeType, bytes, err := imageURLsFromAIResponse(payload, responseContentType, collectAll, task.Endpoint == "/chat/completions")
+	imageURLs, _, _, err := imageURLsFromAIResponse(payload, responseContentType, collectAll, task.Endpoint == "/chat/completions")
 	if err != nil {
 		saveFailedCanvasImageTask(task, err.Error(), string(payload))
+		return
+	}
+	imageURLs, storageKey, mimeType, bytes, width, height, err := persistCanvasImageResults(user, imageURLs)
+	if err != nil {
+		saveFailedCanvasImageTask(task, "图片保存到服务端失败", err.Error())
 		return
 	}
 	task.Status = "completed"
 	task.Progress = 100
 	task.CompletedAt = taskTime()
-	task.ResponseBody = string(payload)
+	task.ResponseBody = "[image persisted to server storage]"
 	task.ImageURL = imageURLs[0]
 	if collectAll {
 		task.ImageURLs = imageURLs
 	}
-	task.StorageKey = ""
+	task.StorageKey = storageKey
 	task.MimeType = mimeType
 	task.Bytes = bytes
-	task.Width = 0
-	task.Height = 0
+	task.Width = width
+	task.Height = height
 	task.Error = ""
 	task.ErrorDetail = ""
 	_, _ = service.SaveCanvasImageTask(task)
@@ -685,7 +690,11 @@ func collectImageCandidates(value any, depth int, includeChatImages bool) []stri
 
 func imageCandidateBytes(value string) ([]byte, string, error) {
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
-		response, err := http.Get(value)
+		request, err := http.NewRequest(http.MethodGet, value, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		response, err := service.SafeProxyHTTPClient().Do(request)
 		if err != nil {
 			return nil, "", err
 		}
@@ -717,6 +726,37 @@ func imageCandidateBytes(value string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return data, http.DetectContentType(data), nil
+}
+
+func persistCanvasImageResults(user model.AuthUser, candidates []string) ([]string, string, string, int64, int, int, error) {
+	ctx := service.WithUser(context.Background(), user)
+	urls := make([]string, 0, len(candidates))
+	storageKey, mimeType := "", ""
+	var size int64
+	width, height := 0, 0
+	for _, candidate := range candidates {
+		data, detectedMimeType, err := imageCandidateBytes(candidate)
+		if err != nil {
+			return nil, "", "", 0, 0, 0, err
+		}
+		imageWidth, imageHeight := imageSize(data)
+		if imageWidth <= 0 || imageHeight <= 0 {
+			return nil, "", "", 0, 0, 0, errors.New("上游没有返回可识别的图片文件")
+		}
+		uploaded, err := service.UploadStorageObject(ctx, "canvas-image", detectedMimeType, data)
+		if err != nil {
+			return nil, "", "", 0, 0, 0, err
+		}
+		urls = append(urls, uploaded.URL)
+		if len(urls) == 1 {
+			storageKey, mimeType, size = uploaded.StorageKey, uploaded.MimeType, uploaded.Bytes
+			width, height = imageWidth, imageHeight
+		}
+	}
+	if len(urls) == 0 {
+		return nil, "", "", 0, 0, 0, errors.New("图片接口没有返回图片")
+	}
+	return urls, storageKey, mimeType, size, width, height, nil
 }
 
 func imageSize(data []byte) (int, int) {

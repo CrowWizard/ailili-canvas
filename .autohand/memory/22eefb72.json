@@ -1,0 +1,13 @@
+{
+  "id": "22eefb72",
+  "content": "当前非 Docker 部署下，Go 后端和 MinIO 同机运行时使用 `STORAGE_ENDPOINT=http://127.0.0.1:9000`；`STORAGE_PUBLIC_BASE_URL` 单独配置为浏览器和外部服务可访问的公网地址。",
+  "createdAt": "2026-09-04T18:51:15.271Z",
+  "updatedAt": "2026-09-05T02:07:34.378Z",
+  "tags": [
+    "deployment",
+    "minio",
+    "endpoint",
+    "non-docker"
+  ],
+  "source": "turn-reflection"
+}

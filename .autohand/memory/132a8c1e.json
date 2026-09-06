@@ -1,0 +1,12 @@
+{
+  "id": "132a8c1e",
+  "content": "`STORAGE_ENDPOINT` 用于后端连接对象存储，`STORAGE_PUBLIC_BASE_URL` 用于返回浏览器可访问的公开 URL；公网反向代理必须正确映射公开路径到对应 Bucket 对象路径。",
+  "createdAt": "2026-09-04T18:51:15.630Z",
+  "updatedAt": "2026-09-04T18:51:15.630Z",
+  "tags": [
+    "storage",
+    "public-url",
+    "reverse-proxy"
+  ],
+  "source": "turn-reflection"
+}

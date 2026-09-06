@@ -1,0 +1,13 @@
+{
+  "id": "c584c7a2",
+  "content": "完整 reasoning 透传需要处理 SSE 文本增量、reasoning 增量、工具参数增量和结束事件，并明确 reasoning 的持久化范围与前端展示策略，避免直接展示不稳定的模型内部内容。",
+  "createdAt": "2026-09-04T18:51:18.131Z",
+  "updatedAt": "2026-09-04T18:51:18.131Z",
+  "tags": [
+    "reasoning",
+    "sse",
+    "streaming",
+    "ux"
+  ],
+  "source": "turn-reflection"
+}

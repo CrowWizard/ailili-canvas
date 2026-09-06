@@ -16,6 +16,14 @@ type Config struct {
 	JWTSecret           string `env:"JWT_SECRET" envDefault:"infinite-canvas"`
 	JWTExpireHours      int    `env:"JWT_EXPIRE_HOURS" envDefault:"168"`
 	StorageDriver       string `env:"STORAGE_DRIVER" envDefault:"postgres"`
+	StorageProvider     string `env:"STORAGE_PROVIDER" envDefault:"s3"`
+	StorageEndpoint     string `env:"STORAGE_ENDPOINT"`
+	StorageRegion       string `env:"STORAGE_REGION" envDefault:"us-east-1"`
+	StorageBucket       string `env:"STORAGE_BUCKET"`
+	StorageAccessKey    string `env:"STORAGE_ACCESS_KEY"`
+	StorageSecretKey    string `env:"STORAGE_SECRET_KEY"`
+	StoragePathStyle    bool   `env:"STORAGE_USE_PATH_STYLE" envDefault:"true"`
+	StoragePublicURL    string `env:"STORAGE_PUBLIC_BASE_URL"`
 	DatabaseDSN         string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
 	PublicBaseURL       string `env:"PUBLIC_BASE_URL"`
 	LinuxDoAuthorizeURL string `env:"LINUX_DO_AUTHORIZE_URL" envDefault:"https://connect.linux.do/oauth2/authorize"`

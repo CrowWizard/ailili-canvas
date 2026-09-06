@@ -1,0 +1,13 @@
+{
+  "id": "4fe7d73f",
+  "content": "Docker Compose 必须将同一组 `STORAGE_*` 配置同时注入 MinIO 初始化容器和 app 容器；容器内 Endpoint 使用 `http://minio:9000`，Public Base URL 则必须是浏览器和外部 AI 可访问的地址。",
+  "createdAt": "2026-09-04T18:09:23.391Z",
+  "updatedAt": "2026-09-04T18:12:00.419Z",
+  "tags": [
+    "docker-compose",
+    "minio",
+    "environment",
+    "deployment"
+  ],
+  "source": "turn-reflection"
+}

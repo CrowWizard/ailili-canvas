@@ -1,0 +1,13 @@
+{
+  "id": "8250e2c2",
+  "content": "对图片接口设置 `response_format: \"url\"` 只能表达请求偏好，兼容上游仍可能返回 Base64；解析和持久化链路必须同时正确处理 URL 与 Base64 两种返回形态。",
+  "createdAt": "2026-09-05T06:02:19.171Z",
+  "updatedAt": "2026-09-05T06:02:19.171Z",
+  "tags": [
+    "image-api",
+    "response-format",
+    "compatibility",
+    "storage"
+  ],
+  "source": "turn-reflection"
+}

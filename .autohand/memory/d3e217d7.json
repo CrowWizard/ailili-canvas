@@ -1,0 +1,13 @@
+{
+  "id": "d3e217d7",
+  "content": "当前后端 `config.Config` 尚未接入 `STORAGE_PROVIDER`、`STORAGE_REGION`、`STORAGE_USE_PATH_STYLE` 等对象存储环境变量，单独修改 `.env` 不会生效；后续需同步改配置结构与存储服务读取逻辑。",
+  "createdAt": "2026-09-04T16:38:14.441Z",
+  "updatedAt": "2026-09-04T16:38:14.441Z",
+  "tags": [
+    "backend",
+    "config",
+    "storage",
+    "technical-debt"
+  ],
+  "source": "turn-reflection"
+}

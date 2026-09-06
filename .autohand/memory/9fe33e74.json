@@ -1,0 +1,13 @@
+{
+  "id": "9fe33e74",
+  "content": "Docker 容器内 app 访问 MinIO 时必须使用服务名地址（例如 http://minio:9000），不能使用 127.0.0.1；浏览器访问对象时使用单独的外部 Public URL。",
+  "createdAt": "2026-09-04T18:35:26.384Z",
+  "updatedAt": "2026-09-04T18:35:26.384Z",
+  "tags": [
+    "docker",
+    "minio",
+    "networking",
+    "deployment"
+  ],
+  "source": "turn-reflection"
+}

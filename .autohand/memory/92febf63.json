@@ -1,13 +1,13 @@
 {
   "id": "92febf63",
-  "content": "用户希望对象存储默认直接使用项目配置中的 MinIO，而不是要求用户额外配置 WebDAV 或其他存储；实现时应优先提供可直接运行的 MinIO 服务与应用连接配置。",
+  "content": "对象存储统一由服务端配置文件或环境变量提供，默认使用 MinIO 的 S3 兼容接口；个人用户和管理员页面都不再动态配置 S3/WebDAV 存储库。",
   "createdAt": "2026-09-04T12:55:15.308Z",
-  "updatedAt": "2026-09-04T12:55:15.308Z",
+  "updatedAt": "2026-09-04T17:35:09.681Z",
   "tags": [
-    "存储",
-    "MinIO",
-    "配置",
-    "部署"
+    "storage",
+    "minio",
+    "s3",
+    "architecture"
   ],
   "source": "turn-reflection"
 }

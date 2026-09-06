@@ -1,0 +1,12 @@
+{
+  "id": "29a5c204",
+  "content": "为避免扩大无关修改范围，项目默认不执行全量构建和 Prettier 格式化；只做与当前变更直接相关的静态核对或针对性测试。",
+  "createdAt": "2026-09-04T18:35:27.140Z",
+  "updatedAt": "2026-09-05T02:07:36.804Z",
+  "tags": [
+    "verification",
+    "formatting",
+    "scope-control"
+  ],
+  "source": "turn-reflection"
+}

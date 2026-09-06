@@ -1,0 +1,12 @@
+{
+  "id": "77d56948",
+  "content": "对象存储诊断日志可记录 endpoint、region、bucket、path style、对象 ID、用户 ID、大小、HTTP 状态和 request ID，但不得记录 Access Key、Secret Key、Authorization 头或文件内容。",
+  "createdAt": "2026-09-04T18:43:31.635Z",
+  "updatedAt": "2026-09-04T18:51:16.304Z",
+  "tags": [
+    "logging",
+    "security",
+    "storage"
+  ],
+  "source": "turn-reflection"
+}

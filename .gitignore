@@ -12,3 +12,5 @@ data/
 
 /infinite-canvas
 /web/out1.tar.gz
+/.autohand/settings.local.json
+/.autohand/memory/

@@ -3,35 +3,35 @@
     "activeForm": "确认待删除文件与远程仓库状态",
     "content": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置",
     "status": "completed",
-    "id": "task-1788668428208-0",
+    "id": "task-1788668484561-0",
     "title": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置"
   },
   {
     "activeForm": "更新 Git 忽略规则",
     "content": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz",
     "status": "completed",
-    "id": "task-1788668428208-1",
+    "id": "task-1788668484561-1",
     "title": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz"
   },
   {
     "activeForm": "提交全部工作区改动",
     "content": "将包括 .autohand 在内的所有现有改动暂存并提交",
-    "status": "in_progress",
-    "id": "task-1788668428208-2",
+    "status": "completed",
+    "id": "task-1788668484561-2",
     "title": "将包括 .autohand 在内的所有现有改动暂存并提交"
   },
   {
     "activeForm": "推送到 GitHub",
     "content": "将提交推送到当前 main 分支远程仓库",
-    "status": "pending",
-    "id": "task-1788668428208-3",
+    "status": "in_progress",
+    "id": "task-1788668484561-3",
     "title": "将提交推送到当前 main 分支远程仓库"
   },
   {
     "activeForm": "复核提交结果",
     "content": "检查 Git 状态、提交记录和远程同步状态",
     "status": "pending",
-    "id": "task-1788668428208-4",
+    "id": "task-1788668484561-4",
     "title": "检查 Git 状态、提交记录和远程同步状态"
   }
 ]

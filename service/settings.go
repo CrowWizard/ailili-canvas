@@ -52,7 +52,7 @@ func SaveSettings(settings model.Settings) (model.Settings, error) {
 	// 对象存储由环境变量统一管理，不接受数据库或管理页面动态修改。
 	settings.Private.Storage = normalizeSettings(saved).Private.Storage
 	keepPrivateAPIKeys(&settings, normalizeSettings(saved))
-	keepPrivateAuthSecrets(&settings, normalizeSettings(saved))
+
 	keepPrivateStorageSecrets(&settings, normalizeSettings(saved))
 	result, err := repository.SaveSettings(settings, now())
 	if err == nil {
@@ -240,7 +240,7 @@ func hidePrivateAPIKeys(settings model.Settings) model.Settings {
 		settings.Private.Storage.Providers[i].SecretAccessKey = ""
 		settings.Private.Storage.Providers[i].Password = ""
 	}
-	settings.Private.Auth.LinuxDo.ClientSecret = ""
+
 	return settings
 }
 
@@ -255,11 +255,6 @@ func keepPrivateAPIKeys(settings *model.Settings, saved model.Settings) {
 	}
 }
 
-func keepPrivateAuthSecrets(settings *model.Settings, saved model.Settings) {
-	if strings.TrimSpace(settings.Private.Auth.LinuxDo.ClientSecret) == "" {
-		settings.Private.Auth.LinuxDo.ClientSecret = saved.Private.Auth.LinuxDo.ClientSecret
-	}
-}
 
 func findSavedChannel(channel model.ModelChannel, saved []model.ModelChannel, index int) (model.ModelChannel, bool) {
 	for _, item := range saved {

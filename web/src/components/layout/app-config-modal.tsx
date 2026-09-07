@@ -1,6 +1,6 @@
 "use client";
 
-import { App, Button, Collapse, Form, Input, Modal, Select, Switch, Tag } from "antd";
+import { App, Button, Form, Input, Modal, Select, Switch } from "antd";
 import { useEffect, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
@@ -14,7 +14,7 @@ import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions } from "@/lib/mimo-tts";
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { bindUserAIModelToken, fetchModelDirectory, fetchUserNewAPITokens, type AIModel, type UserNewAPIToken } from "@/services/api/models";
+
 import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
 
 type ModelGroup = {
@@ -36,10 +36,7 @@ const modelGroups: ModelGroup[] = [
 export function AppConfigModal() {
     const { message } = App.useApp();
     const [savingConfig, setSavingConfig] = useState(false);
-    const [newApiTokens, setNewApiTokens] = useState<UserNewAPIToken[]>([]);
-    const [newApiModels, setNewApiModels] = useState<AIModel[]>([]);
-    const [loadingNewApiSettings, setLoadingNewApiSettings] = useState(false);
-    const [savingModelToken, setSavingModelToken] = useState<string | null>(null);
+
     const config = useConfigStore((state) => state.config);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isConfigOpen = useConfigStore((state) => state.isConfigOpen);
@@ -72,41 +69,6 @@ export function AppConfigModal() {
             canceled = true;
         };
     }, [isConfigOpen, token, updateConfig]);
-
-    useEffect(() => {
-        if (!isConfigOpen || !token) return;
-        let canceled = false;
-        setLoadingNewApiSettings(true);
-        void Promise.all([fetchUserNewAPITokens(token), fetchModelDirectory(token)])
-            .then(([tokens, directory]) => {
-                if (canceled) return;
-                setNewApiTokens(tokens);
-                setNewApiModels(Object.values(directory).flat());
-            })
-            .catch((error) => {
-                if (!canceled) message.error(error instanceof Error ? error.message : "读取 NewAPI 设置失败");
-            })
-            .finally(() => {
-                if (!canceled) setLoadingNewApiSettings(false);
-            });
-        return () => {
-            canceled = true;
-        };
-    }, [isConfigOpen, token, message]);
-
-    const saveModelToken = async (aiModel: AIModel, newApiTokenId: string) => {
-        if (!token) return;
-        setSavingModelToken(aiModel.id);
-        try {
-            await bindUserAIModelToken(token, aiModel.id, newApiTokenId);
-            setNewApiModels((models) => models.map((model) => (model.id === aiModel.id ? { ...model, newApiTokenId } : model)));
-            message.success(`${aiModel.displayName || aiModel.modelId} 的 Token 已更新`);
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "保存模型 Token 失败");
-        } finally {
-            setSavingModelToken(null);
-        }
-    };
 
 
     const finishConfig = async () => {
@@ -155,31 +117,9 @@ export function AppConfigModal() {
                 <div className="pt-1">
                     <Form layout="vertical" requiredMark={false}>
                         <div className="mb-5 rounded-lg border border-stone-200 p-3 text-sm text-stone-500 dark:border-stone-800">
-                            <div className="font-medium text-stone-900 dark:text-stone-100">云端渠道</div>
-                            <div className="mt-1">由 NewAPI 后台渠道转发请求，当前可用 {modelChannel?.availableModels.length || 0} 个模型。</div>
+                            <div className="font-medium text-stone-900 dark:text-stone-100">后台私有渠道</div>
+                            <div className="mt-1">请求由管理员配置的私有渠道转发，当前可用 {modelChannel?.availableModels.length || 0} 个模型。</div>
                         </div>
-                        <Collapse
-                            className="mb-5"
-                            items={[{
-                                key: "newapi-token",
-                                label: "NewAPI Token 设置",
-                                children: !token ? <div className="text-sm text-stone-500">请先登录后配置模型 Token。</div> : (
-                                    <div className="space-y-3">
-                                        <div className="text-xs text-stone-500">为每个模型选择实际使用的 Token。未绑定 Token 的模型不会自动回退到默认或第一条 Token。</div>
-                                        {newApiTokens.length === 0 ? <div className="text-sm text-stone-500">暂无可用 Token，请先完成 NewAPI 同步。</div> : null}
-                                        {loadingNewApiSettings ? <div className="text-sm text-stone-500">正在读取模型和 Token…</div> : newApiModels.map((aiModel) => (
-                                            <div key={aiModel.id} className="flex flex-col gap-2 rounded-lg border border-stone-200 p-3 dark:border-stone-800 md:flex-row md:items-center md:justify-between">
-                                                <div className="min-w-0">
-                                                    <div className="truncate text-sm font-medium">{aiModel.displayName || aiModel.modelId}</div>
-                                                    <div className="mt-1 flex items-center gap-2 text-xs text-stone-500"><span className="truncate">{aiModel.modelId}</span><Tag>{aiModel.modelType}</Tag></div>
-                                                </div>
-                                                <Select className="w-full md:w-64" loading={loadingNewApiSettings || savingModelToken === aiModel.id} value={aiModel.newApiTokenId || undefined} placeholder="选择 Token" options={newApiTokens.map((item) => ({ label: `${item.name || item.tokenId}${item.isDefault ? "（默认）" : ""}`, value: item.tokenId, disabled: !item.enabled }))} onChange={(value) => void saveModelToken(aiModel, value)} />
-                                            </div>
-                                        ))}
-                                    </div>
-                                ),
-                            }]}
-                        />
                         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                             {modelGroups.map((group) => (
                                 <Form.Item key={group.modelKey} label={group.defaultLabel} className="mb-4">

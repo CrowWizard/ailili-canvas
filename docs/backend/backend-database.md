@@ -66,7 +66,7 @@ Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合
 
 ### users
 
-系统用户表。用户基础信息、角色、算力点余额和第三方登录标识放在该表中。
+系统用户表。用户基础信息、角色和算力点余额放在该表中。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -82,11 +82,10 @@ Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合
 | `aff_count` | number | 已邀请用户数量，冗余统计字段 |
 | `inviter_id` | string | 邀请人用户 ID |
 | `github_id` | string | GitHub 用户 ID |
-| `linux_do_id` | string | Linux.do 用户 ID |
 | `wechat_id` | string | 微信用户 ID |
 | `status` | string | 用户状态：`active`、`ban` |
 | `last_login_at` | string | 最近登录时间 |
-| `extra` | json | 扩展信息，第三方资料按平台命名空间保存，如 `linuxDo` |
+| `extra` | json | 扩展信息 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
 
@@ -347,11 +346,6 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `model` | string | 模型名称 |
 | `credits` | number | 每次后端模型接口调用前预扣的算力点，未配置默认不扣除 |
 
-`auth.linuxDo` 为历史兼容字段，当前版本不再提供 Linux.do 登录入口：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `enabled` | bool | 历史字段，当前不生效 |
 
 `private.value` 当前字段：
 
@@ -381,12 +375,6 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `enabled` | bool | 是否开启定时同步，默认开启 |
 | `cron` | string | Cron 表达式，默认每天 0 点 |
 
-`auth.linuxDo` 为历史兼容字段，当前版本不再提供 Linux.do 登录入口：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `clientId` | string | 历史字段，当前不生效 |
-| `clientSecret` | string | 历史字段，当前不生效 |
 
 后端请求模型时，先按模型名筛选启用且包含该模型的渠道，再按 `weight` 加权随机选择一个渠道。
 
@@ -415,10 +403,8 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `ai_refund` | 后端模型接口调用失败返还 |
 
 
-## NewAPI 与模型权限
+## 模型权限
 
-- `user_new_api_tokens` 保存用户同步的 NewAPI Token 元数据；Token 仅以加密密文保存，管理接口不返回明文。
-- `user_new_api_tokens.model_list` 为 PostgreSQL `jsonb` 数组，保存该 Token 从 NewAPI `/models` 获取的可用模型 ID。调用时按 `user_id`、启用状态和数组中的精确 `model_id` 匹配，默认 Token 优先。
-- `ai_models` 保存全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON。
+- `ai_models` 保存管理员配置的全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON。
 - `user_ai_models` 保存用户与全局模型的关联及用户启用状态，`user_id` 与 `ai_model_id` 组成唯一约束；不冗余保存模型 ID 字符串。
-- 当前 Token 数量较少，模型列表在 Go 中匹配，暂不增加 `model_list` 的 GIN 索引。若未来改用 PostgreSQL JSONB containment 查询，再评估增加 GIN 索引。`AutoMigrate` 会自动新增该 `jsonb` 字段。
+- 模型请求由后端从私有渠道中选择匹配模型，渠道 API Key 不会返回给浏览器。

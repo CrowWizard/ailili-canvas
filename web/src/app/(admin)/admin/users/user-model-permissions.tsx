@@ -1,14 +1,13 @@
 "use client";
 
 import { App, Drawer, Space, Spin, Switch, Table, Tag, Typography } from "antd";
-import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 
 import { fetchAdminUserModels, saveAdminUserModel, type AdminUserModelData } from "@/services/api/admin";
 import type { AdminUser } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 
-export function UserSyncDetail({ user, onClose }: { user: AdminUser | null; onClose: () => void }) {
+export function UserModelPermissions({ user, onClose }: { user: AdminUser | null; onClose: () => void }) {
     const { message } = App.useApp();
     const token = useUserStore((state) => state.token);
     const [data, setData] = useState<AdminUserModelData | null>(null);
@@ -20,7 +19,7 @@ export function UserSyncDetail({ user, onClose }: { user: AdminUser | null; onCl
         try {
             setData(await fetchAdminUserModels(token, user.id));
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "加载用户同步信息失败");
+            message.error(error instanceof Error ? error.message : "加载用户模型权限失败");
         } finally {
             setLoading(false);
         }
@@ -41,27 +40,8 @@ export function UserSyncDetail({ user, onClose }: { user: AdminUser | null; onCl
     };
 
     return (
-        <Drawer title={`同步信息：${user?.displayName || user?.username || "用户"}`} width={760} open={!!user} onClose={onClose} destroyOnClose>
+        <Drawer title={`模型权限：${user?.displayName || user?.username || "用户"}`} width={760} open={!!user} onClose={onClose} destroyOnClose>
             <Spin spinning={loading}>
-                <Typography.Title level={5}>NewAPI Token</Typography.Title>
-                <Table
-                    rowKey="tokenId"
-                    size="small"
-                    pagination={false}
-                    dataSource={data?.tokens || []}
-                    columns={[
-                        { title: "Token ID", dataIndex: "tokenId", ellipsis: true },
-                        { title: "名称", dataIndex: "name" },
-                        { title: "状态", dataIndex: "enabled", render: (enabled: boolean) => <Tag color={enabled ? "success" : "default"}>{enabled ? "启用" : "禁用"}</Tag> },
-                        { title: "默认", dataIndex: "isDefault", render: (value: boolean) => (value ? <Tag color="blue">默认</Tag> : "-") },
-                        { title: "过期时间", dataIndex: "expiredAt", render: (value: string) => (value ? dayjs(value).format("YYYY-MM-DD HH:mm:ss") : "永不过期") },
-                        { title: "同步时间", dataIndex: "lastSyncedAt", render: (value: string) => (value ? dayjs(value).format("YYYY-MM-DD HH:mm:ss") : "-") },
-                    ]}
-                    locale={{ emptyText: "暂无同步 Token" }}
-                />
-                <Typography.Title level={5} style={{ marginTop: 28 }}>
-                    模型权限
-                </Typography.Title>
                 <Table
                     rowKey="id"
                     size="small"

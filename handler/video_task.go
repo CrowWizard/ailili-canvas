@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/tigerowo/infinite-canvas/repository"
 	"github.com/tigerowo/infinite-canvas/service"
 )
 
@@ -71,6 +72,13 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		log.Printf("AI video select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
+	}
+	if userChannelID == "" {
+		release, ok := acquireSharedAIRequest(w, user.ID, model.AIModelTypeVideo)
+		if !ok {
+			return
+		}
+		defer release()
 	}
 	credits := 0
 	if userChannelID == "" {
@@ -232,7 +240,7 @@ func serveGeminiVideoTaskContent(w http.ResponseWriter, r *http.Request, id stri
 	if err != nil || !found {
 		return false
 	}
-	channel, err := service.NewAPIModelChannelForUserID(task.UserID, task.Model)
+	channel, err := service.PlatformModelChannel(user, task.Model)
 	if err != nil || !service.IsGeminiChannel(channel) {
 		return false
 	}
@@ -265,7 +273,11 @@ func serveGeminiVideoTaskContent(w http.ResponseWriter, r *http.Request, id stri
 }
 
 func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdate, error) {
-	channel, err := service.NewAPIModelChannelForUserID(task.UserID, task.Model)
+	user, ok, err := repository.GetUserByID(task.UserID)
+	if err != nil || !ok {
+		return service.VideoTaskPollUpdate{}, errors.New("用户不存在")
+	}
+	channel, err := service.PlatformModelChannel(model.PublicUser(user), task.Model)
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}

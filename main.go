@@ -13,6 +13,9 @@ func main() {
 	if err := config.Load(); err != nil {
 		log.Fatal(err)
 	}
+	if err := service.InitRedis(); err != nil {
+		log.Fatal(err)
+	}
 	if err := service.EnsureDefaultAdmin(); err != nil {
 		log.Fatal(err)
 	}

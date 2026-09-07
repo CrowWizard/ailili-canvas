@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 
 import type { AdminUser } from "@/services/api/admin";
 import { useAdminUsers } from "./use-admin-users";
-import { UserSyncDetail } from "./user-sync-detail";
+import { UserModelPermissions } from "./user-model-permissions";
 
 type UserFormValues = Partial<AdminUser> & { password?: string };
 
@@ -86,12 +86,7 @@ export default function AdminUsersPage() {
             width: 100,
             render: (_, item) => <Typography.Text>{item.credits}</Typography.Text>,
         },
-        {
-            title: "Linux.do",
-            dataIndex: "linuxDoId",
-            width: 140,
-            render: (_, item) => <Typography.Text type="secondary">{item.linuxDoId || "-"}</Typography.Text>,
-        },
+
         {
             title: "最近登录",
             dataIndex: "lastLoginAt",
@@ -129,7 +124,7 @@ export default function AdminUsersPage() {
                                 <Form.Item label="关键词">
                                     <Input.Search
                                         value={keywordText}
-                                        placeholder="搜索用户名、昵称、邮箱或 Linux.do ID"
+                                        placeholder="搜索用户名、昵称或邮箱"
                                         allowClear
                                         enterButton={<SearchOutlined />}
                                         onSearch={() => searchUsers(keywordText)}
@@ -261,7 +256,7 @@ export default function AdminUsersPage() {
             >
                 确定删除「{deletingUser?.displayName || deletingUser?.username}」吗？删除后该账号将无法继续登录。
             </Modal>
-            <UserSyncDetail user={detailUser} onClose={() => setDetailUser(null)} />
+            <UserModelPermissions user={detailUser} onClose={() => setDetailUser(null)} />
         </main>
     );
 }

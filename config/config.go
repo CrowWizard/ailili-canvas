@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
@@ -10,28 +11,27 @@ import (
 )
 
 type Config struct {
-	Port                string `env:"PORT" envDefault:"8080"`
-	AdminUsername       string `env:"ADMIN_USERNAME" envDefault:"admin"`
-	AdminPassword       string `env:"ADMIN_PASSWORD" envDefault:"infinite-canvas"`
-	JWTSecret           string `env:"JWT_SECRET" envDefault:"infinite-canvas"`
-	JWTExpireHours      int    `env:"JWT_EXPIRE_HOURS" envDefault:"168"`
-	StorageDriver       string `env:"STORAGE_DRIVER" envDefault:"postgres"`
-	StorageProvider     string `env:"STORAGE_PROVIDER" envDefault:"s3"`
-	StorageEndpoint     string `env:"STORAGE_ENDPOINT"`
-	StorageRegion       string `env:"STORAGE_REGION" envDefault:"us-east-1"`
-	StorageBucket       string `env:"STORAGE_BUCKET"`
-	StorageAccessKey    string `env:"STORAGE_ACCESS_KEY"`
-	StorageSecretKey    string `env:"STORAGE_SECRET_KEY"`
-	StoragePathStyle    bool   `env:"STORAGE_USE_PATH_STYLE" envDefault:"true"`
-	StoragePublicURL    string `env:"STORAGE_PUBLIC_BASE_URL"`
-	DatabaseDSN         string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
-	PublicBaseURL       string `env:"PUBLIC_BASE_URL"`
-	LinuxDoAuthorizeURL string `env:"LINUX_DO_AUTHORIZE_URL" envDefault:"https://connect.linux.do/oauth2/authorize"`
-	LinuxDoTokenURL     string `env:"LINUX_DO_TOKEN_URL" envDefault:"https://connect.linux.do/oauth2/token"`
-	LinuxDoUserInfoURL  string `env:"LINUX_DO_USERINFO_URL" envDefault:"https://connect.linux.do/api/user"`
-	AILogDir            string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
-	NewAPIBaseURL       string `env:"NEWAPI_BASE_URL"`
-	CredentialKey       string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
+	Port              string `env:"PORT" envDefault:"8080"`
+	AdminUsername     string `env:"ADMIN_USERNAME" envDefault:"admin"`
+	AdminPassword     string `env:"ADMIN_PASSWORD" envDefault:"infinite-canvas"`
+	JWTSecret         string `env:"JWT_SECRET" envDefault:"infinite-canvas"`
+	JWTExpireHours    int    `env:"JWT_EXPIRE_HOURS" envDefault:"168"`
+	CredentialKey     string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
+	StorageDriver     string `env:"STORAGE_DRIVER" envDefault:"postgres"`
+	StorageProvider   string `env:"STORAGE_PROVIDER" envDefault:"s3"`
+	StorageEndpoint   string `env:"STORAGE_ENDPOINT"`
+	StorageRegion     string `env:"STORAGE_REGION" envDefault:"us-east-1"`
+	StorageBucket     string `env:"STORAGE_BUCKET"`
+	StorageAccessKey  string `env:"STORAGE_ACCESS_KEY"`
+	StorageSecretKey  string `env:"STORAGE_SECRET_KEY"`
+	StoragePathStyle  bool   `env:"STORAGE_USE_PATH_STYLE" envDefault:"true"`
+	StoragePublicURL  string `env:"STORAGE_PUBLIC_BASE_URL"`
+	StoragePresignURL string `env:"STORAGE_PRESIGN_ENDPOINT"`
+	DatabaseDSN       string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
+	RedisURL          string `env:"REDIS_URL" envDefault:"redis://127.0.0.1:6379/0"`
+	PublicBaseURL     string `env:"PUBLIC_BASE_URL"`
+
+	AILogDir string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
 }
 
 var Cfg Config
@@ -40,6 +40,9 @@ func Load() error {
 	_ = godotenv.Load()
 	if err := env.Parse(&Cfg); err != nil {
 		return err
+	}
+	if strings.TrimSpace(Cfg.CredentialKey) == "" {
+		return fmt.Errorf("USER_CREDENTIAL_ENCRYPTION_KEY is required")
 	}
 	if strings.TrimSpace(Cfg.JWTSecret) == "" || Cfg.JWTSecret == "infinite-canvas" {
 		secret, err := randomSecret()

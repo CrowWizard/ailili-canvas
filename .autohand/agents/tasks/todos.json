@@ -1,37 +1,37 @@
 [
   {
-    "activeForm": "确认待删除文件与远程仓库状态",
-    "content": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置",
-    "status": "completed",
-    "id": "task-1788668484561-0",
-    "title": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置"
-  },
-  {
-    "activeForm": "更新 Git 忽略规则",
-    "content": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz",
-    "status": "completed",
-    "id": "task-1788668484561-1",
-    "title": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz"
-  },
-  {
-    "activeForm": "提交全部工作区改动",
-    "content": "将包括 .autohand 在内的所有现有改动暂存并提交",
-    "status": "completed",
-    "id": "task-1788668484561-2",
-    "title": "将包括 .autohand 在内的所有现有改动暂存并提交"
-  },
-  {
-    "activeForm": "推送到 GitHub",
-    "content": "将提交推送到当前 main 分支远程仓库",
+    "content": "读取 MinIO 初始化和参考媒体旧接口完整实现",
+    "activeForm": "读取旧接口与 MinIO 配置",
     "status": "in_progress",
-    "id": "task-1788668484561-3",
-    "title": "将提交推送到当前 main 分支远程仓库"
+    "id": "task-1788771217708-0",
+    "title": "读取 MinIO 初始化和参考媒体旧接口完整实现"
   },
   {
-    "activeForm": "复核提交结果",
-    "content": "检查 Git 状态、提交记录和远程同步状态",
+    "content": "移除本地 multipart 参考媒体入口",
+    "activeForm": "移除本地参考媒体接口",
     "status": "pending",
-    "id": "task-1788668484561-4",
-    "title": "检查 Git 状态、提交记录和远程同步状态"
+    "id": "task-1788771217708-1",
+    "title": "移除本地 multipart 参考媒体入口"
+  },
+  {
+    "content": "加入自动化 MinIO CORS 配置",
+    "activeForm": "加入自动配置 CORS",
+    "status": "pending",
+    "id": "task-1788771217708-2",
+    "title": "加入自动化 MinIO CORS 配置"
+  },
+  {
+    "content": "更新路由、文档和测试说明",
+    "activeForm": "更新路由文档和测试说明",
+    "status": "pending",
+    "id": "task-1788771217708-3",
+    "title": "更新路由、文档和测试说明"
+  },
+  {
+    "content": "格式化并检查差异",
+    "activeForm": "格式化并检查最终差异",
+    "status": "pending",
+    "id": "task-1788771217708-4",
+    "title": "格式化并检查差异"
   }
 ]

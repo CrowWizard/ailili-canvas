@@ -1,15 +1,12 @@
 package handler
 
 import (
-	"fmt"
-	"io"
+	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/google/uuid"
+	"github.com/tigerowo/infinite-canvas/service"
 )
 
 const (
@@ -30,112 +27,52 @@ type referenceMediaUploadResult struct {
 	Bytes    int64  `json:"bytes"`
 }
 
-func UploadReferenceMedia(w http.ResponseWriter, r *http.Request) {
-	publicBaseURL := strings.TrimRight(strings.TrimSpace(config.Cfg.PublicBaseURL), "/")
-	if publicBaseURL == "" {
-		Fail(w, "未配置 PUBLIC_BASE_URL，无法把本地参考素材提供给火山方舟访问")
+func PresignReferenceMedia(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Filename string `json:"filename"`
+		MimeType string `json:"mimeType"`
+		Bytes    int64  `json:"bytes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "参考素材信息格式错误")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, referenceMediaMaxBytes+1)
-	if err := r.ParseMultipartForm(referenceMediaMaxBytes); err != nil {
-		Fail(w, "参考素材过大或上传格式不正确")
-		return
-	}
-	if r.MultipartForm != nil {
-		defer r.MultipartForm.RemoveAll()
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		Fail(w, "请上传参考图片或视频")
-		return
-	}
-	defer file.Close()
-
-	mimeType, ext, ok := normalizeReferenceMediaType(header.Header.Get("Content-Type"), filepath.Ext(header.Filename))
+	mimeType, ext, ok := normalizeReferenceMediaType(request.MimeType, filepath.Ext(request.Filename))
 	if !ok {
 		Fail(w, "参考素材格式不支持，请使用 "+referenceMediaAllowedText)
 		return
 	}
-	if err := os.MkdirAll(referenceMediaDir(), 0o755); err != nil {
-		Fail(w, "参考素材保存失败")
-		return
-	}
-	id := uuid.NewString() + ext
-	targetPath := filepath.Join(referenceMediaDir(), id)
-	target, err := os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		Fail(w, "参考素材保存失败")
-		return
-	}
-	bytes, copyErr := io.Copy(target, file)
-	closeErr := target.Close()
-	if copyErr != nil || closeErr != nil {
-		_ = os.Remove(targetPath)
-		Fail(w, "参考素材保存失败")
-		return
-	}
-	if bytes <= 0 {
-		_ = os.Remove(targetPath)
-		Fail(w, "参考素材为空")
-		return
-	}
-	if limit := referenceMediaTypeMaxBytes(mimeType); limit > 0 && bytes > limit {
-		_ = os.Remove(targetPath)
+	if request.Bytes <= 0 || request.Bytes > referenceMediaTypeMaxBytes(mimeType) {
 		Fail(w, referenceMediaSizeMessage(mimeType))
 		return
 	}
-	OK(w, referenceMediaUploadResult{
-		ID:       id,
-		URL:      fmt.Sprintf("%s/api/media/references/%s", publicBaseURL, id),
-		MimeType: mimeType,
-		Bytes:    bytes,
-	})
-}
-
-func ReferenceMedia(w http.ResponseWriter, r *http.Request, id string) {
-	if id == "" || id != filepath.Base(id) || strings.Contains(id, "..") {
-		http.NotFound(w, r)
-		return
-	}
-	path := filepath.Join(referenceMediaDir(), id)
-	file, err := os.Open(path)
+	result, err := service.PresignStorageUpload(r.Context(), "reference"+ext, mimeType, request.Bytes)
 	if err != nil {
-		http.NotFound(w, r)
+		FailError(w, err)
 		return
 	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || info.IsDir() {
-		http.NotFound(w, r)
+	OK(w, result)
+}
+
+func CompleteReferenceMedia(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "上传凭据格式错误")
 		return
 	}
-	if mimeType := mimeTypeByReferenceMediaExt(filepath.Ext(id)); mimeType != "" {
-		w.Header().Set("Content-Type", mimeType)
+	result, err := service.CompletePresignedStorageUpload(r.Context(), request.Token)
+	if err != nil {
+		FailError(w, err)
+		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	http.ServeContent(w, r, id, info.ModTime(), file)
-}
-
-func referenceMediaDir() string {
-	return filepath.Join(referenceDataDir(), "reference-media")
-}
-
-func referenceDataDir() string {
-	driver := strings.ToLower(strings.TrimSpace(config.Cfg.StorageDriver))
-	dsn := strings.TrimSpace(config.Cfg.DatabaseDSN)
-	if (driver == "" || driver == "sqlite") && dsn != "" && dsn != ":memory:" && !strings.HasPrefix(dsn, "file:") {
-		pathPart := dsn
-		if index := strings.Index(dsn, "?"); index >= 0 {
-			pathPart = dsn[:index]
-		}
-		if filepath.IsAbs(pathPart) {
-			return filepath.Dir(pathPart)
-		}
+	mimeType, _, ok := normalizeReferenceMediaType(result.MimeType, "")
+	if !ok || result.Bytes <= 0 || result.Bytes > referenceMediaTypeMaxBytes(mimeType) {
+		Fail(w, "参考素材格式或大小不符合要求")
+		return
 	}
-	if _, err := os.Stat("/app/data"); err == nil {
-		return "/app/data"
-	}
-	return "data"
+	OK(w, referenceMediaUploadResult{ID: result.ID, URL: result.URL, MimeType: result.MimeType, Bytes: result.Bytes})
 }
 
 func normalizeReferenceMediaType(contentType string, ext string) (string, string, bool) {

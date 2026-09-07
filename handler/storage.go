@@ -55,6 +55,42 @@ func MeasureUserStorageProvider(w http.ResponseWriter, r *http.Request) {
 	OK(w, result)
 }
 
+// PresignFile 为浏览器签发 MinIO/S3 直传地址。
+func PresignFile(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Filename string `json:"filename"`
+		MimeType string `json:"mimeType"`
+		Bytes    int64  `json:"bytes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "文件信息格式错误")
+		return
+	}
+	result, err := service.PresignStorageUpload(r.Context(), request.Filename, request.MimeType, request.Bytes)
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
+// CompleteFile 完成浏览器直传并登记对象。
+func CompleteFile(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "上传凭据格式错误")
+		return
+	}
+	result, err := service.CompletePresignedStorageUpload(r.Context(), request.Token)
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
 // UploadFile 上传文件到对象存储。
 func UploadFile(w http.ResponseWriter, r *http.Request) {
 	file, header, err := r.FormFile("file")

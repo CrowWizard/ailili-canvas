@@ -111,6 +111,8 @@ infinite-canvas/
 ```text
 config.Load()
     ↓
+service.InitRedis()
+    ↓
 service.EnsureDefaultAdmin()
     ↓
 service.StartPromptSyncScheduler()
@@ -126,11 +128,12 @@ router.New().Run()
 
 1. 加载 `.env` 和环境变量。
 2. 生成或读取 JWT Secret。
-3. 根据环境变量创建默认管理员。
-4. 启动提示词远程同步任务。
-5. 启动画布项目软删除清理任务。
-6. 启动视频任务后台轮询器。
-7. 监听 `PORT`，后端默认端口为 `8080`。
+3. 连接 Redis，用于跨实例共享的用户 AI 请求频率限制；连接失败时终止启动。
+4. 根据环境变量创建默认管理员。
+5. 启动提示词远程同步任务。
+6. 启动画布项目软删除清理任务。
+7. 启动视频任务后台轮询器。
+8. 监听 `PORT`，后端默认端口为 `8080`。
 
 ### Docker 启动
 
@@ -483,7 +486,7 @@ PostgreSQL
 users
 ├── 用户账号、角色、密码哈希、算力点
 ├── 邀请关系
-├── GitHub / Linux.do / 微信标识
+├── GitHub / 微信标识
 └── 用户状态和登录时间
 
 credit_logs              算力点变更记录
@@ -717,14 +720,13 @@ GET  /api/prompts
 GET  /api/assets
 GET  /api/files/:id
 GET  /api/files/:id/content
-GET  /api/media/references/:id
+
 GET  /api/proxy-image
 
 POST /api/auth/register
 POST /api/auth/login
 GET  /api/auth/me
-GET  /api/auth/linux-do/authorize
-GET  /api/auth/linux-do/callback
+
 POST /api/admin/login
 ```
 
@@ -785,7 +787,8 @@ POST /api/v1/files
 POST /api/v1/files/direct
 DELETE /api/v1/files/:id
 DELETE /api/v1/files/:id/record
-POST /api/v1/media/references
+POST /api/v1/media/references/presign
+POST /api/v1/media/references/complete
 POST /api/v1/storage/measure
 
 GET  /api/v1/user-data/image-history

@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { readImageMeta } from "@/lib/image-utils";
 
 import { apiGet } from "@/services/api/request";
+import { uploadMediaBlobToServer } from "@/services/file-storage";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type UploadedImage = {
@@ -148,20 +149,11 @@ export async function uploadRemoteImageToServer(url: string, filename: string): 
     const blob = await response.blob();
     const config = await loadStorageConfig();
     if (!canUseGlobalStorage(config)) throw new Error("服务端对象存储未启用");
-    const token = useUserStore.getState().token;
-
-    if (!token) {
-        throw new Error("服务端存储需要先登录");
-    }
-    const formData = new FormData();
-    formData.append("file", blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type));
-
-    const uploadResponse = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: "Bearer " + token }, body: formData });
-    const payload = (await uploadResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedImage } | null;
-    if (!uploadResponse.ok || payload?.code !== 0 || !payload.data) throw new Error(payload?.msg || "服务端图片上传失败");
-    const meta = await readImageMeta(payload.data.url);
-    if (payload.data.storageKey?.startsWith("server:")) serverUrls.set(payload.data.storageKey.slice("server:".length), payload.data.url);
-    return { ...payload.data, width: payload.data.width || meta.width, height: payload.data.height || meta.height, mimeType: payload.data.mimeType || blob.type || "image/png", bytes: payload.data.bytes || blob.size };
+    if (!useUserStore.getState().token) throw new Error("服务端存储需要先登录");
+    const uploaded = await uploadMediaBlobToServer(blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type));
+    const meta = await readImageMeta(uploaded.url);
+    if (uploaded.storageKey?.startsWith("server:")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
+    return { ...uploaded, width: uploaded.width || meta.width, height: uploaded.height || meta.height, mimeType: uploaded.mimeType || blob.type || "image/png", bytes: uploaded.bytes || blob.size };
 }
 
 export function clearStorageConfigCache() {
@@ -221,21 +213,11 @@ async function maybeUploadImageToServer(blob: Blob): Promise<UploadedImage | nul
     const canUseGlobalProvider = config ? canUseGlobalStorage(config) : false;
     const useServerStorage = canUseGlobalProvider;
     if (!config || !useServerStorage) throw new Error("服务端图片存储未启用");
-    const token = useUserStore.getState().token;
-
-    if (!token) throw new Error("服务端存储需要先登录");
-    const formData = new FormData();
-    formData.append("file", blob, `image-${nanoid()}.${imageExtension(blob.type)}`);
-
-    const response = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: formData });
-    const payload = (await response.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedImage } | null;
-    if (!response.ok || payload?.code !== 0 || !payload.data) {
-        if (!canUseGlobalProvider) return null;
-        throw new Error(payload?.msg || "服务端图片上传失败");
-    }
-    const meta = await readImageMeta(payload.data.url);
-    if (payload.data.storageKey?.startsWith("server:")) serverUrls.set(payload.data.storageKey.slice("server:".length), payload.data.url);
-    return { ...payload.data, width: payload.data.width || meta.width, height: payload.data.height || meta.height, mimeType: payload.data.mimeType || blob.type || "image/png", bytes: payload.data.bytes || blob.size };
+    if (!useUserStore.getState().token) throw new Error("服务端存储需要先登录");
+    const uploaded = await uploadMediaBlobToServer(blob, `image-${nanoid()}.${imageExtension(blob.type)}`);
+    const meta = await readImageMeta(uploaded.url);
+    if (uploaded.storageKey?.startsWith("server:")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
+    return { ...uploaded, width: uploaded.width || meta.width, height: uploaded.height || meta.height, mimeType: uploaded.mimeType || blob.type || "image/png", bytes: uploaded.bytes || blob.size };
 }
 
 async function uploadWebDAVImageDirect(blob: Blob, filename: string, provider: UserWebDAVStorageProvider): Promise<UploadedImage | null> {

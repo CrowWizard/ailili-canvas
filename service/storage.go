@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -20,8 +22,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/robfig/cron/v3"
+	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
 	"gorm.io/gorm"
@@ -34,6 +36,20 @@ type UploadedStorageObject struct {
 	StorageKey string `json:"storageKey"`
 	Bytes      int64  `json:"bytes"`
 	MimeType   string `json:"mimeType"`
+}
+
+type PresignedStorageUpload struct {
+	UploadURL string `json:"uploadUrl"`
+	Token     string `json:"token"`
+}
+
+type storageUploadToken struct {
+	ID        string `json:"id"`
+	Key       string `json:"key"`
+	UserID    string `json:"userId"`
+	MimeType  string `json:"mimeType"`
+	Bytes     int64  `json:"bytes"`
+	ExpiresAt int64  `json:"expiresAt"`
 }
 
 type DirectStorageObjectInput struct {
@@ -140,6 +156,91 @@ func SaveCurrentUserStorageProvider(ctx context.Context, incoming UserStoragePro
 // UploadStorageObject 上传对象到存储。
 func UploadStorageObject(ctx context.Context, filename string, contentType string, data []byte) (UploadedStorageObject, error) {
 	return UploadStorageObjectWithProvider(ctx, filename, contentType, data, nil)
+}
+
+// PresignStorageUpload 签发浏览器直传 MinIO/S3 的短期地址。
+func PresignStorageUpload(ctx context.Context, filename, contentType string, bytes int64) (PresignedStorageUpload, error) {
+	user, ok := UserFromContext(ctx)
+	if !ok || user.ID == "" || user.Role == model.UserRoleGuest {
+		return PresignedStorageUpload{}, errors.New("请先登录")
+	}
+	if bytes <= 0 {
+		return PresignedStorageUpload{}, errors.New("文件不能为空")
+	}
+	provider := serverStorageProvider()
+	if !storageProviderConfigured(provider) {
+		return PresignedStorageUpload{}, errors.New("服务端对象存储未启用")
+	}
+	endpoint := strings.TrimSpace(config.Cfg.StoragePresignURL)
+	if endpoint == "" {
+		return PresignedStorageUpload{}, errors.New("未配置 STORAGE_PRESIGN_ENDPOINT")
+	}
+	contentType = strings.TrimSpace(contentType)
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	id := uuid.NewString()
+	ext := path.Ext(filename)
+	if ext == "" {
+		ext = extensionForContentType(contentType)
+	}
+	key := strings.Trim(strings.Trim(provider.PathPrefix, "/")+"/"+user.ID+"/"+time.Now().Format("2006/01/02")+"/"+id+ext, "/")
+	expiresAt := time.Now().Add(10 * time.Minute).Unix()
+	uploadURL, err := presignS3Put(provider, endpoint, key, contentType, expiresAt)
+	if err != nil {
+		return PresignedStorageUpload{}, err
+	}
+	payload, _ := json.Marshal(storageUploadToken{ID: id, Key: key, UserID: user.ID, MimeType: contentType, Bytes: bytes, ExpiresAt: expiresAt})
+	signature := hmacSHA256([]byte(config.Cfg.JWTSecret), payload)
+	return PresignedStorageUpload{UploadURL: uploadURL, Token: base64.RawURLEncoding.EncodeToString(payload) + "." + hex.EncodeToString(signature)}, nil
+}
+
+// CompletePresignedStorageUpload 校验浏览器直传对象并登记元数据。
+func CompletePresignedStorageUpload(ctx context.Context, token string) (UploadedStorageObject, error) {
+	user, ok := UserFromContext(ctx)
+	if !ok || user.ID == "" {
+		return UploadedStorageObject{}, errors.New("请先登录")
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return UploadedStorageObject{}, errors.New("上传凭据无效")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return UploadedStorageObject{}, errors.New("上传凭据无效")
+	}
+	signature, err := hex.DecodeString(parts[1])
+	if err != nil || !hmac.Equal(hmacSHA256([]byte(config.Cfg.JWTSecret), payload), signature) {
+		return UploadedStorageObject{}, errors.New("上传凭据无效")
+	}
+	var input storageUploadToken
+	if json.Unmarshal(payload, &input) != nil || input.UserID != user.ID || input.ExpiresAt < time.Now().Unix() {
+		return UploadedStorageObject{}, errors.New("上传凭据已失效")
+	}
+	if object, err := repository.GetStorageObject(input.ID); err == nil {
+		return UploadedStorageObject{ID: object.ID, URL: object.PublicURL, StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType}, nil
+	}
+	provider := serverStorageProvider()
+	request, err := newS3Request(http.MethodHead, provider, input.Key, nil, 0)
+	if err != nil {
+		return UploadedStorageObject{}, err
+	}
+	response, err := serverStorageHTTPClient.Do(request)
+	if err != nil {
+		return UploadedStorageObject{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return UploadedStorageObject{}, errors.New("上传对象不存在")
+	}
+	if response.ContentLength != input.Bytes {
+		return UploadedStorageObject{}, errors.New("上传文件大小不一致")
+	}
+	object := model.StorageObject{ID: input.ID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.Key, PublicURL: objectURL(provider, input.Key), MimeType: input.MimeType, Bytes: input.Bytes, Direct: true, CreatedBy: user.ID, CreatedAt: now()}
+	if _, err := repository.SaveStorageObject(object); err != nil {
+		return UploadedStorageObject{}, err
+	}
+	return UploadedStorageObject{ID: object.ID, URL: object.PublicURL, StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType}, nil
 }
 
 // UploadStorageObjectWithProvider 上传对象到服务端统一配置的存储。
@@ -699,6 +800,40 @@ func signingKey(secret string, dateStamp string, region string) []byte {
 	kRegion := hmacSHA256(kDate, []byte(region))
 	kService := hmacSHA256(kRegion, []byte("s3"))
 	return hmacSHA256(kService, []byte("aws4_request"))
+}
+
+func presignS3Put(provider model.StorageProvider, rawEndpoint, objectKey, contentType string, expiresAt int64) (string, error) {
+	endpoint, err := url.Parse(strings.TrimRight(rawEndpoint, "/"))
+	if err != nil {
+		return "", err
+	}
+	if provider.UsePathStyle {
+		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + provider.Bucket + "/" + strings.ReplaceAll(url.PathEscape(strings.TrimLeft(objectKey, "/")), "%2F", "/")
+	} else {
+		endpoint.Host = provider.Bucket + "." + endpoint.Host
+		endpoint.Path = "/" + strings.ReplaceAll(url.PathEscape(strings.TrimLeft(objectKey, "/")), "%2F", "/")
+	}
+	nowTime := time.Now().UTC()
+	amzDate, dateStamp := nowTime.Format("20060102T150405Z"), nowTime.Format("20060102")
+	region := provider.Region
+	if region == "" {
+		region = "us-east-1"
+	}
+	credential := provider.AccessKeyID + "/" + dateStamp + "/" + region + "/s3/aws4_request"
+	query := endpoint.Query()
+	query.Set("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
+	query.Set("X-Amz-Credential", credential)
+	query.Set("X-Amz-Date", amzDate)
+	query.Set("X-Amz-Expires", strconv.FormatInt(expiresAt-time.Now().Unix(), 10))
+	query.Set("X-Amz-SignedHeaders", "content-type;host")
+	endpoint.RawQuery = query.Encode()
+	canonicalHeaders := "content-type:" + contentType + "\nhost:" + endpoint.Host + "\n"
+	canonicalRequest := http.MethodPut + "\n" + endpoint.EscapedPath() + "\n" + endpoint.RawQuery + "\n" + canonicalHeaders + "\ncontent-type;host\nUNSIGNED-PAYLOAD"
+	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + dateStamp + "/" + region + "/s3/aws4_request\n" + sha256Hex([]byte(canonicalRequest))
+	signature := hex.EncodeToString(hmacSHA256(signingKey(provider.SecretAccessKey, dateStamp, region), []byte(stringToSign)))
+	query.Set("X-Amz-Signature", signature)
+	endpoint.RawQuery = query.Encode()
+	return endpoint.String(), nil
 }
 
 func hmacSHA256(key []byte, data []byte) []byte {

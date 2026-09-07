@@ -11,7 +11,9 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 管理后台不再配置对象存储；普通用户也不能提交个人 S3/WebDAV 配置。
 - 通过登录用户上传图片、视频和音频后，接口返回 URL 与 `storage_objects.public_url` 均应为 MinIO/S3 公网直链；浏览器和外部 AI Provider 应能直接访问媒体。
 - 验证 `STORAGE_USE_PATH_STYLE=true` 的 MinIO path-style 请求；兼容 S3 时再验证关闭该选项后的 virtual-host-style 请求。
-- Access Key 和 Secret Key 只能存在于服务端环境变量，不能出现在 `/api/settings`、`/api/storage/config`、上传响应或前端网络响应中。
+- Access Key、Secret Key 和 `USER_CREDENTIAL_ENCRYPTION_KEY` 只能存在于服务端环境变量，不能出现在 `/api/settings`、`/api/storage/config`、上传响应或前端网络响应中。
+- `USER_CREDENTIAL_ENCRYPTION_KEY` 是服务端 AES-256-GCM 加密用户敏感存储凭据的持久主密钥，必须配置为 32 字节 Base64 值；不能在重启时随机生成，否则已保存凭据无法解密。
+- 图片与参考媒体应验证“申请预签名地址 → 浏览器 PUT → 后端完成登记”三段式流程，确认 Go 服务内存不会随文件大小增长。
 - 环境变量示例：`STORAGE_PROVIDER=s3`、`STORAGE_ENDPOINT=http://minio:9000`、`STORAGE_REGION=us-east-1`、`STORAGE_BUCKET=infinite-canvas`、`STORAGE_ACCESS_KEY`、`STORAGE_SECRET_KEY`、`STORAGE_USE_PATH_STYLE=true`、`STORAGE_PUBLIC_BASE_URL=http://localhost:9000/infinite-canvas`。
 
 ## Agent Skill 后端基础链路
@@ -43,25 +45,12 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 验证数据库自动建库、`AutoMigrate` 和 `/api/health`。
 
 
-## Manage 模型与 NewAPI Token 管理
+## 本地账号与后台私有模型渠道
 
-- `/admin/users` 的用户详情可查看同步 Token 元数据、全局模型和用户模型启用状态。
-- `/admin/models` 支持全局模型新增、编辑、启停、排序和删除。
-- 需要使用管理员账号验证 Token 元数据不包含明文 TokenKey，并验证用户模型权限开关对 `/api/models` 查询结果的影响。
-
-
-## NewAPI 用户同步
-
-- 登录用户可调用 `POST /api/auth/newapi/sync` 手动刷新 NewAPI Session 和 Token 元数据。
-- Session 失效时，服务端使用加密密码自动重新登录并更新 Session；失败会记录重新认证状态。
-- 同步接口只返回用户名、Token 数量、同步时间和错误状态，不返回密码、Cookie 或 TokenKey。
-
-
-## 普通用户云端渠道
-
-- 登录后的普通用户与管理员统一使用后台配置的云端渠道。
-- 用户配置弹窗不再显示本地直连模式或渠道切换入口；URL 中的 `baseUrl`、`apiKey` 本地渠道参数会被忽略。
-- 需要分别使用普通用户和管理员账号验证模型列表、文本/图片/视频/音频请求均走云端渠道。
+- 使用管理员预设或后台创建的本地账号登录；Linux.do 与 NewAPI 登录、同步和用户 Token 配置入口均不应存在。
+- `/admin/models` 支持全局模型新增、编辑、启停、排序和删除；`/admin/users` 的用户详情仅管理模型启用状态。
+- 管理员在后台配置私有渠道后，分别使用普通用户和管理员账号验证 `/api/models` 查询以及文本、图片、视频、音频请求均由后端私有渠道转发；渠道 API Key 不应返回给浏览器。
+- 验证用户模型权限开关会影响该用户 `/api/models` 的查询结果。
 
 - 画布助手可关闭“自动提交媒体生成”；关闭后 Agent 只创建并选中图片、视频或音频节点，不会立即发起生成任务，确认后可通过节点操作手动提交。
 
@@ -157,3 +146,11 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 未登录访问图片/视频生成时应被拦截，并清理旧的未登录本地生成历史；登录后历史只从服务端恢复。
 - `/api/anonymous/files` 不再注册，前端不得调用匿名文件存储接口。
 - 手动验证未登录生成、上传失败、登录后生成图片/视频/音频，以及服务端历史恢复和素材引用均符合上述规则。
+
+## 共享渠道运营保护
+
+- 同一用户在一分钟内超过 20 次共享渠道 AI 生成请求时，应收到 HTTP 429，且超限请求不扣除积分；多实例连接同一个 Redis 时，该限制必须共享生效。
+- Redis 无法连接时应用应启动失败；运行期间 Redis 不可用时生成请求应收到 HTTP 503，且不扣除积分。
+- 同类共享请求达到每个应用实例的并发上限时，应收到 HTTP 503；文本、图片、视频、音频分别使用独立并发池。
+- 上游请求结束（成功、失败、积分不足或退款）后，并发名额必须释放，后续请求可以继续执行。
+- 管理员配置的私有渠道 API Key 不应出现在前端响应、日志正文或错误信息中。

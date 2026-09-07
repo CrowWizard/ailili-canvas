@@ -21,7 +21,7 @@ export type AdminUser = {
     affCode: string;
     affCount: number;
     inviterId: string;
-    linuxDoId: string;
+
     status: "active" | "ban";
     lastLoginAt: string;
     createdAt: string;
@@ -259,7 +259,7 @@ export type AdminPrivateSettings = {
             cron: string;
         };
     };
-    auth: Record<string, never>;
+
     storage: {
         mode: string;
         providers: AdminStorageProvider[];
@@ -355,19 +355,9 @@ export type AdminAIModel = {
     updatedAt: string;
 };
 
-export type AdminNewAPIToken = {
-    tokenId: string;
-    name: string;
-    enabled: boolean;
-    isDefault: boolean;
-    expiredAt: string;
-    lastSyncedAt: string;
-};
-
 export type AdminUserModelInfo = AdminAIModel & { userEnabled?: boolean };
 
 export type AdminUserModelData = {
-    tokens: AdminNewAPIToken[];
     models: AdminUserModelInfo[];
 };
 

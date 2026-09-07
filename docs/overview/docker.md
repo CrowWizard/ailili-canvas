@@ -48,4 +48,4 @@ Docker 部署时建议把 `.env` 中的 SQLite 路径设置为：
 DATABASE_DSN=/app/data/infinite-canvas.db
 ```
 
-如果需要让火山方舟拉取本地上传的 Seedance 参考素材，还需要把 `PUBLIC_BASE_URL` 设置为公网可访问的站点地址。
+Seedance 参考素材通过对象存储预签名地址直传。请将 `STORAGE_PUBLIC_BASE_URL` 配置为火山方舟可访问的对象存储公网地址；使用内置 MinIO 时，`minio-init` 会自动为桶配置浏览器直传所需的 CORS（含 `PUT` 和 `Content-Type`）。

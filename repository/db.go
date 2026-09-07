@@ -57,6 +57,7 @@ func DB() (*gorm.DB, error) {
 			&model.UserConfig{},
 			&model.AICallLog{},
 			&model.StorageObject{},
+			&model.PendingStorageUpload{},
 			&model.VideoTask{},
 			&model.VideoGenerationLog{},
 			&model.ImageGenerationLog{},

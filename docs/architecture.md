@@ -119,6 +119,8 @@ service.StartPromptSyncScheduler()
     ↓
 service.StartCanvasProjectCleanupScheduler()
     ↓
+service.StartStorageUploadCleanupScheduler()
+    ↓
 handler.StartVideoTaskPoller()
     ↓
 router.New().Run()
@@ -132,8 +134,13 @@ router.New().Run()
 4. 根据环境变量创建默认管理员。
 5. 启动提示词远程同步任务。
 6. 启动画布项目软删除清理任务。
-7. 启动视频任务后台轮询器。
-8. 监听 `PORT`，后端默认端口为 `8080`。
+7. 启动过期浏览器直传对象清理任务。
+8. 启动视频任务后台轮询器。
+9. 监听 `PORT`，后端默认端口为 `8080`。
+
+健康检查接口：`/api/health/live` 仅确认进程存活；`/api/health/ready` 同时检查 PostgreSQL、Redis 和服务端 MinIO/S3 对象存储，依赖异常时返回 `503`。所有响应都带有 `X-Request-ID`；后端完成请求后输出包含 request ID、方法、路径、状态码和耗时的结构化日志，避免记录认证凭据、对象存储密钥和预签名 URL。
+
+过期直传对象清理任务会在启动时立即执行一次，之后每天 `04:00` 扫描 `pending_storage_uploads`：仅在成功删除 MinIO/S3 对象后删除对应记录；对象存储暂时异常时保留记录，等待下一次清理重试。
 
 ### Docker 启动
 

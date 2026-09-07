@@ -6,15 +6,23 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/tigerowo/infinite-canvas/handler"
 	"github.com/tigerowo/infinite-canvas/middleware"
+	"github.com/tigerowo/infinite-canvas/service"
 )
 
 func New() *gin.Engine {
 	router := gin.Default()
+	router.Use(middleware.RequestIDLogger())
 	router.RedirectTrailingSlash = false
 	_ = router.SetTrustedProxies(nil)
 	api := router.Group("/api")
-	api.GET("/health", func(c *gin.Context) {
-		c.String(http.StatusOK, "ok")
+	api.GET("/health", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	api.GET("/health/live", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	api.GET("/health/ready", func(c *gin.Context) {
+		if err := service.CheckReadiness(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	})
 	api.POST("/auth/login", gin.WrapF(handler.Login))
 

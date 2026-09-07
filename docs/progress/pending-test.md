@@ -154,3 +154,14 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 同类共享请求达到每个应用实例的并发上限时，应收到 HTTP 503；文本、图片、视频、音频分别使用独立并发池。
 - 上游请求结束（成功、失败、积分不足或退款）后，并发名额必须释放，后续请求可以继续执行。
 - 管理员配置的私有渠道 API Key 不应出现在前端响应、日志正文或错误信息中。
+
+
+## 上传保护与服务健康检查
+
+已完成自动化验证：`go test ./...`、`go build` 和前端 `pnpm build` 均已通过。以下项目仍需在连接 PostgreSQL、Redis 与 MinIO/S3 的部署环境中进行人工验收。
+
+- 已登录用户连续请求 `POST /api/v1/media/references/presign` 超过 30 次/分钟时，应收到 HTTP 429；连续请求 `POST /api/v1/media/references/complete` 超过 60 次/分钟时也应被限制。多实例使用同一 Redis 时，额度必须共享。
+- 同一用户已获得 20 个但未完成的上传签名时，新的 presign 请求应被拒绝；完成其中一个上传后，应能继续申请签名。
+- 上传成功但未调用 complete 的对象在签名过期后，应由后台清理任务从 MinIO/S3 删除，并同时删除 `pending_storage_uploads` 记录；对象存储临时不可用时，记录必须保留以便后续重试。
+- `GET /api/health/live` 在进程存活时返回 HTTP 200；`GET /api/health/ready` 仅在 PostgreSQL、Redis 和服务端对象存储均可用时返回 HTTP 200，否则返回 HTTP 503。
+- 任意响应都应返回 `X-Request-ID`；同一个请求 ID 应出现在后端结构化请求完成日志中，日志不得包含 JWT、密码、渠道 API Key、MinIO Secret 或上传签名 URL。

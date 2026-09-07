@@ -8,8 +8,8 @@ import (
 
 func TestValidateEnabledStorageProviderTypes(t *testing.T) {
 	if err := validateEnabledStorageProviderTypes([]model.StorageProvider{
-		{Type: model.StorageProviderTypeS3, Enabled: true},
-		{Type: model.StorageProviderTypeS3, Enabled: true},
+		{Type: model.StorageProviderTypeS3, Enabled: true, PublicBaseURL: "https://media-a.example.com/bucket"},
+		{Type: model.StorageProviderTypeS3, Enabled: true, PublicBaseURL: "https://media-b.example.com/bucket"},
 	}); err != nil {
 		t.Fatalf("same provider type should be allowed: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestValidateUserStorageProviderTypes(t *testing.T) {
 
 func TestStorageProviderConfigured(t *testing.T) {
 	if !storageProviderConfigured(model.StorageProvider{
-		Type: model.StorageProviderTypeS3, Endpoint: "https://s3.example.com", Bucket: "media", AccessKeyID: "key", SecretAccessKey: "secret",
+		Type: model.StorageProviderTypeS3, Endpoint: "https://s3.example.com", Bucket: "media", AccessKeyID: "key", SecretAccessKey: "secret", PublicBaseURL: "https://media.example.com/media",
 	}) {
 		t.Fatal("complete S3 provider should be configured")
 	}

@@ -30,10 +30,29 @@ description: 当前后端主要数据表与字段说明
 - `canvas_projects`
 - `user_configs`
 - `storage_objects`
+- `pending_storage_uploads`
+- `ai_models`
+- `user_ai_models`
 - `agent_skills`
 - `agent_skill_files`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### pending_storage_uploads
+
+浏览器已获得 MinIO/S3 直传签名、但尚未调用完成登记接口的临时上传记录。过期后，后台任务会先删除对应对象，成功后再删除记录，避免产生无数据库引用的孤儿对象；删除对象失败时保留记录以便后续重试。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 直传对象 ID，主键 |
+| `object_key` | string | MinIO/S3 Object Key，唯一索引 |
+| `created_by` | string | 请求签名的用户 ID，索引 |
+| `expires_at` | string | 上传完成有效期，索引 |
+| `created_at` | string | 记录创建时间 |
+
+### ai_models / user_ai_models
+
+管理员维护全局 AI 模型；`user_ai_models` 记录普通用户对模型的启用权限与各类型默认模型选择。
 
 ### agent_skills
 

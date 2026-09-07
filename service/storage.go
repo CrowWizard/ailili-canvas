@@ -167,6 +167,16 @@ func PresignStorageUpload(ctx context.Context, filename, contentType string, byt
 	if bytes <= 0 {
 		return PresignedStorageUpload{}, errors.New("文件不能为空")
 	}
+	if err := allowStorageUpload(ctx, user.ID, "presign", 30); err != nil {
+		return PresignedStorageUpload{}, err
+	}
+	pending, err := repository.CountPendingStorageUploads(user.ID)
+	if err != nil {
+		return PresignedStorageUpload{}, err
+	}
+	if pending >= 20 {
+		return PresignedStorageUpload{}, errors.New("未完成上传过多，请完成或稍后重试")
+	}
 	provider := serverStorageProvider()
 	if !storageProviderConfigured(provider) {
 		return PresignedStorageUpload{}, errors.New("服务端对象存储未启用")
@@ -190,6 +200,9 @@ func PresignStorageUpload(ctx context.Context, filename, contentType string, byt
 	if err != nil {
 		return PresignedStorageUpload{}, err
 	}
+	if err := repository.SavePendingStorageUpload(model.PendingStorageUpload{ID: id, ObjectKey: key, CreatedBy: user.ID, ExpiresAt: time.Unix(expiresAt, 0).UTC().Format(time.RFC3339Nano), CreatedAt: now()}); err != nil {
+		return PresignedStorageUpload{}, err
+	}
 	payload, _ := json.Marshal(storageUploadToken{ID: id, Key: key, UserID: user.ID, MimeType: contentType, Bytes: bytes, ExpiresAt: expiresAt})
 	signature := hmacSHA256([]byte(config.Cfg.JWTSecret), payload)
 	return PresignedStorageUpload{UploadURL: uploadURL, Token: base64.RawURLEncoding.EncodeToString(payload) + "." + hex.EncodeToString(signature)}, nil
@@ -200,6 +213,9 @@ func CompletePresignedStorageUpload(ctx context.Context, token string) (Uploaded
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
 		return UploadedStorageObject{}, errors.New("请先登录")
+	}
+	if err := allowStorageUpload(ctx, user.ID, "complete", 60); err != nil {
+		return UploadedStorageObject{}, err
 	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 {
@@ -218,6 +234,7 @@ func CompletePresignedStorageUpload(ctx context.Context, token string) (Uploaded
 		return UploadedStorageObject{}, errors.New("上传凭据已失效")
 	}
 	if object, err := repository.GetStorageObject(input.ID); err == nil {
+		_ = repository.DeletePendingStorageUpload(input.ID)
 		return UploadedStorageObject{ID: object.ID, URL: object.PublicURL, StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType}, nil
 	}
 	provider := serverStorageProvider()
@@ -238,6 +255,9 @@ func CompletePresignedStorageUpload(ctx context.Context, token string) (Uploaded
 	}
 	object := model.StorageObject{ID: input.ID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.Key, PublicURL: objectURL(provider, input.Key), MimeType: input.MimeType, Bytes: input.Bytes, Direct: true, CreatedBy: user.ID, CreatedAt: now()}
 	if _, err := repository.SaveStorageObject(object); err != nil {
+		return UploadedStorageObject{}, err
+	}
+	if err := repository.DeletePendingStorageUpload(input.ID); err != nil {
 		return UploadedStorageObject{}, err
 	}
 	return UploadedStorageObject{ID: object.ID, URL: object.PublicURL, StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType}, nil

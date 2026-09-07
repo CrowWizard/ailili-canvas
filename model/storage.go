@@ -17,3 +17,12 @@ type StorageObject struct {
 	CreatedAt  string `json:"createdAt"`
 	DeletedAt  string `json:"deletedAt"`
 }
+
+// PendingStorageUpload 记录已签发但尚未完成登记的浏览器直传对象。
+type PendingStorageUpload struct {
+	ID        string `gorm:"primaryKey"`
+	ObjectKey string `gorm:"uniqueIndex;not null"`
+	CreatedBy string `gorm:"index;not null"`
+	ExpiresAt string `gorm:"index;not null"`
+	CreatedAt string `gorm:"not null"`
+}

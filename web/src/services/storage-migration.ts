@@ -1,4 +1,5 @@
-import localforage from "localforage";
+import { getUserLocalForage } from "@/lib/user-scoped-storage";
+import { localForageStorage } from "@/lib/localforage-storage";
 import { uploadImage } from "./image-storage";
 import { uploadMediaBlob } from "./file-storage";
 import { useCanvasStore } from "@/app/(user)/canvas/stores/use-canvas-store";
@@ -8,8 +9,9 @@ import { fetchUserConfig, syncUserAssetData, syncUserImageHistory } from "./api/
 import { saveVideoGenerationLogs } from "./api/generation-logs";
 
 export async function checkLocalAssetsExist(): Promise<boolean> {
-    const imageStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
-    const mediaStore = localforage.createInstance({ name: "infinite-canvas", storeName: "media_files" });
+    if (!useUserStore.getState().user?.id) return false;
+    const imageStore = getUserLocalForage("image_files");
+    const mediaStore = getUserLocalForage("media_files");
 
     let found = false;
     try {
@@ -33,18 +35,16 @@ export async function checkLocalAssetsExist(): Promise<boolean> {
     return found;
 }
 
-export async function migrateLocalAssetsToCloud(
-    onProgress: (current: number, total: number) => void
-): Promise<void> {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录");
+export async function migrateLocalAssetsToCloud(onProgress: (current: number, total: number) => void): Promise<void> {
+    const { token, user } = useUserStore.getState();
+    if (!token || !user?.id) throw new Error("请先登录");
 
     // 先拉取云端已存的数据
     const userConfig = await fetchUserConfig(token).catch(() => null);
     const remoteAssets = userConfig?.assetData as { assets?: any[] } | undefined;
 
-    const imageStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
-    const mediaStore = localforage.createInstance({ name: "infinite-canvas", storeName: "media_files" });
+    const imageStore = getUserLocalForage("image_files", user.id);
+    const mediaStore = getUserLocalForage("media_files", user.id);
 
     // 1. Gather all local keys and their blobs
     const imagesToUpload: { key: string; blob: Blob }[] = [];
@@ -132,34 +132,22 @@ export async function migrateLocalAssetsToCloud(
             const canvasStr = JSON.stringify({
                 projects: canvasProjects,
             });
-            const replacedCanvasStr =
-                await replaceKeysInString(canvasStr);
+            const replacedCanvasStr = await replaceKeysInString(canvasStr);
             const nextCanvas = JSON.parse(replacedCanvasStr);
             const finalCanvas = {
                 projects: nextCanvas.projects || [],
             };
-            await localforage
-                .createInstance({
-                    name: "infinite-canvas",
-                    storeName: "app_state",
-                })
-                .setItem(
-                    "infinite-canvas:canvas_store",
-                    JSON.stringify({
-                        state: finalCanvas,
-                        version: 0,
-                    }),
-                );
+            await localForageStorage.setItem(
+                "infinite-canvas:canvas_store",
+                JSON.stringify({
+                    state: finalCanvas,
+                    version: 0,
+                }),
+            );
             useCanvasStore.setState(finalCanvas);
-            await useCanvasStore.getState().syncWithRemote(
-                token,
-                true,
-            );
+            await useCanvasStore.getState().syncWithRemote(token, true);
         } catch (error) {
-            console.error(
-                "Failed to migrate canvas projects",
-                error,
-            );
+            console.error("Failed to migrate canvas projects", error);
         }
     }
 
@@ -174,8 +162,7 @@ export async function migrateLocalAssetsToCloud(
             const mergedAssets = mergeAssets(remoteAssets?.assets || [], nextAssets.assets);
             const finalAssets = { assets: mergedAssets };
             // Save locally
-            await localforage.createInstance({ name: "infinite-canvas", storeName: "app_state" })
-                .setItem("infinite-canvas:asset_store", JSON.stringify({ state: finalAssets }));
+            await localForageStorage.setItem("infinite-canvas:asset_store", JSON.stringify({ state: finalAssets }));
             // Set in Zustand store
             useAssetStore.setState(finalAssets);
             // Sync to server
@@ -186,8 +173,8 @@ export async function migrateLocalAssetsToCloud(
     }
 
     // 6. Update Image Generation Logs
-    const imageLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
-    const imageCategoryStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_categories" });
+    const imageLogStore = getUserLocalForage("image_generation_logs", user.id);
+    const imageCategoryStore = getUserLocalForage("image_generation_categories", user.id);
     const localLogs: any[] = [];
     await imageLogStore.iterate((value) => {
         localLogs.push(value);
@@ -202,9 +189,7 @@ export async function migrateLocalAssetsToCloud(
 
             // Save locally
             await imageLogStore.clear();
-            await Promise.all(
-                nextLogsData.logs.map((log: any) => imageLogStore.setItem(log.id, log))
-            );
+            await Promise.all(nextLogsData.logs.map((log: any) => imageLogStore.setItem(log.id, log)));
             await imageCategoryStore.setItem("infinite-canvas:image_generation_categories", nextLogsData.categories);
 
             // Sync to server
@@ -215,7 +200,7 @@ export async function migrateLocalAssetsToCloud(
     }
 
     // 7. Update Video Generation Logs
-    const videoLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "video_generation_logs" });
+    const videoLogStore = getUserLocalForage("video_generation_logs", user.id);
     const localVideoLogs: any[] = [];
     await videoLogStore.iterate((value) => {
         localVideoLogs.push(value);
@@ -229,9 +214,7 @@ export async function migrateLocalAssetsToCloud(
 
             // Save locally
             await videoLogStore.clear();
-            await Promise.all(
-                nextVideoLogsData.logs.map((log: any) => videoLogStore.setItem(log.id, log))
-            );
+            await Promise.all(nextVideoLogsData.logs.map((log: any) => videoLogStore.setItem(log.id, log)));
 
             // Sync to server
             await saveVideoGenerationLogs(token, nextVideoLogsData.logs);

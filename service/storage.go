@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,8 +21,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/robfig/cron/v3"
+	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
 	"gorm.io/gorm"
@@ -41,6 +42,27 @@ type DirectStorageObjectInput struct {
 	ObjectKey string                     `json:"objectKey"`
 	MimeType  string                     `json:"mimeType"`
 	Bytes     int64                      `json:"bytes"`
+}
+
+type PresignStorageObjectInput struct {
+	Filename string `json:"filename"`
+	MimeType string `json:"mimeType"`
+	Bytes    int64  `json:"bytes"`
+	Kind     string `json:"kind"`
+}
+
+type PresignedStorageObject struct {
+	UploadURL string            `json:"uploadUrl"`
+	Method    string            `json:"method"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	ObjectKey string            `json:"objectKey"`
+	ExpiresAt string            `json:"expiresAt"`
+}
+
+type CompleteStorageObjectInput struct {
+	ObjectKey string `json:"objectKey"`
+	MimeType  string `json:"mimeType"`
+	Bytes     int64  `json:"bytes"`
 }
 
 // DownloadedStorageObject 下载存储对象结果。
@@ -72,10 +94,27 @@ type StorageCapacityResult struct {
 
 const defaultStorageCapacityLimitBytes int64 = 9 * 1024 * 1024 * 1024
 
+const (
+	presignedUploadExpires = 15 * time.Minute
+	storageImageMaxBytes   = 30 << 20
+	storageVideoMaxBytes   = 50 << 20
+	storageAudioMaxBytes   = 15 << 20
+	storageFileMaxBytes    = 80 << 20
+)
+
+type presignedStorageObject struct {
+	UserID    string
+	MimeType  string
+	Bytes     int64
+	ExpiresAt time.Time
+}
+
 var (
 	storageCapacityCron     *cron.Cron
 	storageCapacityOnce     sync.Once
 	storageCapacityMu       sync.Mutex
+	presignedStorageMu      sync.Mutex
+	presignedStorageObjects = map[string]presignedStorageObject{}
 	serverStorageHTTPClient = &http.Client{Timeout: 5 * time.Minute}
 )
 
@@ -105,9 +144,9 @@ func HasActiveCloudStorage(ctx context.Context) (bool, error) {
 // PublicStorageConfig 返回公开存储配置。
 func PublicStorageConfig() (model.PublicStorageSetting, error) {
 	if !storageProviderConfigured(serverStorageProvider()) {
-		return model.PublicStorageSetting{Mode: "local"}, nil
+		return model.PublicStorageSetting{Mode: "local", VideoReferenceInputMode: videoReferenceInputMode()}, nil
 	}
-	return model.PublicStorageSetting{Mode: "server_sqlite_s3", AllowUserGlobalProvider: true}, nil
+	return model.PublicStorageSetting{Mode: "server_sqlite_s3", AllowUserGlobalProvider: true, VideoReferenceInputMode: videoReferenceInputMode()}, nil
 }
 
 func serverStorageProvider() model.StorageProvider {
@@ -135,6 +174,71 @@ func SaveCurrentUserStorageProvider(ctx context.Context, incoming UserStoragePro
 		return UserConfigPayload{}, errors.New("请先登录")
 	}
 	return UserConfigPayload{}, errors.New("不允许用户配置对象存储")
+}
+
+// PresignStorageObjectPut 签发当前用户对象的临时 PUT 权限。
+func PresignStorageObjectPut(ctx context.Context, input PresignStorageObjectInput) (PresignedStorageObject, error) {
+	user, err := authenticatedStorageUser(ctx)
+	if err != nil {
+		return PresignedStorageObject{}, err
+	}
+	_, contentType, err := normalizePresignedUpload(input.Filename, input.MimeType, input.Bytes, input.Kind)
+	if err != nil {
+		return PresignedStorageObject{}, err
+	}
+	provider := serverStorageProvider()
+	if !storageProviderConfigured(provider) {
+		return PresignedStorageObject{}, errors.New("服务端对象存储未启用")
+	}
+	objectKey := storageObjectKey(user.ID, contentType)
+	expiresAt := time.Now().Add(presignedUploadExpires).UTC()
+	uploadURL, err := presignS3PutObject(provider, objectKey, contentType, expiresAt)
+	if err != nil {
+		return PresignedStorageObject{}, err
+	}
+	rememberPresignedStorageObject(objectKey, user.ID, contentType, input.Bytes, expiresAt)
+	return PresignedStorageObject{UploadURL: uploadURL, Method: http.MethodPut, Headers: map[string]string{"Content-Type": contentType}, ObjectKey: objectKey, ExpiresAt: expiresAt.Format(time.RFC3339)}, nil
+}
+
+// CompletePresignedStorageObject verifies and records a directly uploaded object.
+func CompletePresignedStorageObject(ctx context.Context, input CompleteStorageObjectInput) (UploadedStorageObject, error) {
+	user, err := authenticatedStorageUser(ctx)
+	if err != nil {
+		return UploadedStorageObject{}, err
+	}
+	if err := validateStorageObjectKey(user.ID, input.ObjectKey); err != nil {
+		return UploadedStorageObject{}, err
+	}
+	_, contentType, err := normalizePresignedUpload("upload"+path.Ext(input.ObjectKey), input.MimeType, input.Bytes, "")
+	if err != nil {
+		return UploadedStorageObject{}, err
+	}
+	if err := verifyPresignedStorageObject(input.ObjectKey, user.ID, contentType, input.Bytes); err != nil {
+		return UploadedStorageObject{}, err
+	}
+	provider := serverStorageProvider()
+	if !storageProviderConfigured(provider) {
+		return UploadedStorageObject{}, errors.New("服务端对象存储未启用")
+	}
+	actualType, actualBytes, err := headS3Object(provider, input.ObjectKey)
+	if err != nil {
+		return UploadedStorageObject{}, err
+	}
+	_, actualType, err = normalizePresignedUpload("upload"+path.Ext(input.ObjectKey), actualType, actualBytes, "")
+	if err != nil {
+		return UploadedStorageObject{}, fmt.Errorf("对象元数据无效: %w", err)
+	}
+	if actualType != contentType || actualBytes != input.Bytes {
+		return UploadedStorageObject{}, errors.New("对象 MIME 类型或大小与上传申请不一致")
+	}
+	objectID := uuid.NewString()
+	publicURL := objectURL(provider, input.ObjectKey)
+	object := model.StorageObject{ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.ObjectKey, PublicURL: publicURL, MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
+	if _, err := repository.SaveStorageObject(object); err != nil {
+		return UploadedStorageObject{}, err
+	}
+	deletePresignedStorageObject(input.ObjectKey)
+	return UploadedStorageObject{ID: objectID, URL: publicURL, StorageKey: "server:" + objectID, Bytes: actualBytes, MimeType: actualType}, nil
 }
 
 // UploadStorageObject 上传对象到存储。
@@ -647,16 +751,9 @@ func newS3Request(method string, provider model.StorageProvider, objectKey strin
 }
 
 func newS3RequestWithQuery(method string, provider model.StorageProvider, objectKey string, query url.Values, body io.Reader, contentLength int64) (*http.Request, error) {
-	endpoint, err := url.Parse(strings.TrimRight(provider.Endpoint, "/"))
+	endpoint, err := s3ObjectURL(provider, objectKey)
 	if err != nil {
 		return nil, err
-	}
-	escapedKey := strings.TrimLeft(objectKey, "/")
-	if provider.UsePathStyle {
-		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + provider.Bucket + "/" + escapedKey
-	} else {
-		endpoint.Host = provider.Bucket + "." + endpoint.Host
-		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + escapedKey
 	}
 	if query != nil {
 		endpoint.RawQuery = query.Encode()
@@ -668,26 +765,37 @@ func newS3RequestWithQuery(method string, provider model.StorageProvider, object
 	if contentLength > 0 {
 		request.ContentLength = contentLength
 	}
-	signS3Request(request, provider, escapedKey)
+	signS3Request(request, provider, objectKey)
 	return request, nil
 }
 
-func signS3Request(request *http.Request, provider model.StorageProvider, objectKey string) {
+func s3ObjectURL(provider model.StorageProvider, objectKey string) (*url.URL, error) {
+	endpoint, err := url.Parse(strings.TrimRight(provider.Endpoint, "/"))
+	if err != nil {
+		return nil, err
+	}
+	escapedKey := strings.TrimLeft(objectKey, "/")
+	if provider.UsePathStyle {
+		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + provider.Bucket + "/" + escapedKey
+	} else {
+		endpoint.Host = provider.Bucket + "." + endpoint.Host
+		endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/" + escapedKey
+	}
+	return endpoint, nil
+}
+
+func signS3Request(request *http.Request, provider model.StorageProvider, _ string) {
 	nowTime := time.Now().UTC()
 	amzDate := nowTime.Format("20060102T150405Z")
 	dateStamp := nowTime.Format("20060102")
 	payloadHash := "UNSIGNED-PAYLOAD"
-	region := provider.Region
-	if region == "" {
-		region = "auto"
-	}
+	region := storageRegion(provider)
 	request.Header.Set("Host", request.URL.Host)
 	request.Header.Set("X-Amz-Date", amzDate)
 	request.Header.Set("X-Amz-Content-Sha256", payloadHash)
-	canonicalURI := "/" + provider.Bucket + "/" + strings.ReplaceAll(url.PathEscape(objectKey), "%2F", "/")
 	canonicalHeaders := "host:" + request.URL.Host + "\n" + "x-amz-content-sha256:" + payloadHash + "\n" + "x-amz-date:" + amzDate + "\n"
 	signedHeaders := "host;x-amz-content-sha256;x-amz-date"
-	canonicalRequest := request.Method + "\n" + canonicalURI + "\n" + request.URL.RawQuery + "\n" + canonicalHeaders + "\n" + signedHeaders + "\n" + payloadHash
+	canonicalRequest := request.Method + "\n" + request.URL.EscapedPath() + "\n" + request.URL.Query().Encode() + "\n" + canonicalHeaders + "\n" + signedHeaders + "\n" + payloadHash
 	scope := dateStamp + "/" + region + "/s3/aws4_request"
 	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + sha256Hex([]byte(canonicalRequest))
 	signature := hex.EncodeToString(hmacSHA256(signingKey(provider.SecretAccessKey, dateStamp, region), []byte(stringToSign)))
@@ -717,6 +825,160 @@ func objectURL(provider model.StorageProvider, objectKey string) string {
 		return ""
 	}
 	return strings.TrimRight(provider.PublicBaseURL, "/") + "/" + strings.TrimLeft(objectKey, "/")
+}
+
+func presignS3PutObject(provider model.StorageProvider, objectKey, contentType string, expiresAt time.Time) (string, error) {
+	endpoint, err := s3ObjectURL(provider, objectKey)
+	if err != nil {
+		return "", err
+	}
+	nowTime := time.Now().UTC()
+	amzDate := nowTime.Format("20060102T150405Z")
+	dateStamp := nowTime.Format("20060102")
+	region := storageRegion(provider)
+	scope := dateStamp + "/" + region + "/s3/aws4_request"
+	query := endpoint.Query()
+	query.Set("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
+	query.Set("X-Amz-Credential", provider.AccessKeyID+"/"+scope)
+	query.Set("X-Amz-Date", amzDate)
+	query.Set("X-Amz-Expires", strconv.FormatInt(int64(time.Until(expiresAt).Seconds()), 10))
+	query.Set("X-Amz-SignedHeaders", "content-type;host")
+	canonicalHeaders := "content-type:" + contentType + "\n" + "host:" + endpoint.Host + "\n"
+	canonicalRequest := http.MethodPut + "\n" + endpoint.EscapedPath() + "\n" + query.Encode() + "\n" + canonicalHeaders + "\ncontent-type;host\nUNSIGNED-PAYLOAD"
+	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + sha256Hex([]byte(canonicalRequest))
+	query.Set("X-Amz-Signature", hex.EncodeToString(hmacSHA256(signingKey(provider.SecretAccessKey, dateStamp, region), []byte(stringToSign))))
+	endpoint.RawQuery = query.Encode()
+	return endpoint.String(), nil
+}
+
+func headS3Object(provider model.StorageProvider, objectKey string) (string, int64, error) {
+	request, err := newS3Request(http.MethodHead, provider, objectKey, nil, 0)
+	if err != nil {
+		return "", 0, err
+	}
+	response, err := serverStorageHTTPClient.Do(request)
+	if err != nil {
+		return "", 0, fmt.Errorf("读取对象元数据失败: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", 0, fmt.Errorf("对象不存在或无法读取: %s", response.Status)
+	}
+	if response.ContentLength < 0 {
+		return "", 0, errors.New("对象大小无效")
+	}
+	return response.Header.Get("Content-Type"), response.ContentLength, nil
+}
+
+func storageRegion(provider model.StorageProvider) string {
+	if strings.TrimSpace(provider.Region) == "" {
+		return "auto"
+	}
+	return provider.Region
+}
+
+func videoReferenceInputMode() string {
+	if strings.EqualFold(strings.TrimSpace(config.Cfg.VideoReferenceInputMode), "data_url") {
+		return "data_url"
+	}
+	return "url"
+}
+
+func authenticatedStorageUser(ctx context.Context) (model.AuthUser, error) {
+	user, ok := UserFromContext(ctx)
+	if !ok || user.ID == "" || user.Role == model.UserRoleGuest {
+		return model.AuthUser{}, errors.New("请先登录")
+	}
+	return user, nil
+}
+func rememberPresignedStorageObject(objectKey, userID, mimeType string, bytes int64, expiresAt time.Time) {
+	presignedStorageMu.Lock()
+	defer presignedStorageMu.Unlock()
+	for key, object := range presignedStorageObjects {
+		if !object.ExpiresAt.After(time.Now()) {
+			delete(presignedStorageObjects, key)
+		}
+	}
+	presignedStorageObjects[objectKey] = presignedStorageObject{UserID: userID, MimeType: mimeType, Bytes: bytes, ExpiresAt: expiresAt}
+}
+
+func verifyPresignedStorageObject(objectKey, userID, mimeType string, bytes int64) error {
+	presignedStorageMu.Lock()
+	defer presignedStorageMu.Unlock()
+	object, ok := presignedStorageObjects[objectKey]
+	if !ok || !object.ExpiresAt.After(time.Now()) {
+		delete(presignedStorageObjects, objectKey)
+		return errors.New("上传许可不存在或已过期")
+	}
+	if object.UserID != userID || object.MimeType != mimeType || object.Bytes != bytes {
+		return errors.New("上传对象与申请信息不一致")
+	}
+	return nil
+}
+
+func deletePresignedStorageObject(objectKey string) {
+	presignedStorageMu.Lock()
+	defer presignedStorageMu.Unlock()
+	delete(presignedStorageObjects, objectKey)
+}
+
+func normalizePresignedUpload(filename, rawMimeType string, bytes int64, kind string) (string, string, error) {
+	filename = strings.TrimSpace(filename)
+	if filename == "" || len(filename) > 255 || filename != path.Base(filename) || strings.ContainsAny(filename, "\\\x00\r\n") {
+		return "", "", errors.New("文件名无效")
+	}
+	contentType, _, err := mime.ParseMediaType(strings.TrimSpace(rawMimeType))
+	if err != nil || contentType == "" {
+		return "", "", errors.New("文件 MIME 类型无效")
+	}
+	contentType = strings.ToLower(contentType)
+	if !strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "video/") && !strings.HasPrefix(contentType, "audio/") && !strings.HasPrefix(contentType, "application/") {
+		return "", "", errors.New("文件 MIME 类型不支持")
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if kind != "" && kind != "file" && kind != "image" && kind != "video" && kind != "audio" {
+		return "", "", errors.New("文件类型无效")
+	}
+	if kind != "" && kind != "file" && !strings.HasPrefix(contentType, kind+"/") {
+		return "", "", errors.New("文件类型与 MIME 类型不一致")
+	}
+	if bytes <= 0 || bytes > storageUploadMaxBytes(contentType) {
+		return "", "", errors.New("文件大小无效或超过限制")
+	}
+	return filename, contentType, nil
+}
+
+func storageUploadMaxBytes(contentType string) int64 {
+	switch {
+	case strings.HasPrefix(contentType, "image/"):
+		return storageImageMaxBytes
+	case strings.HasPrefix(contentType, "video/"):
+		return storageVideoMaxBytes
+	case strings.HasPrefix(contentType, "audio/"):
+		return storageAudioMaxBytes
+	default:
+		return storageFileMaxBytes
+	}
+}
+
+func storageObjectKey(userID, contentType string) string {
+	return path.Join("users", userID, time.Now().UTC().Format("2006/01/02"), uuid.NewString()+extensionForContentType(contentType))
+}
+
+func validateStorageObjectKey(userID, objectKey string) error {
+	prefix := path.Join("users", userID) + "/"
+	if !strings.HasPrefix(objectKey, prefix) {
+		return errors.New("对象路径无权访问")
+	}
+	parts := strings.Split(strings.TrimPrefix(objectKey, prefix), "/")
+	if len(parts) != 4 || len(parts[0]) != 4 || len(parts[1]) != 2 || len(parts[2]) != 2 {
+		return errors.New("对象路径无效")
+	}
+	name := parts[3]
+	if _, err := uuid.Parse(strings.TrimSuffix(name, path.Ext(name))); err != nil || path.Ext(name) == "" {
+		return errors.New("对象路径无效")
+	}
+	return nil
 }
 
 func normalizeUserStorageProvider(input StorageObjectProviderInput, ctx context.Context) model.StorageProvider {
@@ -806,6 +1068,22 @@ func extensionForContentType(contentType string) string {
 		return ".webp"
 	case "image/png":
 		return ".png"
+	case "image/gif":
+		return ".gif"
+	case "image/bmp":
+		return ".bmp"
+	case "image/heic":
+		return ".heic"
+	case "image/heif":
+		return ".heif"
+	case "video/mp4":
+		return ".mp4"
+	case "video/quicktime":
+		return ".mov"
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/wav":
+		return ".wav"
 	default:
 		return ".bin"
 	}

@@ -94,9 +94,6 @@ func prepareDirectAIRequest(input directAIRequestInput) (directAIRequestPlan, er
 	contentType := "application/json"
 	upstreamPath := resolveAIProxyPath(channel, input.Model, input.Endpoint)
 	switch {
-	case isKIEChannel(channel, input.Model):
-		provider = "kie"
-		body, contentType, err = normalizeKIEVideoBody(body, contentType, input.Model, channel)
 	case isAPIMartChannel(channel, input.Model):
 		provider = "apimart"
 		if input.Endpoint == "/videos" {
@@ -215,24 +212,6 @@ func directAIReferenceKind(value string) string {
 func directAIUploads(provider string, channel model.ModelChannel, kinds map[string]bool) (map[string]directAIUpload, error) {
 	uploads := map[string]directAIUpload{}
 	switch provider {
-	case "kie":
-		paths := map[string]string{
-			"image": "images/user-uploads",
-			"video": "videos/user-uploads",
-			"audio": "audios/user-uploads",
-		}
-		for kind, uploadPath := range paths {
-			if !kinds[kind] {
-				continue
-			}
-			uploads[kind] = directAIUpload{
-				URL:           kieFileStreamUploadURL,
-				FileField:     "file",
-				FileNameField: "fileName",
-				ExtraFields:   map[string]string{"uploadPath": uploadPath},
-				ResponsePaths: []string{"data.downloadUrl", "data.fileUrl", "data.url"},
-			}
-		}
 	case "apimart":
 		if kinds["video"] || kinds["audio"] {
 			return nil, errors.New("APIMart 本地视频和音频参考暂不支持直传，请使用公网媒体地址")

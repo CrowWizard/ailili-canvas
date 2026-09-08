@@ -1,6 +1,8 @@
 import localforage from "localforage";
 import type { StateStorage } from "zustand/middleware";
 
+import { getUserStorageKey } from "@/lib/user-scoped-storage";
+
 localforage.config({
     name: "infinite-canvas",
     storeName: "app_state",
@@ -8,27 +10,30 @@ localforage.config({
 
 export const localForageStorage: StateStorage = {
     getItem: async (name) => {
-        if (typeof window === "undefined") return null;
+        const key = getUserStorageKey(name);
+        if (typeof window === "undefined" || !key) return null;
         try {
-            return (await localforage.getItem<string>(name)) || null;
+            return (await localforage.getItem<string>(key)) || null;
         } catch {
-            return window.localStorage.getItem(name);
+            return window.localStorage.getItem(key);
         }
     },
     setItem: async (name, value) => {
-        if (typeof window === "undefined") return;
+        const key = getUserStorageKey(name);
+        if (typeof window === "undefined" || !key) return;
         try {
-            await localforage.setItem(name, value);
+            await localforage.setItem(key, value);
         } catch {
-            window.localStorage.setItem(name, value);
+            window.localStorage.setItem(key, value);
         }
     },
     removeItem: async (name) => {
-        if (typeof window === "undefined") return;
+        const key = getUserStorageKey(name);
+        if (typeof window === "undefined" || !key) return;
         try {
-            await localforage.removeItem(name);
+            await localforage.removeItem(key);
         } catch {
-            window.localStorage.removeItem(name);
+            window.localStorage.removeItem(key);
         }
     },
 };

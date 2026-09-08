@@ -1,10 +1,6 @@
-import { channelProtocolForConfig, type AiConfig } from "@/stores/use-config-store";
+import type { AiConfig } from "@/stores/use-config-store";
 
-const grokTtsModels = new Set([
-    "grok-voice-latest",
-    "grok-voice-think-fast-2.0",
-    "grok-voice-think-fast-1.0",
-]);
+const grokTtsModels = new Set(["grok-voice-latest", "grok-voice-think-fast-2.0", "grok-voice-think-fast-1.0"]);
 
 export const grokTtsLanguageOptions = [
     { value: "auto", label: "自动识别" },
@@ -46,8 +42,8 @@ export function isGrokTtsModel(model: string) {
     return grokTtsModels.has(name);
 }
 
-export function isGrok2APITtsConfig(config: AiConfig, model: string) {
-    return isGrokTtsModel(model) && channelProtocolForConfig({ ...config, model, audioModel: model }) === "grok2api";
+export function isGrokTtsConfig(_config: AiConfig, model: string) {
+    return isGrokTtsModel(model);
 }
 
 export function normalizeGrokTtsLanguage(value: string) {

@@ -80,6 +80,7 @@ type PublicStorageSetting struct {
 	Mode                    string `json:"mode"`
 	AllowUserProvider       bool   `json:"allowUserProvider"`
 	AllowUserGlobalProvider bool   `json:"allowUserGlobalProvider"`
+	VideoReferenceInputMode string `json:"videoReferenceInputMode"`
 }
 
 type PublicAuthSetting struct {

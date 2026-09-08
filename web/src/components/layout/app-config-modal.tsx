@@ -8,7 +8,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { clearStorageConfigCache as clearFileStorageCache } from "@/services/file-storage";
 import { clearStorageConfigCache as clearImageStorageCache } from "@/services/image-storage";
 import { audioFormatOptions, audioVoiceOptions, glmTtsFormatOptions, glmTtsVoiceOptions, isGlmTtsModel, normalizeAudioSpeedValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
-import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrok2APITtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
+import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions } from "@/lib/mimo-tts";
@@ -53,9 +53,8 @@ export function AppConfigModal() {
     const modelChannel = publicSettings?.modelChannel;
     const modelConfig = effectiveConfig;
     const glmTts = isGlmTtsModel(config.audioModel);
-    const grokTts = isGrok2APITtsConfig({ ...modelConfig, model: config.audioModel, audioModel: config.audioModel }, config.audioModel);
+    const grokTts = isGrokTtsConfig({ ...modelConfig, model: config.audioModel, audioModel: config.audioModel }, config.audioModel);
     const geminiTts = isGeminiTtsModel(config.audioModel) && isGeminiConfig({ ...modelConfig, model: config.audioModel, audioModel: config.audioModel }, config.audioModel);
-
 
     useEffect(() => {
         if (!isConfigOpen || !token) return;
@@ -80,8 +79,17 @@ export function AppConfigModal() {
         void Promise.all([fetchUserNewAPITokens(token), fetchModelDirectory(token)])
             .then(([tokens, directory]) => {
                 if (canceled) return;
+                const textModels = directory.text.map((item) => item.modelId);
+                const imageModels = directory.image.map((item) => item.modelId);
+                const videoModels = directory.video.map((item) => item.modelId);
+                const audioModels = directory.audio.map((item) => item.modelId);
                 setNewApiTokens(tokens);
                 setNewApiModels(Object.values(directory).flat());
+                updateConfig("models", [...textModels, ...imageModels, ...videoModels, ...audioModels]);
+                updateConfig("textModels", textModels);
+                updateConfig("imageModels", imageModels);
+                updateConfig("videoModels", videoModels);
+                updateConfig("audioModels", audioModels);
             })
             .catch((error) => {
                 if (!canceled) message.error(error instanceof Error ? error.message : "读取 NewAPI 设置失败");
@@ -92,7 +100,7 @@ export function AppConfigModal() {
         return () => {
             canceled = true;
         };
-    }, [isConfigOpen, token, message]);
+    }, [isConfigOpen, token, message, updateConfig]);
 
     const saveModelToken = async (aiModel: AIModel, newApiTokenId: string) => {
         if (!token) return;
@@ -107,7 +115,6 @@ export function AppConfigModal() {
             setSavingModelToken(null);
         }
     };
-
 
     const finishConfig = async () => {
         const modelIncomplete = !modelConfig.imageModel.trim() || !modelConfig.videoModel.trim() || !modelConfig.textModel.trim();
@@ -130,7 +137,6 @@ export function AppConfigModal() {
             setSavingConfig(false);
         }
     };
-
 
     return (
         <>
@@ -160,25 +166,43 @@ export function AppConfigModal() {
                         </div>
                         <Collapse
                             className="mb-5"
-                            items={[{
-                                key: "newapi-token",
-                                label: "NewAPI Token 设置",
-                                children: !token ? <div className="text-sm text-stone-500">请先登录后配置模型 Token。</div> : (
-                                    <div className="space-y-3">
-                                        <div className="text-xs text-stone-500">为每个模型选择实际使用的 Token。未绑定 Token 的模型不会自动回退到默认或第一条 Token。</div>
-                                        {newApiTokens.length === 0 ? <div className="text-sm text-stone-500">暂无可用 Token，请先完成 NewAPI 同步。</div> : null}
-                                        {loadingNewApiSettings ? <div className="text-sm text-stone-500">正在读取模型和 Token…</div> : newApiModels.map((aiModel) => (
-                                            <div key={aiModel.id} className="flex flex-col gap-2 rounded-lg border border-stone-200 p-3 dark:border-stone-800 md:flex-row md:items-center md:justify-between">
-                                                <div className="min-w-0">
-                                                    <div className="truncate text-sm font-medium">{aiModel.displayName || aiModel.modelId}</div>
-                                                    <div className="mt-1 flex items-center gap-2 text-xs text-stone-500"><span className="truncate">{aiModel.modelId}</span><Tag>{aiModel.modelType}</Tag></div>
-                                                </div>
-                                                <Select className="w-full md:w-64" loading={loadingNewApiSettings || savingModelToken === aiModel.id} value={aiModel.newApiTokenId || undefined} placeholder="选择 Token" options={newApiTokens.map((item) => ({ label: `${item.name || item.tokenId}${item.isDefault ? "（默认）" : ""}`, value: item.tokenId, disabled: !item.enabled }))} onChange={(value) => void saveModelToken(aiModel, value)} />
-                                            </div>
-                                        ))}
-                                    </div>
-                                ),
-                            }]}
+                            items={[
+                                {
+                                    key: "newapi-token",
+                                    label: "NewAPI Token 设置",
+                                    children: !token ? (
+                                        <div className="text-sm text-stone-500">请先登录后配置模型 Token。</div>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            <div className="text-xs text-stone-500">为每个模型选择实际使用的 Token。未绑定 Token 的模型不会自动回退到默认或第一条 Token。</div>
+                                            {newApiTokens.length === 0 ? <div className="text-sm text-stone-500">暂无可用 Token，请先完成 NewAPI 同步。</div> : null}
+                                            {loadingNewApiSettings ? (
+                                                <div className="text-sm text-stone-500">正在读取模型和 Token…</div>
+                                            ) : (
+                                                newApiModels.map((aiModel) => (
+                                                    <div key={aiModel.id} className="flex flex-col gap-2 rounded-lg border border-stone-200 p-3 dark:border-stone-800 md:flex-row md:items-center md:justify-between">
+                                                        <div className="min-w-0">
+                                                            <div className="truncate text-sm font-medium">{aiModel.displayName || aiModel.modelId}</div>
+                                                            <div className="mt-1 flex items-center gap-2 text-xs text-stone-500">
+                                                                <span className="truncate">{aiModel.modelId}</span>
+                                                                <Tag>{aiModel.modelType}</Tag>
+                                                            </div>
+                                                        </div>
+                                                        <Select
+                                                            className="w-full md:w-64"
+                                                            loading={loadingNewApiSettings || savingModelToken === aiModel.id}
+                                                            value={aiModel.newApiTokenId || undefined}
+                                                            placeholder="选择 Token"
+                                                            options={newApiTokens.map((item) => ({ label: `${item.name || item.tokenId}${item.isDefault ? "（默认）" : ""}`, value: item.tokenId, disabled: !item.enabled }))}
+                                                            onChange={(value) => void saveModelToken(aiModel, value)}
+                                                        />
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                                    ),
+                                },
+                            ]}
                         />
                         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                             {modelGroups.map((group) => (
@@ -284,7 +308,6 @@ export function AppConfigModal() {
                     </Form>
                 </div>
             </Modal>
-
         </>
     );
 }
@@ -304,4 +327,3 @@ function FeatureSwitch({ title, description, checked, onChange }: { title: strin
 function normalizeImageCount(value: string) {
     return String(Math.max(1, Math.min(15, Math.floor(Math.abs(Number(value)) || 3))));
 }
-

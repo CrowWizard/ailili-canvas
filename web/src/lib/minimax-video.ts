@@ -1,17 +1,14 @@
 import { normalizeSeedanceRatio } from "@/lib/seedance-video";
-import { channelProtocolForConfig, type AiConfig } from "@/stores/use-config-store";
 
-export const MINIMAX_CHANNEL_PROTOCOL = "metaso" as const;
+export const MINIMAX_CHANNEL_PROTOCOL = "h32api" as const;
 export const miniMaxModels = ["MiniMax-H3"] as const;
 
 export function isMiniMaxChannel(channel?: { protocol?: string }) {
     return channel?.protocol === MINIMAX_CHANNEL_PROTOCOL;
 }
 
-export function isMiniMaxH3Config(config: AiConfig, modelName: string) {
-    const model = modelName.trim();
-    return model.toLowerCase() === "minimax-h3"
-        && channelProtocolForConfig({ ...config, model, videoModel: model }) === MINIMAX_CHANNEL_PROTOCOL;
+export function isMiniMaxH3Model(modelName: string) {
+    return modelName.trim().toLowerCase() === "minimax-h3";
 }
 
 export function normalizeMiniMaxH3Resolution(value: string) {

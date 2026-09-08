@@ -21,7 +21,7 @@ import { HomeBannerCarousel, type HomeBanner } from "./home-banner-carousel";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference, type InsertAssetPayload, type PendingAgentAsset } from "./canvas/types";
 
 const HOME_BANNERS: HomeBanner[] = [
-    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.6/img/infinite-canvas/metaso.webp", videoUrl: "", linkUrl: "https://metaso.cn/minimax-h3/?s=tt", alt: "1" },
+    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.6/img/infinite-canvas/metaso.webp", videoUrl: "", linkUrl: "https://ailili.chat", alt: "1" },
     { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.5/img/infinite-canvas/3ddirectortl.webp", videoUrl: "", linkUrl: "", alt: "2" },
     { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webp", videoUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webm", linkUrl: "", alt: "3" },
     { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/panorama.webp", videoUrl: "", linkUrl: "", alt: "4" },
@@ -184,36 +184,40 @@ export default function IndexPage() {
                             提示词库
                         </Button>
                     </div>
-                    {promptShowcase.length ? <div className="grid auto-rows-[180px] gap-4 sm:auto-rows-[210px] md:grid-cols-4">
-                        {promptShowcase.map((item, index) => (
-                            <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => {
-                                    setPreviewIndex(index);
-                                    setPreviewOpen(true);
-                                }}
-                                className={cn(
-                                    "app-content-card group relative cursor-pointer overflow-hidden text-left transition duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-lg focus-visible:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:border-stone-700 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950",
-                                    index === 0 && "md:col-span-2 md:row-span-2",
-                                    index === 3 && "md:col-span-2",
-                                )}
-                            >
-                                <img src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
-                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-4 text-white">
-                                    <div className="mb-2 flex flex-wrap gap-1.5">
-                                        {(item.tags ?? []).slice(0, 2).map((tag) => (
-                                            <Tag key={tag} variant="filled" className="m-0 bg-white/15 text-[11px] text-white backdrop-blur">
-                                                {tag}
-                                            </Tag>
-                                        ))}
+                    {promptShowcase.length ? (
+                        <div className="grid auto-rows-[180px] gap-4 sm:auto-rows-[210px] md:grid-cols-4">
+                            {promptShowcase.map((item, index) => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setPreviewIndex(index);
+                                        setPreviewOpen(true);
+                                    }}
+                                    className={cn(
+                                        "app-content-card group relative cursor-pointer overflow-hidden text-left transition duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-lg focus-visible:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:border-stone-700 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950",
+                                        index === 0 && "md:col-span-2 md:row-span-2",
+                                        index === 3 && "md:col-span-2",
+                                    )}
+                                >
+                                    <img src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
+                                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-4 text-white">
+                                        <div className="mb-2 flex flex-wrap gap-1.5">
+                                            {(item.tags ?? []).slice(0, 2).map((tag) => (
+                                                <Tag key={tag} variant="filled" className="m-0 bg-white/15 text-[11px] text-white backdrop-blur">
+                                                    {tag}
+                                                </Tag>
+                                            ))}
+                                        </div>
+                                        <h3 className="text-sm font-medium">{item.title}</h3>
+                                        <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">{item.prompt}</p>
                                     </div>
-                                    <h3 className="text-sm font-medium">{item.title}</h3>
-                                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">{item.prompt}</p>
-                                </div>
-                            </button>
-                        ))}
-                    </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可展示的提示词" className="app-content-card py-12" />}
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可展示的提示词" className="app-content-card py-12" />
+                    )}
                 </section>
             </section>
             <AssetPickerModal

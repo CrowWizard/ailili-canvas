@@ -103,7 +103,9 @@ func New() *gin.Engine {
 	})
 
 	v1.POST("/files", gin.WrapF(handler.UploadFile))
-
+	v1.POST("/files/direct", gin.WrapF(handler.RegisterDirectFile))
+	v1.POST("/files/presign", gin.WrapF(handler.PresignFile))
+	v1.POST("/files/complete", gin.WrapF(handler.CompleteFile))
 	v1.DELETE("/files/:id", func(c *gin.Context) {
 		handler.DeleteFile(c.Writer, c.Request, c.Param("id"))
 	})

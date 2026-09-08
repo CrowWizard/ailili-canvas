@@ -1529,7 +1529,7 @@ func uploadAPIMartImageBytes(channel model.ModelChannel, data []byte, filename s
 	writer := multipart.NewWriter(&requestBody)
 	filename = normalizeAPIMartReferenceFilename(filename, contentType)
 	partHeader := textproto.MIMEHeader{}
-	partHeader.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, escapeKIEFormFilename(filename)))
+	partHeader.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.ReplaceAll(strings.ReplaceAll(filename, "\\", "\\\\"), `"`, `\"`)))
 	partHeader.Set("Content-Type", contentType)
 	part, err := writer.CreatePart(partHeader)
 	if err != nil {

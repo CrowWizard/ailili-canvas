@@ -1,37 +1,37 @@
 [
   {
-    "activeForm": "确认待删除文件与远程仓库状态",
-    "content": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置",
-    "status": "completed",
-    "id": "task-1788668484561-0",
-    "title": "确认 infinite-canvas、web/out1.tar.gz、web/out.tar.gz 的仓库记录及远程配置"
-  },
-  {
-    "activeForm": "更新 Git 忽略规则",
-    "content": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz",
-    "status": "completed",
-    "id": "task-1788668484561-1",
-    "title": "在 .gitignore 中添加 infinite-canvas 和 web/out1.tar.gz"
-  },
-  {
-    "activeForm": "提交全部工作区改动",
-    "content": "将包括 .autohand 在内的所有现有改动暂存并提交",
-    "status": "completed",
-    "id": "task-1788668484561-2",
-    "title": "将包括 .autohand 在内的所有现有改动暂存并提交"
-  },
-  {
-    "activeForm": "推送到 GitHub",
-    "content": "将提交推送到当前 main 分支远程仓库",
+    "content": "审查现有存储、上传与视频参考素材实现及项目文档",
+    "activeForm": "正在审查现有实现",
     "status": "in_progress",
-    "id": "task-1788668484561-3",
-    "title": "将提交推送到当前 main 分支远程仓库"
+    "id": "task-1788841774560-0",
+    "title": "审查现有存储、上传与视频参考素材实现及项目文档"
   },
   {
-    "activeForm": "复核提交结果",
-    "content": "检查 Git 状态、提交记录和远程同步状态",
+    "content": "实现后端 S3/MinIO 预签名申请与完成确认流程",
+    "activeForm": "正在实现后端直传流程",
     "status": "pending",
-    "id": "task-1788668484561-4",
-    "title": "检查 Git 状态、提交记录和远程同步状态"
+    "id": "task-1788841774560-1",
+    "title": "实现后端 S3/MinIO 预签名申请与完成确认流程"
+  },
+  {
+    "content": "将前端图片和文件上传切换为预签名浏览器直传",
+    "activeForm": "正在迁移前端直传流程",
+    "status": "pending",
+    "id": "task-1788841774560-2",
+    "title": "将前端图片和文件上传切换为预签名浏览器直传"
+  },
+  {
+    "content": "实现视频参考素材 URL / data URL 策略",
+    "activeForm": "正在实现视频参考策略",
+    "status": "pending",
+    "id": "task-1788841774560-3",
+    "title": "实现视频参考素材 URL / data URL 策略"
+  },
+  {
+    "content": "更新环境示例与进度文档并核对改动",
+    "activeForm": "正在更新文档并核对改动",
+    "status": "pending",
+    "id": "task-1788841774560-4",
+    "title": "更新环境示例与进度文档并核对改动"
   }
 ]

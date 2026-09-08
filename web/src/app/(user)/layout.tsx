@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { AppTopNav } from "@/components/layout/app-top-nav";
+import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { fetchUserConfig } from "@/services/api/user-config";
 import { useUserStore } from "@/stores/use-user-store";
 
-const protectedPrefixes = ["/asset-library", "/skills"];
+const protectedPrefixes = ["/", "/asset-library", "/assets", "/canvas", "/image", "/prompts", "/skills", "/video", "/workflows"];
 
 export default function UserLayout({ children }: { children: ReactNode }) {
     const pathname = usePathname();
     const router = useRouter();
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
-    const wasLoggedOutRef = useRef(false);
     const isProtectedPage = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
     const isCanvasDetailPage = /^\/canvas\/[^/]+/.test(pathname);
 
@@ -24,31 +24,35 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     }, [isProtectedPage, isReady, pathname, router, user]);
 
     useEffect(() => {
-        if (!isReady) return;
-        if (!user) {
-            wasLoggedOutRef.current = true;
-            return;
-        }
-        const syncCanvasAfterLogin = wasLoggedOutRef.current;
-        const token = useUserStore.getState().token;
-        if (!token) return;
-        wasLoggedOutRef.current = false;
-        fetchUserConfig(token).then(async (config) => {
+        let cancelled = false;
+        void (async () => {
+            const [{ useCanvasStore }, { useAssetStore }, imageStorage, fileStorage] = await Promise.all([
+                import("@/app/(user)/canvas/stores/use-canvas-store"),
+                import("@/stores/use-asset-store"),
+                import("@/services/image-storage"),
+                import("@/services/file-storage"),
+            ]);
+            if (cancelled) return;
+            useCanvasStore.getState().resetAccountState();
+            useAssetStore.getState().resetAccountState();
+            imageStorage.clearImageStorageCache();
+            fileStorage.clearFileStorageCache();
+            if (!isReady || !user?.id) return;
+            const token = useUserStore.getState().token;
+            const userId = user.id;
+            if (!token || cancelled || !isCurrentUserSession(token, userId)) return;
+            const config = await fetchUserConfig(token).catch(() => null);
+            if (!config || cancelled || !isCurrentUserSession(token, userId)) return;
             const syncEnabled = config.syncCapabilities?.userData === true;
-            const { useCanvasStore } = await import("@/app/(user)/canvas/stores/use-canvas-store");
             const canvasStore = useCanvasStore.getState();
-            canvasStore.setSyncEnabled(syncEnabled);
-            if (
-                syncCanvasAfterLogin &&
-                syncEnabled &&
-                canvasStore.hydrated
-            ) {
-                void canvasStore.syncWithRemote(token, true);
-            }
-            const { useAssetStore } = await import("@/stores/use-asset-store");
-            void useAssetStore.getState().hydrateAccountAssets(token, syncEnabled);
-        }).catch(() => { });
-    }, [isReady, user]);
+            await canvasStore.loadAccountProjects(token, userId, syncEnabled);
+            if (cancelled || !isCurrentUserSession(token, userId)) return;
+            await useAssetStore.getState().hydrateAccountAssets(token, userId, syncEnabled);
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [isReady, user?.id]);
 
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">

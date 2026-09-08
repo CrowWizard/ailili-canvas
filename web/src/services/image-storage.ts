@@ -1,11 +1,11 @@
 "use client";
 
-import localforage from "localforage";
-
 import { nanoid } from "nanoid";
 import { readImageMeta } from "@/lib/image-utils";
+import { createUserScopedLocalForage, getUserStorageKey } from "@/lib/user-scoped-storage";
 
 import { apiGet } from "@/services/api/request";
+import { completeStorageObject, presignStorageObject, type CompletedStorageObject } from "@/services/api/storage";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type UploadedImage = {
@@ -42,14 +42,14 @@ export type UserWebDAVStorageProvider = UserStorageProviderBase & {
 
 export type UserStorageProvider = UserS3StorageProvider | UserWebDAVStorageProvider;
 
-
 export type StorageConfig = {
     mode: string;
     allowUserProvider: boolean;
     allowUserGlobalProvider: boolean;
+    videoReferenceInputMode: "url" | "data_url";
 };
 
-const store = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
+const store = createUserScopedLocalForage("image_files");
 const objectUrls = new Map<string, string>();
 const serverUrls = new Map<string, string>();
 export const USER_STORAGE_PROVIDER_KEY = "infinite-canvas:user_storage_provider";
@@ -63,38 +63,28 @@ export function canUseGlobalStorage(config: StorageConfig) {
 
 function isLocalNetworkHost(hostname: string) {
     const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    if (
-        host === "localhost" ||
-        host.endsWith(".localhost") ||
-        host.endsWith(".local") ||
-        host === "host.docker.internal" ||
-        host === "::1"
-    ) {
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "host.docker.internal" || host === "::1") {
         return true;
     }
-    if (
-        host.includes(":") &&
-        (host.startsWith("fc") ||
-            host.startsWith("fd") ||
-            /^fe[89ab]/.test(host))
-    ) {
+    if (host.includes(":") && (host.startsWith("fc") || host.startsWith("fd") || /^fe[89ab]/.test(host))) {
         return true;
     }
     const parts = host.split(".").map(Number);
-    if (
-        parts.length !== 4 ||
-        parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
-    ) {
+    if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
         return false;
     }
     const [a, b] = parts;
-    return (
-        a === 10 ||
-        a === 127 ||
-        (a === 172 && b >= 16 && b <= 31) ||
-        (a === 192 && b === 168) ||
-        (a === 169 && b === 254)
-    );
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+export function isPublicImageUrl(value?: string) {
+    if (!value || value.startsWith("blob:") || value.startsWith("data:")) return false;
+    try {
+        const url = new URL(value);
+        return (url.protocol === "http:" || url.protocol === "https:") && !isLocalNetworkHost(url.hostname);
+    } catch {
+        return false;
+    }
 }
 
 export function getProxyUrl(url: string): string {
@@ -103,11 +93,7 @@ export function getProxyUrl(url: string): string {
     }
     try {
         const parsed = new URL(url);
-        if (
-            isLocalNetworkHost(parsed.hostname) ||
-            (typeof window !== "undefined" &&
-                parsed.host === window.location.host)
-        ) {
+        if (isLocalNetworkHost(parsed.hostname) || (typeof window !== "undefined" && parsed.host === window.location.host)) {
             return url;
         }
     } catch {
@@ -122,12 +108,12 @@ export async function uploadImage(input: string | Blob): Promise<UploadedImage> 
     if (typeof url === "string") {
         const response = await fetch(url);
         if (!response.ok) {
-            const payload = await response.json().catch(() => null) as { msg?: string } | null;
+            const payload = (await response.json().catch(() => null)) as { msg?: string } | null;
             throw new Error(payload?.msg || `代理图片拉取失败：${response.status}`);
         }
         const contentType = response.headers.get("content-type") || "";
         if (contentType.includes("application/json")) {
-            const payload = await response.json().catch(() => null) as { msg?: string } | null;
+            const payload = (await response.json().catch(() => null)) as { msg?: string } | null;
             throw new Error(payload?.msg || "代理图片下载失败");
         }
         blob = await response.blob();
@@ -142,30 +128,25 @@ export async function uploadImage(input: string | Blob): Promise<UploadedImage> 
 export async function uploadRemoteImageToServer(url: string, filename: string): Promise<UploadedImage> {
     const response = await fetch(getProxyUrl(url));
     if (!response.ok) {
-        const payload = await response.json().catch(() => null) as { msg?: string } | null;
+        const payload = (await response.json().catch(() => null)) as { msg?: string } | null;
         throw new Error(payload?.msg || "代理图片拉取失败：" + response.status);
     }
     const blob = await response.blob();
     const config = await loadStorageConfig();
     if (!canUseGlobalStorage(config)) throw new Error("服务端对象存储未启用");
-    const token = useUserStore.getState().token;
-
-    if (!token) {
-        throw new Error("服务端存储需要先登录");
-    }
-    const formData = new FormData();
-    formData.append("file", blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type));
-
-    const uploadResponse = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: "Bearer " + token }, body: formData });
-    const payload = (await uploadResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedImage } | null;
-    if (!uploadResponse.ok || payload?.code !== 0 || !payload.data) throw new Error(payload?.msg || "服务端图片上传失败");
-    const meta = await readImageMeta(payload.data.url);
-    if (payload.data.storageKey?.startsWith("server:")) serverUrls.set(payload.data.storageKey.slice("server:".length), payload.data.url);
-    return { ...payload.data, width: payload.data.width || meta.width, height: payload.data.height || meta.height, mimeType: payload.data.mimeType || blob.type || "image/png", bytes: payload.data.bytes || blob.size };
+    const uploaded = await uploadServerStorageObject(blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type), "image");
+    const meta = await readImageMeta(uploaded.url);
+    if (uploaded.storageKey.startsWith("server:")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
+    return { ...uploaded, width: meta.width, height: meta.height, mimeType: uploaded.mimeType || blob.type || "image/png", bytes: uploaded.bytes || blob.size };
 }
 
 export function clearStorageConfigCache() {
     storageConfigPromise = null;
+}
+export function clearImageStorageCache() {
+    objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    objectUrls.clear();
+    serverUrls.clear();
 }
 
 export async function resolveImageUrl(storageKey?: string, fallback = "") {
@@ -203,7 +184,7 @@ export async function resolveImageUrl(storageKey?: string, fallback = "") {
         serverUrls.set(id, url);
         return url;
     }
-    return await resolveLocalImageUrl(storageKey) || fallback;
+    return (await resolveLocalImageUrl(storageKey)) || fallback;
 }
 
 async function resolveLocalImageUrl(storageKey: string) {
@@ -219,23 +200,11 @@ async function resolveLocalImageUrl(storageKey: string) {
 async function maybeUploadImageToServer(blob: Blob): Promise<UploadedImage | null> {
     const config = await loadStorageConfig().catch(() => null);
     const canUseGlobalProvider = config ? canUseGlobalStorage(config) : false;
-    const useServerStorage = canUseGlobalProvider;
-    if (!config || !useServerStorage) throw new Error("服务端图片存储未启用");
-    const token = useUserStore.getState().token;
-
-    if (!token) throw new Error("服务端存储需要先登录");
-    const formData = new FormData();
-    formData.append("file", blob, `image-${nanoid()}.${imageExtension(blob.type)}`);
-
-    const response = await fetch("/api/v1/files", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: formData });
-    const payload = (await response.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedImage } | null;
-    if (!response.ok || payload?.code !== 0 || !payload.data) {
-        if (!canUseGlobalProvider) return null;
-        throw new Error(payload?.msg || "服务端图片上传失败");
-    }
-    const meta = await readImageMeta(payload.data.url);
-    if (payload.data.storageKey?.startsWith("server:")) serverUrls.set(payload.data.storageKey.slice("server:".length), payload.data.url);
-    return { ...payload.data, width: payload.data.width || meta.width, height: payload.data.height || meta.height, mimeType: payload.data.mimeType || blob.type || "image/png", bytes: payload.data.bytes || blob.size };
+    if (!config || !canUseGlobalProvider) throw new Error("服务端图片存储未启用");
+    const uploaded = await uploadServerStorageObject(blob, `image-${nanoid()}.${imageExtension(blob.type)}`, "image");
+    const meta = await readImageMeta(uploaded.url);
+    if (uploaded.storageKey.startsWith("server:")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
+    return { ...uploaded, width: meta.width, height: meta.height, mimeType: uploaded.mimeType || blob.type || "image/png", bytes: uploaded.bytes || blob.size };
 }
 
 async function uploadWebDAVImageDirect(blob: Blob, filename: string, provider: UserWebDAVStorageProvider): Promise<UploadedImage | null> {
@@ -256,6 +225,22 @@ async function cacheAnonymousImage(uploaded: UploadedImage, blob: Blob) {
 export async function loadStorageConfig() {
     storageConfigPromise ||= apiGet<StorageConfig>("/api/storage/config");
     return storageConfigPromise;
+}
+
+export async function uploadServerStorageObject(blob: Blob, filename: string, kind: "image" | "video" | "audio" | "file"): Promise<CompletedStorageObject> {
+    const token = useUserStore.getState().token;
+    if (!token) throw new Error("服务端存储需要先登录");
+    const mimeType = blob.type.trim();
+    if (!mimeType) throw new Error("文件缺少 MIME 类型，无法上传");
+    const presigned = await presignStorageObject(token, { filename, mimeType, bytes: blob.size, kind });
+    let response: Response;
+    try {
+        response = await fetch(presigned.uploadUrl, { method: presigned.method, headers: presigned.headers, body: blob });
+    } catch (error) {
+        throw new Error(error instanceof Error ? `对象存储直传失败：${error.message}` : "对象存储直传失败");
+    }
+    if (!response.ok) throw new Error(`对象存储直传失败：${response.status}`);
+    return completeStorageObject(token, { objectKey: presigned.objectKey, mimeType, bytes: blob.size });
 }
 
 function imageExtension(mimeType: string) {
@@ -279,12 +264,8 @@ export async function imageToDataUrl(image: { url?: string; dataUrl?: string; st
     const serverObjectId = image.storageKey?.startsWith("server:") ? image.storageKey.slice("server:".length) : "";
     const directGuestObject = image.storageKey?.startsWith("server:webdav:");
     const hasPersistedUrl = [image.dataUrl, image.url].some((url) => Boolean(url && !url.startsWith("blob:")));
-    const localUrl = !useUserStore.getState().token && serverObjectId && image.storageKey && !hasPersistedUrl
-        ? await resolveLocalImageUrl(image.storageKey).catch(() => "")
-        : "";
-    const resolvedUrl = image.storageKey
-        ? await resolveImageUrl(image.storageKey, image.url || image.dataUrl || "")
-        : "";
+    const localUrl = !useUserStore.getState().token && serverObjectId && image.storageKey && !hasPersistedUrl ? await resolveLocalImageUrl(image.storageKey).catch(() => "") : "";
+    const resolvedUrl = image.storageKey ? await resolveImageUrl(image.storageKey, image.url || image.dataUrl || "") : "";
     const urls = [
         image.dataUrl && !image.dataUrl.startsWith("blob:") ? image.dataUrl : "",
         image.url && !image.url.startsWith("blob:") ? image.url : "",
@@ -311,12 +292,22 @@ export async function imageToDataUrl(image: { url?: string; dataUrl?: string; st
     throw new Error(lastError || "读取参考图失败");
 }
 
+export async function resolveImageReferenceInput(reference: { url?: string; dataUrl?: string; storageKey?: string }, mode: "url" | "data_url", options?: { forceDataUrl?: boolean }) {
+    if (options?.forceDataUrl || mode === "data_url") return imageToDataUrl(reference);
+    const resolvedUrl = reference.storageKey ? await resolveImageUrl(reference.storageKey, "") : "";
+    for (const url of [resolvedUrl, reference.url, reference.dataUrl]) {
+        if (isPublicImageUrl(url)) return url;
+    }
+    return imageToDataUrl({ ...reference, url: resolvedUrl || reference.url });
+}
+
 export async function deleteStoredImages(keys: Iterable<string>) {
     const { useAssetStore } = await import("@/stores/use-asset-store");
     const assetKeys = new Set(
-        useAssetStore.getState().assets
-            .map((a) => (a.kind !== "text" ? a.data.storageKey : null))
-            .filter((k): k is string => Boolean(k))
+        useAssetStore
+            .getState()
+            .assets.map((a) => (a.kind !== "text" ? a.data.storageKey : null))
+            .filter((k): k is string => Boolean(k)),
     );
     await Promise.all(
         Array.from(new Set(keys)).map(async (key) => {
@@ -381,9 +372,10 @@ export function defaultUserWebDAVStorageProvider(): UserWebDAVStorageProvider {
 }
 
 export function loadUserS3StorageProvider() {
-    if (typeof window === "undefined") return null;
+    const key = getUserStorageKey(USER_STORAGE_PROVIDER_KEY);
+    if (typeof window === "undefined" || !key) return null;
     try {
-        const parsed = JSON.parse(window.localStorage.getItem(USER_STORAGE_PROVIDER_KEY) || "null") as UserS3StorageProvider | null;
+        const parsed = JSON.parse(window.localStorage.getItem(key) || "null") as UserS3StorageProvider | null;
         return parsed ? { ...defaultUserStorageProvider(), ...parsed, type: "s3" as const } : null;
     } catch {
         return null;
@@ -391,9 +383,10 @@ export function loadUserS3StorageProvider() {
 }
 
 export function loadUserWebDAVStorageProvider() {
-    if (typeof window === "undefined") return null;
+    const key = getUserStorageKey(USER_WEBDAV_STORAGE_PROVIDER_KEY);
+    if (typeof window === "undefined" || !key) return null;
     try {
-        const parsed = JSON.parse(window.localStorage.getItem(USER_WEBDAV_STORAGE_PROVIDER_KEY) || "null") as UserWebDAVStorageProvider | null;
+        const parsed = JSON.parse(window.localStorage.getItem(key) || "null") as UserWebDAVStorageProvider | null;
         return parsed ? { ...defaultUserWebDAVStorageProvider(), ...parsed, type: "webdav" as const } : null;
     } catch {
         return null;
@@ -410,11 +403,15 @@ export function loadUserStorageProvider(): UserStorageProvider | null {
 }
 
 export function saveUserStorageProvider(provider: UserS3StorageProvider) {
-    window.localStorage.setItem(USER_STORAGE_PROVIDER_KEY, JSON.stringify({ ...defaultUserStorageProvider(), ...provider, type: "s3" }));
+    const key = getUserStorageKey(USER_STORAGE_PROVIDER_KEY);
+    if (!key) throw new Error("请先登录");
+    window.localStorage.setItem(key, JSON.stringify({ ...defaultUserStorageProvider(), ...provider, type: "s3" }));
 }
 
 export function saveUserWebDAVStorageProvider(provider: UserWebDAVStorageProvider) {
-    window.localStorage.setItem(USER_WEBDAV_STORAGE_PROVIDER_KEY, JSON.stringify({ ...defaultUserWebDAVStorageProvider(), ...provider, type: "webdav" }));
+    const key = getUserStorageKey(USER_WEBDAV_STORAGE_PROVIDER_KEY);
+    if (!key) throw new Error("请先登录");
+    window.localStorage.setItem(key, JSON.stringify({ ...defaultUserWebDAVStorageProvider(), ...provider, type: "webdav" }));
 }
 
 function validS3Provider(provider: UserS3StorageProvider) {

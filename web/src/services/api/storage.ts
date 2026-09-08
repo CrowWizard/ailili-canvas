@@ -17,15 +17,30 @@ export type StorageObjectInfo = {
     direct: boolean;
 };
 
+export type PresignedStorageObject = {
+    uploadUrl: string;
+    method: "PUT";
+    headers?: Record<string, string>;
+    objectKey: string;
+    expiresAt: string;
+};
+
+export type CompletedStorageObject = RegisteredStorageObject;
+
 export function getStorageObjectInfo(id: string) {
     return apiGet<StorageObjectInfo>(`/api/files/${encodeURIComponent(id)}`);
 }
 
-export function registerDirectStorageObject(
-    token: string,
-    payload: { provider: UserWebDAVStorageProvider; objectKey: string; mimeType: string; bytes: number },
-) {
+export function registerDirectStorageObject(token: string, payload: { provider: UserWebDAVStorageProvider; objectKey: string; mimeType: string; bytes: number }) {
     return apiPost<RegisteredStorageObject>("/api/v1/files/direct", payload, token);
+}
+
+export function presignStorageObject(token: string, payload: { filename: string; mimeType: string; bytes: number; kind: "image" | "video" | "audio" | "file" }) {
+    return apiPost<PresignedStorageObject>("/api/v1/files/presign", payload, token);
+}
+
+export function completeStorageObject(token: string, payload: { objectKey: string; mimeType: string; bytes: number }) {
+    return apiPost<CompletedStorageObject>("/api/v1/files/complete", payload, token);
 }
 
 export function deleteDirectStorageObjectRecord(token: string, id: string) {

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/tigerowo/infinite-canvas/repository"
 	"github.com/tigerowo/infinite-canvas/service"
 )
 
@@ -321,6 +323,13 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	if parsed.ErrorDetail == "" && len(payload) > 0 && parsed.Error != "" {
 		parsed.ErrorDetail = string(payload)
 	}
+	if service.IsMiniMaxH3ModelName(task.Model) && service.IsCompletedVideoTaskStatus(parsed.Status) && parsed.VideoURL == "" {
+		if url, err := persistMiniMaxVideoContent(task, channel, pollID); err != nil {
+			log.Printf("persist MiniMax-H3 video content failed task=%s err=%v", task.ID, err)
+		} else {
+			parsed.VideoURL = url
+		}
+	}
 	saveAIProxyLog(logContext, status, string(transformed), firstNonEmpty(parsed.Error, ""))
 	return service.VideoTaskPollUpdate{
 		Status:       parsed.Status,
@@ -334,13 +343,61 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	}, nil
 }
 
+func persistMiniMaxVideoContent(task model.VideoTask, channel model.ModelChannel, taskID string) (string, error) {
+	request, err := http.NewRequest(http.MethodGet, resolveAIProxyURL(channel, task.Model, "/videos/"+taskID+"/content"), nil)
+	if err != nil {
+		return "", err
+	}
+	service.SetModelChannelAuthHeader(request, channel)
+	response, err := service.HTTPClientForChannel(channel).Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusAccepted {
+		return "", nil
+	}
+	if response.StatusCode >= http.StatusBadRequest {
+		return "", fmt.Errorf("content request returned %d", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, 512<<20))
+	if err != nil {
+		return "", err
+	}
+	if len(body) == 0 {
+		return "", nil
+	}
+	contentType := response.Header.Get("Content-Type")
+	if strings.Contains(contentType, "application/json") {
+		var payload any
+		if json.Unmarshal(body, &payload) == nil {
+			return findFirstHTTPURL(payload), nil
+		}
+	}
+	if !strings.HasPrefix(contentType, "video/") {
+		contentType = http.DetectContentType(body)
+	}
+	if !strings.HasPrefix(contentType, "video/") {
+		return "", fmt.Errorf("content response is %s", contentType)
+	}
+	user, found, err := repository.GetUserByID(task.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", errors.New("task user not found")
+	}
+	uploaded, err := service.UploadStorageObject(service.WithUser(context.Background(), model.PublicUser(user)), "generated-video.mp4", contentType, body)
+	if err != nil {
+		return "", err
+	}
+	return uploaded.URL, nil
+}
+
 func normalizeVideoCreateBody(body []byte, contentType string, modelName string, channel model.ModelChannel, upstreamPath string) ([]byte, string, error) {
 	if service.IsGeminiChannel(channel) {
 		normalized, err := service.StripGeminiModelField(body, contentType)
 		return normalized, contentType, err
-	}
-	if isKIEChannel(channel, modelName) && upstreamPath == "/jobs/createTask" {
-		return normalizeKIEVideoBody(body, contentType, modelName, channel)
 	}
 	if isAPIMartChannel(channel, modelName) && upstreamPath == "/videos/generations" {
 		return normalizeAPIMartVideoBody(body, contentType, modelName, channel)
@@ -364,11 +421,6 @@ func transformVideoCreatePayload(payload []byte, request *http.Request, channel 
 			return transformed
 		}
 	}
-	if isKIEChannel(channel, modelName) && strings.Contains(request.URL.Path, "/jobs/createTask") {
-		if transformed, ok := transformKIECreateVideoResponse(payload, modelName); ok {
-			return transformed
-		}
-	}
 	if isAPIMartChannel(channel, modelName) && strings.Contains(request.URL.Path, "/videos/generations") {
 		if transformed, ok := transformAPIMartCreateVideoResponse(payload, modelName); ok {
 			return transformed
@@ -380,16 +432,6 @@ func transformVideoCreatePayload(payload []byte, request *http.Request, channel 
 func transformVideoStatusPayload(payload []byte, request *http.Request, channel model.ModelChannel, modelName string) []byte {
 	if service.IsGeminiChannel(channel) {
 		if transformed, ok := transformGeminiVideoTaskResponse(payload); ok {
-			return transformed
-		}
-	}
-	if isMiniMaxH3Channel(channel, modelName) && strings.Contains(request.URL.Path, "/v2/query/video_generation/") {
-		if transformed, ok := transformMiniMaxVideoTaskResponse(payload); ok {
-			return transformed
-		}
-	}
-	if isKIEChannel(channel, modelName) && strings.Contains(request.URL.Path, "/jobs/recordInfo") {
-		if transformed, ok := transformKIETaskResponse(payload, modelName); ok {
 			return transformed
 		}
 	}
@@ -432,17 +474,11 @@ func transformGeminiVideoTaskResponse(payload []byte) ([]byte, bool) {
 	return transformed, err == nil
 }
 
-func readVideoCreateErrorMessage(raw []byte, transformed []byte, channel model.ModelChannel, modelName string) string {
-	if isKIEChannel(channel, modelName) {
-		return firstNonEmpty(readKIECreateTaskErrorMessage(raw), readProviderPayloadError(raw), readNormalizedVideoError(transformed))
-	}
+func readVideoCreateErrorMessage(raw []byte, transformed []byte, _ model.ModelChannel, _ string) string {
 	return firstNonEmpty(readProviderPayloadError(raw), readNormalizedVideoError(transformed))
 }
 
-func readVideoStatusErrorMessage(raw []byte, transformed []byte, channel model.ModelChannel, modelName string) string {
-	if isKIEChannel(channel, modelName) {
-		return firstNonEmpty(readKIERecordInfoErrorMessage(raw), readProviderPayloadError(raw), readNormalizedVideoError(transformed))
-	}
+func readVideoStatusErrorMessage(raw []byte, transformed []byte, _ model.ModelChannel, _ string) string {
 	return firstNonEmpty(readProviderPayloadError(raw), readNormalizedVideoError(transformed))
 }
 
@@ -470,7 +506,7 @@ func parseVideoTaskPayload(payload []byte, modelName string) parsedVideoTaskPayl
 		Status:          service.NormalizeVideoTaskStatus(firstNonEmpty(readStringPath(data, "status"), readStringPath(data, "state"), readStringPath(data, "task_status"))),
 		Progress:        readIntPath(data, "progress"),
 		Seconds:         firstNonEmpty(readStringPath(data, "seconds"), readStringPath(data, "duration")),
-		Size:            firstNonEmpty(readStringPath(data, "size"), readSizeFromDimensions(data)),
+		Size:            firstNonEmpty(readStringPath(data, "size"), readStringPath(data, "resolution"), readSizeFromDimensions(data)),
 		VideoURL:        firstNonEmpty(readStringPath(data, "video_url"), readStringPath(data, "url"), readStringPath(data, "remixed_from_video_id"), readStringPath(data, "output_url"), readStringPath(data, "download_url"), findFirstHTTPURL(data)),
 		Error:           firstNonEmpty(readStringPath(data, "error.message"), readStringPath(data, "error")),
 		ErrorDetail:     "",
@@ -517,6 +553,14 @@ func normalizeVideoPayloadMap(value any) map[string]any {
 				}
 				return item
 			}
+		}
+		if task, ok := typed["task"].(map[string]any); ok {
+			for key, item := range typed {
+				if _, exists := task[key]; !exists {
+					task[key] = item
+				}
+			}
+			return task
 		}
 		return typed
 	default:

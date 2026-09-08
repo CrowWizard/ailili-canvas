@@ -104,6 +104,36 @@ func RegisterDirectFile(w http.ResponseWriter, r *http.Request) {
 	OK(w, object)
 }
 
+// PresignFile 签发浏览器直传对象存储的临时 PUT 地址。
+func PresignFile(w http.ResponseWriter, r *http.Request) {
+	var request service.PresignStorageObjectInput
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "文件信息格式错误")
+		return
+	}
+	result, err := service.PresignStorageObjectPut(r.Context(), request)
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
+// CompleteFile 验证浏览器直传对象并登记存储索引。
+func CompleteFile(w http.ResponseWriter, r *http.Request) {
+	var request service.CompleteStorageObjectInput
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "文件信息格式错误")
+		return
+	}
+	object, err := service.CompletePresignedStorageObject(r.Context(), request)
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, object)
+}
+
 // DeleteFile 删除文件。
 func DeleteFile(w http.ResponseWriter, r *http.Request, id string) {
 	var request struct {

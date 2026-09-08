@@ -4,6 +4,8 @@ import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
 import { nanoid } from "nanoid";
+import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
+
 import { localForageStorage } from "@/lib/localforage-storage";
 import { cleanupUnusedImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { cleanupUnusedMedia, resolveMediaUrl } from "@/services/file-storage";
@@ -34,8 +36,9 @@ type AssetStore = {
     addAsset: (asset: Omit<Asset, "id" | "createdAt" | "updatedAt">) => string;
     updateAsset: (id: string, patch: Partial<Omit<Asset, "id" | "createdAt">>) => void;
     removeAsset: (id: string) => void;
-    hydrateAccountAssets: (token: string, syncEnabled?: boolean) => Promise<void>;
+    hydrateAccountAssets: (token: string, userId: string, syncEnabled?: boolean) => Promise<void>;
     syncAccountAssets: (token: string) => Promise<void>;
+    resetAccountState: () => void;
     stopAccountAssetSync: () => void;
     cleanupImages: (extra?: unknown) => void;
 };
@@ -44,7 +47,10 @@ const ASSET_STORE_KEY = "infinite-canvas:asset_store";
 let activeAssetSyncToken = "";
 let accountAssetSyncEnabled = false;
 let isHydratingAccountAssets = false;
+const imageLogStore = createUserScopedLocalForage("image_generation_logs");
+const videoLogStore = createUserScopedLocalForage("video_generation_logs");
 let syncTimer: number | null = null;
+let skipNextAssetPersist = false;
 
 type AssetSnapshot = { assets: Asset[] };
 
@@ -71,7 +77,13 @@ const assetStorage: PersistStorage<AssetStore> = {
         );
         return parsed;
     },
-    setItem: (name, value) => localForageStorage.setItem(name, JSON.stringify(value)),
+    setItem: (name, value) => {
+        if (skipNextAssetPersist) {
+            skipNextAssetPersist = false;
+            return;
+        }
+        return localForageStorage.setItem(name, JSON.stringify(value));
+    },
     removeItem: (name) => localForageStorage.removeItem(name),
 };
 
@@ -115,8 +127,6 @@ export const useAssetStore = create<AssetStore>()(
 
                             // 收集本地/云端生图历史与视频历史中的 storageKey，避免生成结果卡片失效
                             try {
-                                const localforage = (await import("localforage")).default;
-                                const imageLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
                                 await imageLogStore.iterate((log: any) => {
                                     if (log) {
                                         if (Array.isArray(log.images)) {
@@ -136,8 +146,6 @@ export const useAssetStore = create<AssetStore>()(
                             }
 
                             try {
-                                const localforage = (await import("localforage")).default;
-                                const videoLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "video_generation_logs" });
                                 await videoLogStore.iterate((log: any) => {
                                     if (log) {
                                         if (log.video && log.video.storageKey) {
@@ -171,29 +179,39 @@ export const useAssetStore = create<AssetStore>()(
                     window.setTimeout(() => scheduleAssetSync(get), 0);
                     return { assets };
                 }),
-            hydrateAccountAssets: async (token, syncEnabled = false) => {
-                if (!token) return;
+            hydrateAccountAssets: async (token, userId, syncEnabled = false) => {
+                if (!isCurrentUserSession(token, userId)) return;
                 activeAssetSyncToken = token;
                 accountAssetSyncEnabled = syncEnabled;
                 isHydratingAccountAssets = true;
                 try {
+                    await useAssetStore.persist.rehydrate();
+                    skipNextAssetPersist = false;
+                    if (!isCurrentUserSession(token, userId)) return;
                     const remote = await fetchUserAssetData<AssetSnapshot>(token);
+                    if (!isCurrentUserSession(token, userId)) return;
                     const remoteAssets = Array.isArray(remote?.assets) ? remote.assets : [];
                     if (syncEnabled) {
                         set({ assets: remoteAssets });
-                    } else {
-                        const localHasAssets = get().assets.length > 0;
-                        if (!localHasAssets && remoteAssets.length) {
-                            set({ assets: remoteAssets });
-                        }
+                    } else if (!get().assets.length && remoteAssets.length) {
+                        set({ assets: remoteAssets });
                     }
                 } finally {
-                    isHydratingAccountAssets = false;
+                    if (isCurrentUserSession(token, userId)) isHydratingAccountAssets = false;
                 }
             },
             syncAccountAssets: async (token) => {
-                if (!token || !accountAssetSyncEnabled) return;
+                if (!token || !accountAssetSyncEnabled || activeAssetSyncToken !== token) return;
                 await syncUserAssetData(token, { assets: get().assets });
+            },
+            resetAccountState: () => {
+                activeAssetSyncToken = "";
+                accountAssetSyncEnabled = false;
+                isHydratingAccountAssets = false;
+                if (syncTimer) window.clearTimeout(syncTimer);
+                syncTimer = null;
+                skipNextAssetPersist = true;
+                set({ assets: [] });
             },
             stopAccountAssetSync: () => {
                 activeAssetSyncToken = "";
@@ -205,8 +223,6 @@ export const useAssetStore = create<AssetStore>()(
                     const { useCanvasStore } = await import("@/app/(user)/canvas/stores/use-canvas-store");
                     const logKeys: string[] = [];
                     try {
-                        const localforage = (await import("localforage")).default;
-                        const imageLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
                         await imageLogStore.iterate((log: any) => {
                             if (log) {
                                 if (Array.isArray(log.images)) {
@@ -221,7 +237,6 @@ export const useAssetStore = create<AssetStore>()(
                                 }
                             }
                         });
-                        const videoLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "video_generation_logs" });
                         await videoLogStore.iterate((log: any) => {
                             if (log) {
                                 if (log.video && log.video.storageKey) {
@@ -255,7 +270,9 @@ function scheduleAssetSync(get: () => AssetStore) {
     if (isHydratingAccountAssets || !activeAssetSyncToken || !accountAssetSyncEnabled || typeof window === "undefined") return;
     if (syncTimer) window.clearTimeout(syncTimer);
     syncTimer = window.setTimeout(() => {
-        void get().syncAccountAssets(activeAssetSyncToken).catch(() => {});
+        void get()
+            .syncAccountAssets(activeAssetSyncToken)
+            .catch(() => {});
     }, 600);
 }
 

@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { App } from "antd";
 
+import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { fetchModelDirectory } from "@/services/api/models";
 import { fetchUserConfig } from "@/services/api/user-config";
 import { defaultUserStorageProvider, defaultUserWebDAVStorageProvider, saveUserStorageProvider, saveUserWebDAVStorageProvider } from "@/services/image-storage";
@@ -19,6 +20,8 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const user = useUserStore((state) => state.user);
     const hydrateUser = useUserStore((state) => state.hydrateUser);
     const loadPublicSettings = useConfigStore((state) => state.loadPublicSettings);
+    const resetAccountConfig = useConfigStore((state) => state.resetAccountConfig);
+    const hydrateAccountConfig = useConfigStore((state) => state.hydrateAccountConfig);
     const publicSettings = useConfigStore((state) => state.publicSettings);
     const channelMode = useConfigStore((state) => state.config.channelMode);
     const updateConfig = useConfigStore((state) => state.updateConfig);
@@ -35,11 +38,19 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     }, [hydrateUser, isLoginPage]);
 
     useEffect(() => {
+        resetAccountConfig();
+        if (!token || !user?.id) return;
+        void hydrateAccountConfig(token, user.id);
+    }, [hydrateAccountConfig, resetAccountConfig, token, user?.id]);
+
+    useEffect(() => {
         if (!token || !user?.id || adminRemoteTokenRef.current === token) return;
+        const userId = user.id;
         adminRemoteTokenRef.current = token;
         if (channelMode !== "remote") updateConfig("channelMode", "remote");
         void fetchModelDirectory(token)
             .then((directory) => {
+                if (!isCurrentUserSession(token, userId)) return;
                 const textModels = directory.text.map((item) => item.modelId);
                 const imageModels = directory.image.map((item) => item.modelId);
                 const videoModels = directory.video.map((item) => item.modelId);
@@ -56,8 +67,10 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         if (!token || !user?.id) return;
+        const userId = user.id;
         void fetchUserConfig(token)
             .then((payload) => {
+                if (!isCurrentUserSession(token, userId)) return;
                 const syncS3 = payload.modelConfig?.syncStorageConfig === true;
                 const syncWebDAV = payload.modelConfig?.syncWebDAVStorageConfig === true;
                 if (payload.modelConfig) {

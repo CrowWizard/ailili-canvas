@@ -163,7 +163,7 @@ export async function deleteAdminAsset(token: string, id: string) {
 
 export type AdminModelChannel = {
     id: string;
-    protocol: "openai" | "gemini" | "grok2api" | "metaso" | "apimart" | "kie" | "mimo";
+    protocol: "openai" | "gemini" | "h32api" | "apimart" | "mimo";
     name: string;
     baseUrl: string;
     apiKey: string;
@@ -390,7 +390,6 @@ export async function fetchAdminUserModels(token: string, userId: string) {
 export async function saveAdminUserModel(token: string, userId: string, aiModelId: string, enabled: boolean) {
     return apiPost(`/api/admin/users/${encodeURIComponent(userId)}/models`, { aiModelId, enabled }, token);
 }
-
 
 export type AdminAgentSkillFile = {
     skillId?: string;

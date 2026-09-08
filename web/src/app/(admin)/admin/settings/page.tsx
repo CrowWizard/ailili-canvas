@@ -551,9 +551,7 @@ export default function AdminSettingsPage() {
                                     </Row>
                                 </Card>
                                 <Card size="small" title="数据存储">
-                                    <Typography.Text type="secondary">
-                                        对象存储由服务端环境变量统一配置。Access Key 和 Secret Key 不会下发到浏览器，普通用户和管理员均不能在页面中修改 S3/WebDAV Provider。
-                                    </Typography.Text>
+                                    <Typography.Text type="secondary">对象存储由服务端环境变量统一配置。Access Key 和 Secret Key 不会下发到浏览器，普通用户和管理员均不能在页面中修改 S3/WebDAV Provider。</Typography.Text>
                                 </Card>
                                 <Button type="primary" icon={<PlusOutlined />} onClick={() => openChannelDrawer(null)}>
                                     新增渠道
@@ -649,10 +647,8 @@ export default function AdminSettingsPage() {
                                         options={[
                                             { label: "OpenAI", value: "openai" },
                                             { label: "Gemini", value: "gemini" },
-                                            { label: "Grok2API", value: "grok2api" },
-                                            { label: "MiniMax & METASO", value: "metaso" },
+                                            { label: "H32API", value: "h32api" },
                                             { label: "APIMart", value: "apimart" },
-                                            { label: "KIE", value: "kie" },
                                             { label: "MiMo", value: "mimo" },
                                         ]}
                                         onChange={(protocol: AdminModelChannel["protocol"]) => {
@@ -663,7 +659,12 @@ export default function AdminSettingsPage() {
                             </Col>
                             <Col span={12}>
                                 <Form.Item name="textApiMode" label="文本模型接口">
-                                    <Select options={[{ label: "Chat Completions", value: "chat-completions" }, { label: "Responses", value: "responses" }]} />
+                                    <Select
+                                        options={[
+                                            { label: "Chat Completions", value: "chat-completions" },
+                                            { label: "Responses", value: "responses" },
+                                        ]}
+                                    />
                                 </Form.Item>
                             </Col>
                             <Col span={12}>

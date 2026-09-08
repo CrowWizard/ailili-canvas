@@ -1,0 +1,175 @@
+openapi: 3.0.1
+info:
+  title: ''
+  description: ''
+  version: 1.0.0
+paths:
+  /v1/videos:
+    post:
+      summary: 视频生成
+      deprecated: false
+      description: "输入媒体限制（请求体总大小 ≤ 64 MB，大文件请用公网 URL，勿用 Base64）\n\n图片 image_url：\n\n项\t限制\n格式\tJPG、JPEG、PNG、WEBP、HEIC、HEIF\n单文件大小\t≤ 30 MB\n宽高范围\t[256, 5760] px\n长宽比（宽/高）\t[0.4, 2.5]\n数量\t首帧 ≤ 1、尾帧 ≤ 1、参考图 ≤ 9\n视频 video_url（仅多模态参考场景）：\n\n项\t限制\n容器 / 格式\tMP4（.mp4）、MOV（.mov）\n编码\t视频 H.264/AVC、H.265/HEVC；音频 AAC、MP3\n单文件大小\t≤ 50 MB\n个数\t≤ 3\n单段时长\t[2, 15] s；总时长 ≤ 15 s\n宽高范围\t[256, 5760] px\n长宽比（宽/高）\t[0.4, 2.5]\n帧率\t[23.976, 60]\n音频 audio_url（仅多模态参考场景）：\n\n项\t限制\n格式\tWAV、MP3\n单文件大小\t≤ 15 MB\n个数\t≤ 3\n单段时长\t[2, 15] s；总时长 ≤ 15 s\n生成视频的宽高比，默认 adaptive（自动，由输入自适应选择最合适的宽高比，实际比例可在查询接口的 ratio 字段获取）。可用值：adaptive、21:9、16:9、4:3、1:1、3:4、9:16。\n\n文生视频（t2va，content 仅含 text）：ratio 必填，且不能为 adaptive；可用值 21:9、16:9、4:3、1:1、3:4、9:16。\n\n图生视频（i2va，content 含 first_frame / last_frame 图片）：宽高比由输入图片决定，ratio 恒为 adaptive；传入其他合理值不会报错，但会被忽略并按 adaptive 处理。\n\n多模态参考生视频（r2va，content 含 reference_image / reference_video / reference_audio）：ratio 可选，默认 adaptive；也可显式指定上述任一具体比例。\n\nratio 可用选项: adaptive, 21:9, 16:9, 4:3, 1:1, 3:4, 9:16 "
+      tags:
+        - 视频生成/H3-Video
+      parameters:
+        - name: async
+          in: query
+          description: ''
+          required: true
+          example: 'true'
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          description: ''
+          required: true
+          example: application/json
+          schema:
+            type: string
+        - name: Authorization
+          in: header
+          description: ''
+          required: true
+          example: '{{Authorization}}'
+          schema:
+            type: string
+            default: '{{Authorization}}'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                  title: 模型名称
+                  description: MiniMax-H3
+                  x-apifox-mock: MiniMax-H3
+                prompt:
+                  type: string
+                  title: 提示词
+                  x-apifox-mock: 史诗级太空歌剧院线预告：女舰长站在巨大观景窗前，最后舰队跃迁离去
+                content:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                        description: >-
+                          描述用于生成视频的信息。每个元素通过 type 区分类型（text / image_url /
+                          video_url / audio_url），并可通过 role 标注用途。
+                        title: 多模态输入内容数组，描述用于生成视频的信息
+                        x-apifox-mock: text
+                      text:
+                        type: string
+                        x-apifox-mock: 史诗级太空歌剧院线预告：女舰长站在巨大观景窗前，最后舰队跃迁离去
+                        title: 提示词
+                    x-apifox-orders:
+                      - type
+                      - text
+                  description: >+
+                    支持的输入组合（对应不同生成场景）：
+
+
+                    文生视频：仅一个 text 元素。
+
+                    图生视频-首帧：text + 1 张 image_url（role=first_frame 或不填）。
+
+                    图生视频-尾帧：text + 1 张 image_url（role=last_frame）。
+
+                    图生视频-首尾帧：text + 2 张 image_url（role 分别为
+                    first_frame、last_frame）。
+
+                    多模态参考生视频：text + 参考图片（role=reference_image）+
+                    参考视频（role=reference_video）+ 参考音频（role=reference_audio）的组合。
+
+                    图生视频与多模态参考生视频互斥：content 中出现 reference_image /
+                    reference_video / reference_audio 任一 role，就不能再出现 first_frame
+                    / last_frame（反之亦然），二者不可混用。
+
+                resolution:
+                  type: string
+                  title: 视频分辨率
+                  description: 768P, 2K
+                  x-apifox-mock: 786P
+                duration:
+                  type: integer
+                  title: 视频时长
+                  description: 最小 4，最大 15
+                  x-apifox-mock: '4'
+                ratio:
+                  type: string
+                  title: 生成视频的宽高比
+                  description: '可用值：默认 adaptive、21:9、16:9、4:3、1:1、3:4、9:16  '
+                  x-apifox-mock: adaptive
+              required:
+                - model
+                - prompt
+                - content
+                - resolution
+                - duration
+                - ratio
+              x-apifox-orders:
+                - model
+                - prompt
+                - content
+                - resolution
+                - duration
+                - ratio
+            examples:
+              '1':
+                value:
+                  model: MiniMax-H3
+                  prompt: 史诗级太空歌剧院线预告：女舰长站在巨大观景窗前，最后舰队跃迁离去
+                  content:
+                    - type: text
+                      text: 史诗级太空歌剧院线预告：女舰长站在巨大观景窗前，最后舰队跃迁离去
+                  resolution: 786P
+                  duration: 4
+                  ratio: adaptive
+                summary: 文生视频
+              '2':
+                value:
+                  model: MiniMax-H3
+                  prompt: >-
+                    Pull focus to the people in the background and add more
+                    steam to the ramen bowl.
+                  content:
+                    - type: text
+                      text: >-
+                        Pull focus to the people in the background and add more
+                        steam to the ramen bowl.
+                    - type: image_url
+                      image_url:
+                        url: >-
+                          https://cdn.hailuoai.com/prod/hailuo_demo/testsets/H3_AA_I2VA/gallery/sr_v17_variants_seed42_43_20260724/inputs/4a3a90bf9100_KDmcbkhzYo5sjjxr9FqcVmWVnzb.png
+                      role: first_frame
+                  resolution: 2K
+                  duration: 5
+                  ratio: adaptive
+                summary: 图生视频
+              '3':
+                value: "{\r\n    \"model\": \"MiniMax-H3\",\r\n    \"prompt\": \"角色说话：Follow the wind, live free.Leave worries behind, enjoy the moment，音色参考音频1\",\r\n    \"content\": [\r\n        {\r\n            \"type\": \"text\",\r\n            \"text\": \"角色说话：Follow the wind, live free.Leave worries behind, enjoy the moment，音色参考音频1\"\r\n        },\r\n        {\r\n            \"type\": \"video_url\",\r\n            \"video_url\": {\r\n                \"url\": \"https://cdn.hailuoai.com/prod/hailuo_demo/testsets/h3_promo_eval_ref2va/gallery/sr_v2p26_trio_seed42_20260724/inputs/297573323635_00_%E8%A7%86%E9%A2%911_YnyRbxEwio_video_20260525_163755_1927e9d3.mp4\"\r\n            },\r\n            \"role\": \"reference_video\"\r\n        },\r\n        {\r\n            \"type\": \"audio_url\",\r\n            \"audio_url\": {\r\n                \"url\": \"https://cdn.hailuoai.com/prod/hailuo_demo/testsets/h3_promo_eval_ref2va/gallery/sr_v2p26_trio_seed42_20260724/inputs/f463d523c5ce_01_%E9%9F%B3%E9%A2%911_RSLcbpzJPo_6%E6%9C%885%E6%97%A5(1).mp3\"\r\n            },\r\n            \"role\": \"reference_audio\"\r\n        }\r\n    ],\r\n    \"resolution\": \"2K\",\r\n    \"duration\": 5,\r\n    \"ratio\": \"adaptive\"\r\n}\r\n'"
+                summary: 多模态参考生视频
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {}
+          headers: {}
+          x-apifox-name: 成功
+      security: []
+      x-apifox-folder: 视频生成/H3-Video
+      x-apifox-status: released
+      x-run-in-apifox: https://app.apifox.com/web/project/7625613/apis/api-502832402-run
+components:
+  schemas: {}
+  securitySchemes: {}
+servers:
+  - url: https://ailili.chat
+    description: 正式环境
+security: []

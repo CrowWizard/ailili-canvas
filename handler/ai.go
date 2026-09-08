@@ -161,13 +161,6 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 			Fail(w, err.Error())
 			return
 		}
-	} else if isKIEChannel(channel, modelName) && isKIECreateTaskPath(upstreamPath) {
-		body, contentType, err = normalizeKIEVideoBody(body, contentType, modelName, channel)
-		if err != nil {
-			log.Printf("AI proxy normalize KIE request failed: model=%s err=%v", modelName, err)
-			Fail(w, "AI 接口请求失败")
-			return
-		}
 	} else if isAPIMartChannel(channel, modelName) && upstreamPath == "/videos/generations" {
 		body, contentType, err = normalizeAPIMartVideoBody(body, contentType, modelName, channel)
 		if err != nil {
@@ -262,9 +255,6 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 	}
 
 	if copyMiMoTTSResponse(w, response, logContext, onFailure) {
-		return
-	}
-	if copyKIEVideoResponse(w, response, request, channel, logContext, onFailure) {
 		return
 	}
 	if isAPIMartChannel(channel, logContext.Model) {
@@ -557,12 +547,12 @@ func resolveAIProxyPath(channel model.ModelChannel, modelName string, path strin
 	}
 	if isMiniMaxH3Channel(channel, modelName) {
 		if path == "/videos" {
-			return "/v2/video_generation"
+			return "/v1/videos?async=true"
 		}
 		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
 			taskID := strings.TrimSpace(strings.TrimPrefix(path, "/videos/"))
 			if taskID != "" && !strings.Contains(taskID, "/") {
-				return "/v2/query/video_generation/" + url.PathEscape(taskID)
+				return "/v1/videos/" + url.PathEscape(taskID)
 			}
 		}
 		return path
@@ -575,21 +565,6 @@ func resolveAIProxyPath(channel model.ModelChannel, modelName string, path strin
 			taskID := strings.TrimSpace(strings.TrimPrefix(path, "/videos/"))
 			if taskID != "" && !strings.Contains(taskID, "/") {
 				return "/async-result/" + url.PathEscape(taskID)
-			}
-		}
-		return path
-	}
-	if isKIEChannel(channel, modelName) {
-		if path == "/images/generations" && strings.EqualFold(strings.TrimSpace(modelName), "grok-imagine-image-2-0/text-to-image") {
-			return "/client/tasks"
-		}
-		if path == "/videos" || path == "/images/generations" || path == "/images/edits" {
-			return "/jobs/createTask"
-		}
-		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
-			taskID := strings.TrimSpace(strings.TrimPrefix(path, "/videos/"))
-			if taskID != "" && !strings.Contains(taskID, "/") {
-				return "/jobs/recordInfo?taskId=" + url.QueryEscape(taskID)
 			}
 		}
 		return path
@@ -612,9 +587,6 @@ func resolveAIProxyPath(channel model.ModelChannel, modelName string, path strin
 			}
 		}
 		return path
-	}
-	if strings.EqualFold(strings.TrimSpace(channel.Protocol), "grok2api") && (strings.EqualFold(strings.TrimSpace(modelName), "grok-imagine-video") || strings.EqualFold(strings.TrimSpace(modelName), "grok-imagine-video-1.5")) && path == "/videos" {
-		return "/videos/generations"
 	}
 	if isArkSeedanceVideo(channel.BaseURL, modelName) {
 		if path == "/videos" {

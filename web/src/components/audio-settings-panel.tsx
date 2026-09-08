@@ -5,8 +5,21 @@ import { type ReactNode } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
-import { audioFormatOptions, audioSpeedLabel, audioVoiceOptions, glmTtsFormatOptions, glmTtsVoiceOptions, isGlmTtsModel, normalizeAudioFormatValue, normalizeAudioSpeedValue, normalizeAudioVoiceValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
-import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrok2APITtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
+import {
+    audioFormatOptions,
+    audioSpeedLabel,
+    audioVoiceOptions,
+    glmTtsFormatOptions,
+    glmTtsVoiceOptions,
+    isGlmTtsModel,
+    normalizeAudioFormatValue,
+    normalizeAudioSpeedValue,
+    normalizeAudioVoiceValue,
+    normalizeGlmTtsFormat,
+    normalizeGlmTtsSpeed,
+    normalizeGlmTtsVoice,
+} from "@/lib/audio-generation";
+import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions, normalizeMimoTtsFormat, normalizeMimoTtsVoice } from "@/lib/mimo-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
@@ -15,7 +28,22 @@ import type { AiConfig } from "@/stores/use-config-store";
 
 const speedOptions = ["0.75", "1", "1.25", "1.5"];
 
-export type AudioSettingKey = "audioVoice" | "audioFormat" | "audioSpeed" | "audioInstructions" | "grokTtsVoice" | "grokTtsLanguage" | "grokTtsFormat" | "grokTtsSpeed" | "glmTtsVoice" | "glmTtsFormat" | "glmTtsSpeed" | "mimoTtsVoice" | "mimoTtsFormat" | "mimoVoiceDesignPrompt" | "geminiTtsVoice";
+export type AudioSettingKey =
+    | "audioVoice"
+    | "audioFormat"
+    | "audioSpeed"
+    | "audioInstructions"
+    | "grokTtsVoice"
+    | "grokTtsLanguage"
+    | "grokTtsFormat"
+    | "grokTtsSpeed"
+    | "glmTtsVoice"
+    | "glmTtsFormat"
+    | "glmTtsSpeed"
+    | "mimoTtsVoice"
+    | "mimoTtsFormat"
+    | "mimoVoiceDesignPrompt"
+    | "geminiTtsVoice";
 
 type AudioSettingsPanelProps = {
     config: AiConfig;
@@ -27,14 +55,20 @@ type AudioSettingsPanelProps = {
 
 export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: AudioSettingsPanelProps) {
     const model = config.model || config.audioModel || "";
-    const grok = isGrok2APITtsConfig(config, model);
+    const grok = isGrokTtsConfig(config, model);
     const gemini = isGeminiTtsModel(model) && isGeminiConfig(config, model);
 
     return (
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
-                {gemini ? <GeminiAudioSettings config={config} onConfigChange={onConfigChange} theme={theme} /> : isMimoTtsModel(model) ? <MiMoAudioSettings config={config} model={model} onConfigChange={onConfigChange} theme={theme} /> : <AudioSpeechSettings config={config} model={model} glm={isGlmTtsModel(model)} grok={grok} onConfigChange={onConfigChange} theme={theme} />}
+                {gemini ? (
+                    <GeminiAudioSettings config={config} onConfigChange={onConfigChange} theme={theme} />
+                ) : isMimoTtsModel(model) ? (
+                    <MiMoAudioSettings config={config} model={model} onConfigChange={onConfigChange} theme={theme} />
+                ) : (
+                    <AudioSpeechSettings config={config} model={model} glm={isGlmTtsModel(model)} grok={grok} onConfigChange={onConfigChange} theme={theme} />
+                )}
             </div>
         </ImageSettingsTheme>
     );
@@ -114,7 +148,9 @@ function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }
     return (
         <>
             <SettingGroup title="声音" color={theme.node.muted}>
-                {grok ? <GrokTtsVoiceSelect config={config} model={model} value={voice} onChange={(value) => onConfigChange("grokTtsVoice", value)} /> : (
+                {grok ? (
+                    <GrokTtsVoiceSelect config={config} model={model} value={voice} onChange={(value) => onConfigChange("grokTtsVoice", value)} />
+                ) : (
                     <div className="grid grid-cols-3 gap-2.5">
                         {voiceOptions.map((item) => (
                             <OptionPill key={item.value} selected={voice === item.value} theme={theme} onClick={() => onConfigChange(voiceKey, item.value)}>
@@ -177,7 +213,13 @@ function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }
 
 function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
     return (
-        <button type="button" className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80" style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()} onClick={onClick}>
+        <button
+            type="button"
+            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
+            style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={onClick}
+        >
             {children}
         </button>
     );

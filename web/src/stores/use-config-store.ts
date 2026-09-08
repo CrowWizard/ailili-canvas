@@ -4,13 +4,15 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { localForageStorage } from "@/lib/localforage-storage";
+import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { apiGet } from "@/services/api/request";
 import type { AdminPublicSettings } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type ModelChannel = {
     id: string;
-    protocol: "openai" | "gemini" | "grok2api" | "metaso" | "apimart" | "kie" | "mimo";
+    protocol: "openai" | "gemini" | "h32api" | "apimart" | "mimo";
     name: string;
     baseUrl: string;
     apiKey: string;
@@ -92,6 +94,7 @@ export type AiConfig = {
 };
 
 export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
+let skipNextConfigPersist = false;
 export type ModelCapability = "image" | "video" | "text" | "audio";
 
 export const defaultConfig: AiConfig = {
@@ -175,6 +178,8 @@ type ConfigStore = {
     openConfigDialog: (shouldPromptContinue?: boolean) => void;
     setConfigDialogOpen: (isOpen: boolean) => void;
     clearPromptContinue: () => void;
+    resetAccountConfig: () => void;
+    hydrateAccountConfig: (token: string, userId: string) => Promise<void>;
 };
 
 function resolveEffectiveConfig(config: AiConfig, modelChannel: AdminPublicSettings["modelChannel"] | null) {
@@ -360,9 +365,7 @@ export function selectableModelsByCapability(config: AiConfig, capability?: Mode
     }[capability];
     const normalizedDirectoryModels = normalizeModelList(directoryModels);
     if (normalizedDirectoryModels.length) return normalizedDirectoryModels;
-    const channels = Array.isArray(config.publicChannels)
-        ? config.publicChannels.filter((channel) => channel && typeof channel === "object").map((channel) => ({ protocol: channel.protocol, models: normalizeModelList(channel.models) }))
-        : [];
+    const channels = Array.isArray(config.publicChannels) ? config.publicChannels.filter((channel) => channel && typeof channel === "object").map((channel) => ({ protocol: channel.protocol, models: normalizeModelList(channel.models) })) : [];
     return filterChannelModelsByCapability(channels, capability, models);
 }
 
@@ -399,19 +402,38 @@ export const useConfigStore = create<ConfigStore>()(
             },
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
             openConfigDialog: (shouldPromptContinue = false) => set({ isConfigOpen: true, shouldPromptContinue }),
+            resetAccountConfig: () => {
+                skipNextConfigPersist = true;
+                set({ config: defaultConfig });
+            },
+            hydrateAccountConfig: async (token, userId) => {
+                if (!isCurrentUserSession(token, userId)) return;
+                await useConfigStore.persist.rehydrate();
+                if (!isCurrentUserSession(token, userId)) return;
+                skipNextConfigPersist = false;
+            },
             setConfigDialogOpen: (isConfigOpen) => set({ isConfigOpen }),
             clearPromptContinue: () => set({ shouldPromptContinue: false }),
         }),
         {
             name: CONFIG_STORE_KEY,
+            storage: {
+                getItem: (name) => localForageStorage.getItem(name),
+                setItem: (name, value) => {
+                    if (skipNextConfigPersist) {
+                        skipNextConfigPersist = false;
+                        return;
+                    }
+                    return localForageStorage.setItem(name, value);
+                },
+                removeItem: (name) => localForageStorage.removeItem(name),
+            },
             partialize: (state) => ({ config: state.config }),
             merge: (persisted, current) => {
                 const persistedState = (persisted || {}) as Partial<ConfigStore>;
                 const persistedConfig = (persistedState.config || {}) as Partial<AiConfig>;
                 const config = { ...defaultConfig, ...persistedConfig };
-                const publicChannels = Array.isArray(config.publicChannels)
-                    ? config.publicChannels.filter((channel) => channel && typeof channel === "object")
-                    : [];
+                const publicChannels = Array.isArray(config.publicChannels) ? config.publicChannels.filter((channel) => channel && typeof channel === "object") : [];
                 const publicModels = normalizeModelList(publicChannels.flatMap((channel) => channel.models || []));
                 const models = publicModels.length ? publicModels : normalizeModelList(config.models);
                 const imageModels = publicChannels.length ? filterChannelModelsByCapability(publicChannels, "image") : normalizeModelList(config.imageModels);
@@ -422,7 +444,7 @@ export const useConfigStore = create<ConfigStore>()(
                     ...current,
                     config: {
                         ...config,
-                                            models,
+                        models,
                         baseUrl: "",
                         apiKey: "",
                         imageChannelId: config.imageChannelId || publicChannels[0]?.id || "",
@@ -560,9 +582,8 @@ export function channelProtocolForConfig(config: AiConfig): ModelChannel["protoc
     return channel?.protocol || "openai";
 }
 
-export type DirectAIProvider = "kie" | "apimart";
+export type DirectAIProvider = "apimart";
 
 export function directAIProviderForConfig(config: AiConfig): DirectAIProvider | null {
-    const protocol = channelProtocolForConfig(config);
-    return protocol === "kie" || protocol === "apimart" ? protocol : null;
+    return channelProtocolForConfig(config) === "apimart" ? "apimart" : null;
 }

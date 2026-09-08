@@ -2,10 +2,11 @@
 
 import { App, Button, Checkbox, Empty, Image, Input, Modal, Select, Space, Switch, Tag, Typography } from "antd";
 import { AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, Download, Edit3, FilePlus2, Globe2, Layers3, LoaderCircle, LockKeyhole, Play, Plus, Sparkles, Trash2, WandSparkles } from "lucide-react";
-import localforage from "localforage";
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { ImageSettingsPanel } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
@@ -35,10 +36,7 @@ type WorkflowVariable = {
     placeholder?: string;
 };
 
-export type WorkflowGenerationConfig = Pick<
-    AiConfig,
-    "model" | "imageModel" | "imageChannelId" | "quality" | "size" | "count" | "apiMode" | "timeout" | "streamImages" | "streamPartialImages" | "responseFormatB64Json" | "codexCli"
-> & {
+export type WorkflowGenerationConfig = Pick<AiConfig, "model" | "imageModel" | "imageChannelId" | "quality" | "size" | "count" | "apiMode" | "timeout" | "streamImages" | "streamPartialImages" | "responseFormatB64Json" | "codexCli"> & {
     systemPrompt: string;
     promptTemplate: string;
     negativePrompt: string;
@@ -184,9 +182,9 @@ type GenerationCategory = { id: string; name: string; createdAt: number };
 const WORKFLOW_STORE_KEY = "infinite-canvas:creative-workflows";
 const SERIES_DRAFT_STORE_PREFIX = "infinite-canvas:series-drafts:";
 const CATEGORY_STORE_KEY = "infinite-canvas:image_generation_categories";
-const workflowStore = localforage.createInstance({ name: "infinite-canvas", storeName: "creative_workflows" });
-const imageLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
-const categoryStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_categories" });
+const workflowStore = createUserScopedLocalForage("creative_workflows");
+const imageLogStore = createUserScopedLocalForage("image_generation_logs");
+const categoryStore = createUserScopedLocalForage("image_generation_categories");
 
 const variableTypeOptions: Array<{ value: WorkflowVariableType; label: string }> = [
     { value: "text", label: "短文本" },
@@ -222,6 +220,7 @@ export function CreativeWorkflowWorkspace({
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id || "");
     const isUserReady = useUserStore((state) => state.isReady);
     const [workflows, setWorkflows] = useState<CreativeWorkflow[]>([]);
     const [editingWorkflow, setEditingWorkflow] = useState<CreativeWorkflow | null>(null);
@@ -272,8 +271,16 @@ export function CreativeWorkflowWorkspace({
 
     useEffect(() => {
         if (!isUserReady) return;
-        void refreshWorkflows();
-    }, [isUserReady, token]);
+        if (!token || !userId) {
+            workflowSyncEnabledRef.current = false;
+            setWorkflows([]);
+            setRunningWorkflow(null);
+            setWorkflowTasks([]);
+            setRunResults([]);
+            return;
+        }
+        void refreshWorkflows(token, userId);
+    }, [isUserReady, token, userId]);
 
     useEffect(() => {
         if (!agentTextModel && effectiveConfig.textModel) setAgentTextModel(effectiveConfig.textModel);
@@ -291,45 +298,50 @@ export function CreativeWorkflowWorkspace({
         void workflowStore.setItem(seriesDraftStorageKey(runningWorkflow.id), seriesDrafts);
     }, [runningWorkflow?.id, runningWorkflow?.mode, seriesDrafts]);
 
-    const refreshWorkflows = async () => {
-        if (token) {
-            try {
-                const config = await fetchUserConfig(token);
-                workflowSyncEnabledRef.current = config.syncCapabilities?.workflows === true;
-                if (!workflowSyncEnabledRef.current) throw new Error("workflow sync unavailable");
-                const remote = await fetchUserWorkflows<CreativeWorkflow>(token);
-                const workflows = remote.map(recordToWorkflow).sort((a, b) => b.updatedAt - a.updatedAt);
-                if (workflows.length) {
-                    setWorkflows(workflows);
-                    await workflowStore.setItem(WORKFLOW_STORE_KEY, workflows);
-                    return;
-                }
-                const local = await workflowStore.getItem<CreativeWorkflow[]>(WORKFLOW_STORE_KEY);
-                const seed = local?.length ? local.map(normalizeWorkflow) : createStarterWorkflows(effectiveConfig);
-                const saved = await Promise.all(seed.map((workflow) => saveUserWorkflow(token, workflowToRecord(normalizeWorkflow(workflow)))));
-                setWorkflows(saved.map(recordToWorkflow).sort((a, b) => b.updatedAt - a.updatedAt));
+    const refreshWorkflows = async (currentToken: string, currentUserId: string) => {
+        if (!isCurrentUserSession(currentToken, currentUserId)) return;
+        try {
+            const config = await fetchUserConfig(currentToken);
+            if (!isCurrentUserSession(currentToken, currentUserId)) return;
+            workflowSyncEnabledRef.current = config.syncCapabilities?.workflows === true;
+            if (!workflowSyncEnabledRef.current) throw new Error("workflow sync unavailable");
+            const remote = await fetchUserWorkflows<CreativeWorkflow>(currentToken);
+            if (!isCurrentUserSession(currentToken, currentUserId)) return;
+            const workflows = remote.map(recordToWorkflow).sort((a, b) => b.updatedAt - a.updatedAt);
+            if (workflows.length) {
+                setWorkflows(workflows);
+                await workflowStore.setItem(WORKFLOW_STORE_KEY, workflows);
                 return;
-            } catch {
-                // Use local workflows when account sync is unavailable.
             }
+            const local = await workflowStore.getItem<CreativeWorkflow[]>(WORKFLOW_STORE_KEY);
+            if (!isCurrentUserSession(currentToken, currentUserId)) return;
+            const seed = local?.length ? local.map(normalizeWorkflow) : createStarterWorkflows(effectiveConfig);
+            const saved = await Promise.all(seed.map((workflow) => saveUserWorkflow(currentToken, workflowToRecord(normalizeWorkflow(workflow)))));
+            if (!isCurrentUserSession(currentToken, currentUserId)) return;
+            setWorkflows(saved.map(recordToWorkflow).sort((a, b) => b.updatedAt - a.updatedAt));
+        } catch {
+            if (!isCurrentUserSession(currentToken, currentUserId)) return;
+            const stored = await workflowStore.getItem<CreativeWorkflow[]>(WORKFLOW_STORE_KEY);
+            if (!isCurrentUserSession(currentToken, currentUserId)) return;
+            if (stored?.length) {
+                setWorkflows(stored.map(normalizeWorkflow).sort((a, b) => b.updatedAt - a.updatedAt));
+                return;
+            }
+            const seed = createStarterWorkflows(effectiveConfig);
+            setWorkflows(seed);
+            await workflowStore.setItem(WORKFLOW_STORE_KEY, seed);
         }
-        const stored = await workflowStore.getItem<CreativeWorkflow[]>(WORKFLOW_STORE_KEY);
-        if (stored?.length) {
-            setWorkflows(stored.map(normalizeWorkflow).sort((a, b) => b.updatedAt - a.updatedAt));
-            return;
-        }
-        const seed = createStarterWorkflows(effectiveConfig);
-        setWorkflows(seed);
-        await workflowStore.setItem(WORKFLOW_STORE_KEY, seed);
     };
 
     const saveWorkflows = async (items: CreativeWorkflow[]) => {
+        if (!token || !userId) return;
         const sorted = [...items].sort((a, b) => b.updatedAt - a.updatedAt);
         setWorkflows(sorted);
         await workflowStore.setItem(WORKFLOW_STORE_KEY, sorted);
     };
 
     const openRunner = (workflow: CreativeWorkflow) => {
+        if (!token || !userId) return;
         seriesDraftsLoadedRef.current = false;
         setRunningWorkflow(workflow);
         setInputValues(createDefaultInputValues(workflow));
@@ -337,7 +349,7 @@ export function CreativeWorkflowWorkspace({
         setSeriesDrafts([]);
         if (workflow.mode === "multi_image_series") {
             void workflowStore.getItem<SeriesPromptDraft[]>(seriesDraftStorageKey(workflow.id)).then((drafts) => {
-                setSeriesDrafts((drafts || []).map(normalizeSeriesDraft));
+                if (isCurrentUserSession(token, userId)) setSeriesDrafts((drafts || []).map(normalizeSeriesDraft));
                 seriesDraftsLoadedRef.current = true;
             });
         } else {
@@ -399,7 +411,10 @@ export function CreativeWorkflowWorkspace({
     };
 
     const cleanupAgentReferences = async () => {
-        const keys = agentReferences.filter(isDisposableReferenceFile).map((item) => item.storageKey).filter((key): key is string => Boolean(key));
+        const keys = agentReferences
+            .filter(isDisposableReferenceFile)
+            .map((item) => item.storageKey)
+            .filter((key): key is string => Boolean(key));
         setAgentReferences([]);
         if (keys.length) await deleteStoredImages(keys).catch((error) => message.error(error instanceof Error ? error.message : "参考图文件删除失败"));
     };
@@ -472,7 +487,7 @@ export function CreativeWorkflowWorkspace({
         try {
             if (token && workflowSyncEnabledRef.current) {
                 normalized = recordToWorkflow(await saveUserWorkflow(token, workflowToRecord(normalized)));
-                await refreshWorkflows();
+                await refreshWorkflows(token, userId);
             } else {
                 await saveWorkflows([normalized, ...workflows.filter((item) => item.id !== normalized.id)]);
             }
@@ -494,7 +509,7 @@ export function CreativeWorkflowWorkspace({
         try {
             if (token && workflowSyncEnabledRef.current) {
                 await saveUserWorkflow(token, workflowToRecord(copy));
-                await refreshWorkflows();
+                await refreshWorkflows(token, userId);
             } else {
                 await saveWorkflows([copy, ...workflows]);
             }
@@ -515,7 +530,7 @@ export function CreativeWorkflowWorkspace({
                 try {
                     if (token && workflowSyncEnabledRef.current) {
                         await deleteUserWorkflow(token, workflow.id);
-                        await refreshWorkflows();
+                        await refreshWorkflows(token, userId);
                     } else {
                         await saveWorkflows(workflows.filter((item) => item.id !== workflow.id));
                     }
@@ -663,11 +678,30 @@ export function CreativeWorkflowWorkspace({
         const concurrency = Math.max(1, Math.min(6, Number(runningWorkflow.seriesConfig.concurrency) || 3));
         for (let index = 0; index < drafts.length; index += concurrency) {
             const batch = drafts.slice(index, index + concurrency);
-            await Promise.all(batch.map((draft) => runSeriesDraft(draft, Math.max(0, seriesDrafts.findIndex((item) => item.id === draft.id)))));
+            await Promise.all(
+                batch.map((draft) =>
+                    runSeriesDraft(
+                        draft,
+                        Math.max(
+                            0,
+                            seriesDrafts.findIndex((item) => item.id === draft.id),
+                        ),
+                    ),
+                ),
+            );
         }
     };
 
-    const startWorkflowImageTask = (workflow: CreativeWorkflow, promptSnapshot: string, inputSnapshot: Record<string, string>, referencesSnapshot: ReferenceImage[], countOverride?: number, seriesDraftId?: string, seriesTitle?: string, seriesIndex?: number) => {
+    const startWorkflowImageTask = (
+        workflow: CreativeWorkflow,
+        promptSnapshot: string,
+        inputSnapshot: Record<string, string>,
+        referencesSnapshot: ReferenceImage[],
+        countOverride?: number,
+        seriesDraftId?: string,
+        seriesTitle?: string,
+        seriesIndex?: number,
+    ) => {
         const runtime = resolveWorkflowRuntime(workflow, effectiveConfig);
         const model = runtime.model;
         const runConfig = buildRunConfig(effectiveConfig, workflow.config, runtime);
@@ -723,8 +757,9 @@ export function CreativeWorkflowWorkspace({
     };
 
     const saveWorkflowTaskLog = async (log: ImageHistoryLog) => {
+        if (!token || !userId) return;
         await imageLogStore.setItem(log.id, serializeHistoryLog(log));
-        if (token) await saveImageGenerationLogs(token, [serializeHistoryLog(log)]).catch(() => undefined);
+        if (isCurrentUserSession(token, userId)) await saveImageGenerationLogs(token, [serializeHistoryLog(log)]).catch(() => undefined);
     };
 
     const createWorkflowImageTasks = async ({
@@ -949,12 +984,7 @@ export function CreativeWorkflowWorkspace({
                         <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">{embedded ? "选择模板并启动任务，结果会写入生图历史。" : "把固定提示词和参数沉淀成模板，每次只填写变量即可批量复用。"}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <Select
-                            className="w-36"
-                            value={workflowCategory}
-                            options={[{ value: "all", label: "全部分类" }, ...workflowCategories.map((category) => ({ value: category, label: category }))]}
-                            onChange={setWorkflowCategory}
-                        />
+                        <Select className="w-36" value={workflowCategory} options={[{ value: "all", label: "全部分类" }, ...workflowCategories.map((category) => ({ value: category, label: category }))]} onChange={setWorkflowCategory} />
                         <Input.Search allowClear placeholder="搜索名称、分类、描述" className="w-72 max-w-full" value={query} onChange={(event) => setQuery(event.target.value)} />
                         <Button icon={<Bot className="size-4" />} onClick={() => setAgentOpen(true)}>
                             AI 创建
@@ -1066,14 +1096,27 @@ export function CreativeWorkflowWorkspace({
                                         onMissingConfig={() => openConfigDialog(true)}
                                     />
                                 </div>
-                                <div className="hidden min-w-0 max-w-[220px] truncate rounded-md border border-stone-300 px-2 py-1 text-xs text-stone-600 dark:border-stone-700 dark:text-stone-300 lg:block" title={`${agentModelInfo.channelName} · ${agentModelInfo.modelName}`}>
+                                <div
+                                    className="hidden min-w-0 max-w-[220px] truncate rounded-md border border-stone-300 px-2 py-1 text-xs text-stone-600 dark:border-stone-700 dark:text-stone-300 lg:block"
+                                    title={`${agentModelInfo.channelName} · ${agentModelInfo.modelName}`}
+                                >
                                     {agentModelInfo.channelName}
                                 </div>
                                 <div className="inline-flex rounded-md border border-stone-300 p-0.5 dark:border-stone-700">
-                                    <button type="button" title="个人工作流" className={`inline-flex size-8 items-center justify-center rounded ${agentScope === "private" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500"}`} onClick={() => setAgentScope("private")}>
+                                    <button
+                                        type="button"
+                                        title="个人工作流"
+                                        className={`inline-flex size-8 items-center justify-center rounded ${agentScope === "private" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500"}`}
+                                        onClick={() => setAgentScope("private")}
+                                    >
                                         <LockKeyhole className="size-4" />
                                     </button>
-                                    <button type="button" title="公开工作流" className={`inline-flex size-8 items-center justify-center rounded ${agentScope === "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500"}`} onClick={() => setAgentScope("public")}>
+                                    <button
+                                        type="button"
+                                        title="公开工作流"
+                                        className={`inline-flex size-8 items-center justify-center rounded ${agentScope === "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500"}`}
+                                        onClick={() => setAgentScope("public")}
+                                    >
                                         <Globe2 className="size-4" />
                                     </button>
                                 </div>
@@ -1094,7 +1137,12 @@ export function CreativeWorkflowWorkspace({
                                 onMissingConfig={() => openConfigDialog(true)}
                             />
                         </div>
-                        <Input.TextArea value={agentPrompt} autoSize={{ minRows: 14, maxRows: 22 }} placeholder="例如：创建一个电商海报工作流，只需要输入产品名称、核心卖点、活动信息，固定商业摄影质感和营销文案结构。" onChange={(event) => setAgentPrompt(event.target.value)} />
+                        <Input.TextArea
+                            value={agentPrompt}
+                            autoSize={{ minRows: 14, maxRows: 22 }}
+                            placeholder="例如：创建一个电商海报工作流，只需要输入产品名称、核心卖点、活动信息，固定商业摄影质感和营销文案结构。"
+                            onChange={(event) => setAgentPrompt(event.target.value)}
+                        />
                         <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
                             <div className="flex items-center justify-between gap-3">
                                 <div>
@@ -1252,9 +1300,15 @@ export function CreativeWorkflowWorkspace({
                             </div>
                             <div className="grid grid-cols-2 gap-2 text-xs text-stone-500 dark:text-stone-400">
                                 <InfoPill label="模型" value={resolveWorkflowRuntime(runningWorkflow, effectiveConfig).model} />
-                                <InfoPill label="接口" value={resolveWorkflowRuntime(runningWorkflow, effectiveConfig).apiMode === "chat" ? "Chat" : resolveWorkflowRuntime(runningWorkflow, effectiveConfig).apiMode === "responses" ? "Responses" : "Images"} />
+                                <InfoPill
+                                    label="接口"
+                                    value={resolveWorkflowRuntime(runningWorkflow, effectiveConfig).apiMode === "chat" ? "Chat" : resolveWorkflowRuntime(runningWorkflow, effectiveConfig).apiMode === "responses" ? "Responses" : "Images"}
+                                />
                                 <InfoPill label="尺寸" value={runningWorkflow.config.size || effectiveConfig.size} />
-                                <InfoPill label={runningWorkflow.mode === "multi_image_series" ? "草稿数量" : "数量"} value={`${runningWorkflow.mode === "multi_image_series" ? runningWorkflow.seriesConfig.targetCount || "4" : runningWorkflow.config.count || "1"} 张`} />
+                                <InfoPill
+                                    label={runningWorkflow.mode === "multi_image_series" ? "草稿数量" : "数量"}
+                                    value={`${runningWorkflow.mode === "multi_image_series" ? runningWorkflow.seriesConfig.targetCount || "4" : runningWorkflow.config.count || "1"} 张`}
+                                />
                             </div>
                             {runningWorkflow.mode === "multi_image_series" ? (
                                 <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
@@ -1318,36 +1372,36 @@ function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow:
         <article className="group flex min-h-[220px] flex-col overflow-hidden rounded-lg border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-xl dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700">
             <div className="h-1 bg-gradient-to-r from-stone-900 via-stone-500 to-stone-300 opacity-80 dark:from-stone-100 dark:via-stone-500 dark:to-stone-800" />
             <div className="flex flex-1 flex-col p-3.5">
-            <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <div className="line-clamp-1 text-base font-semibold">{workflow.name}</div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                        <Tag className="m-0">{workflow.category || "未分类"}</Tag>
-                        <Tag className="m-0" color={workflow.mode === "multi_image_series" ? "purple" : undefined}>
-                            {workflow.mode === "multi_image_series" ? "多图" : "单图"}
-                        </Tag>
-                        <Tag className="m-0">{workflow.variables.length} 个变量</Tag>
-                        <Tag className="m-0" color={workflow.scope === "public" ? "blue" : undefined}>
-                            {workflow.scope === "public" ? "公开" : "个人"}
-                        </Tag>
+                <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                        <div className="line-clamp-1 text-base font-semibold">{workflow.name}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                            <Tag className="m-0">{workflow.category || "未分类"}</Tag>
+                            <Tag className="m-0" color={workflow.mode === "multi_image_series" ? "purple" : undefined}>
+                                {workflow.mode === "multi_image_series" ? "多图" : "单图"}
+                            </Tag>
+                            <Tag className="m-0">{workflow.variables.length} 个变量</Tag>
+                            <Tag className="m-0" color={workflow.scope === "public" ? "blue" : undefined}>
+                                {workflow.scope === "public" ? "公开" : "个人"}
+                            </Tag>
+                        </div>
+                    </div>
+                    <Button type="primary" size="small" icon={<Play className="size-3.5" />} onClick={onRun}>
+                        运行
+                    </Button>
+                </div>
+                <p className="mt-3 line-clamp-2 min-h-10 text-sm text-stone-500 dark:text-stone-400">{workflow.description || "暂无描述"}</p>
+                <div className="mt-3 rounded-md bg-stone-100/80 p-3 text-xs text-stone-600 dark:bg-stone-950/80 dark:text-stone-300">
+                    <div className="line-clamp-5 whitespace-pre-wrap">{workflow.config.promptTemplate}</div>
+                </div>
+                <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-stone-500">
+                    <span>{workflow.lastRunAt ? `最近运行 ${formatDate(workflow.lastRunAt)}` : `创建于 ${formatDate(workflow.createdAt)}`}</span>
+                    <div className="flex gap-1">
+                        <Button size="small" disabled={!editable} icon={<Edit3 className="size-3.5" />} onClick={onEdit} />
+                        <Button size="small" icon={<FilePlus2 className="size-3.5" />} onClick={onCopy} />
+                        <Button size="small" disabled={!editable} danger icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                     </div>
                 </div>
-                <Button type="primary" size="small" icon={<Play className="size-3.5" />} onClick={onRun}>
-                    运行
-                </Button>
-            </div>
-            <p className="mt-3 line-clamp-2 min-h-10 text-sm text-stone-500 dark:text-stone-400">{workflow.description || "暂无描述"}</p>
-            <div className="mt-3 rounded-md bg-stone-100/80 p-3 text-xs text-stone-600 dark:bg-stone-950/80 dark:text-stone-300">
-                <div className="line-clamp-5 whitespace-pre-wrap">{workflow.config.promptTemplate}</div>
-            </div>
-            <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-stone-500">
-                <span>{workflow.lastRunAt ? `最近运行 ${formatDate(workflow.lastRunAt)}` : `创建于 ${formatDate(workflow.createdAt)}`}</span>
-                <div className="flex gap-1">
-                    <Button size="small" disabled={!editable} icon={<Edit3 className="size-3.5" />} onClick={onEdit} />
-                    <Button size="small" icon={<FilePlus2 className="size-3.5" />} onClick={onCopy} />
-                    <Button size="small" disabled={!editable} danger icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
-                </div>
-            </div>
             </div>
         </article>
     );
@@ -1460,7 +1514,9 @@ function SeriesPromptDraftCard({
             <div className="mb-2 flex items-center justify-between gap-2">
                 <Input value={draft.title} className="max-w-[280px]" placeholder={`第 ${index + 1} 张标题`} onChange={(event) => onChange({ title: event.target.value })} />
                 <div className="flex shrink-0 items-center gap-1">
-                    <Tag className="m-0" color={statusView.color}>{statusView.label}</Tag>
+                    <Tag className="m-0" color={statusView.color}>
+                        {statusView.label}
+                    </Tag>
                     <Button size="small" icon={<Copy className="size-3.5" />} onClick={onCopy} />
                     <Button size="small" disabled={isFirst} icon={<ArrowUp className="size-3.5" />} onClick={onMoveUp} />
                     <Button size="small" disabled={isLast} icon={<ArrowDown className="size-3.5" />} onClick={onMoveDown} />
@@ -1508,10 +1564,20 @@ function WorkflowEditorModal({
                         <div className="flex items-center justify-between gap-3">
                             <div className="text-sm font-medium">基础信息</div>
                             <div className="inline-flex rounded-md border border-stone-300 bg-transparent p-0.5 dark:border-stone-700">
-                                <button type="button" title="个人工作流" className={`inline-flex size-8 items-center justify-center rounded transition ${workflow.scope !== "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"}`} onClick={() => patch({ scope: "private" })}>
+                                <button
+                                    type="button"
+                                    title="个人工作流"
+                                    className={`inline-flex size-8 items-center justify-center rounded transition ${workflow.scope !== "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"}`}
+                                    onClick={() => patch({ scope: "private" })}
+                                >
                                     <LockKeyhole className="size-4" />
                                 </button>
-                                <button type="button" title="公开工作流" className={`inline-flex size-8 items-center justify-center rounded transition ${workflow.scope === "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"}`} onClick={() => patch({ scope: "public" })}>
+                                <button
+                                    type="button"
+                                    title="公开工作流"
+                                    className={`inline-flex size-8 items-center justify-center rounded transition ${workflow.scope === "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"}`}
+                                    onClick={() => patch({ scope: "public" })}
+                                >
                                     <Globe2 className="size-4" />
                                 </button>
                             </div>
@@ -1563,7 +1629,14 @@ function WorkflowEditorModal({
                 </div>
                 <aside className="space-y-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
                     <div className="text-sm font-medium">生成配置</div>
-                    <ModelPicker config={modelConfig} fullWidth capability="image" value={workflow.config.imageModel || workflow.config.model} channelId={workflow.config.imageChannelId || modelConfig.imageChannelId} onChange={(value, channelId) => patchConfig({ imageModel: value, model: value, ...(channelId ? { imageChannelId: channelId } : {}) })} />
+                    <ModelPicker
+                        config={modelConfig}
+                        fullWidth
+                        capability="image"
+                        value={workflow.config.imageModel || workflow.config.model}
+                        channelId={workflow.config.imageChannelId || modelConfig.imageChannelId}
+                        onChange={(value, channelId) => patchConfig({ imageModel: value, model: value, ...(channelId ? { imageChannelId: channelId } : {}) })}
+                    />
                     {workflow.mode === "multi_image_series" ? (
                         <div className="space-y-3 rounded-md bg-stone-100 p-3 text-sm dark:bg-stone-950">
                             <div className="flex items-center gap-2 font-medium">
@@ -1589,7 +1662,12 @@ function WorkflowEditorModal({
                                     <Input value={workflow.seriesConfig.concurrency} onChange={(event) => patchSeriesConfig({ concurrency: event.target.value })} />
                                 </Space.Compact>
                             </div>
-                            <Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} value={workflow.seriesConfig.promptInstruction} placeholder="系列拆分说明，例如：按封面、痛点、功能、场景、对比、总结拆成 6 张图。" onChange={(event) => patchSeriesConfig({ promptInstruction: event.target.value })} />
+                            <Input.TextArea
+                                autoSize={{ minRows: 3, maxRows: 6 }}
+                                value={workflow.seriesConfig.promptInstruction}
+                                placeholder="系列拆分说明，例如：按封面、痛点、功能、场景、对比、总结拆成 6 张图。"
+                                onChange={(event) => patchSeriesConfig({ promptInstruction: event.target.value })}
+                            />
                             <ToggleRow label="先审核提示词" checked={workflow.seriesConfig.reviewRequired !== false} onChange={(checked) => patchSeriesConfig({ reviewRequired: checked })} />
                         </div>
                     ) : null}
@@ -1713,7 +1791,9 @@ function createBlankWorkflow(config: AiConfig, mode: WorkflowMode = "single_imag
         category: series ? "多图创作" : "",
         description: series ? "根据主题生成一组连贯图片提示词，审核后批量生成图片。" : "",
         mode,
-        variables: series ? [createVariable("topic", "主题", "textarea"), createVariable("style", "统一风格"), createVariable("platform", "发布平台")] : [createVariable("product_name", "产品名称"), createVariable("selling_points", "产品卖点", "textarea")],
+        variables: series
+            ? [createVariable("topic", "主题", "textarea"), createVariable("style", "统一风格"), createVariable("platform", "发布平台")]
+            : [createVariable("product_name", "产品名称"), createVariable("selling_points", "产品卖点", "textarea")],
         config: { ...createWorkflowConfig(config), ...(series ? { count: "1", promptTemplate: "围绕 {{topic}} 生成一组适合 {{platform}} 发布的连贯配图。\n统一风格：{{style}}\n要求：主题一致、画面重点各不相同、适合连续发布。" } : {}) },
         seriesConfig: createWorkflowSeriesConfig(config),
         createdAt: now,
@@ -1838,7 +1918,13 @@ function normalizeAgentDraft(draft: Partial<CreativeWorkflow>, config: AiConfig,
 
 function normalizeVariable(variable: WorkflowVariable): WorkflowVariable {
     const key = variable.key.replace(/[^\w.-]/g, "_");
-    return { ...variable, key, label: variable.label || key, defaultValue: variable.defaultValue == null ? "" : String(variable.defaultValue), options: Array.isArray(variable.options) ? variable.options : parseVariableOptions(String(variable.options || "")) };
+    return {
+        ...variable,
+        key,
+        label: variable.label || key,
+        defaultValue: variable.defaultValue == null ? "" : String(variable.defaultValue),
+        options: Array.isArray(variable.options) ? variable.options : parseVariableOptions(String(variable.options || "")),
+    };
 }
 
 function normalizeWorkflow(workflow: CreativeWorkflow): CreativeWorkflow {
@@ -1890,7 +1976,7 @@ function buildSeriesPromptDraftRequest(workflow: CreativeWorkflow, basePrompt: s
         .join("\n");
     return [
         "你是多图创作策划助手。请基于工作流信息，为同一主题生成一组互相连贯但画面重点不同的图片生成提示词。",
-        "必须只返回 JSON，不要 Markdown。JSON 结构为：{\"items\":[{\"title\":\"第1张标题\",\"prompt\":\"完整图片提示词\"}]}。",
+        '必须只返回 JSON，不要 Markdown。JSON 结构为：{"items":[{"title":"第1张标题","prompt":"完整图片提示词"}]}。',
         `目标张数：${count}`,
         `工作流名称：${workflow.name}`,
         `工作流分类：${workflow.category || "未分类"}`,
@@ -1910,9 +1996,7 @@ function parseSeriesPromptDrafts(content: string, count: number, fallbackPrompt:
         try {
             const payload = JSON.parse(jsonText) as { items?: Array<{ title?: string; prompt?: string }> } | Array<{ title?: string; prompt?: string }>;
             const items = Array.isArray(payload) ? payload : payload.items || [];
-            const drafts = items
-                .map((item, index) => ({ id: nanoid(), title: item.title?.trim() || `第 ${index + 1} 张`, prompt: item.prompt?.trim() || "", status: "draft" as const }))
-                .filter((item) => item.prompt);
+            const drafts = items.map((item, index) => ({ id: nanoid(), title: item.title?.trim() || `第 ${index + 1} 张`, prompt: item.prompt?.trim() || "", status: "draft" as const })).filter((item) => item.prompt);
             if (drafts.length) return drafts.slice(0, count);
         } catch {
             // Fall back to line parsing below.
@@ -1930,7 +2014,12 @@ function parseSeriesPromptDrafts(content: string, count: number, fallbackPrompt:
 }
 
 function extractJSONText(content: string) {
-    const trimmed = content.trim().replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
+    const trimmed = content
+        .trim()
+        .replace(/^```json/i, "")
+        .replace(/^```/, "")
+        .replace(/```$/, "")
+        .trim();
     const objectStart = trimmed.indexOf("{");
     const objectEnd = trimmed.lastIndexOf("}");
     if (objectStart >= 0 && objectEnd > objectStart) return trimmed.slice(objectStart, objectEnd + 1);
@@ -2119,9 +2208,3 @@ function referenceUsedByWorkflowTask(reference: ReferenceImage, tasks: WorkflowT
 function formatDate(value: number) {
     return new Date(value).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
-
-
-
-
-
-

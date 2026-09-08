@@ -1,5 +1,5 @@
 import { isGlmTtsModel } from "@/lib/audio-generation";
-import { isGrok2APITtsConfig } from "@/lib/grok-tts";
+import { isGrokTtsConfig } from "@/lib/grok-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -94,11 +94,7 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
         pendingTaskIds: [...new Set(input.agentState.pendingTaskIds)].slice(0, MAX_CONTEXT_CONNECTIONS),
         completedTaskIds: [...new Set(input.agentState.completedTaskIds)].slice(0, MAX_CONTEXT_CONNECTIONS),
     };
-    const prioritizedIds = new Set<string>([
-        ...selectedNodeIds,
-        ...approvedNodeIds,
-        ...referenceNodeIds,
-    ]);
+    const prioritizedIds = new Set<string>([...selectedNodeIds, ...approvedNodeIds, ...referenceNodeIds]);
     input.connections.forEach((connection) => {
         if (prioritizedIds.has(connection.fromNodeId) || prioritizedIds.has(connection.toNodeId)) {
             prioritizedIds.add(connection.fromNodeId);
@@ -109,14 +105,11 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
         if (node.metadata?.status === "loading" || node.metadata?.status === "error") prioritizedIds.add(node.id);
     });
 
-    const orderedNodes = [
-        ...input.nodes.filter((node) => prioritizedIds.has(node.id)),
-        ...input.nodes.filter((node) => !prioritizedIds.has(node.id)),
-    ].slice(0, MAX_CONTEXT_NODES);
+    const orderedNodes = [...input.nodes.filter((node) => prioritizedIds.has(node.id)), ...input.nodes.filter((node) => !prioritizedIds.has(node.id))].slice(0, MAX_CONTEXT_NODES);
     const includedIds = new Set(orderedNodes.map((node) => node.id));
     const videoModel = input.config.videoModel || input.config.model;
     const audioModel = input.config.audioModel;
-    const grokTts = isGrok2APITtsConfig({ ...input.config, model: audioModel }, audioModel);
+    const grokTts = isGrokTtsConfig({ ...input.config, model: audioModel }, audioModel);
 
     return {
         project: {
@@ -128,13 +121,7 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
         agentState,
         selectedNodeIds,
         nodes: orderedNodes.map(summarizeNode),
-        connections: Array.from(
-            new Map(
-                input.connections
-                    .filter((connection) => includedIds.has(connection.fromNodeId) && includedIds.has(connection.toNodeId))
-                    .map((connection) => [connection.id, connection]),
-            ).values(),
-        ).slice(0, MAX_CONTEXT_CONNECTIONS),
+        connections: Array.from(new Map(input.connections.filter((connection) => includedIds.has(connection.fromNodeId) && includedIds.has(connection.toNodeId)).map((connection) => [connection.id, connection])).values()).slice(0, MAX_CONTEXT_CONNECTIONS),
         generation: {
             textModel: input.config.textModel || input.config.model,
             imageModel: input.config.imageModel || input.config.model,
@@ -149,7 +136,14 @@ export function buildCanvasAgentContext(input: BuildCanvasAgentContextInput): Ca
             videoGenerateAudio: input.config.videoGenerateAudio,
             videoSupportsAudio: supportsVideoAudioGeneration(videoModel),
             autoSubmitMedia: input.config.autoSubmitMedia,
-            audioVoice: isGeminiTtsModel(audioModel) && isGeminiConfig({ ...input.config, model: audioModel }, audioModel) ? input.config.geminiTtsVoice : isGlmTtsModel(audioModel) ? input.config.glmTtsVoice : grokTts ? input.config.grokTtsVoice : input.config.audioVoice,
+            audioVoice:
+                isGeminiTtsModel(audioModel) && isGeminiConfig({ ...input.config, model: audioModel }, audioModel)
+                    ? input.config.geminiTtsVoice
+                    : isGlmTtsModel(audioModel)
+                      ? input.config.glmTtsVoice
+                      : grokTts
+                        ? input.config.grokTtsVoice
+                        : input.config.audioVoice,
             audioLanguage: grokTts ? input.config.grokTtsLanguage : "",
             audioFormat: isGlmTtsModel(audioModel) ? input.config.glmTtsFormat : grokTts ? input.config.grokTtsFormat : input.config.audioFormat,
             audioSpeed: isGlmTtsModel(audioModel) ? input.config.glmTtsSpeed : grokTts ? input.config.grokTtsSpeed : input.config.audioSpeed,

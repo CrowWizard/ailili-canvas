@@ -6,14 +6,14 @@ import (
 	"github.com/tigerowo/infinite-canvas/model"
 )
 
-const ModelChannelProtocolMiniMax = "metaso"
+const ModelChannelProtocolH32API = "h32api"
 
 func MiniMaxModels() []string {
 	return []string{"MiniMax-H3"}
 }
 
 func IsMiniMaxChannel(channel model.ModelChannel) bool {
-	return strings.EqualFold(strings.TrimSpace(channel.Protocol), ModelChannelProtocolMiniMax)
+	return strings.EqualFold(strings.TrimSpace(channel.Protocol), ModelChannelProtocolH32API)
 }
 
 func IsMiniMaxH3ModelName(modelName string) bool {

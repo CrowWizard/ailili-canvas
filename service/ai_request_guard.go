@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 const userAIRequestLimitPerMinute = 20

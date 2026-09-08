@@ -3,7 +3,7 @@ package repository
 import (
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 // SaveStorageObject 保存存储对象记录。

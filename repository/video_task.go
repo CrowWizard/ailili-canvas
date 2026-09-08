@@ -1,6 +1,6 @@
 package repository
 
-import "github.com/tigerowo/infinite-canvas/model"
+import "github.com/CrowWizard/ailili-canvas/model"
 
 func SaveVideoTask(task model.VideoTask) (model.VideoTask, error) {
 	db, err := DB()

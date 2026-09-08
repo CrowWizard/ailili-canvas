@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 )

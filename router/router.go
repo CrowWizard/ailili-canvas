@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tigerowo/infinite-canvas/handler"
-	"github.com/tigerowo/infinite-canvas/middleware"
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/handler"
+	"github.com/CrowWizard/ailili-canvas/middleware"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func New() *gin.Engine {

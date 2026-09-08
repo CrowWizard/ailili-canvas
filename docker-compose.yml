@@ -35,7 +35,7 @@ services:
     restart: "no"
 
   app:
-    image: ghcr.io/tigerowo/infinite-canvas:latest
+    image: ghcr.io/crowwizard/ailili-canvas:latest
     build:
       context: .
       dockerfile: Dockerfile

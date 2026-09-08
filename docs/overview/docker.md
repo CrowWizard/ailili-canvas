@@ -10,7 +10,7 @@ description: 使用 Docker Compose 部署无限画布
 ## 使用发布镜像
 
 ```bash
-git clone git@github.com:tigerowo/infinite-canvas.git
+git clone git@github.com:CrowWizard/ailili-canvas.git
 cd infinite-canvas
 cp .env.example .env
 docker compose up -d

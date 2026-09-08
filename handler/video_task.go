@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func StartVideoTaskPoller() {

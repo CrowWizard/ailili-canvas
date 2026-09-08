@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/tigerowo/infinite-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/config"
 )
 
 func encryptCredential(value string) (string, string, error) {

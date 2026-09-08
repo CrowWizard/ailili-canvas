@@ -3,8 +3,8 @@ package handler
 import (
 	"encoding/json"
 
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func isMiniMaxH3Channel(channel model.ModelChannel, modelName string) bool {

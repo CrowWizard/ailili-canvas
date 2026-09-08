@@ -3,10 +3,10 @@ package main
 import (
 	"log"
 
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/handler"
-	"github.com/tigerowo/infinite-canvas/router"
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/handler"
+	"github.com/CrowWizard/ailili-canvas/router"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func main() {

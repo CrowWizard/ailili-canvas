@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/tigerowo/infinite-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/config"
 )
 
 var redisClient *redis.Client

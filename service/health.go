@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/repository"
 )
 
 const healthCheckTimeout = 3 * time.Second

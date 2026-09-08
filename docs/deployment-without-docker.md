@@ -43,7 +43,7 @@ git --version
 
 ```bash
 sudo mkdir -p /opt
-git clone https://github.com/tigerowo/infinite-canvas.git /opt/infinite-canvas
+git clone https://github.com/CrowWizard/ailili-canvas.git /opt/infinite-canvas
 sudo chown -R "$USER":"$USER" /opt/infinite-canvas
 cd /opt/infinite-canvas
 ```
@@ -80,6 +80,16 @@ JWT_SECRET=infinite-canvas
 ```
 
 当前版本为 PostgreSQL 专用构建，需要先准备 PostgreSQL 数据库，并在 `.env` 中配置连接信息：
+
+使用 PostgreSQL 管理员账号执行项目提供的初始化脚本。密码通过 `psql` 变量传入，不会写入脚本：
+
+```bash
+psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+  -v db_password='请替换为强密码' \
+  -f scripts/init-postgres.sql
+```
+
+该脚本创建 `infinite_canvas` 登录角色和同名数据库；数据表由应用首次启动时的 GORM `AutoMigrate` 创建。
 
 ```env
 STORAGE_DRIVER=postgres

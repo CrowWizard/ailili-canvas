@@ -8,11 +8,14 @@ import { FileText, Image as ImageIcon, Music2, Video } from "lucide-react";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
+import { CanvasEditorContextMenu, type CanvasEditorCommand } from "./canvas-editor-context-menu";
 
 type CanvasPromptChipInputProps = {
     value: string;
     references: CanvasResourceReference[];
     onChange: (value: string) => void;
+    onContextMenuOpen?: () => void;
+    onContextMenuError?: (message: string) => void;
     onReferenceIdsChange?: (nodeIds: string[]) => void;
     onSubmit?: (value?: string, referenceIds?: string[]) => void;
     onPasteImage?: (file: File) => void;
@@ -29,11 +32,24 @@ type MentionState = {
     rect: DOMRect | null;
 };
 
-type PromptToken =
-    | { type: "text"; value: string }
-    | { type: "reference"; label: string };
+type PromptToken = { type: "text"; value: string } | { type: "reference"; label: string };
 
-export function CanvasPromptChipInput({ value, references, onChange, onReferenceIdsChange, onSubmit, onPasteImage, pendingReferences, readOnly, className, style, placeholder, placeholderClassName }: CanvasPromptChipInputProps) {
+export function CanvasPromptChipInput({
+    value,
+    references,
+    onChange,
+    onContextMenuOpen,
+    onContextMenuError,
+    onReferenceIdsChange,
+    onSubmit,
+    onPasteImage,
+    pendingReferences,
+    readOnly,
+    className,
+    style,
+    placeholder,
+    placeholderClassName,
+}: CanvasPromptChipInputProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const editorRef = useRef<HTMLDivElement>(null);
     const composingRef = useRef(false);
@@ -41,6 +57,7 @@ export function CanvasPromptChipInput({ value, references, onChange, onReference
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
     const [imagePreview, setImagePreview] = useState<string | null>(null);
+    const [contextMenu, setContextMenu] = useState<{ x: number; y: number; range: Range; hasSelection: boolean } | null>(null);
     const activeReferences = useMemo(() => references.filter((reference) => reference.active), [references]);
     const referenceByLabel = useMemo(() => new Map(activeReferences.map((reference) => [reference.label, reference])), [activeReferences]);
     const activeLabels = useMemo(() => Array.from(new Set(activeReferences.map((reference) => reference.label))).sort((left, right) => right.length - left.length), [activeReferences]);
@@ -145,9 +162,94 @@ export function CanvasPromptChipInput({ value, references, onChange, onReference
     };
 
     const showPlaceholder = !value.trim() && !pendingReferences?.length;
+    useEffect(() => {
+        if (!contextMenu) return;
+        const close = (event: globalThis.PointerEvent) => {
+            const target = event.target;
+            if (target instanceof Element && target.closest(".canvas-prompt-context-menu")) return;
+            setContextMenu(null);
+        };
+        const closeOnBlur = () => setContextMenu(null);
+        window.addEventListener("pointerdown", close, true);
+        window.addEventListener("blur", closeOnBlur);
+        return () => {
+            window.removeEventListener("pointerdown", close, true);
+            window.removeEventListener("blur", closeOnBlur);
+        };
+    }, [contextMenu]);
+
+    const restoreContextSelection = () => {
+        if (!contextMenu || !editorRef.current) return;
+        editorRef.current.focus();
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(contextMenu.range);
+    };
+    const readClipboardText = async () => {
+        if (navigator.clipboard?.readText) {
+            try {
+                return await navigator.clipboard.readText();
+            } catch {
+                // Try the browser's native contenteditable paste path below.
+            }
+        }
+        return null;
+    };
+    const runContextCommand = async (command: CanvasEditorCommand) => {
+        try {
+            if (command === "paste") {
+                const text = await readClipboardText();
+                if (text === null) {
+                    restoreContextSelection();
+                    if (!document.execCommand("paste")) onContextMenuError?.("当前浏览器无法读取剪贴板，请使用 Ctrl/⌘ V");
+                    syncFromEditor();
+                    return;
+                }
+                restoreContextSelection();
+                const selection = window.getSelection();
+                const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+                if (!range) return;
+                range.deleteContents();
+                const textNode = document.createTextNode(text);
+                range.insertNode(textNode);
+                range.setStartAfter(textNode);
+                range.collapse(true);
+                selection?.removeAllRanges();
+                selection?.addRange(range);
+                syncFromEditor();
+                return;
+            }
+
+            restoreContextSelection();
+            if (command === "selectAll") {
+                const selection = window.getSelection();
+                const range = document.createRange();
+                if (editorRef.current) {
+                    range.selectNodeContents(editorRef.current);
+                    selection?.removeAllRanges();
+                    selection?.addRange(range);
+                }
+            } else {
+                document.execCommand(command);
+                if (command === "cut") syncFromEditor();
+            }
+        } catch {
+            // Clipboard permissions can reject an async paste after the menu is opened.
+        } finally {
+            setContextMenu(null);
+        }
+    };
 
     return (
-        <div className="relative w-full">
+        <div
+            className="relative w-full"
+            onContextMenu={(event) => {
+                if (readOnly || event.target !== editorRef.current) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            }}
+        >
             {showPlaceholder && placeholder ? (
                 <div className={`pointer-events-none absolute left-3 top-2 text-sm leading-5 ${placeholderClassName || ""}`} style={{ color: theme.node.placeholder }}>
                     {placeholder}
@@ -166,6 +268,28 @@ export function CanvasPromptChipInput({ value, references, onChange, onReference
                 style={{ ...style, cursor: "text" }}
                 onFocus={commitPendingReferences}
                 onPointerDown={commitPendingReferences}
+                onContextMenu={(event) => {
+                    if (readOnly) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        return;
+                    }
+                    onContextMenuOpen?.();
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const selection = window.getSelection();
+                    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+                    const editor = editorRef.current;
+                    const selectedRange = range && editor?.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+                    const nextRange = document.createRange();
+                    if (selectedRange) {
+                        nextRange.setStart(selectedRange.startContainer, selectedRange.startOffset);
+                        nextRange.setEnd(selectedRange.endContainer, selectedRange.endOffset);
+                    } else if (editor) {
+                        nextRange.selectNodeContents(editor);
+                    }
+                    setContextMenu({ x: event.clientX, y: event.clientY, range: nextRange, hasSelection: Boolean(selectedRange && !selectedRange.collapsed) });
+                }}
                 onInput={() => {
                     if (!composingRef.current) syncFromEditor();
                 }}
@@ -259,15 +383,8 @@ export function CanvasPromptChipInput({ value, references, onChange, onReference
                 }}
             />
 
-            {mention && candidates.length ? (
-                <MentionMenu
-                    rect={mention.rect}
-                    references={candidates}
-                    activeIndex={Math.min(activeIndex, candidates.length - 1)}
-                    theme={theme}
-                    onSelect={insertReference}
-                />
-            ) : null}
+            {mention && candidates.length ? <MentionMenu rect={mention.rect} references={candidates} activeIndex={Math.min(activeIndex, candidates.length - 1)} theme={theme} onSelect={insertReference} /> : null}
+            {contextMenu ? <CanvasEditorContextMenu x={contextMenu.x} y={contextMenu.y} hasSelection={contextMenu.hasSelection} onCommand={runContextCommand} /> : null}
 
             {imagePreview ? (
                 <Image.PreviewGroup
@@ -387,11 +504,7 @@ function ReferencePreview({ reference }: { reference: CanvasResourceReference })
     );
 }
 
-function createReferenceChip(
-    reference: CanvasResourceReference,
-    theme: (typeof canvasThemes)[keyof typeof canvasThemes],
-    onImagePreview: (url: string) => void,
-) {
+function createReferenceChip(reference: CanvasResourceReference, theme: (typeof canvasThemes)[keyof typeof canvasThemes], onImagePreview: (url: string) => void) {
     const wrapper = document.createElement("span");
     wrapper.contentEditable = "false";
     wrapper.dataset.refLabel = reference.label;
@@ -423,13 +536,7 @@ function createReferenceChip(
     return wrapper;
 }
 
-function appendReferenceChip(
-    editor: HTMLElement,
-    reference: CanvasResourceReference,
-    theme: (typeof canvasThemes)[keyof typeof canvasThemes],
-    onImagePreview: (url: string) => void,
-    pending = false,
-) {
+function appendReferenceChip(editor: HTMLElement, reference: CanvasResourceReference, theme: (typeof canvasThemes)[keyof typeof canvasThemes], onImagePreview: (url: string) => void, pending = false) {
     const chip = createReferenceChip(reference, theme, onImagePreview);
     if (pending) chip.dataset.pendingReference = "true";
     editor.append(document.createTextNode(" "), chip, document.createTextNode(" "));
@@ -447,7 +554,13 @@ function removeReferenceChip(chip: HTMLElement) {
 }
 
 function referenceIdsFromEditor(editor: HTMLElement) {
-    return Array.from(new Set(Array.from(editor.querySelectorAll<HTMLElement>("[data-ref-node-id]")).map((chip) => chip.dataset.refNodeId).filter((id): id is string => Boolean(id))));
+    return Array.from(
+        new Set(
+            Array.from(editor.querySelectorAll<HTMLElement>("[data-ref-node-id]"))
+                .map((chip) => chip.dataset.refNodeId)
+                .filter((id): id is string => Boolean(id)),
+        ),
+    );
 }
 
 function serializePromptEditor(editor: HTMLElement) {
@@ -459,9 +572,7 @@ function isEmptyEditorPlaceholder(editor: HTMLElement) {
     const child = editor.firstChild;
     if (!(child instanceof HTMLElement)) return false;
     if (child.tagName === "BR") return true;
-    return (child.tagName === "DIV" || child.tagName === "P")
-        && child.childNodes.length <= 1
-        && (!child.firstChild || child.firstChild instanceof HTMLBRElement);
+    return (child.tagName === "DIV" || child.tagName === "P") && child.childNodes.length <= 1 && (!child.firstChild || child.firstChild instanceof HTMLBRElement);
 }
 
 function serializePromptNodes(nodes: NodeListOf<ChildNode>) {

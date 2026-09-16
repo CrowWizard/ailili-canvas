@@ -5,7 +5,7 @@ import { readImageMeta } from "@/lib/image-utils";
 import { createUserScopedLocalForage, getUserStorageKey } from "@/lib/user-scoped-storage";
 
 import { apiGet } from "@/services/api/request";
-import { completeStorageObject, presignStorageObject, type CompletedStorageObject } from "@/services/api/storage";
+import { completeStorageObject, getStorageObjectInfo, presignStorageObject, type CompletedStorageObject } from "@/services/api/storage";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type UploadedImage = {
@@ -162,25 +162,12 @@ export async function resolveImageUrl(storageKey?: string, fallback = "") {
     }
     if (storageKey.startsWith("server:")) {
         const id = storageKey.slice("server:".length);
-        if (fallback && !fallback.startsWith("blob:") && !fallback.includes("direct=1")) return fallback;
         const localUrl = await resolveLocalImageUrl(storageKey).catch(() => "");
         if (localUrl) return localUrl;
         const cachedUrl = serverUrls.get(id);
         if (cachedUrl) return cachedUrl;
-        const { getStorageObjectInfo } = await import("@/services/api/storage");
         const info = await getStorageObjectInfo(id).catch(() => null);
-        if (!info) return fallback;
-        const provider = loadUserStorageProvider();
-        if (info.direct && provider?.type === "webdav") {
-            const direct = await import("@/services/webdav-direct-storage");
-            try {
-                const blob = await direct.readDirectWebDAV(provider, info.objectKey, info.mimeType);
-                return setImageBlob(storageKey, blob);
-            } catch (error) {
-                if (!useUserStore.getState().token || !direct.isWebDAVDirectUnavailable(error)) throw error;
-            }
-        }
-        const url = info.publicUrl || `/api/files/${encodeURIComponent(id)}/content`;
+        const url = info?.publicUrl || fallback || `/api/files/${encodeURIComponent(id)}/content`;
         serverUrls.set(id, url);
         return url;
     }

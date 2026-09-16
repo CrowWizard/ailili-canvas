@@ -18,6 +18,7 @@ type Config struct {
 	StorageDriver           string `env:"STORAGE_DRIVER" envDefault:"postgres"`
 	StorageProvider         string `env:"STORAGE_PROVIDER" envDefault:"s3"`
 	StorageEndpoint         string `env:"STORAGE_ENDPOINT"`
+	StoragePresignEndpoint  string `env:"STORAGE_PRESIGN_ENDPOINT"`
 	StorageRegion           string `env:"STORAGE_REGION" envDefault:"us-east-1"`
 	StorageBucket           string `env:"STORAGE_BUCKET"`
 	StorageAccessKey        string `env:"STORAGE_ACCESS_KEY"`

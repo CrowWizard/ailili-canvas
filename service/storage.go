@@ -192,7 +192,11 @@ func PresignStorageObjectPut(ctx context.Context, input PresignStorageObjectInpu
 	}
 	objectKey := storageObjectKey(user.ID, contentType)
 	expiresAt := time.Now().Add(presignedUploadExpires).UTC()
-	uploadURL, err := presignS3PutObject(provider, objectKey, contentType, expiresAt)
+	presignProvider := provider
+	if endpoint := strings.TrimSpace(config.Cfg.StoragePresignEndpoint); endpoint != "" {
+		presignProvider.Endpoint = strings.TrimRight(endpoint, "/")
+	}
+	uploadURL, err := presignS3PutObject(presignProvider, objectKey, contentType, expiresAt)
 	if err != nil {
 		return PresignedStorageObject{}, err
 	}

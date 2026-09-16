@@ -417,6 +417,7 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 
 ## NewAPI 与模型权限
 
+- `user_newapi_credentials` 按用户保存 NewAPI 登录凭据：密码、Session/Cookie 和 access token 均以服务端可逆加密密文保存，禁止通过 API 或日志暴露。
 - `user_new_api_tokens` 保存用户同步的 NewAPI Token 元数据；Token 仅以加密密文保存，管理接口不返回明文。
 - `user_new_api_tokens.model_list` 为 PostgreSQL `jsonb` 数组，保存该 Token 从 NewAPI `/models` 获取的可用模型 ID。调用时按 `user_id`、启用状态和数组中的精确 `model_id` 匹配，默认 Token 优先。
 - `ai_models` 保存全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON。

@@ -634,15 +634,20 @@ func LoginWithNewAPI(username, password string) (model.AuthSession, error) {
 	if err != nil {
 		return model.AuthSession{}, err
 	}
+	accessTokenCiphertext, accessTokenNonce, err := encryptCredential(login.AccessToken)
+	if err != nil {
+		return model.AuthSession{}, err
+	}
 	_, err = repository.SaveUserNewAPICredential(model.UserNewAPICredential{
 		UserID: user.ID, NewAPIUsername: login.Username, PasswordCiphertext: ciphertext,
 		PasswordNonce: nonce, PasswordVersion: 1, SessionCookieCiphertext: cookieCiphertext,
-		SessionCookieNonce: cookieNonce, ReauthRequired: false, LastSyncAt: now(), UpdatedAt: now(),
+		SessionCookieNonce: cookieNonce, AccessTokenCiphertext: accessTokenCiphertext,
+		AccessTokenNonce: accessTokenNonce, ReauthRequired: false, LastSyncAt: now(), UpdatedAt: now(),
 	})
 	if err != nil {
 		return model.AuthSession{}, err
 	}
-	if err := syncNewAPITokens(client, user.ID, login.ID, login.Cookie); err != nil {
+	if err := syncNewAPITokens(client, user.ID, login.ID, login.Cookie, login.AccessToken); err != nil {
 		return model.AuthSession{}, err
 	}
 	if err := repository.EnsureUserAIModels(user.ID); err != nil {
@@ -651,10 +656,10 @@ func LoginWithNewAPI(username, password string) (model.AuthSession, error) {
 	return newSession(user)
 }
 
-func syncNewAPITokens(client *NewAPIClient, userID, newAPIUserID, session string) error {
-	tokens, err := client.Tokens(session, "", newAPIUserID)
+func syncNewAPITokens(client *NewAPIClient, userID, newAPIUserID, cookie, accessToken string) error {
+	tokens, err := client.Tokens(cookie, accessToken, newAPIUserID)
 	if err != nil {
 		return err
 	}
-	return storeNewAPITokens(client, userID, session, newAPIUserID, tokens)
+	return storeNewAPITokens(client, userID, cookie, accessToken, newAPIUserID, tokens)
 }

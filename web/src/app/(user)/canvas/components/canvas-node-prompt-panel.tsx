@@ -34,6 +34,8 @@ type CanvasNodePromptPanelProps = {
     connectedNodes?: CanvasNodeData[];
     onDisconnectReference?: (fromNodeId: string, toNodeId: string) => void;
     onStartReferenceSelection?: (nodeId: string) => void;
+    onContextMenuOpen?: () => void;
+    onContextMenuError?: (message: string) => void;
     videoFrameOptions?: CanvasVideoFrameOption[];
     videoResourceOptions?: CanvasVideoResourceOption[];
     onImageSettingsOpenChange?: (open: boolean) => void;
@@ -47,10 +49,12 @@ export function CanvasNodePromptPanel({
     onGenerate,
     mentionReferences = [],
     connectedNodes = [],
-    videoFrameOptions = [],
-    videoResourceOptions = [],
     onDisconnectReference,
     onStartReferenceSelection,
+    onContextMenuOpen,
+    onContextMenuError,
+    videoFrameOptions = [],
+    videoResourceOptions = [],
     onImageSettingsOpenChange,
 }: CanvasNodePromptPanelProps) {
     const globalConfig = useEffectiveConfig();
@@ -65,6 +69,8 @@ export function CanvasNodePromptPanel({
     const sourcePrompt = isPanorama ? node.metadata?.panoramaSourcePrompt || "" : node.metadata?.prompt || "";
     const [prompt, setPrompt] = useState(sourcePrompt);
     const [expanded, setExpanded] = useState(false);
+    const promptLines = Math.min(10, Math.max(3, prompt.split("\n").length));
+    const promptHeight = promptLines * 20 + 36;
     const credits = requestCreditCost({ channelMode: config.channelMode, modelCosts, model: config.model, count: mode === "image" ? config.count : 1 });
 
     useEffect(() => {
@@ -88,33 +94,43 @@ export function CanvasNodePromptPanel({
     return (
         <div
             data-canvas-no-zoom
-            className="rounded-2xl border p-3 shadow-2xl backdrop-blur"
-            style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
-            onMouseDown={(event) => event.stopPropagation()}
+            className="rounded-2xl border p-2.5 shadow-[0_16px_36px_rgba(0,0,0,.14)] backdrop-blur"
+            style={{ background: theme.toolbar.panel, borderColor: `color-mix(in srgb, ${theme.toolbar.border} 62%, transparent)`, color: theme.node.text }}
+            onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            }}
             onPointerDown={(event) => event.stopPropagation()}
             onWheel={(event) => event.stopPropagation()}
         >
-            <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} />
-            <CanvasPromptChipInput
-                value={prompt}
-                references={mentionReferences}
-                onChange={updatePrompt}
-                onSubmit={submit}
-                className="thin-scrollbar h-40 w-full resize-none rounded-xl px-3 py-2 text-sm leading-5 outline-none"
-                style={{ background: "transparent", color: theme.node.text }}
-                placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
-            />
-
-            <div className="mt-2 flex min-w-0 items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
+            <div className="relative">
+                <div className="absolute right-0 top-0 z-10">
                     <Tooltip title="放大编辑">
-                        <Button type="text" className="!h-8 !w-8 !min-w-8 shrink-0 !rounded-full !bg-transparent !p-0" style={{ color: theme.node.text }} icon={<Maximize2 className="size-3.5" />} onClick={() => setExpanded(true)} aria-label="放大编辑" />
+                        <Button type="text" className="!h-7 !w-7 !min-w-7 !rounded-md !bg-transparent !p-0" style={{ color: theme.node.text }} icon={<Maximize2 className="size-3.5" />} onClick={() => setExpanded(true)} aria-label="放大编辑" />
                     </Tooltip>
-                    <CanvasPromptLibrary onSelect={updatePrompt} />
+                </div>
+                <div className="pr-8">
+                    <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} trailing={<CanvasPromptLibrary onSelect={updatePrompt} inline />} />
+                </div>
+                <CanvasPromptChipInput
+                    value={prompt}
+                    references={mentionReferences}
+                    onChange={updatePrompt}
+                    onContextMenuOpen={onContextMenuOpen}
+                    onContextMenuError={onContextMenuError}
+                    onSubmit={submit}
+                    className="thin-scrollbar w-full resize-none rounded-xl px-3 py-2 text-sm leading-5 outline-none"
+                    style={{ height: promptHeight, minHeight: 96, maxHeight: 236, background: theme.node.fill, color: theme.node.text, transition: "height 160ms ease" }}
+                    placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
+                />
+            </div>
+
+            <div className="mt-1.5 flex min-w-0 items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
                     {mode === "image" ? (
                         <>
                             <ModelPicker
-                                className="!w-[180px] !min-w-0 !shrink-0"
+                                className="!h-9 !w-[164px] !min-w-0 !shrink-0"
                                 config={config}
                                 value={config.model}
                                 channelId={config.imageChannelId}
@@ -125,7 +141,7 @@ export function CanvasNodePromptPanel({
                             <CanvasImageSettingsPopover
                                 config={config}
                                 placement="topLeft"
-                                buttonClassName="!h-10 !w-[148px] !shrink-0 !justify-start !rounded-full !px-3"
+                                buttonClassName="!h-9 !w-[136px] !shrink-0 !justify-start !rounded-xl !px-2.5"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : { [key]: value })}
                                 onMissingConfig={() => openConfigDialog(true)}
                                 onOpenChange={onImageSettingsOpenChange}
@@ -135,7 +151,7 @@ export function CanvasNodePromptPanel({
                     ) : mode === "video" ? (
                         <>
                             <ModelPicker
-                                className="!w-[180px] !min-w-0 !shrink-0"
+                                className="!h-9 !w-[164px] !min-w-0 !shrink-0"
                                 config={config}
                                 value={config.model}
                                 channelId={config.videoChannelId}
@@ -145,7 +161,7 @@ export function CanvasNodePromptPanel({
                             />
                             <CanvasVideoSettingsPopover
                                 config={config}
-                                buttonClassName="!h-10 !w-[148px] !shrink-0 !justify-start !rounded-full !px-3"
+                                buttonClassName="!h-9 !w-[136px] !shrink-0 !justify-start !rounded-xl !px-2.5"
                                 frameOptions={videoFrameOptions}
                                 resourceOptions={videoResourceOptions}
                                 metadata={node.metadata}
@@ -159,7 +175,7 @@ export function CanvasNodePromptPanel({
                     ) : mode === "audio" ? (
                         <>
                             <ModelPicker
-                                className="!w-[180px] !min-w-0 !shrink-0"
+                                className="!h-9 !w-[164px] !min-w-0 !shrink-0"
                                 config={config}
                                 value={config.model}
                                 channelId={config.audioChannelId || config.activeChannelId}
@@ -172,7 +188,7 @@ export function CanvasNodePromptPanel({
                                 resourceOptions={videoResourceOptions}
                                 metadata={node.metadata}
                                 onMetadataChange={(patch) => onConfigChange(node.id, patch)}
-                                buttonClassName="!h-10 !w-[148px] !shrink-0 !justify-start !rounded-full !px-3"
+                                buttonClassName="!h-9 !w-[136px] !shrink-0 !justify-start !rounded-xl !px-2.5"
                                 onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
                             />
                         </>
@@ -180,16 +196,16 @@ export function CanvasNodePromptPanel({
                         <ModelPicker config={config} value={config.model} channelId={config.textChannelId} onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })} capability="text" onMissingConfig={() => openConfigDialog(true)} />
                     )}
                     {mode === "video" || (mode === "image" && !isPanorama) ? (
-                        <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-10 !min-w-[92px] !justify-start !rounded-full !px-3" />
+                        <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-9 !min-w-[80px] !justify-start !rounded-xl !px-2.5" />
                     ) : null}
                 </div>
-                <Button type="primary" className="!h-10 !min-w-16 shrink-0 !rounded-full !px-3" disabled={isRunning || !canSubmit} onClick={submit} aria-label="生成">
-                    <span className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums">
+                <Button type="primary" className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" disabled={isRunning || !canSubmit} onClick={submit} aria-label="生成">
+                    <span className="flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums">
                             <CreditSymbol />
                             {credits.toLocaleString()}
                         </span>
-                        {isRunning ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+                        {isRunning ? <LoaderCircle className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" />}
                     </span>
                 </Button>
             </div>
@@ -209,7 +225,9 @@ export function CanvasNodePromptPanel({
                         references={mentionReferences}
                         onChange={updatePrompt}
                         className="thin-scrollbar h-[52dvh] min-h-80 w-full cursor-text overflow-y-auto rounded-2xl border p-4 text-[15px] leading-6 outline-none"
-                        style={{ background: "transparent", borderColor: theme.toolbar.border, color: theme.node.text }}
+                        style={{ background: theme.node.fill, borderColor: theme.toolbar.border, color: theme.node.text }}
+                        onContextMenuOpen={onContextMenuOpen}
+                        onContextMenuError={onContextMenuError}
                         placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
                     />
                 </div>

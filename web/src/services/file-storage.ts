@@ -41,7 +41,7 @@ export async function downloadRemoteMedia(url: string) {
 }
 
 export async function uploadRemoteMediaToServer(url: string, filename: string): Promise<UploadedFile> {
-    const blob = await downloadRemoteMedia(url);
+    const blob = normalizeRemoteMediaBlob(await downloadRemoteMedia(url), filename);
     return uploadMediaBlobToServer(blob, filename);
 }
 
@@ -51,8 +51,9 @@ async function uploadMediaBlobToServer(blob: Blob, filename: string): Promise<Up
     if (!useUserStore.getState().token) throw new Error("请先登录后再同步媒体");
     const kind = blob.type.startsWith("image/") ? "image" : blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
     const uploaded = await uploadServerStorageObject(blob, filename, kind);
-    const meta = uploaded.mimeType.startsWith("video/") ? await readVideoMeta(uploaded.url) : {};
-    return { ...uploaded, bytes: uploaded.bytes || blob.size, mimeType: uploaded.mimeType || blob.type || "application/octet-stream", ...meta };
+    const meta = uploaded.mimeType.startsWith("video/") ? await readVideoMetaFromBlob(blob) : {};
+    const url = uploaded.storageKey.startsWith("server:") ? `/api/files/${encodeURIComponent(uploaded.storageKey.slice("server:".length))}/content` : uploaded.url;
+    return { ...uploaded, url, bytes: uploaded.bytes || blob.size, mimeType: uploaded.mimeType || blob.type || "application/octet-stream", ...meta };
 }
 
 async function loadStorageConfig() {
@@ -90,21 +91,7 @@ export async function resolveMediaUrl(storageKey?: string, fallback = "") {
     }
     if (storageKey.startsWith("server:")) {
         const id = storageKey.slice("server:".length);
-        if (fallback && !fallback.startsWith("blob:") && !fallback.includes("direct=1") && !fallback.startsWith("/webdav-media/")) return fallback;
-        const { getStorageObjectInfo } = await import("@/services/api/storage");
-        const info = await getStorageObjectInfo(id).catch(() => null);
-        if (!info) return fallback;
-        const provider = loadUserStorageProvider();
-        if (info.direct && provider?.type === "webdav") {
-            const direct = await import("@/services/webdav-direct-storage");
-            try {
-                return await direct.directWebDAVMediaUrl(provider, info.objectKey);
-            } catch (error) {
-                if (!useUserStore.getState().token || !direct.isWebDAVDirectUnavailable(error)) throw error;
-            }
-        }
-        const url = info.publicUrl || `/api/files/${encodeURIComponent(id)}/content`;
-        return url;
+        return `/api/files/${encodeURIComponent(id)}/content`;
     }
     return fallback;
 }
@@ -185,12 +172,26 @@ export function collectMediaStorageKeys(value: unknown, keys = new Set<string>()
     return keys;
 }
 
+function readVideoMetaFromBlob(blob: Blob) {
+    const url = URL.createObjectURL(blob);
+    return readVideoMeta(url).finally(() => URL.revokeObjectURL(url));
+}
+
 function readVideoMeta(url: string) {
-    return new Promise<{ width: number; height: number }>((resolve) => {
+    return new Promise<{ width: number; height: number; durationMs: number }>((resolve) => {
         const video = document.createElement("video");
-        const done = () => resolve({ width: video.videoWidth || 1280, height: video.videoHeight || 720 });
+        video.preload = "metadata";
+        const done = () => resolve({ width: video.videoWidth || 1280, height: video.videoHeight || 720, durationMs: Number.isFinite(video.duration) ? Math.round(video.duration * 1000) : 0 });
         video.onloadedmetadata = done;
         video.onerror = done;
         video.src = url;
     });
+}
+
+function normalizeRemoteMediaBlob(blob: Blob, filename: string) {
+    if (blob.type.startsWith("video/") || blob.type.startsWith("audio/")) return blob;
+    const extension = filename.toLowerCase().split(".").pop();
+    const mimeType =
+        extension === "webm" ? "video/webm" : extension === "mov" ? "video/quicktime" : extension === "mkv" ? "video/x-matroska" : extension === "mp3" ? "audio/mpeg" : extension === "wav" ? "audio/wav" : extension === "ogg" ? "audio/ogg" : "video/mp4";
+    return new Blob([blob], { type: mimeType });
 }

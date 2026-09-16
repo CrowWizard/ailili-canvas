@@ -421,9 +421,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const [toolbarNodeId, setToolbarNodeId] = useState<string | null>(null);
     const [nodeImageSettingsOpen, setNodeImageSettingsOpen] = useState(false);
     const [dialogNodeId, setDialogNodeId] = useState<string | null>(null);
+    const [textSelectionNodeId, setTextSelectionNodeId] = useState<string | null>(null);
     const [openDirectorNodeId, setOpenDirectorNodeId] = useState<string | null>(null);
     const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
     const [editRequestNonce, setEditRequestNonce] = useState(0);
+    const [titleEditRequestNonce, setTitleEditRequestNonce] = useState(0);
+    const [editingTitleNodeId, setEditingTitleNodeId] = useState<string | null>(null);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
     const [maskEditNodeId, setMaskEditNodeId] = useState<string | null>(null);
@@ -881,6 +884,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const openDirectorNode = openDirectorNodeId ? nodeById.get(openDirectorNodeId) || null : null;
     const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
     const activeNodeId = hasMultipleSelectedNodes ? null : hoveredNodeId || (selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
+    const canCreateGroup = useMemo(() => {
+        if (selectedNodeIds.size < 2) return false;
+        const selectedNodes = nodes.filter((node) => selectedNodeIds.has(node.id));
+        return selectedNodes.length === selectedNodeIds.size && selectedNodes.every((node) => node.type !== CanvasNodeType.Group && node.type !== CanvasNodeType.Config && node.type !== CanvasNodeType.Director && !node.metadata?.groupId);
+    }, [nodes, selectedNodeIds]);
     const batchChildCountById = useMemo(() => {
         const map = new Map<string, number>();
         nodes.forEach((node) => {
@@ -1154,28 +1162,70 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         cleanupCanvasFiles({ projectId, nodes: [], chatSessions: [] });
     }, [cleanupCanvasFiles, deleteCanvasTaskRecords, deselectCanvas, projectId]);
 
-    const duplicateNode = useCallback((nodeId: string) => {
+    const getGroupedNodeIds = useCallback((nodeId: string) => {
         const source = nodesRef.current.find((node) => node.id === nodeId);
-        if (!source) return;
+        if (!source) return new Set<string>();
 
-        const id = `${source.type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const next: CanvasNodeData = {
-            ...source,
-            id,
-            title: `${source.title} Copy`,
-            position: { x: source.position.x + 36, y: source.position.y + 36 },
-        };
-
-        setNodes((prev) => [...prev, next]);
-        setSelectedNodeIds(new Set([id]));
-        setSelectedConnectionId(null);
-        setDialogNodeId(id);
+        const ids = new Set([source.id]);
+        if (source.type === CanvasNodeType.Group) {
+            nodesRef.current.forEach((node) => {
+                if (node.metadata?.groupId === source.id) ids.add(node.id);
+            });
+        }
+        return ids;
     }, []);
+
+    const duplicateNode = useCallback(
+        (nodeId: string) => {
+            const source = nodesRef.current.find((node) => node.id === nodeId);
+            if (!source) return;
+
+            const copiedIds = getGroupedNodeIds(nodeId);
+            const idMap = new Map<string, string>();
+            const copiedNodes = nodesRef.current.filter((node) => copiedIds.has(node.id));
+            const nextNodes = copiedNodes.map((node, index) => {
+                const id = `${node.type}-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`;
+                idMap.set(node.id, id);
+                return {
+                    ...node,
+                    id,
+                    title: node.id === source.id ? `${node.title} Copy` : node.title,
+                    position: { x: node.position.x + 36, y: node.position.y + 36 },
+                    metadata: node.metadata ? { ...node.metadata } : undefined,
+                };
+            });
+            const remappedNodes = nextNodes.map((node) => {
+                const groupId = node.metadata?.groupId;
+                const nextGroupId = groupId ? idMap.get(groupId) : undefined;
+                if (!groupId || nextGroupId) return nextGroupId ? { ...node, metadata: { ...node.metadata, groupId: nextGroupId } } : node;
+                return { ...node, metadata: { ...node.metadata, groupId: undefined } };
+            });
+            const nextConnections = connectionsRef.current
+                .filter((connection) => copiedIds.has(connection.fromNodeId) && copiedIds.has(connection.toNodeId))
+                .map((connection, index) => ({
+                    ...connection,
+                    id: `conn-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+                    fromNodeId: idMap.get(connection.fromNodeId) || connection.fromNodeId,
+                    toNodeId: idMap.get(connection.toNodeId) || connection.toNodeId,
+                }));
+
+            const nextAllNodes = [...nodesRef.current, ...remappedNodes];
+            const nextAllConnections = [...connectionsRef.current, ...nextConnections];
+            nodesRef.current = nextAllNodes;
+            connectionsRef.current = nextAllConnections;
+            setNodes(nextAllNodes);
+            setConnections(nextAllConnections);
+            setSelectedNodeIds(new Set(remappedNodes.map((node) => node.id)));
+            setSelectedConnectionId(null);
+            setDialogNodeId(source.type === CanvasNodeType.Group ? null : remappedNodes[0]?.id || null);
+        },
+        [getGroupedNodeIds],
+    );
 
     const createGroupFromSelection = useCallback((nodeIds?: string[]) => {
         const selectedIds = new Set(nodeIds || Array.from(selectedNodeIdsRef.current));
         const selectedNodes = nodesRef.current.filter((node) => selectedIds.has(node.id));
-        if (selectedNodes.length < 2 || selectedNodes.some((node) => node.type === CanvasNodeType.Group || node.metadata?.groupId)) return null;
+        if (selectedNodes.length < 2 || selectedNodes.some((node) => node.type === CanvasNodeType.Group || node.type === CanvasNodeType.Config || node.type === CanvasNodeType.Director || node.metadata?.groupId)) return null;
 
         const bounds = getNodeBounds(selectedNodes);
         const width = bounds.right - bounds.left + GROUP_PADDING * 2;
@@ -1225,6 +1275,20 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             connections: connectionsRef.current.filter((connection) => copiedIds.has(connection.fromNodeId) && copiedIds.has(connection.toNodeId)).map((connection) => ({ ...connection })),
         };
     }, []);
+    const copyNode = useCallback(
+        (nodeId: string) => {
+            const copiedIds = getGroupedNodeIds(nodeId);
+            if (!copiedIds.size) return;
+            clipboardRef.current = {
+                nodes: nodesRef.current
+                    .filter((node) => copiedIds.has(node.id))
+                    .map((node) => ({ ...node, position: { ...node.position }, metadata: node.metadata ? { ...node.metadata } : undefined })),
+                connections: connectionsRef.current.filter((connection) => copiedIds.has(connection.fromNodeId) && copiedIds.has(connection.toNodeId)).map((connection) => ({ ...connection })),
+            };
+            message.success("节点已复制");
+        },
+        [getGroupedNodeIds, message],
+    );
 
     const pasteCopiedNodes = useCallback(
         (position?: Position) => {
@@ -1367,6 +1431,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setToolbarNodeId(null);
             setDialogNodeId(null);
             setEditingNodeId(null);
+            setTextSelectionNodeId(null);
             if (pendingConnectionCreateRef.current) cancelPendingConnectionCreate();
             if (event.button !== 0) return;
             setAgentReferenceNodeClick((current) => ({ ...current, nodeId: null }));
@@ -1398,6 +1463,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setHoveredNodeId(null);
         setToolbarNodeId(null);
         setSelectedConnectionId(null);
+        setTextSelectionNodeId(null);
         if (nodesRef.current.find((node) => node.id === nodeId)?.type === CanvasNodeType.Group) setDialogNodeId(null);
 
         const currentSelected = selectedNodeIdsRef.current;
@@ -1405,17 +1471,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         const nextSelected = new Set(currentSelected);
 
         if (event.shiftKey || event.metaKey || event.ctrlKey) {
-            if (nextSelected.has(nodeId)) {
-                nextSelected.delete(nodeId);
-            } else {
-                nextSelected.add(nodeId);
-            }
+            if (nextSelected.has(nodeId)) nextSelected.delete(nodeId);
+            else nextSelected.add(nodeId);
         } else if (!nextSelected.has(nodeId)) {
             nextSelected.clear();
             nextSelected.add(nodeId);
         }
 
         setSelectedNodeIds(nextSelected);
+        setDialogNodeId(nextSelected.size === 1 && nextSelected.has(nodeId) && currentNodes.find((node) => node.id === nodeId)?.type !== CanvasNodeType.Group ? nodeId : null);
         setToolbarNodeId(nextSelected.size === 1 && nextSelected.has(nodeId) ? nodeId : null);
         const dragIds = new Set(nextSelected);
         currentNodes.forEach((node) => {
@@ -1484,13 +1548,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setDropTargetGroupId(null);
         if (wasClick && clickedNodeId) {
             const clickedNode = nodesRef.current.find((node) => node.id === clickedNodeId);
-            if (clickedNode?.type === CanvasNodeType.Group) {
-                setDialogNodeId(null);
-            } else if (clickedNode?.type === CanvasNodeType.Text) {
-                setDialogNodeId((current) => (current === clickedNodeId ? current : null));
-            } else {
-                setDialogNodeId(clickedNodeId);
-            }
+            setDialogNodeId(clickedNode?.type === CanvasNodeType.Group ? null : clickedNodeId);
         }
     }, []);
 
@@ -3926,43 +3984,6 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [effectiveConfig, message, openConfigDialog, projectId],
     );
 
-    const generateImageFromTextNode = useCallback(
-        (node: CanvasNodeData) => {
-            const prompt = (node.metadata?.content || node.metadata?.prompt || "").trim();
-            if (!prompt) {
-                message.warning("文本节点为空，无法生图");
-                return;
-            }
-            const sourceNode = nodesRef.current.find((item) => item.id === node.id);
-            if (!sourceNode) return;
-            const nodeSize = getNodeSpec(CanvasNodeType.Config);
-            const configNode = createCanvasNode(
-                CanvasNodeType.Config,
-                {
-                    x: sourceNode.position.x + sourceNode.width + 96 + nodeSize.width / 2,
-                    y: sourceNode.position.y + sourceNode.height / 2,
-                },
-                {
-                    prompt: "",
-                    model: effectiveConfig.imageModel || effectiveConfig.model,
-                    size: effectiveConfig.size,
-                    count: getGenerationCount(effectiveConfig.canvasImageCount || effectiveConfig.count),
-                },
-            );
-            const connection = { id: nanoid(), fromNodeId: sourceNode.id, toNodeId: configNode.id };
-            const nextNodes = nodesRef.current.map((item) => (item.id === sourceNode.id ? { ...item, metadata: { ...item.metadata, content: prompt, prompt, status: NODE_STATUS_SUCCESS } } : item)).concat(configNode);
-            const nextConnections = [...connectionsRef.current, connection];
-            nodesRef.current = nextNodes;
-            connectionsRef.current = nextConnections;
-            setNodes(nextNodes);
-            setConnections(nextConnections);
-            setSelectedNodeIds(new Set([configNode.id]));
-            setSelectedConnectionId(null);
-            setDialogNodeId(configNode.id);
-        },
-        [effectiveConfig.canvasImageCount, effectiveConfig.count, effectiveConfig.imageModel, effectiveConfig.model, effectiveConfig.size, message],
-    );
-
     const insertAssistantImage = useCallback(
         async (image: CanvasAssistantImage, position?: Position, nodeId?: string) => {
             const storedImage = { url: image.dataUrl, storageKey: image.storageKey || "", width: 1, height: 1, bytes: 0, mimeType: "image/png" };
@@ -4193,7 +4214,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             isConnectionTarget={connectionTargetNodeId === node.id}
                             isConnecting={Boolean(connectingParams)}
                             referenceSelectionState={!referencePickerNodeId ? undefined : node.id === referencePickerNodeId ? "target" : referenceConnectedNodeIds.has(node.id) || !isCanvasReferenceNode(node) ? "disabled" : "available"}
-                            editRequestNonce={editingNodeId === node.id ? editRequestNonce : 0}
+                            textSelectionEnabled={textSelectionNodeId === node.id}
+                            titleEditRequestNonce={editingTitleNodeId === node.id ? titleEditRequestNonce : 0}
+                            isTextEditorOpen={editingNodeId === node.id}
+                            onCloseTextEditor={() => setEditingNodeId(null)}
                             showPanel={dialogNodeId === node.id && !selectionBox}
                             batchCount={batchChildCountById.get(node.id) || 0}
                             groupChildCount={groupChildCountById.get(node.id) || 0}
@@ -4226,6 +4250,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                         onConfigChange={handleConfigNodeChange}
                                         onGenerate={handleGenerateNode}
                                         onDisconnectReference={disconnectNodeReference}
+                                        onContextMenuOpen={() => setContextMenu(null)}
+                                        onContextMenuError={(content) => message.warning(content)}
                                         onStartReferenceSelection={startNodeReferenceSelection}
                                         onImageSettingsOpenChange={(open) => {
                                             setNodeImageSettingsOpen(open);
@@ -4266,14 +4292,17 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             onContentChange={handleNodeContentChange}
                             onTitleChange={handleNodeTitleChange}
                             onToggleBatch={toggleBatchExpanded}
+                            onOpenTextEditor={openTextEditor}
                             onSetBatchPrimary={setBatchPrimary}
                             onRetry={(node) => void handleRetryNode(node)}
-                            onGenerateImage={generateImageFromTextNode}
                             onViewImage={(node) => setPreviewNodeId(node.id)}
                             onSelectReference={selectNodeReference}
                             onContextMenu={(event, id) => {
                                 event.preventDefault();
                                 event.stopPropagation();
+                                const nextSelection = selectedNodeIdsRef.current.has(id) ? new Set(selectedNodeIdsRef.current) : new Set([id]);
+                                selectedNodeIdsRef.current = nextSelection;
+                                setSelectedNodeIds(nextSelection);
                                 setContextMenu({ type: "node", x: event.clientX, y: event.clientY, nodeId: id });
                             }}
                         />
@@ -4347,12 +4376,28 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onLeave={hideNodeToolbar}
                     onInfo={(node) => setInfoNodeId(node.id)}
                     onEditText={openTextEditor}
+                    textSelectionEnabled={textSelectionNodeId === toolbarNode?.id}
                     onDecreaseFont={(node) => handleFontSizeChange(node.id, Math.max(10, (node.metadata?.fontSize || 14) - 2))}
                     onIncreaseFont={(node) => handleFontSizeChange(node.id, Math.min(32, (node.metadata?.fontSize || 14) + 2))}
                     onToggleDialog={(node) => setDialogNodeId((current) => (current === node.id ? null : node.id))}
-                    onGenerateImage={generateImageFromTextNode}
                     onUpload={(node) => handleUploadRequest(node.id)}
                     onDownload={downloadNodeImage}
+                    onSelectText={(node) => setTextSelectionNodeId(node.id)}
+                    onCopyText={(node) => {
+                        const content = node.metadata?.content || "";
+                        if (!content) {
+                            message.warning("文本节点为空");
+                            return;
+                        }
+                        if (!navigator.clipboard) {
+                            message.warning("当前浏览器不支持复制");
+                            return;
+                        }
+                        void navigator.clipboard
+                            .writeText(content)
+                            .then(() => message.success("已复制全文"))
+                            .catch(() => message.error("复制失败"));
+                    }}
                     onSaveAsset={(node) => void saveNodeAsset(node)}
                     onUploadMediaToCloud={(node) => void uploadNodeMediaToCloud(node)}
                     onUploadImageToCloud={(node) => void uploadNodeImageToCloud(node)}
@@ -4376,6 +4421,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
                 <CanvasToolbar
                     selectedCount={selectedNodeIds.size}
+                    canCreateGroup={canCreateGroup}
                     canvasTool={canvasTool}
                     canUndo={historyState.canUndo}
                     canRedo={historyState.canRedo}
@@ -4391,6 +4437,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onUndo={undoCanvas}
                     onRedo={redoCanvas}
                     onUpload={() => handleUploadRequest()}
+                    onCreateGroup={() => {
+                        if (!createGroupFromSelection()) message.warning("请选择两个或以上未分组的普通节点");
+                    }}
                     onDelete={() => deleteNodes(new Set(selectedNodeIds))}
                     onClear={() => setClearConfirmOpen(true)}
                     onCanvasToolChange={setCanvasTool}
@@ -4406,13 +4455,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     }}
                 />
 
-                {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
-
-                <CanvasZoomControls scale={viewport.k} onScaleChange={setZoomScale} onReset={resetViewport} isMiniMapOpen={isMiniMapOpen} onToggleMiniMap={() => setIsMiniMapOpen((value) => !value)} />
-
                 {contextMenu ? (
                     <CanvasNodeContextMenu
                         menu={contextMenu}
+                        isGroup={contextMenuNode?.type === CanvasNodeType.Group}
                         canCaptureVideoFrame={contextMenuNode?.type === CanvasNodeType.Video && Boolean(contextMenuNode.metadata?.content)}
                         onClose={() => setContextMenu(null)}
                         onCaptureVideoFrame={(position) => {
@@ -4422,6 +4468,27 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         onDuplicate={() => {
                             if (contextMenu.type !== "node") return;
                             duplicateNode(contextMenu.nodeId);
+                            setContextMenu(null);
+                        }}
+                        onCopy={() => {
+                            if (contextMenu.type !== "node") return;
+                            copyNode(contextMenu.nodeId);
+                            setContextMenu(null);
+                        }}
+                        onRename={() => {
+                            if (contextMenu.type !== "node") return;
+                            setEditingTitleNodeId(contextMenu.nodeId);
+                            setTitleEditRequestNonce((value) => value + 1);
+                            setContextMenu(null);
+                        }}
+                        onSaveAsset={() => {
+                            if (contextMenu.type !== "node" || !contextMenuNode) return;
+                            void saveNodeAsset(contextMenuNode);
+                            setContextMenu(null);
+                        }}
+                        canCreateGroup={canCreateGroup}
+                        onCreateGroup={() => {
+                            if (!createGroupFromSelection()) message.warning("请选择两个或以上未分组的普通节点");
                             setContextMenu(null);
                         }}
                         onDelete={() => {

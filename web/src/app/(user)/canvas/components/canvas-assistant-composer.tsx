@@ -12,6 +12,7 @@ import type { CanvasResourceReference } from "../utils/canvas-resource-reference
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasPromptChipInput } from "./canvas-prompt-chip-input";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
+import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 
 type AgentSkillOption = { id: string; name: string; description: string; source: "system" | "user"; enabled: boolean };
 
@@ -165,6 +166,7 @@ export function CanvasAssistantComposer({
 }
 
 function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { systemSkills: AgentSkillOption[]; userSkills: AgentSkillOption[]; selectedIds: string[]; onToggle: (id: string) => void }) {
+    const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
     const renderSkills = (skills: AgentSkillOption[], emptyText: string) => (
         <List
             size="small"
@@ -194,12 +196,18 @@ function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { syst
     );
     return (
         <div className="w-[min(18rem,calc(100vw-2rem))] py-1">
-            <div>
-                <div className="text-sm font-medium">加载 Skill</div>
-                <div className="mt-0.5 text-xs text-[var(--weak-foreground)]">选中的 Skill 会作为本轮 Agent 的工作指令，最多 5 个。</div>
-            </div>
             <Tabs
-                className="mt-3 [&_.ant-tabs-nav]:mb-2 [&_.ant-tabs-tab]:px-2 [&_.ant-tabs-tab-btn]:text-sm"
+                className="[&_.ant-tabs-nav]:mb-2 [&_.ant-tabs-tab]:px-2 [&_.ant-tabs-tab-btn]:text-sm"
+                tabBarExtraContent={
+                    <Button
+                        type="text"
+                        size="small"
+                        className="!px-1.5 text-xs"
+                        onClick={() => setManageDialogOpen(true)}
+                    >
+                        管理技能
+                    </Button>
+                }
                 items={[
                     { key: "user", label: `个人${userSkills.length ? ` (${userSkills.length})` : ""}`, children: renderSkills(userSkills, "暂无个人 Skill") },
                     { key: "system", label: `通用${systemSkills.length ? ` (${systemSkills.length})` : ""}`, children: renderSkills(systemSkills, "暂无通用 Skill") },

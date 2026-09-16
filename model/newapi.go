@@ -12,6 +12,8 @@ type UserNewAPICredential struct {
 	PasswordVersion         int    `json:"-"`
 	SessionCookieCiphertext string `json:"-" gorm:"type:text"`
 	SessionCookieNonce      string `json:"-"`
+	AccessTokenCiphertext   string `json:"-" gorm:"type:text"`
+	AccessTokenNonce        string `json:"-"`
 	SessionExpiresAt        string `json:"sessionExpiresAt"`
 	ReauthRequired          bool   `json:"reauthRequired"`
 	LastSyncAt              string `json:"lastSyncAt"`

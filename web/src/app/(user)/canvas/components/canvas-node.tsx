@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { Modal } from "antd";
 import { ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -15,6 +16,7 @@ import type { CanvasResourceReference } from "../utils/canvas-resource-reference
 
 type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 const selectionBlue = "#2f80ff";
+const activeBorderColor = "#fff";
 const CanvasPanoramaViewer = dynamic(() => import("./canvas-panorama-viewer"), { ssr: false, loading: () => null });
 
 type CanvasNodeProps = {
@@ -27,6 +29,9 @@ type CanvasNodeProps = {
     isConnecting: boolean;
     referenceSelectionState?: "target" | "disabled" | "available";
     editRequestNonce?: number;
+    titleEditRequestNonce?: number;
+    isTextEditorOpen?: boolean;
+    textSelectionEnabled?: boolean;
     showPanel: boolean;
     showImageInfo: boolean;
     mentionReferences?: CanvasResourceReference[];
@@ -46,17 +51,17 @@ type CanvasNodeProps = {
     onHoverEnd: (nodeId: string) => void;
     onConnectStart: (event: React.MouseEvent, nodeId: string, handleType: "source" | "target") => void;
     onResize: (nodeId: string, width: number, height: number, position?: Position) => void;
+    onOpenTextEditor?: (node: CanvasNodeData) => void;
+    onCloseTextEditor?: () => void;
     onContentChange: (nodeId: string, content: string) => void;
     onTitleChange: (nodeId: string, title: string) => void;
     onToggleBatch?: (nodeId: string) => void;
     onSetBatchPrimary?: (node: CanvasNodeData) => void;
     onRetry?: (node: CanvasNodeData) => void;
-    onGenerateImage?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onSelectReference?: (nodeId: string) => void;
     onContextMenu: (event: React.MouseEvent, nodeId: string) => void;
 };
-
 type NodeContentRendererProps = {
     node: CanvasNodeData;
     theme: (typeof canvasThemes)[keyof typeof canvasThemes];
@@ -72,13 +77,14 @@ type NodeContentRendererProps = {
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
     onContentChange: (nodeId: string, content: string) => void;
     onStopEditing: () => void;
+    textSelectionEnabled?: boolean;
     mentionReferences: CanvasResourceReference[];
     onRetry?: (node: CanvasNodeData) => void;
-    onGenerateImage?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onToggleBatch?: () => void;
     onSetBatchPrimary?: () => void;
     onMoveStart?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+    onOpenTextEditor?: (node: CanvasNodeData) => void;
 };
 
 export const CanvasNode = React.memo(function CanvasNode({
@@ -90,7 +96,11 @@ export const CanvasNode = React.memo(function CanvasNode({
     isConnectionTarget,
     isConnecting,
     referenceSelectionState,
+    textSelectionEnabled = false,
     editRequestNonce = 0,
+    isTextEditorOpen = false,
+    titleEditRequestNonce = 0,
+    onOpenTextEditor,
     showPanel,
     showImageInfo,
     mentionReferences = [],
@@ -112,10 +122,10 @@ export const CanvasNode = React.memo(function CanvasNode({
     onResize,
     onContentChange,
     onTitleChange,
+    onCloseTextEditor,
     onToggleBatch,
     onSetBatchPrimary,
     onRetry,
-    onGenerateImage,
     onViewImage,
     onSelectReference,
     onContextMenu,
@@ -127,12 +137,14 @@ export const CanvasNode = React.memo(function CanvasNode({
     const [titleDraft, setTitleDraft] = useState(data.title || "");
     const isGroup = data.type === CanvasNodeType.Group;
     const hasImageContent = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.content);
+    const textEditorOpen = isTextEditorOpen || isEditingContent;
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content);
     const isBatchRoot = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.isBatchRoot) && batchCount > 1;
     const isBatchChild = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.batchRootId);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
-    const imageBorderColor = isActive ? selectionBlue : isRelated && !isBatchChild ? theme.node.muted : "transparent";
+    const isSelectedText = data.type === CanvasNodeType.Text && isSelected;
+    const imageBorderColor = isActive ? activeBorderColor : isRelated && !isBatchChild ? theme.node.muted : "transparent";
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const titleInputRef = useRef<HTMLInputElement>(null);
     const resizeRef = useRef({
@@ -147,7 +159,6 @@ export const CanvasNode = React.memo(function CanvasNode({
         keepRatio: false,
         ratio: 1,
     });
-
     useEffect(() => {
         setTitleDraft(data.title || "");
     }, [data.title]);
@@ -185,31 +196,24 @@ export const CanvasNode = React.memo(function CanvasNode({
     }, [data.type, isEditingContent]);
 
     useEffect(() => {
-        if (!isEditingContent) return;
-        const textarea = textareaRef.current;
-        textarea?.focus();
-        textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
-    }, [isEditingContent]);
+        if (!textEditorOpen) return;
+        const timer = window.setTimeout(() => {
+            const textarea = textareaRef.current;
+            textarea?.focus();
+            textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
+        });
+        return () => window.clearTimeout(timer);
+    }, [textEditorOpen]);
+
+    useEffect(() => {
+        if (!titleEditRequestNonce) return;
+        setIsEditingTitle(true);
+    }, [titleEditRequestNonce]);
 
     useEffect(() => {
         if (!editRequestNonce || data.type !== CanvasNodeType.Text) return;
         setIsEditingContent(true);
     }, [data.type, editRequestNonce]);
-
-    useEffect(() => {
-        if (!isEditingContent) return;
-
-        const handleOutsidePointerDown = (event: PointerEvent) => {
-            const target = event.target;
-            if (!(target instanceof Node)) return;
-            if (isEditingContent && textareaRef.current?.contains(target)) return;
-
-            setIsEditingContent(false);
-        };
-
-        window.addEventListener("pointerdown", handleOutsidePointerDown, true);
-        return () => window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
-    }, [isEditingContent]);
 
     const handleResizeMove = useCallback(
         (event: MouseEvent) => {
@@ -314,43 +318,53 @@ export const CanvasNode = React.memo(function CanvasNode({
                 else onContextMenu(event, data.id);
             }}
         >
-            {!referenceSelectionState ? <div
-                className="absolute left-3 top-[-28px] z-[65] max-w-[calc(100%-24px)]"
-                onMouseDown={(event) => event.stopPropagation()}
-                onPointerDown={(event) => event.stopPropagation()}
-            >
-                {isEditingTitle ? (
-                    <input
-                        ref={titleInputRef}
-                        value={titleDraft}
-                        maxLength={64}
-                        className="h-6 max-w-full border-0 border-b border-dashed bg-transparent px-0 text-left text-xs font-medium outline-none"
-                        style={{ borderColor: theme.node.muted, color: theme.node.text }}
-                        onChange={(event) => setTitleDraft(event.target.value)}
-                        onBlur={finishTitleEditing}
-                        onKeyDown={(event) => {
-                            if (event.key === "Enter") finishTitleEditing();
-                            if (event.key === "Escape") {
-                                setTitleDraft(data.title || "");
-                                setIsEditingTitle(false);
-                            }
-                        }}
-                    />
-                ) : (
-                    <button
-                        type="button"
-                        className="block max-w-full truncate border-b border-dashed border-transparent px-0 py-0.5 text-left text-xs font-medium opacity-75 transition hover:border-current hover:opacity-100"
-                        style={{ color: theme.node.text }}
-                        title="双击修改节点名称"
-                        onDoubleClick={(event) => {
-                            event.stopPropagation();
-                            setIsEditingTitle(true);
-                        }}
-                    >
-                        {data.title || "未命名节点"}
-                    </button>
-                )}
-            </div> : null}
+            {!referenceSelectionState ? (
+                <div
+                    className="absolute left-3 top-[-28px] z-[65] max-w-[calc(100%-24px)]"
+                    onMouseDown={(event) => {
+                        if (isGroup) onMouseDown(event, data.id);
+                        else event.stopPropagation();
+                    }}
+                    onPointerDown={(event) => event.stopPropagation()}
+                >
+                    {isEditingTitle ? (
+                        <input
+                            ref={titleInputRef}
+                            value={titleDraft}
+                            maxLength={64}
+                            className="h-6 max-w-full border-0 border-b border-dashed bg-transparent px-0 text-left text-xs font-medium outline-none"
+                            style={{ borderColor: theme.node.muted, color: theme.node.text }}
+                            onChange={(event) => setTitleDraft(event.target.value)}
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onBlur={finishTitleEditing}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter") finishTitleEditing();
+                                if (event.key === "Escape") {
+                                    setTitleDraft(data.title || "");
+                                    setIsEditingTitle(false);
+                                }
+                            }}
+                        />
+                    ) : (
+                        <button
+                            type="button"
+                            className="block max-w-full truncate border-b border-dashed border-transparent px-0 py-0.5 text-left text-xs font-medium opacity-75 transition hover:border-current hover:opacity-100"
+                            style={{ color: theme.node.text }}
+                            title="双击修改节点名称"
+                            onMouseDown={(event) => {
+                                if (isGroup) onMouseDown(event, data.id);
+                                event.stopPropagation();
+                            }}
+                            onDoubleClick={(event) => {
+                                event.stopPropagation();
+                                setIsEditingTitle(true);
+                            }}
+                        >
+                            {data.title || "未命名节点"}
+                        </button>
+                    )}
+                </div>
+            ) : null}
             {isGroup && !referenceSelectionState ? (
                 <div className="pointer-events-none absolute right-3 top-[-28px] z-[65] text-xs opacity-75" style={{ color: theme.node.text }}>
                     {groupChildCount} 个节点
@@ -361,10 +375,44 @@ export const CanvasNode = React.memo(function CanvasNode({
                 className={`relative h-full w-full overflow-visible border ${isGroup ? "rounded-xl" : "rounded-3xl border-2"}`}
                 style={{
                     background: isGroup ? theme.node.panel : hasImageContent || hasVideoContent ? "transparent" : theme.node.fill,
-                    borderColor: isGroup ? isGroupDropTarget || isActive ? selectionBlue : theme.node.stroke : hasImageContent ? imageBorderColor : isActive ? selectionBlue : isRelated ? theme.node.muted : theme.node.stroke,
-                    boxShadow: isGroupDropTarget ? `0 0 0 2px ${selectionBlue}66` : isGroup && isSelected ? `0 0 0 1px ${selectionBlue}55` : isActive ? `0 0 0 1px ${selectionBlue}55` : isRelated && !isBatchChild ? `0 0 0 1px ${theme.node.muted}55, 0 18px 48px rgba(0,0,0,.14)` : undefined,
+                    borderColor: isGroup
+                        ? isSelected
+                            ? activeBorderColor
+                            : isGroupDropTarget
+                              ? selectionBlue
+                              : isActive
+                                ? activeBorderColor
+                                : theme.node.stroke
+                        : data.type === CanvasNodeType.Text
+                          ? isActive
+                              ? activeBorderColor
+                              : isRelated
+                                ? theme.node.muted
+                                : theme.node.stroke
+                          : hasImageContent
+                            ? imageBorderColor
+                            : isActive
+                              ? activeBorderColor
+                              : isRelated
+                                ? theme.node.muted
+                                : theme.node.stroke,
+                    boxShadow:
+                        isSelectedText || textSelectionEnabled
+                            ? "inset 0 0 0 1px #fff"
+                            : isGroupDropTarget
+                              ? `0 0 0 2px ${selectionBlue}66`
+                              : isGroup && isSelected
+                                ? `0 0 0 1px ${activeBorderColor}55`
+                                : isActive && data.type !== CanvasNodeType.Text
+                                  ? `0 0 0 1px ${activeBorderColor}55`
+                                  : isRelated && !isBatchChild
+                                    ? `0 0 0 1px ${theme.node.muted}55, 0 18px 48px rgba(0,0,0,.14)`
+                                    : undefined,
                 }}
-                onMouseDown={(event) => onMouseDown(event, data.id)}
+                onMouseDown={(event) => {
+                    if (data.type === CanvasNodeType.Text && textSelectionEnabled) event.stopPropagation();
+                    else onMouseDown(event, data.id);
+                }}
                 onDoubleClick={(event) => {
                     if (referenceSelectionState) {
                         event.preventDefault();
@@ -385,9 +433,20 @@ export const CanvasNode = React.memo(function CanvasNode({
                     }
                     if (data.type !== CanvasNodeType.Text) return;
                     event.stopPropagation();
-                    setIsEditingContent(true);
+                    onOpenTextEditor?.(data);
                 }}
             >
+                {isGroup ? (
+                    <div
+                        className="absolute inset-x-0 top-0 z-[2] h-7 cursor-move"
+                        aria-label="拖动组"
+                        onMouseDown={(event) => {
+                            onMouseDown(event, data.id);
+                            event.stopPropagation();
+                        }}
+                        onPointerDown={(event) => event.stopPropagation()}
+                    />
+                ) : null}
                 <div
                     className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${isBatchRoot ? "overflow-visible" : "overflow-hidden"}`}
                     style={
@@ -414,15 +473,16 @@ export const CanvasNode = React.memo(function CanvasNode({
                             batchExpanded={batchExpanded}
                             batchOpening={batchOpening}
                             batchRecovering={batchRecovering}
+                            textSelectionEnabled={textSelectionEnabled}
                             renderNodeContent={renderNodeContent}
                             mentionReferences={mentionReferences}
                             onContentChange={onContentChange}
                             onStopEditing={() => setIsEditingContent(false)}
                             onRetry={onRetry}
-                            onGenerateImage={onGenerateImage}
                             onViewImage={onViewImage}
                             onToggleBatch={() => onToggleBatch?.(data.id)}
                             onSetBatchPrimary={() => onSetBatchPrimary?.(data)}
+                            onOpenTextEditor={onOpenTextEditor}
                             onMoveStart={(event) => onMouseDown(event, data.id)}
                         />
                     ) : null}
@@ -430,11 +490,23 @@ export const CanvasNode = React.memo(function CanvasNode({
 
                 {showImageInfo && hasImageContent ? <ImageInfoBar node={data} /> : null}
 
-                {!isGroup && !hasImageContent && !hasVideoContent && !hasAudioContent ? <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12" style={{ background: `linear-gradient(to top, ${theme.canvas.background}66, transparent)` }} /> : null}
+                {!isGroup && !hasImageContent && !hasVideoContent && !hasAudioContent ? (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12" style={{ background: `linear-gradient(to top, ${theme.canvas.background}66, transparent)` }} />
+                ) : null}
 
                 {referenceSelectionState && (referenceSelectionState !== "available" || hovered) ? (
-                    <div className="pointer-events-none absolute inset-0 z-[60] grid place-items-center rounded-[inherit]" style={{ background: `color-mix(in srgb, ${theme.canvas.background} ${referenceSelectionState === "target" ? 78 : referenceSelectionState === "disabled" ? 60 : 34}%, transparent)`, boxShadow: referenceSelectionState === "available" ? `inset 0 0 0 2px ${selectionBlue}` : undefined }}>
-                        {referenceSelectionState !== "disabled" ? <span className="rounded-lg px-3 py-2 text-sm font-medium shadow-sm" style={{ background: theme.toolbar.panel, color: theme.node.text }}>{referenceSelectionState === "target" ? "正在添加参考" : "选择"}</span> : null}
+                    <div
+                        className="pointer-events-none absolute inset-0 z-[60] grid place-items-center rounded-[inherit]"
+                        style={{
+                            background: `color-mix(in srgb, ${theme.canvas.background} ${referenceSelectionState === "target" ? 78 : referenceSelectionState === "disabled" ? 60 : 34}%, transparent)`,
+                            boxShadow: referenceSelectionState === "available" ? `inset 0 0 0 2px ${selectionBlue}` : undefined,
+                        }}
+                    >
+                        {referenceSelectionState !== "disabled" ? (
+                            <span className="rounded-lg px-3 py-2 text-sm font-medium shadow-sm" style={{ background: theme.toolbar.panel, color: theme.node.text }}>
+                                {referenceSelectionState === "target" ? "正在添加参考" : "选择"}
+                            </span>
+                        ) : null}
                     </div>
                 ) : null}
 
@@ -451,7 +523,50 @@ export const CanvasNode = React.memo(function CanvasNode({
                 </>
             ) : null}
 
-            {!referenceSelectionState && showPanel && !isGroup && renderPanel ? <div className={"absolute left-1/2 top-full z-[70] max-w-[calc(100vw-24px)] -translate-x-1/2 pt-4 " + (isCanvasImageNodeType(data.type) || data.type === CanvasNodeType.Video || data.type === CanvasNodeType.Audio ? "w-[622px]" : "w-[500px]")}>{renderPanel(data)}</div> : null}
+            {!referenceSelectionState && showPanel && !isGroup && renderPanel ? (
+                <div
+                    className={
+                        "absolute left-1/2 top-full z-[70] max-w-[calc(100vw-24px)] -translate-x-1/2 pt-4 " + (isCanvasImageNodeType(data.type) || data.type === CanvasNodeType.Video || data.type === CanvasNodeType.Audio ? "w-[622px]" : "w-[500px]")
+                    }
+                >
+                    {renderPanel(data)}
+                </div>
+            ) : null}
+            {data.type === CanvasNodeType.Text ? (
+                <Modal
+                    title="编辑文本"
+                    open={textEditorOpen}
+                    centered
+                    width={760}
+                    footer={null}
+                    modalRender={(modal) => (
+                        <div style={{ display: "contents" }} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+                            {modal}
+                        </div>
+                    )}
+                    onCancel={() => {
+                        setIsEditingContent(false);
+                        onCloseTextEditor?.();
+                    }}
+                    destroyOnHidden
+                >
+                    <CanvasResourceMentionTextarea
+                        ref={textareaRef}
+                        className="thin-scrollbar h-[52dvh] min-h-80 w-full resize-none overflow-y-auto rounded-2xl border p-4 text-[15px] leading-6 outline-none"
+                        style={{ background: "transparent", borderColor: theme.toolbar.border, color: theme.node.text }}
+                        value={data.metadata?.content || ""}
+                        references={mentionReferences}
+                        highlightLabels={false}
+                        onChange={(value) => onContentChange(data.id, value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                                setIsEditingContent(false);
+                                onCloseTextEditor?.();
+                            }
+                        }}
+                    />
+                </Modal>
+            ) : null}
         </div>
     );
 });
@@ -460,7 +575,7 @@ function NodeContent(props: NodeContentRendererProps) {
     if (props.node.type === CanvasNodeType.Group) return null;
     if ((props.node.type === CanvasNodeType.Config || props.node.type === CanvasNodeType.Director) && props.renderNodeContent) return props.renderNodeContent(props.node);
     if (props.isBatchRoot) return props.node.type === CanvasNodeType.Panorama ? <PanoramaNodeContent {...props} /> : <ImageNodeContent {...props} />;
-    if (props.node.metadata?.status === "loading" && !props.node.content?.trim()) return <LoadingContent node={props.node} theme={props.theme} now={props.now} />;
+    if (props.node.metadata?.status === "loading" && !props.node.metadata?.content?.trim()) return <LoadingContent node={props.node} theme={props.theme} now={props.now} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} />;
 
     const Renderer = nodeContentRenderers[props.node.type];
@@ -534,7 +649,6 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
 function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "node" | "theme" | "onRetry">) {
     return (
         <div className="flex max-w-[260px] flex-col items-center gap-3 px-5 text-center">
-            <div className="text-xs leading-5 text-red-300">{node.metadata?.errorDetails || "生成失败"}</div>
             <button
                 type="button"
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition hover:scale-[1.02]"
@@ -551,7 +665,6 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
         </div>
     );
 }
-
 function UnknownNodeContent({ theme }: Pick<NodeContentRendererProps, "theme">) {
     return (
         <div className="flex h-full w-full items-center justify-center text-sm" style={{ color: theme.node.placeholder }}>
@@ -560,54 +673,30 @@ function UnknownNodeContent({ theme }: Pick<NodeContentRendererProps, "theme">) 
     );
 }
 
-function TextContent({ node, theme, isEditingContent, textareaRef, mentionReferences, onContentChange, onStopEditing, onGenerateImage }: NodeContentRendererProps) {
+function TextContent({ node, theme, textSelectionEnabled = false }: NodeContentRendererProps) {
     const fontSize = node.metadata?.fontSize || 14;
-    const textStyle = { fontSize: `${fontSize}px`, lineHeight: `${Math.round(fontSize * 1.65)}px`, color: theme.node.text, boxSizing: "border-box" } as React.CSSProperties;
+    const textStyle = {
+        fontSize: `${fontSize}px`,
+        lineHeight: `${Math.round(fontSize * 1.65)}px`,
+        color: theme.node.text,
+        boxSizing: "border-box",
+        cursor: textSelectionEnabled ? "text" : "default",
+        userSelect: textSelectionEnabled ? "text" : "none",
+    } as React.CSSProperties;
 
     return (
-        <div className="flex h-full w-full flex-col overflow-hidden pt-8">
-            <button
-                type="button"
-                className="absolute right-3 top-3 z-20 inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium opacity-85 backdrop-blur-md transition hover:scale-[1.02] hover:opacity-100"
-                style={{ background: `${theme.toolbar.panel}dd`, borderColor: theme.node.stroke, color: theme.node.text }}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onGenerateImage?.(node);
-                }}
-                onMouseDown={(event) => event.stopPropagation()}
-                onPointerDown={(event) => event.stopPropagation()}
-                title="用文本生图"
-                aria-label="用文本生图"
-            >
-                <ImageIcon className="size-3.5" />
-                生图
-            </button>
-            {isEditingContent ? (
-                <CanvasResourceMentionTextarea
-                    ref={textareaRef}
-                    className="thin-scrollbar block h-full w-full resize-none overflow-y-auto whitespace-pre-wrap break-words border-none bg-transparent pl-4 pr-14 pt-0 pb-4 m-0 font-mono outline-none select-text appearance-none"
-                    style={textStyle}
-                    value={node.metadata?.content || ""}
-                    references={mentionReferences}
-                    highlightLabels={false}
-                    onChange={(value) => onContentChange(node.id, value)}
-                    onBlur={onStopEditing}
-                    onKeyDown={(event) => {
-                        if (event.key === "Escape") onStopEditing();
-                    }}
-                    onMouseDown={(event) => event.stopPropagation()}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onWheel={(event) => event.stopPropagation()}
-                />
-            ) : (
-                <div
-                    className="thin-scrollbar block h-full w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent pl-4 pr-14 pt-0 pb-4 font-mono"
-                    style={textStyle}
-                    onWheel={(event) => event.stopPropagation()}
-                >
-                    {node.metadata?.content || <span style={{ color: theme.node.placeholder }}>双击编辑文字</span>}
-                </div>
-            )}
+        <div
+            className={`thin-scrollbar block h-full w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent pb-4 pl-4 pr-4 pt-0 font-mono ${textSelectionEnabled ? "cursor-text select-text" : "cursor-default"}`}
+            style={textStyle}
+            onMouseDown={(event) => {
+                if (textSelectionEnabled) event.stopPropagation();
+            }}
+            onPointerDown={(event) => {
+                if (textSelectionEnabled) event.stopPropagation();
+            }}
+            onWheel={(event) => event.stopPropagation()}
+        >
+            {node.metadata?.content || <span style={{ color: theme.node.placeholder }}>暂无文字</span>}
         </div>
     );
 }
@@ -659,7 +748,16 @@ function PanoramaNodeContent(props: NodeContentRendererProps) {
             batchRecovering={props.batchRecovering}
             onToggleBatch={props.onToggleBatch}
             onSetBatchPrimary={props.onSetBatchPrimary}
-            media={<CanvasPanoramaViewer src={src} alt={props.node.title} proxyGeneratedPanorama={proxyGeneratedPanorama} expandOnDoubleClick={!props.isBatchRoot} onMoveStart={props.onMoveStart} onOpen={props.onViewImage ? () => props.onViewImage?.(props.node) : undefined} />}
+            media={
+                <CanvasPanoramaViewer
+                    src={src}
+                    alt={props.node.title}
+                    proxyGeneratedPanorama={proxyGeneratedPanorama}
+                    expandOnDoubleClick={!props.isBatchRoot}
+                    onMoveStart={props.onMoveStart}
+                    onOpen={props.onViewImage ? () => props.onViewImage?.(props.node) : undefined}
+                />
+            }
         />
     );
 }
@@ -712,12 +810,57 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
     };
     return (
         <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-black" data-canvas-no-zoom>
-            <video ref={videoRef} src={node.metadata.content} tabIndex={-1} playsInline className="h-full w-full object-contain outline-none" onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)} onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)} onKeyDown={(event) => { if (isSelected && event.code === "Space") { event.preventDefault(); event.stopPropagation(); togglePlayback(); } }} />
-            {mediaDurationMs > 0 ? <span className="pointer-events-none absolute left-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>{new Date(mediaDurationMs).toISOString().slice(mediaDurationMs >= 3_600_000 ? 11 : 14, 19)}</span> : null}
-            <button type="button" title={isPlaying ? "暂停" : "播放"} aria-label={isPlaying ? "暂停" : "播放"} className={`${controlClassName} left-2`} style={controlStyle} onClick={(event) => { event.stopPropagation(); togglePlayback(); }} onMouseDown={keepVideoFocus} onDoubleClick={(event) => event.stopPropagation()}>
+            <video
+                ref={videoRef}
+                src={node.metadata.content}
+                tabIndex={-1}
+                playsInline
+                className="h-full w-full object-contain outline-none"
+                onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onKeyDown={(event) => {
+                    if (isSelected && event.code === "Space") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        togglePlayback();
+                    }
+                }}
+            />
+            {mediaDurationMs > 0 ? (
+                <span className="pointer-events-none absolute left-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>
+                    {new Date(mediaDurationMs).toISOString().slice(mediaDurationMs >= 3_600_000 ? 11 : 14, 19)}
+                </span>
+            ) : null}
+            <button
+                type="button"
+                title={isPlaying ? "暂停" : "播放"}
+                aria-label={isPlaying ? "暂停" : "播放"}
+                className={`${controlClassName} left-2`}
+                style={controlStyle}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    togglePlayback();
+                }}
+                onMouseDown={keepVideoFocus}
+                onDoubleClick={(event) => event.stopPropagation()}
+            >
                 {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
             </button>
-            <button type="button" title="放大预览" aria-label="放大预览" className={`${controlClassName} right-2`} style={controlStyle} onClick={(event) => { event.stopPropagation(); videoRef.current?.pause(); onViewImage?.(node); }} onMouseDown={keepVideoFocus} onDoubleClick={(event) => event.stopPropagation()}>
+            <button
+                type="button"
+                title="放大预览"
+                aria-label="放大预览"
+                className={`${controlClassName} right-2`}
+                style={controlStyle}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    videoRef.current?.pause();
+                    onViewImage?.(node);
+                }}
+                onMouseDown={keepVideoFocus}
+                onDoubleClick={(event) => event.stopPropagation()}
+            >
                 <Maximize2 className="size-3.5" />
             </button>
         </div>
@@ -840,9 +983,9 @@ function BatchFrame({ batchCount, batchExpanded, batchOpening, batchRecovering, 
             onDoubleClick={
                 isBatchRoot
                     ? (event) => {
-                        event.stopPropagation();
-                        onToggleBatch?.();
-                    }
+                          event.stopPropagation();
+                          onToggleBatch?.();
+                      }
                     : undefined
             }
         >
@@ -885,8 +1028,9 @@ function ConnectionHandleDot({ side, visible, onMouseDown }: { side: "left" | "r
 
     return (
         <div
-            className={`absolute top-1/2 z-30 flex size-12 -translate-y-1/2 cursor-crosshair items-center justify-center transition-opacity duration-150 ${side === "left" ? "-left-6" : "-right-6"
-                } ${visible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`absolute top-1/2 z-30 flex size-12 -translate-y-1/2 cursor-crosshair items-center justify-center transition-opacity duration-150 ${
+                side === "left" ? "-left-6" : "-right-6"
+            } ${visible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`}
             onMouseDown={onMouseDown}
         >
             <div className="size-3 rounded-full border-2 transition-all hover:scale-125" style={{ background: theme.node.panel, borderColor: theme.node.muted }} />

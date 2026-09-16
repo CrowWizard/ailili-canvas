@@ -6,24 +6,25 @@ type AgentSkillStore = {
     skills: AgentSkill[];
     selectedIds: string[];
     isLoading: boolean;
+    isManageDialogOpen: boolean;
     loadSkills: (token?: string) => Promise<void>;
     toggleSkill: (id: string) => void;
     setSelectedIds: (ids: string[]) => void;
+    setManageDialogOpen: (open: boolean) => void;
 };
 
 export const useAgentSkillStore = create<AgentSkillStore>()((set, get) => ({
             skills: [],
             selectedIds: [],
             isLoading: false,
+            isManageDialogOpen: false,
             loadSkills: async (token) => {
                 set({ isLoading: true });
                 try {
                     const systemSkills = await fetchSystemAgentSkills();
                     const userSkills = token ? await fetchUserAgentSkills(token) : [];
                     const skills = [...systemSkills, ...userSkills].filter((skill, index, items) => items.findIndex((item) => item.id === skill.id) === index);
-                    if (skills.length) {
-                        set({ skills, selectedIds: get().selectedIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)) });
-                    }
+                    set({ skills, selectedIds: get().selectedIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)) });
                 } finally {
                     set({ isLoading: false });
                 }
@@ -34,5 +35,6 @@ export const useAgentSkillStore = create<AgentSkillStore>()((set, get) => ({
                 return { selectedIds: [...state.selectedIds, id] };
             }),
             setSelectedIds: (ids) => set({ selectedIds: [...new Set(ids)].slice(0, 5) }),
+            setManageDialogOpen: (open) => set({ isManageDialogOpen: open }),
     }),
 );

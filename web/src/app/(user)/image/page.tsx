@@ -46,6 +46,7 @@ import { deleteImageGenerationLogs, fetchImageGenerationLogs, saveImageGeneratio
 import { deleteStoredImages, imageToDataUrl, resolveImageUrl, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { readClipboardBlobs } from "@/lib/clipboard";
 import type { ReferenceImage } from "@/types/image";
 
 type GeneratedImage = {
@@ -332,10 +333,9 @@ export default function ImagePage() {
 
     const addReferencesFromClipboard = async () => {
         try {
-            const items = await navigator.clipboard.read();
-            const blobs = await Promise.all(items.flatMap((item) => item.types.filter((type) => type.startsWith("image/")).map((type) => item.getType(type))));
+            const blobs = await readClipboardBlobs("image/");
             if (!blobs.length) {
-                message.error("剪切板里没有可读取的图片");
+                message.error("剪贴板中没有图片，请先复制图片后重试");
                 return;
             }
             setUploadingCount(blobs.length);
@@ -353,8 +353,8 @@ export default function ImagePage() {
                 hideLoading();
                 setUploadingCount(0);
             }
-        } catch {
-            message.error("剪切板里没有可读取的图片");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
             setUploadingCount(0);
         }
     };

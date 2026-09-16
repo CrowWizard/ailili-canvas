@@ -43,6 +43,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { isMiniMaxH3Model } from "@/lib/minimax-video";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
+import { readClipboardBlobs } from "@/lib/clipboard";
 import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { deleteStoredMedia, downloadRemoteMedia, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer } from "@/services/file-storage";
 import { deleteStoredImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
@@ -369,16 +370,14 @@ export default function VideoPage() {
             hideLoading?.();
         }
     };
-
     const addElementReferencesFromClipboard = async (elementIndex: number) => {
         try {
             const list = normalizeKlingElementList(effectiveConfig.videoElementList);
             const current = list[elementIndex];
             if (!current) return;
-            const items = await navigator.clipboard.read();
-            const blobs = await Promise.all(items.flatMap((item) => item.types.filter((type) => type.startsWith("image/")).map((type) => item.getType(type))));
+            const blobs = await readClipboardBlobs("image/");
             if (!blobs.length) {
-                message.error("剪贴板里没有可读取的图片");
+                message.error("剪贴板中没有图片，请先复制图片后重试");
                 return;
             }
             const next = await Promise.all(
@@ -389,8 +388,8 @@ export default function VideoPage() {
             );
             updateElementReferences(elementIndex, (value) => [...value, ...next]);
             message.success(`已读取 ${next.length} 个元素图片`);
-        } catch {
-            message.error("剪贴板里没有可读取的图片");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
         }
     };
 
@@ -502,10 +501,9 @@ export default function VideoPage() {
             return;
         }
         try {
-            const items = await navigator.clipboard.read();
-            const blobs = await Promise.all(items.flatMap((item) => item.types.filter((type) => type.startsWith("image/")).map((type) => item.getType(type))));
+            const blobs = await readClipboardBlobs("image/");
             if (!blobs.length) {
-                message.error("剪切板里没有可读取的图片");
+                message.error("剪贴板中没有图片，请先复制图片后重试");
                 return;
             }
             const nextReferences = await Promise.all(
@@ -516,18 +514,15 @@ export default function VideoPage() {
             );
             setReferences((value) => [...value, ...nextReferences].slice(0, referenceImageLimit));
             message.success(`已读取 ${nextReferences.length} 张参考图`);
-        } catch {
-            message.error("剪切板里没有可读取的图片");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
         }
     };
-
     const setFrameFromClipboard = async (slot: "first" | "last") => {
         try {
-            const items = await navigator.clipboard.read();
-            const blobs = await Promise.all(items.flatMap((item) => item.types.filter((type) => type.startsWith("image/")).map((type) => item.getType(type))));
-            const blob = blobs[0];
+            const [blob] = await readClipboardBlobs("image/");
             if (!blob) {
-                message.error("剪切板里没有可读取的图片");
+                message.error("剪贴板中没有图片，请先复制图片后重试");
                 return;
             }
             if (blob.size > SEEDANCE_REFERENCE_LIMITS.imageMaxBytes) {
@@ -543,8 +538,8 @@ export default function VideoPage() {
             } finally {
                 hideLoading();
             }
-        } catch {
-            message.error("剪切板里没有可读取的图片");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
         }
     };
 
@@ -880,7 +875,13 @@ export default function VideoPage() {
     const downloadVideo = async (video: GeneratedVideo) => {
         const hideLoading = message.loading("正在下载视频...", 0);
         try {
-            saveAs(await downloadRemoteMedia(video.url), "video.mp4");
+            const url = video.storageKey ? await safeResolveMediaUrl(video.storageKey, video.url) : video.url;
+            try {
+                saveAs(await downloadRemoteMedia(url), `video-${video.id.slice(-8)}.mp4`);
+            } catch (error) {
+                if (!video.storageKey || url === video.url) throw error;
+                saveAs(await downloadRemoteMedia(video.url), `video-${video.id.slice(-8)}.mp4`);
+            }
         } catch (error) {
             message.error(error instanceof Error ? error.message : "视频下载失败");
         } finally {
@@ -895,7 +896,16 @@ export default function VideoPage() {
         try {
             const uploaded = await uploadRemoteMediaToServer(video.url, `video-${index + 1}.mp4`);
             message.success("视频已同步到云端存储");
-            return { ...video, url: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width || video.width, height: uploaded.height || video.height, bytes: uploaded.bytes || video.bytes, mimeType: uploaded.mimeType || video.mimeType };
+            return {
+                ...video,
+                url: uploaded.url,
+                storageKey: uploaded.storageKey,
+                width: uploaded.width || video.width,
+                height: uploaded.height || video.height,
+                bytes: uploaded.bytes || video.bytes,
+                mimeType: uploaded.mimeType || video.mimeType,
+                durationMs: uploaded.durationMs || video.durationMs,
+            };
         } catch (error) {
             message.error(error instanceof Error ? error.message : "视频同步失败");
             return null;
@@ -1106,11 +1116,12 @@ export default function VideoPage() {
     const loadAccountVideoHistory = async (currentToken: string, currentUserId: string) => {
         try {
             const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken);
+            const normalizedLogs = await normalizeLogsSafely(remoteLogs);
             if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            await replaceStoredVideoHistory(remoteLogs);
+            await replaceStoredVideoHistory(normalizedLogs);
             if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            setLogs(remoteLogs);
-            return remoteLogs;
+            setLogs(normalizedLogs);
+            return normalizedLogs;
         } catch {
             return undefined;
         }
@@ -1155,7 +1166,16 @@ export default function VideoPage() {
                 }
                 const video = videoFromTaskResponse(task, durationMs);
                 const stored = await uploadRemoteMediaToServer(video.url, `generated-video-${log.id}.mp4`);
-                const storedVideo = { ...video, url: stored.url, storageKey: stored.storageKey, width: stored.width || video.width, height: stored.height || video.height, bytes: stored.bytes, mimeType: stored.mimeType };
+                const storedVideo = {
+                    ...video,
+                    url: stored.url,
+                    storageKey: stored.storageKey,
+                    width: stored.width || video.width,
+                    height: stored.height || video.height,
+                    bytes: stored.bytes,
+                    mimeType: stored.mimeType,
+                    durationMs: stored.durationMs || video.durationMs,
+                };
                 const nextLog = { ...baseLog, status: "成功" as const, video: storedVideo, error: undefined, errorDetail: undefined };
                 await finalizeGenerationLog(nextLog);
                 setResults((value) => value.filter((item) => item.taskLogId !== log.id && item.id !== log.id));
@@ -1867,7 +1887,7 @@ function FrameReferenceSlot({ label, reference, compact, onUpload, onRemove }: {
         <div className={`group relative flex min-w-0 items-center justify-center overflow-hidden rounded-md border border-stone-200 bg-stone-50 text-xs text-stone-500 dark:border-stone-800 dark:bg-stone-900 ${compact ? "h-12" : "h-20"}`}>
             {reference ? (
                 <>
-                    <img src={reference.dataUrl} alt={reference.name} className="size-full object-cover" />
+                    <img src={reference.url || reference.dataUrl} alt={reference.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>
                     <span className="absolute inset-x-1 bottom-1 truncate rounded bg-black/60 px-1 py-0.5 text-[10px] text-white">{reference.name}</span>
                     <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={onRemove} aria-label={`移除${label}`}>
@@ -1891,7 +1911,7 @@ function ReferenceImageStrip({ references, compact = false, onRemoveReference, o
         >
             {references.map((item, index) => (
                 <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800`}>
-                    <img src={item.dataUrl} alt={item.name} className="size-full object-cover" />
+                    <img src={item.url || item.dataUrl} alt={item.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{seedanceReferenceLabel("image", index)}</span>
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
                     <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
@@ -2248,6 +2268,26 @@ function ResultsPanel({
 function HistoryIcon() {
     return <History className="size-4 shrink-0 text-stone-400" />;
 }
+function WorkbenchVideo({ video, className }: { video: GeneratedVideo; className: string }) {
+    const [sources, setSources] = useState<string[]>([video.url]);
+    const [sourceIndex, setSourceIndex] = useState(0);
+
+    useEffect(() => {
+        let active = true;
+        setSources([video.url]);
+        setSourceIndex(0);
+        void (video.storageKey ? safeResolveMediaUrl(video.storageKey, video.url) : Promise.resolve(video.url)).then((resolved) => {
+            if (!active || !resolved || resolved === video.url) return;
+            setSources((current) => Array.from(new Set([resolved, ...current])));
+        });
+        return () => {
+            active = false;
+        };
+    }, [video.storageKey, video.url]);
+
+    const src = sources[sourceIndex] || video.url;
+    return <video key={src} src={src} controls preload="metadata" className={className} onError={() => setSourceIndex((current) => Math.min(current + 1, sources.length - 1))} />;
+}
 
 function ResultVideoCard({
     result,
@@ -2278,7 +2318,7 @@ function ResultVideoCard({
                     </Tag>
                 </div>
                 <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
-                <video src={video.url} controls className="size-full object-contain" />
+                <WorkbenchVideo video={video} className="size-full object-contain" />
             </div>
             <TaskInfo item={result} onCopyPrompt={onCopyPrompt} />
             <VideoMetaBar video={video} index={index} syncing={syncing} onDownload={onDownload} onSync={onSync} onSaveAsset={onSaveAsset} />
@@ -2394,7 +2434,7 @@ function HistoryLogCard({
                     </Tag>
                 </div>
                 {log.video ? (
-                    <video src={log.video.url} controls className="size-full bg-black object-contain" />
+                    <WorkbenchVideo video={log.video} className="size-full bg-black object-contain" />
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-red-500">
                         <AlertCircle className="size-7" />
@@ -3123,11 +3163,11 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
     const references = await Promise.all(
         (log.references || []).map(async (item) => ({
             ...item,
-            dataUrl: await safeResolveImageUrl(item.storageKey, item.dataUrl),
+            dataUrl: item.url || (await safeResolveImageUrl(item.storageKey, item.dataUrl)),
         })),
     );
-    const firstFrame = log.firstFrame ? { ...log.firstFrame, dataUrl: await safeResolveImageUrl(log.firstFrame.storageKey, log.firstFrame.dataUrl) } : null;
-    const lastFrame = log.lastFrame ? { ...log.lastFrame, dataUrl: await safeResolveImageUrl(log.lastFrame.storageKey, log.lastFrame.dataUrl) } : null;
+    const firstFrame = log.firstFrame ? { ...log.firstFrame, dataUrl: log.firstFrame.url || (await safeResolveImageUrl(log.firstFrame.storageKey, log.firstFrame.dataUrl)) } : null;
+    const lastFrame = log.lastFrame ? { ...log.lastFrame, dataUrl: log.lastFrame.url || (await safeResolveImageUrl(log.lastFrame.storageKey, log.lastFrame.dataUrl)) } : null;
     const config = normalizeLogConfig(log);
     return {
         id: log.id || nanoid(),
@@ -3157,11 +3197,16 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
 }
 
 function serializeLog(log: GenerationLog): GenerationLog {
+    const persistedImage = (image: ReferenceImage) => ({
+        ...image,
+        dataUrl: image.dataUrl.startsWith("data:image/") ? "" : image.dataUrl,
+        url: image.url || (!image.dataUrl.startsWith("data:") ? image.dataUrl : undefined),
+    });
     return {
         ...log,
-        references: log.references.map((item) => ({ ...item, dataUrl: item.storageKey ? "" : item.dataUrl })),
-        firstFrame: log.firstFrame?.storageKey ? { ...log.firstFrame, dataUrl: "" } : log.firstFrame,
-        lastFrame: log.lastFrame?.storageKey ? { ...log.lastFrame, dataUrl: "" } : log.lastFrame,
+        references: log.references.map(persistedImage),
+        firstFrame: log.firstFrame ? persistedImage(log.firstFrame) : null,
+        lastFrame: log.lastFrame ? persistedImage(log.lastFrame) : null,
         videoReferences: log.videoReferences.map((item) => (item.storageKey ? { ...item, url: "" } : item)),
         audioReferences: log.audioReferences.map((item) => (item.storageKey ? { ...item, url: "" } : item)),
         config: { ...log.config, videoElementList: serializeKlingElementList(log.config.videoElementList) },

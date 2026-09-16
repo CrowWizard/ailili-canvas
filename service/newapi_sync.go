@@ -39,13 +39,14 @@ func SyncCurrentUserNewAPI(userID string) (NewAPISyncStatus, error) {
 	if err != nil {
 		return NewAPISyncStatus{}, err
 	}
-	session, err := decryptCredential(credential.SessionCookieCiphertext, credential.SessionCookieNonce)
+	cookie, cookieErr := decryptCredential(credential.SessionCookieCiphertext, credential.SessionCookieNonce)
+	accessToken, accessTokenErr := decryptCredential(credential.AccessTokenCiphertext, credential.AccessTokenNonce)
 	var login *NewAPILoginResult
 	var tokens []NewAPIToken
-	if err == nil {
-		tokens, err = client.Tokens(session, "", user.NewAPIUserID)
+	if cookieErr == nil && accessTokenErr == nil {
+		tokens, err = client.Tokens(cookie, accessToken, user.NewAPIUserID)
 	}
-	if err != nil {
+	if err != nil || cookieErr != nil || accessTokenErr != nil {
 		password, decryptErr := decryptCredential(credential.PasswordCiphertext, credential.PasswordNonce)
 		if decryptErr != nil {
 			_ = saveSyncError(credential, decryptErr.Error(), true)
@@ -57,14 +58,15 @@ func SyncCurrentUserNewAPI(userID string) (NewAPISyncStatus, error) {
 			return NewAPISyncStatus{}, loginErr
 		}
 		login = &result
-		tokens, err = client.Tokens(login.Cookie, "", login.ID)
+		tokens, err = client.Tokens(login.Cookie, login.AccessToken, login.ID)
 		if err != nil {
 			_ = saveSyncError(credential, err.Error(), false)
 			return NewAPISyncStatus{}, err
 		}
-		session = login.Cookie
+		cookie = login.Cookie
+		accessToken = login.AccessToken
 	}
-	if err := storeNewAPITokens(client, userID, session, user.NewAPIUserID, tokens); err != nil {
+	if err := storeNewAPITokens(client, userID, cookie, accessToken, user.NewAPIUserID, tokens); err != nil {
 		_ = saveSyncError(credential, err.Error(), false)
 		return NewAPISyncStatus{}, err
 	}
@@ -73,8 +75,14 @@ func SyncCurrentUserNewAPI(userID string) (NewAPISyncStatus, error) {
 		if encryptErr != nil {
 			return NewAPISyncStatus{}, encryptErr
 		}
+		accessTokenCiphertext, accessTokenNonce, accessEncryptErr := encryptCredential(login.AccessToken)
+		if accessEncryptErr != nil {
+			return NewAPISyncStatus{}, accessEncryptErr
+		}
 		credential.SessionCookieCiphertext = cookieCiphertext
 		credential.SessionCookieNonce = cookieNonce
+		credential.AccessTokenCiphertext = accessTokenCiphertext
+		credential.AccessTokenNonce = accessTokenNonce
 	}
 	credential.ReauthRequired = false
 	credential.LastError = ""
@@ -88,10 +96,10 @@ func SyncCurrentUserNewAPI(userID string) (NewAPISyncStatus, error) {
 	return NewAPISyncStatus{NewAPIUsername: credential.NewAPIUsername, TokenCount: len(tokens), LastSyncAt: credential.LastSyncAt}, nil
 }
 
-func storeNewAPITokens(client *NewAPIClient, userID, session, newAPIUserID string, tokens []NewAPIToken) error {
+func storeNewAPITokens(client *NewAPIClient, userID, cookie, accessToken, newAPIUserID string, tokens []NewAPIToken) error {
 	stored := make([]model.UserNewAPIToken, 0, len(tokens))
 	for _, token := range tokens {
-		key, err := client.TokenKey(session, token.ID, newAPIUserID)
+		key, err := client.TokenKey(cookie, accessToken, token.ID, newAPIUserID)
 		if err != nil {
 			return err
 		}

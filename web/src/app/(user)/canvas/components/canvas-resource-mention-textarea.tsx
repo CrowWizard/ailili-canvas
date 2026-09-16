@@ -1,13 +1,15 @@
 "use client";
 
-import { forwardRef, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent, PointerEvent, TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
+import { App } from "antd";
 import { FileText, Image as ImageIcon, Music2, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
+import { CanvasEditorContextMenu, type CanvasEditorCommand } from "./canvas-editor-context-menu";
 
 type MentionState = {
     start: number;
@@ -25,11 +27,13 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "val
 
 export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function CanvasResourceMentionTextarea({ value, references, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, ...props }, forwardedRef) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const { message } = App.useApp();
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const overlayRef = useRef<HTMLDivElement | null>(null);
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
     const [hasSelection, setHasSelection] = useState(false);
+    const [contextMenu, setContextMenu] = useState<{ x: number; y: number; start: number; end: number } | null>(null);
     const candidates = useMemo(() => {
         if (!mention) return [];
         const query = mention.query.trim().toLowerCase();
@@ -94,6 +98,61 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     } as CSSProperties;
     const menu = mention && candidates.length && textareaRef.current ? <MentionMenu textarea={textareaRef.current} references={candidates} activeIndex={Math.min(activeIndex, candidates.length - 1)} theme={theme} onSelect={insertReference} /> : null;
 
+    useEffect(() => {
+        if (!contextMenu) return;
+        const close = (event: globalThis.PointerEvent) => {
+            const target = event.target;
+            if (target instanceof Element && target.closest(".canvas-prompt-context-menu")) return;
+            setContextMenu(null);
+        };
+        const closeOnBlur = () => setContextMenu(null);
+        window.addEventListener("pointerdown", close, true);
+        window.addEventListener("blur", closeOnBlur);
+        return () => {
+            window.removeEventListener("pointerdown", close, true);
+            window.removeEventListener("blur", closeOnBlur);
+        };
+    }, [contextMenu]);
+
+    const restoreContextSelection = () => {
+        const textarea = textareaRef.current;
+        if (!textarea || !contextMenu) return null;
+        textarea.focus();
+        textarea.setSelectionRange(contextMenu.start, contextMenu.end);
+        return textarea;
+    };
+
+    const runContextCommand = async (command: CanvasEditorCommand) => {
+        const textarea = restoreContextSelection();
+        if (!textarea || !contextMenu) return;
+        const selectedText = value.slice(contextMenu.start, contextMenu.end);
+
+        try {
+            if (command === "selectAll") {
+                textarea.setSelectionRange(0, value.length);
+                setHasSelection(Boolean(value));
+                return;
+            }
+            if (command === "copy" || command === "cut") {
+                if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(selectedText);
+                else if (!document.execCommand("copy")) throw new Error("clipboard unavailable");
+                if (command === "cut") updateValue(`${value.slice(0, contextMenu.start)}${value.slice(contextMenu.end)}`, contextMenu.start);
+                return;
+            }
+            if (navigator.clipboard?.readText) {
+                const text = await navigator.clipboard.readText();
+                updateValue(`${value.slice(0, contextMenu.start)}${text}${value.slice(contextMenu.end)}`, contextMenu.start + text.length);
+                return;
+            }
+            if (!document.execCommand("paste")) throw new Error("clipboard unavailable");
+            onChange(textarea.value);
+        } catch {
+            message.warning("当前浏览器无法访问剪贴板，请使用 Ctrl/⌘ C、X 或 V");
+        } finally {
+            setContextMenu(null);
+        }
+    };
+
     return (
         <div className={`relative h-full w-full ${containerClassName || ""}`}>
             {showOverlay ? (
@@ -118,6 +177,16 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                     requestAnimationFrame(() => {
                         syncOverlayScroll();
                         updateSelectionState();
+                    });
+                }}
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setContextMenu({
+                        x: event.clientX,
+                        y: event.clientY,
+                        start: event.currentTarget.selectionStart,
+                        end: event.currentTarget.selectionEnd,
                     });
                 }}
                 onSelect={(event) => {
@@ -173,6 +242,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                 }}
             />
             {menu}
+            {contextMenu ? <CanvasEditorContextMenu x={contextMenu.x} y={contextMenu.y} hasSelection={contextMenu.start !== contextMenu.end} onCommand={runContextCommand} /> : null}
         </div>
     );
 });

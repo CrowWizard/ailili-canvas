@@ -21,9 +21,10 @@ type NewAPIClient struct {
 }
 
 type NewAPILoginResult struct {
-	ID       string
-	Username string
-	Cookie   string
+	ID          string
+	Username    string
+	Cookie      string
+	AccessToken string
 }
 
 type newAPIEnvelope struct {
@@ -105,10 +106,11 @@ func (c *NewAPIClient) Login(username, password string) (NewAPILoginResult, erro
 		return NewAPILoginResult{}, err
 	}
 	var result struct {
-		ID       json.RawMessage `json:"id"`
-		Username string          `json:"username"`
-		Token    string          `json:"token"`
-		User     struct {
+		ID          json.RawMessage `json:"id"`
+		Username    string          `json:"username"`
+		AccessToken string          `json:"access_token"`
+		Token       string          `json:"token"`
+		User        struct {
 			ID       json.RawMessage `json:"id"`
 			Username string          `json:"username"`
 		} `json:"user"`
@@ -130,10 +132,11 @@ func (c *NewAPIClient) Login(username, password string) (NewAPILoginResult, erro
 	if loginUsername == "" {
 		loginUsername = username
 	}
-	if responseCookie == "" {
-		responseCookie = result.Token
+	accessToken := strings.TrimSpace(result.AccessToken)
+	if accessToken == "" {
+		accessToken = strings.TrimSpace(result.Token)
 	}
-	return NewAPILoginResult{ID: id, Username: loginUsername, Cookie: responseCookie}, nil
+	return NewAPILoginResult{ID: id, Username: loginUsername, Cookie: responseCookie, AccessToken: accessToken}, nil
 }
 
 func rawString(value json.RawMessage) string {
@@ -197,8 +200,8 @@ func (c *NewAPIClient) Tokens(cookie, token, newAPIUserID string) ([]NewAPIToken
 }
 
 // TokenKey retrieves the unmasked API key for a token owned by the current user.
-func (c *NewAPIClient) TokenKey(cookie, tokenID, newAPIUserID string) (string, error) {
-	data, err := c.request(http.MethodPost, "/api/token/"+url.PathEscape(tokenID)+"/key", nil, cookie, "", newAPIUserID)
+func (c *NewAPIClient) TokenKey(cookie, accessToken, tokenID, newAPIUserID string) (string, error) {
+	data, err := c.request(http.MethodPost, "/api/token/"+url.PathEscape(tokenID)+"/key", nil, cookie, accessToken, newAPIUserID)
 	if err != nil {
 		return "", err
 	}

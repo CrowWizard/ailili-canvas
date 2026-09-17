@@ -18,8 +18,6 @@ import {
     Menu,
     Bot,
     Music2,
-    PanelLeftClose,
-    PanelLeftOpen,
     Pause,
     Play,
     Plus,
@@ -2866,7 +2864,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             );
             const effectivePrompt = generationContext.prompt.trim();
             const requestPrompt = mode === "video" || (mode === "image" && !isPanoramaNodeType(sourceNode?.type)) ? applyCameraPrompt(effectivePrompt, sourceNode?.metadata?.cameraControl) : effectivePrompt;
-            const markSourceStatus = !isCanvasImageNodeType(sourceNode?.type) && !editingTextNode;
+            const markSourceStatus = !isCanvasImageNodeType(sourceNode?.type);
             const statusPrompt = sourceNode?.type === CanvasNodeType.Config ? effectivePrompt : prompt;
             if (!effectivePrompt && (mode === "text" || mode === "audio")) {
                 setRunningNodeId(null);
@@ -2882,14 +2880,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             try {
                 if (mode === "image" && isPanoramaNodeType(sourceNode?.type)) {
                     const panoramaSourcePrompt = prompt.trim();
-                    const sourceReference: ReferenceImage[] = sourceNode?.metadata?.content
-                        ? [{ id: sourceNode.id, name: `image-${sourceNode.id}.png`, type: sourceNode.metadata.mimeType || "image/png", dataUrl: sourceNode.metadata.content, storageKey: sourceNode.metadata.storageKey }]
-                        : [];
-                    const referenceImages = [...sourceReference, ...generationContext.referenceImages];
+                    const referenceImages = generationContext.referenceImages;
                     const panoramaPrompt = buildPanoramaPrompt(effectivePrompt, referenceImages.length > 0);
                     const panoramaGenerationConfig = { ...generationConfig, size: PANORAMA_IMAGE_SIZE };
-                    const count = getGenerationCount(panoramaGenerationConfig.count);
-                    const isEmptyPanoramaNode = !sourceNode?.metadata?.content;
+                    const count = 1;
+                    const isEmptyPanoramaNode = true;
                     const panoramaNodeConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Panorama];
                     const parentPosition = sourceNode?.position || { x: 0, y: 0 };
                     const gap = 96;
@@ -3046,15 +3041,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 }
 
                 if (mode === "image") {
-                    const count = getGenerationCount(generationConfig.count);
                     const isConfigNode = sourceNode?.type === CanvasNodeType.Config;
                     const isImageNode = sourceNode?.type === CanvasNodeType.Image;
-                    const isEmptyImageNode = isImageNode && !sourceNode?.metadata?.content;
-                    const sourceReference =
-                        isImageNode && sourceNode?.metadata?.content
-                            ? [{ id: sourceNode.id, name: `image-${sourceNode.id}.png`, type: sourceNode.metadata.mimeType || "image/png", dataUrl: sourceNode.metadata.content, storageKey: sourceNode.metadata.storageKey }]
-                            : [];
-                    const referenceImages = sourceReference.length ? sourceReference : generationContext.referenceImages;
+                    const count = isImageNode ? 1 : getGenerationCount(generationConfig.count);
+                    const isEmptyImageNode = isImageNode;
+                    const referenceImages = generationContext.referenceImages;
                     const generationType = referenceImages.length ? ("edit" as const) : ("generation" as const);
                     const generationMetadata = buildImageGenerationMetadata(generationType, generationConfig, count, referenceImages);
                     const parentConfig = NODE_DEFAULT_SIZE[isConfigNode ? CanvasNodeType.Config : isImageNode ? CanvasNodeType.Image : CanvasNodeType.Text];
@@ -3239,7 +3230,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         ? generationContext.referenceImages
                         : [...generationContext.referenceImages, ...[generationContext.firstFrame, generationContext.lastFrame].filter((image): image is ReferenceImage => Boolean(image))];
                     const spec = nodeSizeFromRatio(videoGenerationConfig.size, NODE_DEFAULT_SIZE[CanvasNodeType.Video].width, NODE_DEFAULT_SIZE[CanvasNodeType.Video].height) || NODE_DEFAULT_SIZE[CanvasNodeType.Video];
-                    const isEmptyVideoNode = sourceNode?.type === CanvasNodeType.Video && !sourceNode.metadata?.content;
+                    const isEmptyVideoNode = sourceNode?.type === CanvasNodeType.Video;
                     const videoId = isEmptyVideoNode ? nodeId : nanoid();
                     const clientTaskId = `client_video_task_${videoId}`;
                     const parent = sourceNode?.position || { x: 0, y: 0 };
@@ -3280,7 +3271,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     pendingChildIds = [videoId];
                     setNodes((prev) =>
                         isEmptyVideoNode
-                            ? prev.map((node) => (node.id === nodeId ? { ...node, ...videoNode } : node))
+                            ? prev.map((node) => (node.id === nodeId ? { ...node, title: videoNode.title, metadata: { ...node.metadata, ...videoNode.metadata, errorDetails: undefined } } : node))
                             : [...prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), videoNode],
                     );
                     if (!isEmptyVideoNode) setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: videoId }]);
@@ -3298,7 +3289,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (mode === "audio") {
                     const referenceAudio = selectMiMoVoiceCloneReference(generationConfig, sourceNode?.metadata, generationContext.referenceAudios);
                     const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
-                    const isEmptyAudioNode = sourceNode?.type === CanvasNodeType.Audio && !sourceNode.metadata?.content;
+                    const isEmptyAudioNode = sourceNode?.type === CanvasNodeType.Audio;
                     const audioId = isEmptyAudioNode ? nodeId : nanoid();
                     const clientAudioTaskId = `client_audio_task_${audioId}`;
                     const parent = sourceNode?.position || { x: 0, y: 0 };
@@ -3314,7 +3305,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     pendingChildIds = [audioId];
                     setNodes((prev) =>
                         isEmptyAudioNode
-                            ? prev.map((node) => (node.id === nodeId ? { ...node, ...audioNode } : node))
+                            ? prev.map((node) => (node.id === nodeId ? { ...node, title: audioNode.title, metadata: { ...node.metadata, ...audioNode.metadata, errorDetails: undefined } } : node))
                             : [...prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), audioNode],
                     );
                     if (!isEmptyAudioNode) setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: audioId }]);
@@ -3329,9 +3320,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const parentConfig = NODE_DEFAULT_SIZE[isConfigNode ? CanvasNodeType.Config : CanvasNodeType.Text];
                 const textConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Text];
                 const parentPosition = sourceNode?.position || { x: 0, y: 0 };
-                const childIds = isConfigNode || editingTextNode ? Array.from({ length: textCount }, () => nanoid()) : [];
+                const childIds = isConfigNode ? Array.from({ length: textCount }, () => nanoid()) : [];
                 pendingChildIds = childIds;
-                if (isConfigNode || editingTextNode) {
+                if (isConfigNode) {
                     const childNodes: CanvasNodeData[] = childIds.map((id, index) => ({
                         id,
                         type: CanvasNodeType.Text,
@@ -3366,7 +3357,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             ? { ...node, metadata: { ...node.metadata, content: answerByNodeId.get(node.id) || streamed, status: NODE_STATUS_SUCCESS } }
                             : node.id === nodeId && isConfigNode
                               ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } }
-                              : node.id === nodeId && !editingTextNode
+                              : node.id === nodeId
                                 ? { ...node, type: CanvasNodeType.Text, title: prompt.slice(0, 32) || "Generated Text", metadata: { ...node.metadata, content: answerByNodeId.get(node.id) || streamed, status: NODE_STATUS_SUCCESS } }
                                 : node,
                     ),
@@ -4121,8 +4112,6 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             <section className="relative min-w-0 flex-1 overflow-hidden">
                 <CanvasTopBar
                     title={currentProject?.title || "未命名画布"}
-                    sidePanelOpen={sidePanel.open}
-                    onToggleSidePanel={() => setSidePanel((current) => ({ ...current, open: !current.open }))}
                     titleDraft={titleDraft}
                     isTitleEditing={titleEditing}
                     onTitleDraftChange={setTitleDraft}
@@ -4453,6 +4442,18 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setAssetPickerTab("my-assets");
                         setAssetPickerOpen(true);
                     }}
+                />
+
+                {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
+
+                <CanvasZoomControls
+                    scale={viewport.k}
+                    onScaleChange={setZoomScale}
+                    onReset={resetViewport}
+                    isMiniMapOpen={isMiniMapOpen}
+                    onToggleMiniMap={() => setIsMiniMapOpen((value) => !value)}
+                    sidePanelOpen={sidePanel.open}
+                    onToggleSidePanel={() => setSidePanel((current) => ({ ...current, open: !current.open }))}
                 />
 
                 {contextMenu ? (
@@ -4955,8 +4956,6 @@ function FullscreenPreview({
 
 function CanvasTopBar({
     title,
-    sidePanelOpen,
-    onToggleSidePanel,
     titleDraft,
     isTitleEditing,
     onTitleDraftChange,
@@ -4976,8 +4975,6 @@ function CanvasTopBar({
     onExpandAssistant,
 }: {
     title: string;
-    sidePanelOpen: boolean;
-    onToggleSidePanel: () => void;
     titleDraft: string;
     isTitleEditing: boolean;
     onTitleDraftChange: (value: string) => void;
@@ -5025,15 +5022,6 @@ function CanvasTopBar({
         <>
             <div className="pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between px-4">
                 <div className="pointer-events-auto flex min-w-0 items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={onToggleSidePanel}
-                        className="grid size-7 place-items-center rounded-full transition hover:bg-[var(--canvas-hover)]"
-                        style={{ color: theme.node.text, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
-                        aria-label={sidePanelOpen ? "收起左侧面板" : "展开左侧面板"}
-                    >
-                        {sidePanelOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
-                    </button>
                     <Dropdown
                         trigger={["click"]}
                         menu={{
@@ -5119,7 +5107,8 @@ function CanvasTopBar({
             <Modal title="快捷键" open={shortcutsOpen} onCancel={() => setShortcutsOpen(false)} footer={null} centered>
                 <div className="space-y-2 border-t pt-4 text-sm" style={{ borderColor: theme.node.stroke }}>
                     <Shortcut keys={["Space", "拖动"]} value="临时反转选择/移动工具" />
-                    <Shortcut keys={["滚轮"]} value="缩放画布" />
+                    <Shortcut keys={["滚轮"]} value="移动画布" />
+                    <Shortcut keys={["Ctrl / Cmd", "滚轮"]} value="缩放画布" />
                     <Shortcut keys={["拖动"]} value="使用当前工具操作画布" />
                     <Shortcut keys={["Shift / Ctrl / Cmd", "点击"]} value="追加选择节点" />
                     <Shortcut keys={["Ctrl / Cmd", "G"]} value="创建组" />

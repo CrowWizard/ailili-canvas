@@ -323,10 +323,10 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	if parsed.ErrorDetail == "" && len(payload) > 0 && parsed.Error != "" {
 		parsed.ErrorDetail = string(payload)
 	}
-	if service.IsMiniMaxH3ModelName(task.Model) && service.IsCompletedVideoTaskStatus(parsed.Status) && parsed.VideoURL == "" {
+	if shouldPersistVideoContent(task.Model, parsed) {
 		if url, err := persistMiniMaxVideoContent(task, channel, pollID); err != nil {
-			log.Printf("persist MiniMax-H3 video content failed task=%s err=%v", task.ID, err)
-		} else {
+			log.Printf("persist video content failed model=%s task=%s err=%v", task.Model, task.ID, err)
+		} else if url != "" {
 			parsed.VideoURL = url
 		}
 	}
@@ -341,6 +341,19 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 		ErrorDetail:  parsed.ErrorDetail,
 		ResponseBody: string(transformed),
 	}, nil
+}
+
+func shouldPersistVideoContent(modelName string, parsed parsedVideoTaskPayload) bool {
+	if parsed.VideoURL != "" {
+		return false
+	}
+	if service.IsMiniMaxH3ModelName(modelName) {
+		return service.IsCompletedVideoTaskStatus(parsed.Status)
+	}
+	if service.IsWan3VideoModelName(modelName) {
+		return service.IsCompletedVideoTaskStatus(parsed.Status) || parsed.Progress >= 100
+	}
+	return false
 }
 
 func persistMiniMaxVideoContent(task model.VideoTask, channel model.ModelChannel, taskID string) (string, error) {

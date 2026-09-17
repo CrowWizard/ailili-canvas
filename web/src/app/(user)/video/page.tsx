@@ -42,6 +42,7 @@ import { VideoSettingsPanel, normalizeVideoResolutionValue, normalizeVideoSizeVa
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { isMiniMaxH3Model } from "@/lib/minimax-video";
+import { isWan3VideoModel } from "@/lib/wan3-video";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
 import { readClipboardBlobs } from "@/lib/clipboard";
 import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
@@ -712,7 +713,7 @@ export default function VideoPage() {
                 return null;
             }
         }
-        if (!kling && !isMiniMaxH3Model(modelValue) && !isAgnesVideoV25Model(modelValue)) {
+        if (!kling && !isMiniMaxH3Model(modelValue) && !isWan3VideoModel(modelValue) && !isAgnesVideoV25Model(modelValue)) {
             const videoReferenceError = seedanceVideoReferenceError(videoReferenceItems);
             if (videoReferenceError) {
                 message.error(`${videoReferenceError}。${seedanceVideoReferenceHint}`);

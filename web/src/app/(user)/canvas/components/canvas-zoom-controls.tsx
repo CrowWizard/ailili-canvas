@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Compass, Focus, HelpCircle } from "lucide-react";
+import { Compass, Focus, HelpCircle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
 import { Button, Modal, Tooltip } from "antd";
 
@@ -12,9 +12,11 @@ type CanvasZoomControlsProps = {
     onReset: () => void;
     isMiniMapOpen: boolean;
     onToggleMiniMap: () => void;
+    sidePanelOpen: boolean;
+    onToggleSidePanel: () => void;
 };
 
-export function CanvasZoomControls({ scale, onScaleChange, onReset, isMiniMapOpen, onToggleMiniMap }: CanvasZoomControlsProps) {
+export function CanvasZoomControls({ scale, onScaleChange, onReset, isMiniMapOpen, onToggleMiniMap, sidePanelOpen, onToggleSidePanel }: CanvasZoomControlsProps) {
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
     const colorTheme = useThemeStore((state) => state.theme);
     const theme = canvasThemes[colorTheme];
@@ -22,7 +24,17 @@ export function CanvasZoomControls({ scale, onScaleChange, onReset, isMiniMapOpe
     const activeStyle = { background: theme.toolbar.activeBg, color: theme.toolbar.activeText };
 
     return (
-        <div className="absolute bottom-5 left-5 z-50" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+        <div className="absolute bottom-5 left-5 z-50 flex items-center gap-2" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+            <Tooltip title={sidePanelOpen ? "收起左侧面板" : "展开左侧面板"}>
+                <Button
+                    type="text"
+                    className="!h-14 !w-14 !min-w-14 rounded-xl border shadow-lg backdrop-blur !p-0"
+                    style={{ ...dockStyle, ...(sidePanelOpen ? activeStyle : {}) }}
+                    icon={sidePanelOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+                    onClick={onToggleSidePanel}
+                    aria-label={sidePanelOpen ? "收起左侧面板" : "展开左侧面板"}
+                />
+            </Tooltip>
             <div className="flex h-14 items-center gap-1 rounded-xl border px-2 shadow-lg backdrop-blur" style={dockStyle}>
                 <Tooltip title={isMiniMapOpen ? "关闭小地图" : "打开小地图"}>
                     <Button
@@ -60,7 +72,8 @@ export function CanvasZoomControls({ scale, onScaleChange, onReset, isMiniMapOpe
             <Modal title="快捷键" open={shortcutsOpen} onCancel={() => setShortcutsOpen(false)} footer={null} centered>
                 <div className="space-y-3 border-t pt-4 text-sm" style={{ borderColor: theme.node.stroke }}>
                     <Shortcut label="Space + 拖动" value="临时反转选择/移动工具" />
-                    <Shortcut label="滚轮" value="缩放画布" />
+                    <Shortcut label="滚轮" value="移动画布" />
+                    <Shortcut label="Ctrl / Cmd + 滚轮" value="缩放画布" />
                     <Shortcut label="拖动" value="使用当前工具操作画布" />
                     <Shortcut label="Shift / Ctrl / Cmd + 点击" value="追加选择节点" />
                     <Shortcut label="Ctrl / Cmd + G" value="创建组" />

@@ -2,6 +2,7 @@ import axios from "axios";
 
 import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
 import { isMiniMaxH3Model, normalizeMiniMaxH3Duration, normalizeMiniMaxH3Ratio, normalizeMiniMaxH3Resolution } from "@/lib/minimax-video";
+import { isWan3VideoModel, normalizeWan3Ratio, normalizeWan3Resolution, normalizeWan3Seconds } from "@/lib/wan3-video";
 import { dataUrlToGeminiInlineData, geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, geminiOperationUrl, isGeminiConfig, isGeminiVideoModel } from "@/lib/gemini";
 import { isGeminiVeo31Model, normalizeGeminiVideoDuration, normalizeGeminiVideoRatio, normalizeGeminiVideoResolution } from "@/lib/gemini-video";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio } from "@/lib/seedance-video";
@@ -174,7 +175,7 @@ export async function pollCreatedVideoGenerationTask(
     try {
         if (initialDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, initialDelayMs));
         for (;;) {
-            const video = await cacheProtectedGeminiVideo(config, model, await pollOnce());
+            const video = await cacheProtectedGeminiVideo(config, model, await cacheProtectedGrokVideo(config, model, await pollOnce()));
             onPoll?.(video);
             if (isFailedVideoStatus(video.status)) throw new VideoRequestError(video.error?.message || "视频生成失败", video);
             if (typeof video.progress === "number") onProgress?.(video.progress, video);
@@ -239,13 +240,25 @@ function isGrokVideoModel(model: string) {
 }
 
 async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: VideoResponse) {
+    if (task.storageKey) return task;
+    const grok = isGrokVideoModel(model);
+    const wan3 = isWan3VideoModel(model);
+    if (!grok && !wan3) return task;
     const url = task.video_url || task.url || "";
-    if (!isCompletedVideoStatus(task.status) || task.storageKey || !isGrokVideoModel(model) || !/\/v1\/videos\/[^/]+\/content(?:[?#]|$)/.test(url)) return task;
+    const contentPath = /\/videos\/[^/]+\/content(?:[?#]|$)/.test(url);
+    const playable = Boolean(publicHttpUrl(url)) && !contentPath;
+    if (playable) return task;
+    const ready = isCompletedVideoStatus(task.status) || contentPath || (wan3 && (task.progress || 0) >= 100);
+    if (!ready) return task;
     const taskId = task.task_id || task.id || task.video_id || "";
+    if (!taskId) return task;
     const response = await fetch(`${aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}/content`)}?model=${encodeURIComponent(model)}`, { headers: aiHeaders(config) });
+    if (response.status === 404 || response.status === 202) return task;
     if (!response.ok) throw new VideoRequestError(`视频内容下载失败：${response.status}`, task);
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) return task;
     const media = await uploadMediaFile(await response.blob(), "generated-video");
-    return { ...task, url: media.url, video_url: media.url, storageKey: media.storageKey };
+    return { ...task, status: "completed", progress: 100, url: media.url, video_url: media.url, storageKey: media.storageKey };
 }
 
 async function createGrokVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
@@ -295,6 +308,7 @@ async function createVideoRequestBody(config: AiConfig, model: string, prompt: s
     if (isGeminiVideoModel(model) && isGeminiConfig(config, model)) return createGeminiVeoRequestBody(config, model, prompt, input);
     if (isGrokVideoModel(model)) return createGrokVideoRequestBody(config, model, prompt, input);
     if (isMiniMaxH3Model(model)) return createMiniMaxH3VideoRequestBody(config, model, prompt, input);
+    if (isWan3VideoModel(model)) return createWan3VideoRequestBody(config, model, prompt, input);
     if (isCogVideoX3Model(model)) return createCogVideoX3RequestBody(config, model, prompt, input);
     if (isAgnesVideoV25Model(model)) return createAgnesVideoV25RequestBody(config, model, prompt, input);
     if (isAgnesVideoModel(model)) {
@@ -397,6 +411,37 @@ async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, 
         duration: normalizeMiniMaxH3Duration(config.videoSeconds),
         ratio: hasFrames ? "adaptive" : !hasReferences && selectedRatio === "adaptive" ? "16:9" : selectedRatio,
     };
+}
+
+async function createWan3VideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
+    const media = (
+        await Promise.all([
+            input.firstFrame ? wan3FrameUrl(input.firstFrame).then((url) => ({ type: "first_frame", url })) : null,
+            input.lastFrame ? wan3FrameUrl(input.lastFrame).then((url) => ({ type: "last_frame", url })) : null,
+        ])
+    ).filter((item): item is { type: string; url: string } => Boolean(item));
+
+    const metadata: Record<string, unknown> = {
+        parameters: {
+            resolution: normalizeWan3Resolution(config.vquality),
+            ratio: normalizeWan3Ratio(config.size),
+        },
+    };
+    if (media.length) metadata.input = { media };
+
+    return {
+        model,
+        prompt,
+        seconds: normalizeWan3Seconds(config.videoSeconds),
+        metadata,
+    };
+}
+
+async function wan3FrameUrl(reference: ReferenceImage) {
+    const resolved = await videoImageReferenceInput(reference);
+    const url = publicHttpUrl(resolved) || publicHttpUrl(reference.url);
+    if (!url) throw new VideoRequestError("Wan3 首尾帧必须具有公网访问地址");
+    return url;
 }
 
 async function miniMaxReferenceValue(value: Promise<string | File>) {

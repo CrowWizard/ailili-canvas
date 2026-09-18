@@ -119,14 +119,11 @@ OpenAI 兼容图像和文本能力继续复用现有接口：
 - `/v1/chat/completions`：文本问答和带图问答
 - `/v1/models`：读取模型列表；火山方舟 Agent Plan 专属 `/api/plan/v3` 当前未提供 OpenAI `/models` 模型列表接口，需要手动填写模型名
 
-视频能力支持两类接口：
+视频能力使用 OpenAI 风格接口：`POST /v1/videos`、`GET /v1/videos/{id}`、`GET /v1/videos/{id}/content`。Seedance 等模型通过 OpenAI 兼容渠道配置即可，后端不再按模型名或 Base URL 改写成火山 `/contents/generations/tasks`。
 
-- OpenAI 风格视频：`POST /v1/videos`、`GET /v1/videos/{id}`、`GET /v1/videos/{id}/content`
-- 火山方舟 Agent Plan / Seedance 2.0：Base URL 使用 `https://ark.cn-beijing.volces.com/api/plan/v3`，创建任务为 `POST /contents/generations/tasks`，查询任务为 `GET /contents/generations/tasks/{id}`，成功结果读取 `content.video_url`
+Base URL 如果已经以 `/v1`、`/api/v3` 或 `/api/plan/v3` 结尾，系统不会再追加 `/v1`。
 
-Base URL 如果已经以 `/v1`、`/api/v3` 或 `/api/plan/v3` 结尾，系统不会再追加 `/v1`。因此 cpa 反代或火山方舟 Agent Plan 可以继续通过现有 Base URL + API Key + Model 方式配置，不需要新增火山生图 Provider
-
-后台“拉取模型列表”会尝试真实请求 OpenAI `/models`，不会为 Agent Plan 伪造模型结果。如果火山方舟 Agent Plan 返回 404，请手动增加 `doubao-seedance-2.0` 或文档列出的其他模型名
+后台“拉取模型列表”会尝试真实请求 OpenAI `/models`。上游若没有该接口，请手动填写模型名。
 
 后台公开配置可以限制前台可用模型；如果系统可用模型为空，前台会按已启用渠道模型兜底展示
 

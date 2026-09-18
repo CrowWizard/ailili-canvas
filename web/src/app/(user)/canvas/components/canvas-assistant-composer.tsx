@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
-import { ArrowUp, Check, FolderOpen, ImageIcon, Menu, Sparkles, Square, Upload, Video, X } from "lucide-react";
-import { Button, Dropdown, List, Popover, Switch, Tabs } from "antd";
+import { useMemo, useState } from "react";
+import { ArrowUp, Brain, Check, FolderOpen, ImageIcon, Menu, Sparkles, Square, Upload, Video, X } from "lucide-react";
+import { Button, Dropdown, Input, List, Popover, Switch, Tabs } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useEffectiveConfig } from "@/stores/use-config-store";
@@ -149,6 +149,17 @@ export function CanvasAssistantComposer({
                             }}
                         />
                         <Switch size="small" checked={agentConfig.autoSubmitMedia !== false} onChange={(checked) => onAgentConfigChange({ autoSubmitMedia: checked })} title="自动提交媒体生成" aria-label="自动提交媒体生成" />
+                        <button
+                            type="button"
+                            className="grid size-8 place-items-center rounded-md text-xs transition-colors hover:bg-[var(--surface-hover)]"
+                            style={agentConfig.reasoningEnabled ? { background: theme.toolbar.activeBg, color: theme.toolbar.activeText } : { color: theme.node.text }}
+                            aria-pressed={Boolean(agentConfig.reasoningEnabled)}
+                            title={agentConfig.reasoningEnabled ? "推理已开启" : "推理已关闭"}
+                            aria-label={agentConfig.reasoningEnabled ? "推理已开启" : "推理已关闭"}
+                            onClick={() => onAgentConfigChange({ reasoningEnabled: !agentConfig.reasoningEnabled })}
+                        >
+                            <Brain className="size-4" />
+                        </button>
                     </div>
                     <Button
                         type="primary"
@@ -167,11 +178,17 @@ export function CanvasAssistantComposer({
 
 function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { systemSkills: AgentSkillOption[]; userSkills: AgentSkillOption[]; selectedIds: string[]; onToggle: (id: string) => void }) {
     const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
+    const [keyword, setKeyword] = useState("");
+    const match = (skills: AgentSkillOption[]) => {
+        const query = keyword.trim().toLowerCase();
+        if (!query) return skills;
+        return skills.filter((skill) => skill.name.toLowerCase().includes(query) || skill.description.toLowerCase().includes(query));
+    };
     const renderSkills = (skills: AgentSkillOption[], emptyText: string) => (
         <List
             size="small"
             className="max-h-72 overflow-y-auto pr-1"
-            dataSource={skills}
+            dataSource={match(skills)}
             locale={{ emptyText }}
             renderItem={(skill) => {
                 const selected = selectedIds.includes(skill.id);
@@ -196,6 +213,7 @@ function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { syst
     );
     return (
         <div className="w-[min(18rem,calc(100vw-2rem))] py-1">
+            <Input size="small" allowClear placeholder="搜索 Skill" value={keyword} onChange={(event) => setKeyword(event.target.value)} className="mb-2" />
             <Tabs
                 className="[&_.ant-tabs-nav]:mb-2 [&_.ant-tabs-tab]:px-2 [&_.ant-tabs-tab-btn]:text-sm"
                 tabBarExtraContent={

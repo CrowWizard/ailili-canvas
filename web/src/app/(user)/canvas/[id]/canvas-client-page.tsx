@@ -49,6 +49,7 @@ import { useThemeStore } from "@/stores/use-theme-store";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "../utils/canvas-image-data";
 import { fitNodeSize, nodeSizeFromRatio } from "../utils/canvas-node-size";
 import { captureVideoFrame, type VideoFramePosition } from "../utils/canvas-video-frame";
+import { extractAudioWavFromMedia, trimAudioWav } from "../utils/canvas-audio";
 import { PANORAMA_IMAGE_SIZE, PANORAMA_NODE_SIZE, buildPanoramaPrompt, isCanvasImageNodeType, isPanoramaNodeType } from "../utils/canvas-panorama";
 import { applyCameraPrompt } from "../utils/canvas-camera";
 import { GROUP_PADDING, findContainingGroupId, findGroupDropTarget, getNodeBounds, snapNodesIntoGroup } from "../utils/canvas-group";
@@ -73,6 +74,7 @@ import { CanvasNodeSplitDialog, type CanvasImageSplitParams } from "../component
 import { CanvasNodeUpscaleDialog, type CanvasImageUpscaleParams } from "../components/canvas-node-upscale-dialog";
 import { buildNodeChatMessages, buildNodeGenerationContext, buildNodeGenerationInputs, hydrateNodeGenerationContext, type NodeGenerationContext, type NodeGenerationInput } from "../components/canvas-node-generation";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "../components/canvas-node-hover-toolbar";
+import { CanvasAudioTrimModal } from "../components/canvas-audio-trim-modal";
 import { InfiniteCanvas } from "../components/infinite-canvas";
 import { Minimap } from "../components/canvas-mini-map";
 import { CanvasNode } from "../components/canvas-node";
@@ -391,7 +393,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const [chatSessions, setChatSessions] = useState<CanvasAssistantSession[]>([]);
     const [activeChatId, setActiveChatId] = useState<string | null>(null);
     const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig | null>(null);
-    const [initialAgentRequest, setInitialAgentRequest] = useState<{ prompt: CanvasPendingAgentRequest["prompt"]; references: CanvasAssistantReference[] } | null>(null);
+    const [initialAgentRequest, setInitialAgentRequest] = useState<{ prompt: CanvasPendingAgentRequest["prompt"]; references: CanvasAssistantReference[]; skillIds?: string[] } | null>(null);
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
     const [canvasTool, setCanvasTool] = useState<"select" | "pan">("select");
     const [size, setSize] = useState({ width: 1200, height: 720 });
@@ -435,6 +437,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(null);
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
     const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
+    const [trimAudioNodeId, setTrimAudioNodeId] = useState<string | null>(null);
+    const [trimAudioSubmitting, setTrimAudioSubmitting] = useState(false);
     const [agentPanel, setAgentPanel] = useState(DEFAULT_CANVAS_AGENT_PANEL);
     const [assistantMounted, setAssistantMounted] = useState(false);
     const [titleEditing, setTitleEditing] = useState(false);
@@ -454,6 +458,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 videoQuality: effectiveConfig.vquality,
                 videoSize: effectiveConfig.videoSize,
                 autoSubmitMedia: true,
+                reasoningEnabled: false,
             },
         [agentConfig, effectiveConfig.quality, effectiveConfig.size, effectiveConfig.videoSize, effectiveConfig.vquality],
     );
@@ -870,6 +875,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
     const cropNode = cropNodeId ? nodeById.get(cropNodeId) || null : null;
     const maskEditNode = maskEditNodeId ? nodeById.get(maskEditNodeId) || null : null;
+    const trimAudioNode = trimAudioNodeId ? nodeById.get(trimAudioNodeId) || null : null;
     const maskEditConfig = maskEditNode ? buildGenerationConfig(effectiveConfig, maskEditNode, "image") : null;
     const currentMaskEditModel = maskEditModel || maskEditConfig?.model || "";
     const currentMaskEditChannelId = maskEditChannelId || maskEditConfig?.imageChannelId || "";
@@ -1093,6 +1099,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         batchChildIds: childIds,
                         primaryImageId,
                         content: primaryNode?.metadata?.content || nextNode.metadata.content,
+                        storageKey: primaryNode?.metadata?.storageKey || nextNode.metadata.storageKey,
+                        bytes: primaryNode?.metadata?.bytes || nextNode.metadata.bytes,
+                        mimeType: primaryNode?.metadata?.mimeType || nextNode.metadata.mimeType,
                         naturalWidth: primaryNode?.metadata?.naturalWidth || nextNode.metadata.naturalWidth,
                         naturalHeight: primaryNode?.metadata?.naturalHeight || nextNode.metadata.naturalHeight,
                         panoramaProjection: primaryNode?.metadata?.panoramaProjection || nextNode.metadata.panoramaProjection,
@@ -1988,6 +1997,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                           metadata: {
                               ...node.metadata,
                               content: child.metadata?.content,
+                              storageKey: child.metadata?.storageKey,
+                              bytes: child.metadata?.bytes,
+                              mimeType: child.metadata?.mimeType,
                               primaryImageId: child.id,
                               naturalWidth: child.metadata?.naturalWidth,
                               naturalHeight: child.metadata?.naturalHeight,
@@ -2010,11 +2022,19 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, []);
 
     const handleNodePromptChange = useCallback((nodeId: string, prompt: string) => {
-        setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: node.type === CanvasNodeType.Panorama ? { ...node.metadata, prompt, panoramaSourcePrompt: prompt } : { ...node.metadata, prompt } } : node)));
+        setNodes((prev) => {
+            const next = prev.map((node) => (node.id === nodeId ? { ...node, metadata: node.type === CanvasNodeType.Panorama ? { ...node.metadata, prompt, panoramaSourcePrompt: prompt } : { ...node.metadata, prompt } } : node));
+            nodesRef.current = next;
+            return next;
+        });
     }, []);
 
     const handleConfigNodeChange = useCallback((nodeId: string, patch: Partial<CanvasNodeData["metadata"]>) => {
-        setNodes((prev) => prev.map((node) => (node.id === nodeId ? applyNodeConfigPatch(node, patch) : node)));
+        setNodes((prev) => {
+            const next = prev.map((node) => (node.id === nodeId ? applyNodeConfigPatch(node, patch) : node));
+            nodesRef.current = next;
+            return next;
+        });
     }, []);
 
     const handleDirectorProjectChange = useCallback(
@@ -2198,6 +2218,84 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             }
         },
         [message],
+    );
+
+    const extractAudioFromVideo = useCallback(
+        async (source: CanvasNodeData) => {
+            if (source.type !== CanvasNodeType.Video || !source.metadata?.content) return;
+            const hideLoading = message.loading("正在分离音频...", 0);
+            try {
+                const mediaUrl = await resolveMediaUrl(source.metadata.storageKey, source.metadata.content);
+                const extracted = await extractAudioWavFromMedia(mediaUrl);
+                const uploaded = await uploadMediaFile(extracted.blob, "extracted-audio");
+                const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
+                const id = nanoid();
+                const x = source.position.x + source.width + 96;
+                let y = source.position.y + source.height / 2 - spec.height / 2;
+                while (nodesRef.current.some((item) => item.id !== source.id && item.position.x < x + spec.width && item.position.x + item.width > x && item.position.y < y + spec.height && item.position.y + item.height > y)) y += spec.height + 24;
+                setNodes((prev) => [
+                    ...prev,
+                    {
+                        id,
+                        type: CanvasNodeType.Audio,
+                        title: `${source.title || "视频"} 音频`,
+                        position: { x, y },
+                        width: spec.width,
+                        height: spec.height,
+                        metadata: { content: uploaded.url, storageKey: uploaded.storageKey, status: NODE_STATUS_SUCCESS, bytes: uploaded.bytes, mimeType: extracted.mimeType, durationMs: extracted.durationMs },
+                    },
+                ]);
+                setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: source.id, toNodeId: id }]);
+                setSelectedNodeIds(new Set([id]));
+                setSelectedConnectionId(null);
+                message.success("已分离音频");
+            } catch (error) {
+                message.error(error instanceof Error ? error.message : "分离音频失败");
+            } finally {
+                hideLoading();
+            }
+        },
+        [message],
+    );
+
+    const confirmTrimAudio = useCallback(
+        async (startSeconds: number, endSeconds: number) => {
+            const source = nodesRef.current.find((item) => item.id === trimAudioNodeId);
+            if (!source?.metadata?.content || source.type !== CanvasNodeType.Audio) return;
+            setTrimAudioSubmitting(true);
+            try {
+                const mediaUrl = await resolveMediaUrl(source.metadata.storageKey, source.metadata.content);
+                const trimmed = await trimAudioWav(mediaUrl, startSeconds, endSeconds);
+                const uploaded = await uploadMediaFile(trimmed.blob, "trimmed-audio");
+                const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
+                const id = nanoid();
+                const x = source.position.x + source.width + 96;
+                let y = source.position.y;
+                while (nodesRef.current.some((item) => item.id !== source.id && item.position.x < x + spec.width && item.position.x + item.width > x && item.position.y < y + spec.height && item.position.y + item.height > y)) y += spec.height + 24;
+                setNodes((prev) => [
+                    ...prev,
+                    {
+                        id,
+                        type: CanvasNodeType.Audio,
+                        title: `${source.title || "音频"} 截取`,
+                        position: { x, y },
+                        width: spec.width,
+                        height: spec.height,
+                        metadata: { content: uploaded.url, storageKey: uploaded.storageKey, status: NODE_STATUS_SUCCESS, bytes: uploaded.bytes, mimeType: trimmed.mimeType, durationMs: trimmed.durationMs },
+                    },
+                ]);
+                setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: source.id, toNodeId: id }]);
+                setSelectedNodeIds(new Set([id]));
+                setSelectedConnectionId(null);
+                setTrimAudioNodeId(null);
+                message.success("已截取音频");
+            } catch (error) {
+                message.error(error instanceof Error ? error.message : "截取音频失败");
+            } finally {
+                setTrimAudioSubmitting(false);
+            }
+        },
+        [message, trimAudioNodeId],
     );
 
     const uploadNodeMediaToCloud = useCallback(
@@ -2848,7 +2946,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     const handleGenerateNode = useCallback(
-        async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => {
+        async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options?: { count?: number }) => {
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
@@ -3043,7 +3141,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (mode === "image") {
                     const isConfigNode = sourceNode?.type === CanvasNodeType.Config;
                     const isImageNode = sourceNode?.type === CanvasNodeType.Image;
-                    const count = isImageNode ? 1 : getGenerationCount(generationConfig.count);
+                    const count = isPanoramaNodeType(sourceNode?.type) ? 1 : getGenerationCount(String(options?.count ?? sourceNode?.metadata?.count ?? generationConfig.count));
                     const isEmptyImageNode = isImageNode;
                     const referenceImages = generationContext.referenceImages;
                     const generationType = referenceImages.length ? ("edit" as const) : ("generation" as const);
@@ -3767,10 +3865,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     commitNodes([...nodesRef.current, node]);
                     commitConnections([...connectionsRef.current, ...createdConnections]);
                     selectOnly(node.id);
-
                     if (!agentEffectiveConfig.autoSubmitMedia) {
                         return {
                             ok: true,
+                            submitted: false,
+                            status: "idle",
                             nodeId: node.id,
                             createdNodeIds: [node.id],
                             connectionIds: createdConnections.map((connection) => connection.id),
@@ -3787,6 +3886,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     if (generatedNode.metadata?.status === NODE_STATUS_ERROR) {
                         return {
                             ok: false,
+                            submitted: true,
                             code: "generation_failed",
                             message: generatedNode.metadata.errorDetails || "生成失败",
                             nodeId: node.id,
@@ -3797,6 +3897,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     }
                     return {
                         ok: true,
+                        submitted: generatedNode.metadata?.status !== "idle",
                         nodeId: node.id,
                         createdNodeIds,
                         connectionIds: createdConnections.map((connection) => connection.id),
@@ -4028,7 +4129,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 references.push(payload.kind === "image" ? { ...asset.reference, dataUrl: payload.dataUrl } : payload.kind === "video" || payload.kind === "audio" ? { ...asset.reference, url: payload.url } : asset.reference);
             }
             updateProject(projectId, { pendingAgentRequest: undefined });
-            setInitialAgentRequest({ prompt: request.prompt, references });
+            setInitialAgentRequest({ prompt: request.prompt, references, skillIds: request.skillIds });
         })().catch((error) => {
             consumedAgentRequestProjectRef.current = null;
             message.error(error instanceof Error ? error.message : "首页素材插入失败");
@@ -4263,7 +4364,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                         onComposerToggle={() => setDialogNodeId((current) => (current === contentNode.id ? null : contentNode.id))}
                                         onGenerate={(nodeId) => {
                                             const target = nodesRef.current.find((item) => item.id === nodeId);
-                                            void handleGenerateNode(nodeId, target?.metadata?.generationMode || "image", target?.metadata?.composerContent ?? target?.metadata?.prompt ?? "");
+                                            void handleGenerateNode(nodeId, target?.metadata?.generationMode || "image", target?.metadata?.composerContent ?? target?.metadata?.prompt ?? "", { count: Number(target?.metadata?.count) || undefined });
                                         }}
                                     />
                                 )
@@ -4405,6 +4506,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onReversePrompt={createImageReversePromptNodes}
                     onRetry={(node) => void handleRetryNode(node)}
                     onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
+                    onExtractAudio={(node) => void extractAudioFromVideo(node)}
+                    onTrimAudio={(node) => setTrimAudioNodeId(node.id)}
                     onDelete={(node) => deleteNodes(new Set([node.id]))}
                 />
 
@@ -4583,12 +4686,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             setMaskEditChannelId(channelId || "");
                         }}
                         onMissingConfig={() => openConfigDialog(true)}
+                        onConfirm={(payload) => void maskEditImageNode(maskEditNode, payload)}
                         onClose={() => {
                             setMaskEditNodeId(null);
                             setMaskEditModel("");
                             setMaskEditChannelId("");
                         }}
-                        onConfirm={(payload) => void maskEditImageNode(maskEditNode!, payload)}
                     />
                 ) : null}
 
@@ -4654,6 +4757,19 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setAssetPickerOpen(false);
                     }}
                 />
+                {trimAudioNode?.metadata?.content ? (
+                    <CanvasAudioTrimModal
+                        open={Boolean(trimAudioNode)}
+                        src={trimAudioNode.metadata.content}
+                        title={trimAudioNode.title}
+                        durationMs={trimAudioNode.metadata.durationMs}
+                        submitting={trimAudioSubmitting}
+                        onCancel={() => {
+                            if (!trimAudioSubmitting) setTrimAudioNodeId(null);
+                        }}
+                        onConfirm={(start, end) => void confirmTrimAudio(start, end)}
+                    />
+                ) : null}
             </section>
             {assistantMounted ? (
                 <CanvasAssistantPanel
@@ -4676,6 +4792,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     }}
                     getAgentContext={getCanvasAgentContext}
                     onExecuteAction={executeCanvasAgentAction}
+                    onFocusNode={focusNode}
                     onCollapseStart={() => setAgentPanel((current) => ({ ...current, open: false }))}
                     onCollapse={() => setAssistantMounted(false)}
                     initialRequest={initialAgentRequest}
@@ -5505,6 +5622,20 @@ function applyCanvasAudioTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
     });
 }
 
+function canvasAgentTaskSummary(node: CanvasNodeData) {
+    const content = node.metadata?.content || "";
+    const status = node.metadata?.status || "idle";
+    return {
+        type: node.type,
+        status,
+        submitted: status !== "idle",
+        taskId: canvasRecoverableTaskId(node) || undefined,
+        progress: node.metadata?.progress,
+        error: node.metadata?.errorDetails,
+        mediaUrl: content && !content.startsWith("data:") ? content : undefined,
+    };
+}
+
 function canvasVideoTaskFromMetadata(metadata?: CanvasNodeMetadata): VideoResponse {
     return {
         id: canvasVideoTaskId(metadata),
@@ -5569,21 +5700,10 @@ function canvasAgentNodeSummary(node: CanvasNodeData) {
     };
 }
 
-function canvasAgentTaskSummary(node: CanvasNodeData) {
-    const content = node.metadata?.content || "";
-    return {
-        type: node.type,
-        status: node.metadata?.status || "idle",
-        taskId: canvasRecoverableTaskId(node) || undefined,
-        progress: node.metadata?.progress,
-        error: node.metadata?.errorDetails,
-        mediaUrl: content && !content.startsWith("data:") ? content : undefined,
-    };
-}
-
 function canvasAgentVideoDurationHint(modelName: string) {
     const key = modelKey(modelName);
     if (isCogVideoX3Model(key)) return { values: [5, 10], range: "仅 5 或 10 秒" };
+    if (isSeedance25Model(key)) return { values: [-1, 4, 5, 6, 8, 10, 12, 15, 20, 30], range: "智能或 4-30 秒" };
     if (key.includes("seedance")) return { values: [-1, 4, 5, 6, 8, 10, 12, 15], range: "智能或 4-15 秒" };
     if (isCanvasAgentKlingV3(key)) return { values: [3, 15], range: "3-15 秒" };
     if (isCanvasAgentKlingV26(key)) return { values: [5, 10], range: "仅 5 或 10 秒" };
@@ -5591,15 +5711,21 @@ function canvasAgentVideoDurationHint(modelName: string) {
 }
 
 function validateCanvasAgentVideoSeconds(modelName: string, seconds: number) {
-    if (!Number.isFinite(seconds)) return "视频时长无效，请先向用户确认单镜头时长";
+    if (!Number.isInteger(seconds)) return "视频时长必须是整数秒";
     const key = modelKey(modelName);
     if (isCogVideoX3Model(key) && seconds !== 5 && seconds !== 10) return "当前 CogVideoX-3 模型仅支持 5 或 10 秒";
+    if (isSeedance25Model(key) && seconds !== -1 && (seconds < 4 || seconds > 30)) return "当前 Seedance 2.5 模型仅支持智能时长或 4-30 秒";
     if (key.includes("seedance") && seconds !== -1 && (seconds < 4 || seconds > 15)) return "当前 Seedance 模型仅支持智能时长或 4-15 秒";
     if (isCanvasAgentKlingV3(key) && (seconds < 3 || seconds > 15)) return "当前 Kling 3 模型仅支持 3-15 秒";
     if (isCanvasAgentKlingV26(key) && seconds !== 5 && seconds !== 10) return "当前 Kling 2.6 模型仅支持 5 或 10 秒";
     if (!key.includes("seedance") && !key.includes("kling") && (seconds < 1 || seconds > 30)) return "当前视频模型仅支持 1-30 秒";
     return "";
 }
+
+function isSeedance25Model(key: string) {
+    return key.includes("seedance-2-5") || key.includes("seedance2-5") || key.includes("seedance-25");
+}
+
 
 function isCanvasAgentKlingV3(key: string) {
     return key.includes("kling-v3") || key.includes("kling-3-0");

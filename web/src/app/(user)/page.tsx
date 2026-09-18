@@ -66,6 +66,7 @@ export default function IndexPage() {
         videoQuality: effectiveConfig.vquality,
         videoSize: effectiveConfig.videoSize,
         autoSubmitMedia: true,
+        reasoningEnabled: false,
     }));
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const pendingAssetCountsRef = useRef<Record<InsertAssetPayload["kind"], number>>({ text: 0, image: 0, video: 0, audio: 0 });
@@ -133,7 +134,7 @@ export default function IndexPage() {
         for (let i = 1; titles.has(title); i++) title = `无限画布 ${i}`;
         const projectId = createProject(title, {
             agentConfig,
-            pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)) },
+            pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)), skillIds: selectedSkillIds.slice(0, 5) },
         });
         router.push(`/canvas?id=${encodeURIComponent(projectId)}`);
     };

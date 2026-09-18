@@ -5,11 +5,17 @@ import {
     History,
     Bot,
     Copy,
+    FileText,
+    ImageIcon,
+    Layers3,
+    Music2,
     PanelRightClose,
+    Pencil,
     Plus,
     RotateCcw,
     Sparkles,
     Trash2,
+    Type,
     Video,
     X,
 } from "lucide-react";
@@ -62,11 +68,12 @@ type CanvasAssistantPanelProps = {
     onPasteImage: (file: File) => void;
     onOpenUpload: () => void;
     onOpenAssets: () => void;
+    onFocusNode?: (nodeId: string) => void;
     getAgentContext: (state: CanvasAgentState) => CanvasAgentContext;
     onExecuteAction: (action: CanvasAgentAction, messageReferenceNodeIds: string[]) => Promise<CanvasAgentToolResult>;
     onCollapseStart: () => void;
     onCollapse: () => void;
-    initialRequest?: { prompt: string; references: CanvasAssistantReference[] } | null;
+    initialRequest?: { prompt: string; references: CanvasAssistantReference[]; skillIds?: string[] } | null;
     onInitialRequestConsumed?: () => void;
 };
 
@@ -89,6 +96,7 @@ export function CanvasAssistantPanel({
     onPasteImage,
     onOpenUpload,
     onOpenAssets,
+    onFocusNode,
     getAgentContext,
     onExecuteAction,
     onCollapseStart,
@@ -102,6 +110,7 @@ export function CanvasAssistantPanel({
     const token = useUserStore((state) => state.token);
     const skills = useAgentSkillStore((state) => Array.isArray(state.skills) ? state.skills : []);
     const selectedSkillIds = useAgentSkillStore((state) => Array.isArray(state.selectedIds) ? state.selectedIds : []);
+    const skillsLoading = useAgentSkillStore((state) => state.isLoading);
     const loadSkills = useAgentSkillStore((state) => state.loadSkills);
     const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
     const setSelectedSkillIds = useAgentSkillStore((state) => state.setSelectedIds);
@@ -132,8 +141,11 @@ export function CanvasAssistantPanel({
         activeSessionIdRef.current = resolvedActiveSessionId;
     }, [resolvedActiveSessionId, sessions]);
 
+    const [skillsReady, setSkillsReady] = useState(false);
     useEffect(() => {
-        void loadSkills(token || undefined).catch(() => undefined);
+        void loadSkills(token || undefined)
+            .catch(() => undefined)
+            .finally(() => setSkillsReady(true));
     }, [loadSkills, token]);
 
     useEffect(() => () => {
@@ -262,10 +274,10 @@ export function CanvasAssistantPanel({
         const selectedSkills = skills.filter((skill) => skill.enabled && skillIds.includes(skill.id));
         const skillPrompt = selectedSkills.length
             ? [
-                  "【本轮用户可使用的 Skill】",
-                  "以下是用户已选择 Skill 的完整定义。只有用户明确要求时才执行；不得声称读取了未出现在本段或工具结果中的内容。需要附属文件时调用 read_skill_file。",
+                  "【本轮用户主动启用的 Skill】",
+                  "以下是用户本轮主动选择的 Skill 完整定义。按这些 Skill 的创作规则、Prompt 结构和确认门执行；不得声称读取了未出现在本段或工具结果中的内容。需要附属文件时调用 read_skill_file。",
                   ...selectedSkills.map((skill) => `【${skill.name}】\nID: ${skill.id}\ndescription: ${skill.description || "未提供描述"}\n完整定义:\n${skill.content || "未提供定义"}`),
-                  "【本轮用户可使用的 Skill 结束】",
+                  "【本轮用户主动启用的 Skill 结束】",
               ].join("\n\n")
             : "";
 
@@ -315,6 +327,7 @@ export function CanvasAssistantPanel({
                 userText: text,
                 references: modelReferences,
                 skillPrompt,
+                reasoningEnabled: agentConfig.reasoningEnabled,
                 getContext: getAgentContext,
                 getInitialContext: (state) => {
                     const context = getAgentContext(state);
@@ -403,10 +416,24 @@ export function CanvasAssistantPanel({
 
     useEffect(() => {
         if (!initialRequest || consumedInitialRequestRef.current === initialRequest) return;
+        const skillIds = initialRequest.skillIds || [];
+        if (skillIds.length && (!skillsReady || skillsLoading)) return;
         consumedInitialRequestRef.current = initialRequest;
         onInitialRequestConsumed?.();
-        void sendMessage(initialRequest.prompt, initialRequest.references);
-    }, [initialRequest, onInitialRequestConsumed]);
+        if (skillIds.length) {
+            const missing = skillIds.filter((id) => !skills.some((skill) => skill.id === id && skill.enabled));
+            if (missing.length) {
+                const session = activeSession || createSession();
+                if (!activeSession) commitSessions([session], session.id);
+                const names = missing.map((id) => skills.find((skill) => skill.id === id)?.name || id).join("、");
+                appendMessage(session.id, { id: nanoid(), role: "user", text: initialRequest.prompt, references: initialRequest.references, skillIds, status: "success" });
+                appendMessage(session.id, { id: nanoid(), role: "assistant", text: `首页选择的 Skill 不可用：${names}。请重新选择后发送，不会静默去掉 Skill 后继续。`, skillIds, status: "error" });
+                setSelectedSkillIds(skillIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)));
+                return;
+            }
+        }
+        void sendMessage(initialRequest.prompt, initialRequest.references, skillIds);
+    }, [initialRequest, onInitialRequestConsumed, skills, skillsLoading, skillsReady]);
 
     const submit = async (nextPrompt = prompt, referenceIds = composerReferenceIds) => {
         const text = nextPrompt.trim();
@@ -509,10 +536,15 @@ export function CanvasAssistantPanel({
                                 commitSessions(sessionsRef.current, id);
                                 setView("chat");
                             }}
+                            onRename={(id, title) => {
+                                const nextTitle = title.trim();
+                                if (!nextTitle) return;
+                                updateSession(id, (session) => ({ ...session, title: nextTitle, updatedAt: new Date().toISOString() }));
+                            }}
                             onDelete={(id) => setDeleteChatIds([id])}
                         />
                     ) : messages.length ? (
-                        <AssistantMessages messages={messages} skills={skills} onRetry={retryMessage} />
+                        <AssistantMessages messages={messages} skills={skills} nodes={nodes} onFocusNode={onFocusNode} onRetry={retryMessage} />
                     ) : (
                         <div className="flex h-full flex-col items-center justify-center px-8 text-center">
                             <div className="grid size-12 place-items-center rounded-2xl" style={{ background: theme.node.fill }}>
@@ -596,12 +628,39 @@ export function CanvasAssistantPanel({
     );
 }
 
-const ASSISTANT_MARKDOWN_COMPONENTS: Components = {
-    a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4" />,
+const NODE_TYPE_LABEL: Record<string, string> = {
+    image: "图片",
+    panorama: "全景图",
+    text: "文本",
+    config: "生成配置",
+    video: "视频",
+    audio: "音频",
+    director: "导演台",
+    group: "组",
 };
 
-function AssistantMarkdown({ children }: { children: string }) {
+function markdownChildText(children: unknown): string {
+    if (typeof children === "string" || typeof children === "number") return String(children);
+    if (Array.isArray(children)) return children.map(markdownChildText).join("");
+    if (children && typeof children === "object" && "props" in children) {
+        const props = children.props;
+        if (props && typeof props === "object" && "children" in props) return markdownChildText(props.children);
+    }
+    return "";
+}
+
+function AssistantMarkdown({ children, nodes, onFocusNode }: { children: string; nodes: CanvasNodeData[]; onFocusNode?: (nodeId: string) => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+    const renderBlock = (tag: "p" | "li") => {
+        const Tag = tag;
+        return ({ children: blockChildren }: { children?: unknown }) => {
+            const text = markdownChildText(blockChildren).trim();
+            const node = text ? nodeById.get(text) : undefined;
+            if (node) return <NodeSummaryCard node={node} onFocus={onFocusNode} />;
+            return <Tag>{blockChildren as never}</Tag>;
+        };
+    };
 
     return (
         <div
@@ -627,14 +686,50 @@ function AssistantMarkdown({ children }: { children: string }) {
                 } as CSSProperties
             }
         >
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={ASSISTANT_MARKDOWN_COMPONENTS} skipHtml>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ASSISTANT_MARKDOWN_LINK, p: renderBlock("p"), li: renderBlock("li") }} skipHtml>
                 {children}
             </ReactMarkdown>
         </div>
     );
 }
 
-function AssistantMessages({ messages, skills, onRetry }: { messages: CanvasAssistantMessage[]; skills: AgentSkill[]; onRetry: (message: CanvasAssistantMessage) => void }) {
+const ASSISTANT_MARKDOWN_LINK: Components["a"] = ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4" />;
+
+function NodeSummaryCard({ node, onFocus }: { node: CanvasNodeData; onFocus?: (nodeId: string) => void }) {
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const status = node.metadata?.status || "idle";
+    const statusColor = status === "success" ? "#16a34a" : status === "loading" ? "#2563eb" : status === "error" ? "#dc2626" : theme.node.muted;
+    const icon = node.type === CanvasNodeType.Video ? <Video className="size-3.5" /> : node.type === CanvasNodeType.Audio ? <Music2 className="size-3.5" /> : node.type === CanvasNodeType.Text ? <Type className="size-3.5" /> : node.type === CanvasNodeType.Group ? <Layers3 className="size-3.5" /> : isCanvasImageType(node.type) ? <ImageIcon className="size-3.5" /> : <FileText className="size-3.5" />;
+    const preview = isCanvasImageType(node.type) && node.metadata?.content && !node.metadata.content.startsWith("data:") ? node.metadata.content : "";
+    const excerpt = node.type === CanvasNodeType.Text ? (node.metadata?.content || node.metadata?.prompt || "").slice(0, 80) : (node.metadata?.prompt || "").slice(0, 80);
+    return (
+        <button
+            type="button"
+            className="my-2 flex w-full max-w-[260px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left"
+            style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}
+            onClick={() => onFocus?.(node.id)}
+        >
+            <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg border" style={{ borderColor: theme.node.stroke, background: theme.toolbar.itemHover, color: statusColor }}>
+                {preview ? <img src={preview} alt="" className="size-full object-cover" /> : icon}
+            </span>
+            <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-[11px] opacity-60">
+                    {icon}
+                    {NODE_TYPE_LABEL[node.type] || node.type}
+                    <span className="size-1.5 rounded-full" style={{ background: statusColor }} />
+                </span>
+                <span className="mt-0.5 block truncate text-sm">{node.title || "未命名节点"}</span>
+                {excerpt ? <span className="mt-0.5 block truncate text-[11px] opacity-55">{excerpt}</span> : null}
+            </span>
+        </button>
+    );
+}
+
+function isCanvasImageType(type: CanvasNodeType) {
+    return type === CanvasNodeType.Image || type === CanvasNodeType.Panorama;
+}
+
+function AssistantMessages({ messages, skills, nodes, onFocusNode, onRetry }: { messages: CanvasAssistantMessage[]; skills: AgentSkill[]; nodes: CanvasNodeData[]; onFocusNode?: (nodeId: string) => void; onRetry: (message: CanvasAssistantMessage) => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
     return (
@@ -650,9 +745,7 @@ function AssistantMessages({ messages, skills, onRetry }: { messages: CanvasAssi
                                 style={
                                     message.role === "user"
                                         ? { background: theme.toolbar.activeBg, borderColor: theme.node.stroke, color: theme.toolbar.activeText }
-                                        : message.status === "error"
-                                            ? { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }
-                                            : { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }
+                                        : { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }
                                 }
                             >
                                 {message.role === "assistant" ? (
@@ -661,7 +754,7 @@ function AssistantMessages({ messages, skills, onRetry }: { messages: CanvasAssi
                                         Agent
                                     </div>
                                 ) : null}
-                                {message.role === "assistant" ? <AssistantMarkdown>{message.text}</AssistantMarkdown> : <UserMessageContent message={message} />}
+                                {message.role === "assistant" ? <AssistantMarkdown nodes={nodes} onFocusNode={onFocusNode}>{message.text}</AssistantMarkdown> : <UserMessageContent message={message} />}
                                 {messageSkills.length ? (
                                     <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: theme.node.muted }}>
                                         <span>本轮 Skill</span>
@@ -702,6 +795,7 @@ function AssistantHistory({
     checkedIds,
     onToggleChecked,
     onOpen,
+    onRename,
     onDelete,
 }: {
     sessions: CanvasAssistantSession[];
@@ -709,19 +803,56 @@ function AssistantHistory({
     checkedIds: string[];
     onToggleChecked: (id: string, checked: boolean) => void;
     onOpen: (id: string) => void;
+    onRename: (id: string, title: string) => void;
     onDelete: (id: string) => void;
 }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [draft, setDraft] = useState("");
 
     return (
         <div className="space-y-1">
             {sessions.map((session) => (
                 <div key={session.id} className="group flex items-center gap-2 rounded-lg px-2 py-1.5 transition" style={session.id === activeSession?.id ? { background: theme.node.fill } : undefined}>
                     <input type="checkbox" className="size-4" style={{ accentColor: theme.node.text }} checked={checkedIds.includes(session.id)} onChange={(event) => onToggleChecked(session.id, event.target.checked)} />
-                    <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => onOpen(session.id)}>
-                        <span className="block truncate">{session.title}</span>
-                        <span className="text-xs opacity-50">{session.messages.length} 条消息</span>
-                    </button>
+                    {editingId === session.id ? (
+                        <input
+                            autoFocus
+                            className="min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-sm outline-none"
+                            style={{ borderColor: theme.node.stroke, color: theme.node.text }}
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            onBlur={() => {
+                                onRename(session.id, draft);
+                                setEditingId(null);
+                            }}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    onRename(session.id, draft);
+                                    setEditingId(null);
+                                }
+                                if (event.key === "Escape") setEditingId(null);
+                            }}
+                        />
+                    ) : (
+                        <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => onOpen(session.id)}>
+                            <span className="block truncate">{session.title}</span>
+                            <span className="text-xs opacity-50">{session.messages.length} 条消息</span>
+                        </button>
+                    )}
+                    <Button
+                        type="text"
+                        shape="circle"
+                        size="small"
+                        className="opacity-0 transition hover:!bg-[var(--surface-hover)] focus-visible:!opacity-100 group-hover:opacity-100"
+                        icon={<Pencil className="size-3.5" />}
+                        onClick={() => {
+                            setEditingId(session.id);
+                            setDraft(session.title);
+                        }}
+                        title="重命名"
+                    />
                     <Button type="text" shape="circle" size="small" className="opacity-0 transition hover:!bg-[var(--surface-hover)] focus-visible:!opacity-100 group-hover:opacity-100" icon={<Trash2 className="size-3.5" />} onClick={() => onDelete(session.id)} title="删除" />
                 </div>
             ))}

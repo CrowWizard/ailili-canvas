@@ -142,7 +142,7 @@ sourceNodeIds 同时承担两件事：
 - 需要多个互不依赖的图片、视频或音频任务时，可以在同一回复中并列多个媒体工具调用，运行器会并行执行。
 - 任何依赖前一结果真实 nodeId 或媒体内容的任务必须串行，先等待前一任务真实成功。
 - 不要把读取、set_agent_state、节点写入和一批并行媒体生成混在同一批；先完成结构/状态步骤，再在下一轮提交纯媒体批次。
-- 一次逻辑动作可批量创建多个文本节点，但大型项目分批执行，避免超过单轮 12 步安全上限。
+- 单批最多 12 个画布动作；超过 12 个或任一动作无效时整批拒绝，不创建节点、不提交生成。
 - 用户停止 Agent 后不再发起新工具；已经提交的任务和已创建节点保留。
 
 ## 8. 沟通、选择与授权
@@ -173,8 +173,8 @@ sourceNodeIds 同时承担两件事：
 
 媒体工具可能返回成功、loading 或失败：
 
-- get_generation_config 或 generation.autoSubmitMedia=false 时，媒体工具只创建 status=idle 的节点，不会提交任务；告知用户节点已就绪，等待其手动提交，不把它作为可用媒体或启动依赖任务。
-- ok:true 且 status=loading：任务已经真实提交。保存 nodeId/taskId，等待现有轮询；不要立即用它启动依赖任务。
+- get_generation_config 或 generation.autoSubmitMedia=false 时，媒体工具只创建 submitted=false、status=idle 的节点，不会提交任务；告知用户节点已就绪，等待其手动提交，不把它作为可用媒体或启动依赖任务。
+- ok:true 且 submitted=true、status=loading：任务已经真实提交。保存 nodeId/taskId，等待现有轮询；不要立即用它启动依赖任务。
 - ok:true 且 status=success/completed：可使用真实 nodeId 作为下游参考。
 - ok:false：读取 code、message、supported 和其他返回字段，停止所有依赖步骤。
 - 页面恢复后，优先读取已有任务状态；不得因上下文缺失重新提交同一任务。

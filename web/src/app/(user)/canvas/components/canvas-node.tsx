@@ -784,15 +784,28 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
     const videoRef = useRef<HTMLVideoElement>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [mediaDurationMs, setMediaDurationMs] = useState(0);
+    const [currentTime, setCurrentTime] = useState(0);
+    const seekingRef = useRef(false);
     const togglePlayback = () => {
         const video = videoRef.current;
         if (!video) return;
         if (video.paused) void video.play();
         else video.pause();
     };
+    const seekFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
+        const video = videoRef.current;
+        if (!video || !video.duration) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        video.currentTime = ratio * video.duration;
+        setCurrentTime(video.currentTime);
+    };
     useEffect(() => {
         if (isSelected) videoRef.current?.focus({ preventScroll: true });
-        else if (document.activeElement === videoRef.current) videoRef.current?.blur();
+        else {
+            videoRef.current?.pause();
+            if (document.activeElement === videoRef.current) videoRef.current?.blur();
+        }
     }, [isSelected, node.metadata?.content]);
     if (!node.metadata?.content)
         return (
@@ -808,8 +821,9 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
         event.stopPropagation();
         if (isSelected) videoRef.current?.focus({ preventScroll: true });
     };
+    const duration = mediaDurationMs / 1000;
     return (
-        <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-black" data-canvas-no-zoom>
+        <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-black">
             <video
                 ref={videoRef}
                 src={node.metadata.content}
@@ -817,6 +831,9 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
                 playsInline
                 className="h-full w-full object-contain outline-none"
                 onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
+                onTimeUpdate={(event) => {
+                    if (!seekingRef.current) setCurrentTime(event.currentTarget.currentTime);
+                }}
                 onPlay={() => setIsPlaying(true)}
                 onPause={() => setIsPlaying(false)}
                 onKeyDown={(event) => {
@@ -831,6 +848,32 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
                 <span className="pointer-events-none absolute left-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>
                     {new Date(mediaDurationMs).toISOString().slice(mediaDurationMs >= 3_600_000 ? 11 : 14, 19)}
                 </span>
+            ) : null}
+            {duration > 0 ? (
+                <div
+                    className="absolute bottom-10 left-2 right-2 z-30 h-4 cursor-pointer"
+                    onPointerDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        seekingRef.current = true;
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        seekFromEvent(event);
+                    }}
+                    onPointerMove={(event) => {
+                        if (!seekingRef.current) return;
+                        event.stopPropagation();
+                        seekFromEvent(event);
+                    }}
+                    onPointerUp={(event) => {
+                        event.stopPropagation();
+                        seekingRef.current = false;
+                    }}
+                    onWheel={(event) => event.stopPropagation()}
+                >
+                    <div className="absolute inset-x-0 top-1.5 h-1 rounded-full" style={{ background: "rgba(255,255,255,.28)" }}>
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, (currentTime / duration) * 100)}%`, background: "rgba(255,255,255,.88)" }} />
+                    </div>
+                </div>
             ) : null}
             <button
                 type="button"

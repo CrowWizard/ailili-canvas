@@ -171,6 +171,7 @@ export type PendingAgentAsset = {
 export type CanvasPendingAgentRequest = {
     prompt: string;
     assets: PendingAgentAsset[];
+    skillIds?: string[];
 };
 
 export type CanvasAssistantImage = {
@@ -199,6 +200,7 @@ export type CanvasAgentConfig = {
     videoQuality: string;
     videoSize: string;
     autoSubmitMedia: boolean;
+    reasoningEnabled?: boolean;
 };
 
 export type CanvasAgentState = {

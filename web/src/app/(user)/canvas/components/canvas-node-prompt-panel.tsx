@@ -29,7 +29,7 @@ type CanvasNodePromptPanelProps = {
     isRunning: boolean;
     onPromptChange: (nodeId: string, prompt: string) => void;
     onConfigChange: (nodeId: string, patch: Partial<CanvasNodeData["metadata"]>) => void;
-    onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => void;
+    onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options?: { count?: number }) => void;
     mentionReferences?: CanvasResourceReference[];
     connectedNodes?: CanvasNodeData[];
     onDisconnectReference?: (fromNodeId: string, toNodeId: string) => void;
@@ -74,8 +74,8 @@ export function CanvasNodePromptPanel({
     const credits = requestCreditCost({ channelMode: config.channelMode, modelCosts, model: config.model, count: mode === "image" ? config.count : 1 });
 
     useEffect(() => {
-        setPrompt(sourcePrompt);
-    }, [node.id, sourcePrompt]);
+        setPrompt(isPanorama ? node.metadata?.panoramaSourcePrompt || "" : node.metadata?.prompt || "");
+    }, [node.id]);
 
     const updatePrompt = (value: string) => {
         setPrompt(value);
@@ -84,11 +84,11 @@ export function CanvasNodePromptPanel({
 
     const canSubmit = Boolean(prompt.trim()) || (isPanorama && (hasImageContent || mentionReferences.length > 0));
 
-    const submit = () => {
-        const text = prompt.trim();
-        if (!canSubmit || isRunning) return;
-        onGenerate(node.id, mode, text);
-        if (!isPanorama) setPrompt("");
+    const submit = (nextPrompt?: string) => {
+        const text = (typeof nextPrompt === "string" ? nextPrompt : prompt).trim();
+        if ((!text && !canSubmit) || isRunning) return;
+        if (!text && !(isPanorama && (hasImageContent || mentionReferences.length > 0))) return;
+        onGenerate(node.id, mode, text, { count: Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1))) });
     };
 
     return (

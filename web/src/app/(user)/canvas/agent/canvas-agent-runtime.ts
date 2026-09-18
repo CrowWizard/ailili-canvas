@@ -11,9 +11,10 @@ import type { CanvasAgentContext } from "./canvas-agent-context";
 import { buildCanvasAgentSkillPrompt } from "./canvas-agent-skills";
 import {
     CANVAS_AGENT_TOOLS,
+    CanvasAgentProtocolError,
     canvasAgentActionLabel,
     isCanvasAgentMediaAction,
-    normalizeCanvasAgentAction,
+    parseCanvasAgentActions,
     parseCanvasAgentJson,
     userLikelyRequestedCanvasAction,
     type CanvasAgentAction,
@@ -60,6 +61,7 @@ export type RunCanvasAgentInput = {
     userText: string;
     references: CanvasAssistantReference[];
     skillPrompt?: string;
+    reasoningEnabled?: boolean;
     getContext: (state: CanvasAgentState) => CanvasAgentContext;
     getInitialContext?: (state: CanvasAgentState) => CanvasAgentContext;
     executeAction: (action: CanvasAgentAction) => Promise<CanvasAgentToolResult>;
@@ -90,6 +92,7 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
     let state = input.initialState;
     let allowTools = true;
     let hasExecutedActions = false;
+    let protocolCorrectionUsed = false;
     let protocolMessages: CanvasAgentProtocolMessage[] = trimProtocolMessages([
         ...input.protocolMessages,
         { role: "user" as const, content: buildUserContent(input.userText, input.references, input.config.textModel || input.config.model) },
@@ -99,27 +102,74 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
         protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages),
         contextCheckpoint: JSON.stringify({ version: 1, state, protocolMessages: persistCanvasAgentProtocolMessages(protocolMessages), savedAt: new Date().toISOString() }),
     });
+    const hasActiveSkills = Boolean(input.skillPrompt);
 
-    for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+    for (let step = 0; step < MAX_AGENT_STEPS; ) {
         throwIfAborted(input.signal);
         input.onEvent?.({ status: "thinking", label: step ? "正在根据画布结果继续" : "正在理解画布和创作目标" });
         const context = step === 0 && input.getInitialContext ? input.getInitialContext(state) : input.getContext(state);
         state = context.agentState;
         const turn = await requestCanvasAgentTurn({
             config: input.config,
-            systemPrompt: [buildCanvasAgentSkillPrompt(state.phase, input.userText, context), input.skillPrompt].filter(Boolean).join("\n\n"),
+            systemPrompt: [buildCanvasAgentSkillPrompt(state.phase, input.userText, context, hasActiveSkills), input.skillPrompt].filter(Boolean).join("\n\n"),
             messages: protocolMessages,
             tools: CANVAS_AGENT_TOOLS,
             allowTools,
+            reasoningEnabled: input.reasoningEnabled,
             signal: input.signal,
             onDelta: input.onTextDelta,
         });
         if (turn.usedJsonFallback) allowTools = false;
 
         const parsedJson = parseCanvasAgentJson(turn.content);
-        const nativeActions = turn.toolCalls.map((toolCall) => normalizeCanvasAgentAction(toolCall.name, toolCall.arguments, toolCall.id));
+        let actions: CanvasAgentAction[] = [];
+        let protocolError: { code: string; message: string } | undefined;
+        if (turn.toolCalls.length) {
+            try {
+                actions = parseCanvasAgentActions(turn.toolCalls.map((toolCall) => ({ id: toolCall.id, name: toolCall.name, arguments: toolCall.arguments })));
+            } catch (error) {
+                const next = error instanceof CanvasAgentProtocolError ? error : new CanvasAgentProtocolError("invalid_args", error instanceof Error ? error.message : "工具参数无效");
+                protocolError = { code: next.code, message: next.message };
+            }
+        } else {
+            protocolError = parsedJson.error;
+            actions = parsedJson.actions;
+        }
+
+        if (protocolError) {
+            const errorResult = {
+                ok: false,
+                code: protocolError.code,
+                message: protocolError.message,
+                executed: false,
+                maxActions: protocolError.code === "too_many_actions" ? 12 : undefined,
+            };
+            const correction = [
+                "工具协议错误，本批没有执行任何画布操作或媒体任务。",
+                `code: ${protocolError.code}`,
+                `message: ${protocolError.message}`,
+                "请只修复工具名、字段位置和参数类型。保留用户确认的完整 Prompt、来源节点引用和已确认参数，不要改用默认时长，不要声称已提交生成。",
+            ].join("\n");
+            if (!protocolCorrectionUsed) {
+                protocolCorrectionUsed = true;
+                protocolMessages = trimProtocolMessages([
+                    ...protocolMessages,
+                    { role: "assistant", content: turn.content || correction, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}), ...(turn.toolCalls.length ? { toolCalls: turn.toolCalls } : {}) },
+                    ...(turn.toolCalls.length && allowTools
+                        ? turn.toolCalls.map((call) => ({ role: "tool" as const, toolCallId: call.id, name: call.name, content: JSON.stringify(errorResult) }))
+                        : [{ role: "user" as const, content: correction + "\n" + JSON.stringify(errorResult) }]),
+                ]);
+                input.onCheckpoint?.(createCheckpoint());
+                continue;
+            }
+            protocolMessages = trimProtocolMessages([...protocolMessages, { role: "assistant" as const, content: correction, ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) }]);
+            const checkpoint = createCheckpoint();
+            input.onCheckpoint?.(checkpoint);
+            return { reply: correction, ...checkpoint };
+        }
+
         const arrangeRequested = /整理|排列|排序|对齐|布局|排版|重新摆放/.test(input.userText) && !/(不要|别|无需|不用).{0,8}(整理|排列|排序|对齐|布局|排版|重新摆放)/.test(input.userText);
-        const actions = (nativeActions.length ? nativeActions : parsedJson.actions).filter((action) => action.name !== "arrange_nodes" || arrangeRequested);
+        actions = actions.filter((action) => action.name !== "arrange_nodes" || arrangeRequested);
 
         if (!actions.length) {
             const reply = (parsedJson.parsed ? parsedJson.reply : turn.content).trim();
@@ -138,15 +188,16 @@ export async function runCanvasAgent(input: RunCanvasAgentInput): Promise<RunCan
         }
 
         input.onEvent?.({ status: "running", label: actions.length === 1 ? canvasAgentActionLabel(actions[0]) : "正在执行 " + actions.length + " 个画布操作" });
-        const assistantToolMessage: CanvasAgentProtocolMessage = nativeActions.length
+        const assistantToolMessage: CanvasAgentProtocolMessage = turn.toolCalls.length
             ? { role: "assistant", content: turn.content || undefined, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}), toolCalls: actions.map((action) => ({ id: action.id, name: action.name, arguments: action.arguments })) }
             : { role: "assistant", content: turn.content, ...(turn.reasoningContent !== undefined ? { reasoningContent: turn.reasoningContent } : {}), ...(turn.responseItems ? { responseItems: turn.responseItems } : {}) };
 
         const results = await executeActions(actions, state, input.executeAction, input.signal, input.onEvent);
         hasExecutedActions = true;
         state = results.state;
+        step += 1;
 
-        if (nativeActions.length && allowTools) {
+        if (turn.toolCalls.length && allowTools) {
             protocolMessages = trimProtocolMessages([
                 ...protocolMessages,
                 assistantToolMessage,

@@ -32,10 +32,14 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         startedOnBackground: false,
     });
     const scaleRef = useRef(viewport.k);
+    const viewportRef = useRef(viewport);
+    const onViewportChangeRef = useRef(onViewportChange);
     const frameRef = useRef<number | null>(null);
     const nextViewportRef = useRef<ViewportTransform | null>(null);
     const [isSpacePressed, setIsSpacePressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
+    viewportRef.current = viewport;
+    onViewportChangeRef.current = onViewportChange;
 
     useEffect(() => {
         scaleRef.current = viewport.k;
@@ -82,62 +86,72 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         };
     }, []);
 
-    const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown")) return;
-
-        if (event.ctrlKey || event.metaKey) {
-            const delta = -event.deltaY;
-            const factor = Math.pow(1.1, delta / 100);
-            const newScale = Math.min(Math.max(viewport.k * factor, 0.05), 5);
-            const rect = containerRef.current?.getBoundingClientRect();
-            if (!rect) return;
-            const mouseX = event.clientX - rect.left;
-            const mouseY = event.clientY - rect.top;
-            const worldX = (mouseX - viewport.x) / viewport.k;
-            const worldY = (mouseY - viewport.y) / viewport.k;
-            onViewportChange({
-                x: mouseX - worldX * newScale,
-                y: mouseY - worldY * newScale,
-                k: newScale,
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+        const handleWheel = (event: WheelEvent) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (target?.closest(".ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown")) return;
+            const pinchZoom = event.ctrlKey || event.metaKey;
+            if (!pinchZoom && target?.closest("[data-canvas-no-zoom]")) return;
+            event.preventDefault();
+            const current = viewportRef.current;
+            if (pinchZoom) {
+                const factor = Math.pow(1.1, -event.deltaY / 100);
+                const newScale = Math.min(Math.max(current.k * factor, 0.05), 5);
+                const rect = container.getBoundingClientRect();
+                const mouseX = event.clientX - rect.left;
+                const mouseY = event.clientY - rect.top;
+                onViewportChangeRef.current({
+                    x: mouseX - ((mouseX - current.x) / current.k) * newScale,
+                    y: mouseY - ((mouseY - current.y) / current.k) * newScale,
+                    k: newScale,
+                });
+                return;
+            }
+            onViewportChangeRef.current({
+                x: current.x - event.deltaX,
+                y: current.y - event.deltaY,
+                k: current.k,
             });
-            return;
-        }
+        };
+        container.addEventListener("wheel", handleWheel, { passive: false, capture: true });
+        return () => container.removeEventListener("wheel", handleWheel, { capture: true });
+    }, [containerRef]);
 
-        onViewportChange({
-            x: viewport.x - event.deltaX,
-            y: viewport.y - event.deltaY,
-            k: viewport.k,
-        });
+    const handlePanPointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest("[data-connection-create-menu],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown,.canvas-image-settings-popover")) return;
+        if (target?.closest("input,textarea,select,button,a,[contenteditable='true'],.ant-btn,.ant-select,.ant-picker,.ant-slider,.ant-input")) return;
+        const isBackgroundClick = !target?.closest("[data-node-id],[data-connection-id]");
+        const temporaryTool = isSpacePressed;
+        const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
+        const shouldPan = event.button === 1 || (event.button === 0 && activeTool === "pan");
+        if (!shouldPan) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        panState.current = {
+            isPanning: true,
+            startX: event.clientX,
+            startY: event.clientY,
+            initialX: viewport.x,
+            initialY: viewport.y,
+            hasMoved: false,
+            startedOnBackground: isBackgroundClick,
+        };
+        setIsPanning(true);
+        document.body.style.cursor = "grabbing";
     };
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest("[data-canvas-no-zoom]")) return;
-        if (target?.closest("[data-connection-create-menu]")) return;
+        if (target?.closest("[data-canvas-no-zoom],[data-connection-create-menu],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown,.canvas-image-settings-popover")) return;
         const isBackgroundClick = !target?.closest("[data-node-id],[data-connection-id]");
         if (event.button === 0 && isBackgroundClick && document.activeElement instanceof HTMLElement && (document.activeElement.isContentEditable || document.activeElement instanceof HTMLMediaElement)) document.activeElement.blur();
         const temporaryTool = isSpacePressed;
         const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
-        const shouldPan = event.button === 1 || (event.button === 0 && activeTool === "pan");
-
-        if (shouldPan) {
-            event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            panState.current = {
-                isPanning: true,
-                startX: event.clientX,
-                startY: event.clientY,
-                initialX: viewport.x,
-                initialY: viewport.y,
-                hasMoved: false,
-                startedOnBackground: isBackgroundClick,
-            };
-            setIsPanning(true);
-            document.body.style.cursor = "grabbing";
-            return;
-        }
-
+        if (event.button === 1 || (event.button === 0 && activeTool === "pan")) return;
         if (event.button === 0 && isBackgroundClick) {
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -203,14 +217,13 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
-
-        const preventWheelScroll = (event: WheelEvent) => {
+        const preventPageScroll = (event: WheelEvent) => {
             const target = event.target instanceof Element ? event.target : null;
-            if (target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown")) return;
+            if (target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown") && !event.ctrlKey && !event.metaKey) return;
             event.preventDefault();
         };
-        container.addEventListener("wheel", preventWheelScroll, { passive: false });
-        return () => container.removeEventListener("wheel", preventWheelScroll);
+        container.addEventListener("wheel", preventPageScroll, { passive: false });
+        return () => container.removeEventListener("wheel", preventPageScroll);
     }, [containerRef]);
 
     const temporaryTool = isSpacePressed;
@@ -222,9 +235,9 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
             ref={containerRef}
             className="relative h-full w-full select-none overflow-hidden"
             style={{ background: theme.canvas.background, cursor }}
+            onPointerDownCapture={handlePanPointerDownCapture}
             onPointerDown={handlePointerDown}
             onDoubleClick={handleDoubleClick}
-            onWheel={handleWheel}
             onContextMenu={onContextMenu}
             onDragOver={(event) => event.preventDefault()}
             onDrop={onDrop}

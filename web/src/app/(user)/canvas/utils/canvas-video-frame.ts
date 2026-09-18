@@ -1,8 +1,32 @@
 "use client";
 
+import { downloadRemoteMedia } from "@/services/file-storage";
+
 export type VideoFramePosition = "first" | "last" | "current";
 
 export async function captureVideoFrame(source: string, position: VideoFramePosition, currentTime: number) {
+    try {
+        return await captureFromSource(source, position, currentTime);
+    } catch (error) {
+        if (!/^https?:\/\//i.test(source)) throw error;
+        let blob: Blob;
+        try {
+            const response = await fetch(source);
+            if (!response.ok) throw error;
+            blob = await response.blob();
+        } catch {
+            blob = await downloadRemoteMedia(source);
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        try {
+            return await captureFromSource(objectUrl, position, currentTime);
+        } finally {
+            URL.revokeObjectURL(objectUrl);
+        }
+    }
+}
+
+async function captureFromSource(source: string, position: VideoFramePosition, currentTime: number) {
     const video = document.createElement("video");
     video.crossOrigin = "anonymous";
     video.muted = true;

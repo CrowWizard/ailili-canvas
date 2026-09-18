@@ -1,3 +1,4 @@
+import { jsonrepair } from "jsonrepair";
 import { nanoid } from "nanoid";
 
 import type { CanvasAgentPhase } from "../types";
@@ -59,10 +60,23 @@ export type CanvasAgentToolDefinition = {
     };
 };
 
+export const MAX_CANVAS_AGENT_ACTIONS = 12;
+
+export class CanvasAgentProtocolError extends Error {
+    code: string;
+
+    constructor(code: string, message: string) {
+        super(message);
+        this.name = "CanvasAgentProtocolError";
+        this.code = code;
+    }
+}
+
 export type ParsedCanvasAgentJson = {
     parsed: boolean;
     actions: CanvasAgentAction[];
     reply: string;
+    error?: { code: string; message: string };
 };
 
 const STRING = { type: "string" };
@@ -170,9 +184,11 @@ export const CANVAS_AGENT_TOOLS: CanvasAgentToolDefinition[] = [
 ];
 
 export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = nanoid()): CanvasAgentAction {
-    if (typeof name !== "string" || !ACTION_NAME_SET.has(name)) throw new Error("模型返回了不允许的工具");
+    if (typeof name !== "string" || !ACTION_NAME_SET.has(name)) throw new CanvasAgentProtocolError("unknown_tool", "模型返回了不允许的工具");
+    if (args !== undefined && !isRecord(args)) throw new CanvasAgentProtocolError("invalid_args", "工具参数必须是对象");
     const input = isRecord(args) ? args : {};
     const actionName = name as CanvasAgentActionName;
+    rejectUnknownFields(actionName, input);
     let normalized: Record<string, unknown> = {};
 
     switch (actionName) {
@@ -188,6 +204,9 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
         case "get_media_task_status":
         case "delete_node":
             normalized = { nodeId: requiredString(input.nodeId, "nodeId") };
+            break;
+        case "read_skill":
+            normalized = { skillId: requiredString(input.skillId, "skillId") };
             break;
         case "read_skill_file":
             normalized = { skillId: requiredString(input.skillId, "skillId"), path: requiredString(input.path, "path") };
@@ -205,7 +224,7 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
             normalized = {
                 title: requiredString(input.title, "title"),
                 content: requiredString(input.content, "content"),
-                sourceNodeIds: stringArray(input.sourceNodeIds),
+                sourceNodeIds: optionalStringArray(input.sourceNodeIds, "sourceNodeIds") || [],
                 projectTitle: requiredString(input.projectTitle, "projectTitle"),
             };
             break;
@@ -213,75 +232,73 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
             normalized = {
                 title: requiredString(input.title, "title"),
                 content: requiredString(input.content, "content"),
-                sourceNodeIds: stringArray(input.sourceNodeIds),
+                sourceNodeIds: optionalStringArray(input.sourceNodeIds, "sourceNodeIds") || [],
             };
             break;
         case "update_text_node":
             normalized = {
                 nodeId: requiredString(input.nodeId, "nodeId"),
-                ...(optionalString(input.title) ? { title: optionalString(input.title) } : {}),
-                ...(optionalString(input.content) ? { content: optionalString(input.content) } : {}),
+                ...(input.title !== undefined ? { title: requiredString(input.title, "title") } : {}),
+                ...(input.content !== undefined ? { content: requiredString(input.content, "content") } : {}),
             };
-            if (!normalized.title && !normalized.content) throw new Error("update_text_node 缺少 title 或 content");
+            if (!normalized.title && !normalized.content) throw new CanvasAgentProtocolError("invalid_args", "update_text_node 缺少 title 或 content");
             break;
         case "update_node":
             normalized = { nodeId: requiredString(input.nodeId, "nodeId"), title: requiredString(input.title, "title") };
             break;
         case "set_agent_state": {
             const phase = requiredString(input.phase, "phase") as CanvasAgentPhase;
-            if (!PHASES.includes(phase)) throw new Error("无效的 Agent 创作阶段");
+            if (!PHASES.includes(phase)) throw new CanvasAgentProtocolError("invalid_args", "无效的 Agent 创作阶段");
             normalized = {
                 phase,
-                ...(optionalString(input.brief) ? { brief: optionalString(input.brief) } : {}),
-                ...(positiveNumber(input.targetDurationSeconds) ? { targetDurationSeconds: positiveNumber(input.targetDurationSeconds) } : {}),
-                ...(optionalString(input.approvedPlan) ? { approvedPlan: optionalString(input.approvedPlan) } : {}),
-                ...(Array.isArray(input.approvedNodeIds) ? { approvedNodeIds: stringArray(input.approvedNodeIds) } : {}),
-                ...(Array.isArray(input.referenceNodeIds) ? { referenceNodeIds: stringArray(input.referenceNodeIds) } : {}),
+                ...(input.brief !== undefined ? { brief: requiredString(input.brief, "brief") } : {}),
+                ...(input.targetDurationSeconds !== undefined ? { targetDurationSeconds: requiredPositiveNumber(input.targetDurationSeconds, "targetDurationSeconds") } : {}),
+                ...(input.approvedPlan !== undefined ? { approvedPlan: requiredString(input.approvedPlan, "approvedPlan") } : {}),
+                ...(input.approvedNodeIds !== undefined ? { approvedNodeIds: requiredStringArray(input.approvedNodeIds, "approvedNodeIds") } : {}),
+                ...(input.referenceNodeIds !== undefined ? { referenceNodeIds: requiredStringArray(input.referenceNodeIds, "referenceNodeIds") } : {}),
             };
             break;
         }
         case "create_group": {
-            const nodeIds = stringArray(input.nodeIds);
-            if (nodeIds.length < 2) throw new Error("create_group 至少需要两个节点");
-            normalized = { nodeIds, ...(optionalString(input.title) ? { title: optionalString(input.title) } : {}) };
+            const nodeIds = requiredStringArray(input.nodeIds, "nodeIds");
+            if (nodeIds.length < 2) throw new CanvasAgentProtocolError("invalid_args", "create_group 至少需要两个节点");
+            normalized = { nodeIds, ...(input.title !== undefined ? { title: requiredString(input.title, "title") } : {}) };
             break;
         }
         case "arrange_nodes":
-            normalized = { nodeIds: stringArray(input.nodeIds) };
+            normalized = { nodeIds: optionalStringArray(input.nodeIds, "nodeIds") || [] };
             break;
         case "generate_image":
         case "edit_image": {
-            const sourceNodeIds = optionalStringArray(input.sourceNodeIds, "sourceNodeIds");
+            const sourceNodeIds = requiredStringArray(input.sourceNodeIds, "sourceNodeIds");
             normalized = {
                 prompt: requiredString(input.prompt, "prompt"),
-                ...(sourceNodeIds ? { sourceNodeIds } : {}),
-                ...(optionalString(input.title) ? { title: optionalString(input.title) } : {}),
-                ...(optionalString(input.size) ? { size: optionalString(input.size) } : {}),
-                ...(boundedInteger(input.count, 1, 15) ? { count: boundedInteger(input.count, 1, 15) } : {}),
+                sourceNodeIds,
+                ...(input.title !== undefined ? { title: requiredString(input.title, "title") } : {}),
+                ...(input.size !== undefined ? { size: requiredString(input.size, "size") } : {}),
+                ...(input.count !== undefined ? { count: requiredInteger(input.count, "count", 1, 15) } : {}),
             };
-            if (actionName === "edit_image" && sourceNodeIds && !sourceNodeIds.length) throw new Error("edit_image 缺少图片来源节点");
+            if (actionName === "edit_image" && !sourceNodeIds.length) throw new CanvasAgentProtocolError("invalid_args", "edit_image 缺少图片来源节点");
             break;
         }
         case "generate_video": {
-            const sourceNodeIds = optionalStringArray(input.sourceNodeIds, "sourceNodeIds");
             normalized = {
                 prompt: requiredString(input.prompt, "prompt"),
-                ...(sourceNodeIds ? { sourceNodeIds } : {}),
-                ...(optionalString(input.title) ? { title: optionalString(input.title) } : {}),
-                ...(optionalString(input.size) ? { size: optionalString(input.size) } : {}),
-                ...(boundedNumber(input.seconds, -1, 30) !== undefined ? { seconds: boundedNumber(input.seconds, -1, 30) } : {}),
-                ...(typeof input.generateAudio === "boolean" ? { generateAudio: input.generateAudio } : {}),
+                sourceNodeIds: requiredStringArray(input.sourceNodeIds, "sourceNodeIds"),
+                ...(input.title !== undefined ? { title: requiredString(input.title, "title") } : {}),
+                ...(input.size !== undefined ? { size: requiredString(input.size, "size") } : {}),
+                ...(input.seconds !== undefined ? { seconds: requiredInteger(input.seconds, "seconds", -1, 30) } : {}),
+                ...(input.generateAudio !== undefined ? { generateAudio: requiredBoolean(input.generateAudio, "generateAudio") } : {}),
             };
             break;
         }
         case "generate_audio": {
-            const sourceNodeIds = optionalStringArray(input.sourceNodeIds, "sourceNodeIds");
             normalized = {
                 prompt: requiredString(input.prompt, "prompt"),
-                ...(sourceNodeIds ? { sourceNodeIds } : {}),
-                ...(optionalString(input.title) ? { title: optionalString(input.title) } : {}),
-                ...(optionalString(input.voice) ? { voice: optionalString(input.voice) } : {}),
-                ...(optionalString(input.instructions) ? { instructions: optionalString(input.instructions) } : {}),
+                sourceNodeIds: requiredStringArray(input.sourceNodeIds, "sourceNodeIds"),
+                ...(input.title !== undefined ? { title: requiredString(input.title, "title") } : {}),
+                ...(input.voice !== undefined ? { voice: requiredString(input.voice, "voice") } : {}),
+                ...(input.instructions !== undefined ? { instructions: requiredString(input.instructions, "instructions") } : {}),
             };
             break;
         }
@@ -290,16 +307,51 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
     return { id, name: actionName, arguments: normalized };
 }
 
+export function parseCanvasAgentActions(items: Array<{ id?: string; name?: string; arguments?: unknown }>) {
+    if (items.length > MAX_CANVAS_AGENT_ACTIONS) {
+        throw new CanvasAgentProtocolError("too_many_actions", `单批最多 ${MAX_CANVAS_AGENT_ACTIONS} 个画布动作，当前 ${items.length} 个，整批已拒绝`);
+    }
+    return items.map((item) => {
+        try {
+            return normalizeCanvasAgentAction(item.name, item.arguments, item.id || nanoid());
+        } catch (error) {
+            throw error instanceof CanvasAgentProtocolError ? error : new CanvasAgentProtocolError("invalid_args", error instanceof Error ? error.message : "工具参数无效");
+        }
+    });
+}
+
 export function parseCanvasAgentJson(content: string): ParsedCanvasAgentJson {
     const json = extractJsonObject(content);
     if (!json) return { parsed: false, actions: [], reply: content.trim() };
+    let payload: unknown;
     try {
-        const payload = JSON.parse(json) as { actions?: Array<{ id?: string; tool?: string; name?: string; arguments?: unknown }>; reply?: unknown };
-        if (!Array.isArray(payload.actions)) return { parsed: false, actions: [], reply: content.trim() };
-        const actions = payload.actions.slice(0, 12).map((item) => normalizeCanvasAgentAction(item.tool || item.name, item.arguments, item.id || nanoid()));
-        return { parsed: true, actions, reply: typeof payload.reply === "string" ? payload.reply.trim() : "" };
+        payload = JSON.parse(json);
     } catch {
-        return { parsed: false, actions: [], reply: content.trim() };
+        try {
+            const repaired = jsonrepair(json);
+            payload = JSON.parse(repaired);
+            if (!isRecord(payload)) return { parsed: false, actions: [], reply: content.trim(), error: { code: "invalid_json", message: "修复后的 JSON 根结构必须是对象" } };
+        } catch {
+            return { parsed: false, actions: [], reply: content.trim(), error: { code: "invalid_json", message: "模型返回的 JSON 无法解析" } };
+        }
+    }
+    if (!isRecord(payload)) return { parsed: false, actions: [], reply: content.trim(), error: { code: "invalid_json", message: "JSON 根结构必须是对象" } };
+    if (!("actions" in payload) && !("reply" in payload)) return { parsed: false, actions: [], reply: content.trim() };
+    if (!Array.isArray(payload.actions)) return { parsed: false, actions: [], reply: content.trim(), error: { code: "invalid_json", message: "JSON 缺少 actions 数组，本批没有执行" } };
+    if ("reply" in payload && payload.reply != null && typeof payload.reply !== "string") {
+        return { parsed: false, actions: [], reply: content.trim(), error: { code: "invalid_args", message: "reply 必须是字符串" } };
+    }
+    try {
+        const actions = parseCanvasAgentActions(
+            payload.actions.map((item) => {
+                const record = isRecord(item) ? item : {};
+                return { id: typeof record.id === "string" ? record.id : undefined, name: typeof record.tool === "string" ? record.tool : typeof record.name === "string" ? record.name : undefined, arguments: record.arguments };
+            }),
+        );
+        return { parsed: true, actions, reply: typeof payload.reply === "string" ? payload.reply.trim() : "" };
+    } catch (error) {
+        const protocolError = error instanceof CanvasAgentProtocolError ? error : new CanvasAgentProtocolError("invalid_args", error instanceof Error ? error.message : "工具参数无效");
+        return { parsed: true, actions: [], reply: "", error: { code: protocolError.code, message: protocolError.message } };
     }
 }
 
@@ -311,6 +363,7 @@ export function canvasAgentActionLabel(action: CanvasAgentAction) {
         get_upstream_nodes: "正在读取上游节点",
         get_downstream_nodes: "正在读取下游节点",
         get_connected_nodes: "正在读取关联节点",
+        read_skill: "正在读取 Skill",
         read_skill_file: "正在读取 Skill 文件",
         get_generation_config: "正在读取生成配置",
         get_generation_task: "正在读取任务状态",
@@ -348,42 +401,46 @@ function extractJsonObject(content: string) {
     return start >= 0 && end > start ? trimmed.slice(start, end + 1) : "";
 }
 
+function rejectUnknownFields(name: CanvasAgentActionName, input: Record<string, unknown>) {
+    const tool = CANVAS_AGENT_TOOLS.find((item) => item.function.name === name);
+    const allowed = new Set(Object.keys(tool?.function.parameters.properties || {}));
+    const unknown = Object.keys(input).filter((key) => !allowed.has(key));
+    if (unknown.length) throw new CanvasAgentProtocolError("unknown_field", `工具 ${name} 包含未定义字段：${unknown.join("、")}`);
+}
+
 function requiredString(value: unknown, key: string) {
-    const text = optionalString(value);
-    if (!text) throw new Error(key + " 不能为空");
+    if (typeof value !== "string") throw new CanvasAgentProtocolError("invalid_args", key + " 必须是字符串");
+    const text = value.trim();
+    if (!text) throw new CanvasAgentProtocolError("invalid_args", key + " 不能为空");
     return text;
 }
 
-function optionalString(value: unknown) {
-    return typeof value === "string" ? value.trim() : "";
+function requiredBoolean(value: unknown, key: string) {
+    if (typeof value !== "boolean") throw new CanvasAgentProtocolError("invalid_args", key + " 必须是布尔值");
+    return value;
 }
 
-function stringArray(value: unknown) {
-    if (!Array.isArray(value)) return [];
-    return [...new Set(value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean))].slice(0, 50);
+function requiredPositiveNumber(value: unknown, key: string) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new CanvasAgentProtocolError("invalid_args", key + " 必须是正数");
+    return value;
+}
+
+function requiredInteger(value: unknown, key: string, min: number, max: number) {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+        throw new CanvasAgentProtocolError("invalid_args", `${key} 必须是 ${min} 到 ${max} 的整数`);
+    }
+    return value;
+}
+
+function requiredStringArray(value: unknown, key: string) {
+    if (!Array.isArray(value)) throw new CanvasAgentProtocolError("invalid_args", key + " 必须是字符串数组");
+    if (value.some((item) => typeof item !== "string")) throw new CanvasAgentProtocolError("invalid_args", key + " 的元素必须是字符串");
+    return [...new Set(value.map((item) => item.trim()).filter(Boolean))].slice(0, 50);
 }
 
 function optionalStringArray(value: unknown, key: string) {
     if (value === undefined) return undefined;
-    if (!Array.isArray(value)) throw new Error(key + " 必须是字符串数组");
-    return stringArray(value);
-}
-
-function positiveNumber(value: unknown) {
-    const number = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(number) && number > 0 ? number : undefined;
-}
-
-function boundedInteger(value: unknown, min: number, max: number) {
-    const number = boundedNumber(value, min, max);
-    return number === undefined ? undefined : Math.floor(number);
-}
-
-function boundedNumber(value: unknown, min: number, max: number) {
-    if (value === undefined || value === null || value === "") return undefined;
-    const number = typeof value === "number" ? value : Number(value);
-    if (!Number.isFinite(number) || number < min || number > max) throw new Error("数值必须在 " + min + " 到 " + max + " 之间");
-    return number;
+    return requiredStringArray(value, key);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

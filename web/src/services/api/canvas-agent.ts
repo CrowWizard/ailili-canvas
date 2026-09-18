@@ -21,6 +21,7 @@ type RequestCanvasAgentTurnInput = {
     messages: CanvasAgentProtocolMessage[];
     tools: CanvasAgentToolDefinition[];
     allowTools: boolean;
+    reasoningEnabled?: boolean;
     signal?: AbortSignal;
     onDelta?: (delta: { content?: string; reasoningContent?: string }) => void;
 };
@@ -100,7 +101,7 @@ export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput)
     for (let attempt = 0; attempt < 3; attempt++) {
         try {
             logCanvasAgentRequest(requestConfig, systemPrompt, messages, tools, attempt);
-            const message = await requestCompletion(requestConfig, systemPrompt, messages, tools, input.signal, input.onDelta);
+            const message = await requestCompletion(requestConfig, systemPrompt, messages, tools, input.signal, input.onDelta, input.reasoningEnabled);
             return { ...message, usedJsonFallback };
         } catch (error) {
             requestError = error;
@@ -119,9 +120,9 @@ export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput)
     throw requestError;
 }
 
-async function requestCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"]) {
-    if (isGeminiConfig(config)) return requestGeminiCompletion(config, systemPrompt, messages, tools, signal);
-    if (publicChannelForActiveModel(config)?.textApiMode === "responses") return requestResponsesCompletion(config, systemPrompt, messages, tools, signal, onDelta);
+async function requestCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"], reasoningEnabled?: boolean) {
+    if (isGeminiConfig(config)) return requestGeminiCompletion(config, systemPrompt, messages, tools, signal, reasoningEnabled);
+    if (publicChannelForActiveModel(config)?.textApiMode === "responses") return requestResponsesCompletion(config, systemPrompt, messages, tools, signal, onDelta, reasoningEnabled);
     const body: Record<string, unknown> = {
         model: config.model,
         messages: [{ role: "system", content: systemPrompt }, ...messages.map(toChatCompletionMessage)],
@@ -131,7 +132,7 @@ async function requestCompletion(config: AiConfig, systemPrompt: string, message
         body.tools = tools;
         body.tool_choice = "auto";
     }
-
+    applyChatReasoning(body, config.model, reasoningEnabled);
     const response = await fetch(aiApiUrl(config, "/chat/completions"), {
         method: "POST",
         headers: aiHeaders(config, "application/json"),
@@ -167,9 +168,10 @@ async function requestCompletion(config: AiConfig, systemPrompt: string, message
     };
 }
 
-async function requestResponsesCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"]) {
+async function requestResponsesCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"], reasoningEnabled?: boolean) {
     const body: Record<string, unknown> = { model: config.model, instructions: systemPrompt, input: messages.flatMap(toResponsesInputItems), stream: Boolean(onDelta), store: false, include: ["reasoning.encrypted_content"] };
     if (tools.length) body.tools = tools.map((tool) => ({ type: "function", ...tool.function }));
+    if (reasoningEnabled) body.reasoning = { effort: "high" };
     const response = await fetch(aiApiUrl(config, "/responses"), { method: "POST", headers: aiHeaders(config, "application/json"), body: JSON.stringify(body), signal });
     if (onDelta && response.ok && response.body) return requestStreamingResponses(response, config, onDelta);
     const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
@@ -273,7 +275,7 @@ async function requestStreamingChatCompletion(response: Response, config: AiConf
     };
 }
 
-async function requestGeminiCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal) {
+async function requestGeminiCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, reasoningEnabled?: boolean) {
     const contents = await Promise.all(messages.filter((message) => message.role !== "system").map(async (message) => {
         if (message.role === "assistant") {
             return {
@@ -294,12 +296,13 @@ async function requestGeminiCompletion(config: AiConfig, systemPrompt: string, m
         return { role: "user", parts };
     }));
     const extraSystemParts = messages.filter((message) => message.role === "system").flatMap((message) => typeof message.content === "string" ? [{ text: message.content }] : message.content.flatMap((part) => part.type === "text" ? [{ text: part.text }] : []));
-    const body = {
+    const body: Record<string, unknown> = {
         model: config.model,
         stream: false,
         systemInstruction: { parts: [{ text: systemPrompt }, ...extraSystemParts] },
         contents,
         ...(tools.length ? { tools: [{ functionDeclarations: tools.map((tool) => tool.function) }] } : {}),
+        ...(reasoningEnabled ? { generationConfig: { thinkingConfig: { includeThoughts: true } } } : {}),
     };
     const proxy = Boolean(aiApiUrl(config, "/chat/completions").startsWith("/api/"));
     const channel = publicChannelForActiveModel(config);
@@ -371,4 +374,11 @@ function isImageCompatibilityError(error: unknown) {
 function isToolCompatibilityError(error: unknown) {
     if (!(error instanceof CanvasAgentRequestError)) return false;
     return error.status === 400 || error.status === 422 || /tools?|tool_choice|function.?call|unknown field|unsupported|not support|不支持|未知字段/i.test(error.message);
+}
+
+function applyChatReasoning(body: Record<string, unknown>, modelName: string, reasoningEnabled?: boolean) {
+    if (!reasoningEnabled) return;
+    const model = modelName.trim().toLowerCase();
+    if (mimoTextModels.some((item) => item === model)) body.thinking = { type: "enabled" };
+    else body.reasoning_effort = "high";
 }

@@ -8,7 +8,7 @@ import { isGeminiVeo31Model, normalizeGeminiVideoDuration, normalizeGeminiVideoR
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio } from "@/lib/seedance-video";
 import { isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
-import { loadStorageConfig, resolveImageReferenceInput, resolveImageUrl } from "@/services/image-storage";
+import { isPublicImageUrl, loadStorageConfig, resolveImageReferenceInput, resolveImageUrl } from "@/services/image-storage";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, publicChannelForActiveModel, type AiConfig, type VideoElementReference } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
@@ -31,7 +31,7 @@ export type VideoResponse = {
     url?: string;
     storageKey?: string;
     progress?: number;
-    error?: { message?: string };
+    error?: { message?: string; code?: string };
     size?: string;
     seconds?: string;
     model?: string;
@@ -234,6 +234,47 @@ export async function deleteVideoGenerationTask(config: AiConfig, task?: VideoRe
     if (payload.code !== 0) throw new VideoRequestError(payload.msg || payload.message || "删除视频任务失败", payload);
 }
 
+export async function recoverVideoMedia(input: { url?: string; storageKey?: string; taskId?: string; videoId?: string; model?: string }) {
+    const token = useUserStore.getState().token;
+    if (!token) throw new Error("请先登录后再补传视频");
+    const payload = (await axios.post<ApiVideoEnvelope>("/api/v1/videos/recover", input, { headers: { Authorization: `Bearer ${token}` } })).data;
+    const data = payload.data && !Array.isArray(payload.data) ? payload.data : null;
+    if (payload.code !== 0 || !data?.storageKey) throw new VideoRequestError(payload.msg || payload.message || "视频无法补传", payload);
+    return { url: data.url || data.video_url || "", storageKey: data.storageKey };
+}
+
+export function formatVideoTaskError(task: VideoResponse) {
+    const detail = typeof (task as Record<string, unknown>).error_detail === "string" ? String((task as Record<string, unknown>).error_detail) : "";
+    const raw = task.error?.message || "";
+    if (/[\u4e00-\u9fff]/.test(raw) && !raw.trim().startsWith("{")) return raw.trim();
+    const combined = `${raw}\n${detail}`;
+    const code = task.error?.code || (/DataInspectionFailed|Green net check|inappropriate content/i.test(combined) ? "DataInspectionFailed" : "");
+    const hint = videoTaskErrorHint(code, combined, raw);
+    return code ? `${code}：${hint}` : hint;
+}
+
+function videoTaskErrorHint(code: string, combined: string, raw: string) {
+    const normalized = code.toLowerCase();
+    const text = combined.toLowerCase();
+    if (normalized === "datainspectionfailed" || /green net|inappropriate content|sensitive|content_filter|responsible/.test(text)) return "内容审核未通过，请修改提示词后重试";
+    if (normalized.includes("invalidparameter") || /invalid parameter|invalid_request/.test(text)) {
+        if (/duration|seconds/.test(text) || normalized.includes("duration")) return "视频时长不受支持，请修改时长后重试";
+        if (/resolution|\bsize\b/.test(text) || normalized.includes("size")) return "视频尺寸或分辨率不受支持，请修改后重试";
+        if (/url|download|image/.test(text)) return "参考图或参考地址无效，请更换参考后重试";
+        return "请求参数无效，请检查提示词、时长、尺寸或参考后重试";
+    }
+    if (normalized === "insufficientbalance" || normalized === "arrearage" || /balance|quota|额度/.test(text)) return "账户余额或额度不足";
+    if (normalized === "throttling" || normalized.includes("ratelimit") || /too many requests|rate limit|throttl/.test(text)) return "请求过于频繁，请稍后重试";
+    if (normalized === "authenticationerror" || normalized === "invalidapikey" || /unauthorized|invalid api key/.test(text)) return "鉴权失败，请检查模型 Token";
+    if (normalized === "modelnotfound" || /model not found|does not exist/.test(text)) return "当前模型不可用，请更换模型";
+    if (normalized === "tasknotexist" || /task not found|task not exist/.test(text)) return "视频任务不存在或已过期";
+    if (/timeout|timed out/.test(text)) return "生成超时，请稍后重试";
+    if (normalized === "serviceunavailable" || /service unavailable|overloaded/.test(text)) return "上游服务暂不可用，请稍后重试";
+    if (normalized === "internalerror" || /internal error|internal_error/.test(text)) return "上游服务内部错误，请稍后重试";
+    if (/[\u4e00-\u9fff]/.test(raw) && !raw.trim().startsWith("{")) return raw.trim();
+    return "视频生成失败，请稍后重试";
+}
+
 function isGrokVideoModel(model: string) {
     const normalizedModel = model.trim().toLowerCase();
     return normalizedModel === "grok-imagine-video" || normalizedModel === "grok-imagine-video-1.5";
@@ -416,11 +457,13 @@ async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, 
 async function createWan3VideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
     const media = (
         await Promise.all([
-            input.firstFrame ? wan3FrameUrl(input.firstFrame).then((url) => ({ type: "first_frame", url })) : null,
-            input.lastFrame ? wan3FrameUrl(input.lastFrame).then((url) => ({ type: "last_frame", url })) : null,
+            input.firstFrame ? wan3ImageReferenceUrl(input.firstFrame).then((url) => ({ type: "first_frame", url })) : null,
+            input.lastFrame ? wan3ImageReferenceUrl(input.lastFrame).then((url) => ({ type: "last_frame", url })) : null,
+            ...input.references.map((reference) => wan3ImageReferenceUrl(reference).then((url) => ({ type: "reference_image", url }))),
+            ...input.videoReferences.map((reference) => wan3MediaReferenceUrl(reference).then((url) => ({ type: "reference_video", url }))),
+            ...input.audioReferences.map((reference) => wan3MediaReferenceUrl(reference).then((url) => ({ type: "reference_audio", url }))),
         ])
     ).filter((item): item is { type: string; url: string } => Boolean(item));
-
     const metadata: Record<string, unknown> = {
         parameters: {
             resolution: normalizeWan3Resolution(config.vquality),
@@ -437,11 +480,21 @@ async function createWan3VideoRequestBody(config: AiConfig, model: string, promp
     };
 }
 
-async function wan3FrameUrl(reference: ReferenceImage) {
+async function wan3ImageReferenceUrl(reference: ReferenceImage) {
     const resolved = await videoImageReferenceInput(reference);
-    const url = publicHttpUrl(resolved) || publicHttpUrl(reference.url);
-    if (!url) throw new VideoRequestError("Wan3 首尾帧必须具有公网访问地址");
-    return url;
+    if (isPublicImageUrl(resolved)) return resolved;
+    if (resolved.startsWith("data:")) return resolved;
+    throw new VideoRequestError("Wan3 参考图片无法读取，请检查文件或存储配置");
+}
+
+async function wan3MediaReferenceUrl(reference: ReferenceVideo | ReferenceAudio) {
+    const resolved = await resolveMediaUrl(reference.storageKey, reference.url);
+    if (isPublicImageUrl(resolved) || isPublicImageUrl(reference.url)) return isPublicImageUrl(resolved) ? resolved : reference.url;
+    try {
+        return await readFileAsDataUrl(await mediaReferenceToFile(reference));
+    } catch {
+        throw new VideoRequestError("Wan3 参考视频或音频无法读取，请检查文件或存储配置");
+    }
 }
 
 async function miniMaxReferenceValue(value: Promise<string | File>) {
@@ -914,6 +967,7 @@ function normalizeVideoResponse(value: unknown): VideoResponse {
         channelName: firstString(record.channelName, record.channel_name),
         status: firstString(record.status, record.state, record.task_status),
         video_url: firstString(record.video_url, record.videoUrl, record.remixed_from_video_id, record.output_url, record.download_url, firstVideoUrl(record)),
+        storageKey: firstString(record.storageKey, record.storage_key),
         progress: typeof record.progress === "number" ? record.progress : typeof record.progress === "string" ? parseFloat(record.progress) : undefined,
     };
 }

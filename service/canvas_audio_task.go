@@ -3,9 +3,9 @@ package service
 import (
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
-	"github.com/google/uuid"
 )
 
 type CanvasAudioTaskCreateInput struct {
@@ -55,7 +55,14 @@ func GetUserCanvasAudioTask(userID string, id string) (model.CanvasAudioTask, bo
 
 func SaveCanvasAudioTask(task model.CanvasAudioTask) (model.CanvasAudioTask, error) {
 	task.UpdatedAt = now()
-	return repository.UpdateCanvasAudioTask(task)
+	saved, err := repository.UpdateCanvasAudioTask(task)
+	if err != nil {
+		return saved, err
+	}
+	if err := syncTaskStorageRef(saved.UserID, model.StorageRefCanvasAudioTask, saved.ID, saved.StorageKey); err != nil {
+		return saved, err
+	}
+	return saved, nil
 }
 
 func CanvasAudioTaskResponse(task model.CanvasAudioTask) map[string]any {

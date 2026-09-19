@@ -373,6 +373,9 @@ func SaveCurrentUserImageHistory(ctx context.Context, raw json.RawMessage) (json
 	if err != nil {
 		return nil, err
 	}
+	if err := syncImageHistoryStorageRefs(config.UserID, raw); err != nil {
+		return nil, err
+	}
 	return json.RawMessage(config.ImageHistory), nil
 }
 
@@ -392,6 +395,9 @@ func SaveCurrentUserAssetData(ctx context.Context, raw json.RawMessage) (json.Ra
 		config.AssetData = string(raw)
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := syncAssetStorageRefs(config.UserID, raw); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(config.AssetData), nil

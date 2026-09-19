@@ -17,6 +17,7 @@ type VideoTask struct {
 	Seconds         string `json:"seconds"`
 	Size            string `json:"size"`
 	VideoURL        string `json:"videoUrl" gorm:"type:text"`
+	StorageKey      string `json:"storageKey"`
 	Error           string `json:"error" gorm:"type:text"`
 	ErrorDetail     string `json:"errorDetail" gorm:"type:text"`
 	RequestBody     string `json:"requestBody" gorm:"type:text"`

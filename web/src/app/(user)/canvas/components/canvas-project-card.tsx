@@ -6,6 +6,8 @@ import type { CSSProperties } from "react";
 import { Button, Input } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { formatBytes } from "@/lib/image-utils";
+import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useCanvasStore, type CanvasProject } from "../stores/use-canvas-store";
 import { useCanvasUiStore } from "../stores/use-canvas-ui-store";
@@ -14,6 +16,7 @@ import { exportCanvasProjects } from "../utils/canvas-export";
 export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const router = useRouter();
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const exclusiveBytes = useStorageUsageStore((state) => state.usage?.projects?.find((item) => item.id === project.id)?.exclusiveBytes || 0);
     const renameProject = useCanvasStore((state) => state.renameProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const editingId = useCanvasUiStore((state) => state.editingProjectId);
@@ -56,7 +59,7 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
                     >
                         <h2 className="truncate text-xl font-semibold">{project.title}</h2>
                         <p className="mt-3 text-sm leading-6" style={{ color: theme.node.muted }}>
-                            {project.nodes.length} 个节点 · {project.connections.length} 条连线
+                            {project.nodes.length} 个节点 · {project.connections.length} 条连线 · {formatBytes(exclusiveBytes) || "0 B"}
                         </p>
                     </button>
                 )}

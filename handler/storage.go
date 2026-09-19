@@ -55,6 +55,26 @@ func MeasureUserStorageProvider(w http.ResponseWriter, r *http.Request) {
 	OK(w, result)
 }
 
+// UserStorageUsage 返回当前用户的对象存储用量。
+func UserStorageUsage(w http.ResponseWriter, r *http.Request) {
+	usage, err := service.CurrentUserStorageUsage(r.Context())
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, usage)
+}
+
+// CleanupUserStorageOrphans 清理当前用户未引用的对象。
+func CleanupUserStorageOrphans(w http.ResponseWriter, r *http.Request) {
+	result, err := service.CleanupCurrentUserOrphanStorage(r.Context())
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
 // UploadFile 上传文件到对象存储。
 func UploadFile(w http.ResponseWriter, r *http.Request) {
 	file, header, err := r.FormFile("file")

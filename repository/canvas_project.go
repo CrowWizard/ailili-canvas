@@ -92,6 +92,16 @@ func SaveUserCanvasProjects(
 	return ListUserCanvasProjects(userID)
 }
 
+func PatchCanvasProjectData(userID, id, data string) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Model(&model.CanvasProject{}).
+		Where("user_id = ? AND id = ? AND deleted_at = ''", strings.TrimSpace(userID), strings.TrimSpace(id)).
+		Update("project_data", data).Error
+}
+
 func SoftDeleteUserCanvasProjects(
 	userID string,
 	ids []string,

@@ -47,6 +47,7 @@ func DB() (*gorm.DB, error) {
 		if dbErr != nil {
 			return
 		}
+		_ = db.Migrator().DropTable(&model.StorageObjectRef{}) // AutoMigrate 不能改联合主键，引用表启动后重建
 		dbErr = db.AutoMigrate(
 			&model.User{},
 			&model.CreditLog{},
@@ -57,6 +58,7 @@ func DB() (*gorm.DB, error) {
 			&model.UserConfig{},
 			&model.AICallLog{},
 			&model.StorageObject{},
+			&model.StorageObjectRef{},
 			&model.VideoTask{},
 			&model.VideoGenerationLog{},
 			&model.ImageGenerationLog{},

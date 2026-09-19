@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"log"
 	"strings"
 	"sync"
@@ -55,6 +56,7 @@ type VideoTaskPollUpdate struct {
 	Seconds      string
 	Size         string
 	VideoURL     string
+	StorageKey   string
 	Error        string
 	ErrorDetail  string
 	ResponseBody string
@@ -110,7 +112,15 @@ func CreateVideoTask(input VideoTaskCreateInput) (model.VideoTask, error) {
 }
 
 func GetUserVideoTask(userID string, id string) (model.VideoTask, bool, error) {
-	return repository.GetUserVideoTask(strings.TrimSpace(userID), strings.TrimSpace(id))
+	task, found, err := repository.GetUserVideoTask(strings.TrimSpace(userID), strings.TrimSpace(id))
+	if err != nil || !found {
+		return task, found, err
+	}
+	stored, persistErr := EnsureVideoTaskStored(task)
+	if persistErr != nil {
+		return task, true, nil
+	}
+	return stored, true, nil
 }
 
 func ListUserVideoTasks(userID string, source string, limit int) ([]map[string]any, error) {
@@ -158,8 +168,17 @@ func VideoTaskResponse(task model.VideoTask) map[string]any {
 		result["video_url"] = task.VideoURL
 		result["data"] = []map[string]any{{"url": task.VideoURL}}
 	}
+	if task.StorageKey != "" {
+		result["storageKey"] = task.StorageKey
+	}
 	if IsFailedVideoTaskStatus(task.Status) && (task.Error != "" || task.ErrorDetail != "") {
-		result["error"] = map[string]any{"message": firstVideoTaskValue(task.Error, task.ErrorDetail)}
+		code := videoTaskErrorCode(task.ErrorDetail, task.Error)
+		message := videoTaskUserMessage(code, task.Error, task.ErrorDetail)
+		errorPayload := map[string]any{"message": message}
+		if code != "" {
+			errorPayload["code"] = code
+		}
+		result["error"] = errorPayload
 		result["error_detail"] = task.ErrorDetail
 	}
 	return result
@@ -278,6 +297,9 @@ func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) e
 	if strings.TrimSpace(update.VideoURL) != "" {
 		task.VideoURL = strings.TrimSpace(update.VideoURL)
 	}
+	if strings.TrimSpace(update.StorageKey) != "" {
+		task.StorageKey = strings.TrimSpace(update.StorageKey)
+	}
 	if strings.TrimSpace(update.Error) != "" {
 		task.Error = strings.TrimSpace(update.Error)
 	}
@@ -326,6 +348,112 @@ func IsCompletedVideoTaskStatus(status string) bool {
 
 func IsFailedVideoTaskStatus(status string) bool {
 	return NormalizeVideoTaskStatus(status) == "failed"
+}
+
+func videoTaskErrorCode(detail, message string) string {
+	combined := detail + "\n" + message
+	if strings.Contains(combined, "DataInspectionFailed") || strings.Contains(strings.ToLower(combined), "green net check") {
+		return "DataInspectionFailed"
+	}
+	var payload map[string]any
+	if json.Unmarshal([]byte(strings.TrimSpace(detail)), &payload) == nil {
+		if code := videoTaskErrorCodeFromPayload(payload); code != "" {
+			return code
+		}
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(message)), &payload) == nil {
+		if code := videoTaskErrorCodeFromPayload(payload); code != "" {
+			return code
+		}
+	}
+	return ""
+}
+
+func videoTaskErrorCodeFromPayload(payload map[string]any) string {
+	if errObj, ok := payload["error"].(map[string]any); ok {
+		if code, _ := errObj["code"].(string); strings.TrimSpace(code) != "" {
+			return strings.TrimSpace(code)
+		}
+	}
+	if code, _ := payload["code"].(string); strings.TrimSpace(code) != "" {
+		return strings.TrimSpace(code)
+	}
+	return ""
+}
+
+func videoTaskUserMessage(code, message, detail string) string {
+	hint := videoTaskErrorHint(code, message+"\n"+detail)
+	if strings.TrimSpace(code) != "" {
+		return strings.TrimSpace(code) + "：" + hint
+	}
+	return hint
+}
+
+func videoTaskErrorHint(code, combined string) string {
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	text := strings.ToLower(combined)
+	switch {
+	case normalized == "datainspectionfailed" || strings.Contains(text, "green net") || strings.Contains(text, "inappropriate content") || strings.Contains(text, "sensitive") || strings.Contains(text, "content_filter") || strings.Contains(text, "responsible"):
+		return "内容审核未通过，请修改提示词后重试"
+	case strings.Contains(normalized, "invalidparameter") || strings.Contains(normalized, "invalid_request") || strings.Contains(text, "invalid parameter") || strings.Contains(text, "invalid_request"):
+		if strings.Contains(text, "duration") || strings.Contains(normalized, "duration") || strings.Contains(text, "seconds") {
+			return "视频时长不受支持，请修改时长后重试"
+		}
+		if strings.Contains(text, "resolution") || strings.Contains(text, "size") || strings.Contains(normalized, "size") {
+			return "视频尺寸或分辨率不受支持，请修改后重试"
+		}
+		if strings.Contains(text, "url") || strings.Contains(text, "download") || strings.Contains(text, "image") {
+			return "参考图或参考地址无效，请更换参考后重试"
+		}
+		return "请求参数无效，请检查提示词、时长、尺寸或参考后重试"
+	case normalized == "insufficientbalance" || normalized == "arrearage" || strings.Contains(text, "balance") || strings.Contains(text, "quota") || strings.Contains(text, "额度"):
+		return "账户余额或额度不足"
+	case normalized == "throttling" || strings.Contains(normalized, "ratelimit") || strings.Contains(text, "too many requests") || strings.Contains(text, "rate limit") || strings.Contains(text, "throttl"):
+		return "请求过于频繁，请稍后重试"
+	case normalized == "authenticationerror" || normalized == "invalidapikey" || strings.Contains(text, "unauthorized") || strings.Contains(text, "invalid api key"):
+		return "鉴权失败，请检查模型 Token"
+	case normalized == "modelnotfound" || strings.Contains(text, "model not found") || strings.Contains(text, "does not exist"):
+		return "当前模型不可用，请更换模型"
+	case normalized == "tasknotexist" || strings.Contains(text, "task not found") || strings.Contains(text, "task not exist"):
+		return "视频任务不存在或已过期"
+	case strings.Contains(text, "timeout") || strings.Contains(text, "timed out"):
+		return "生成超时，请稍后重试"
+	case normalized == "serviceunavailable" || strings.Contains(text, "service unavailable") || strings.Contains(text, "overloaded"):
+		return "上游服务暂不可用，请稍后重试"
+	case normalized == "internalerror" || strings.Contains(text, "internal error") || strings.Contains(text, "internal_error"):
+		return "上游服务内部错误，请稍后重试"
+	}
+	if message := firstReadableVideoError(combined); message != "" {
+		return message
+	}
+	return "视频生成失败，请稍后重试"
+}
+
+func firstReadableVideoError(combined string) string {
+	for _, line := range strings.Split(combined, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || looksLikeVideoErrorJSON(line) {
+			continue
+		}
+		if hasCJK(line) {
+			return line
+		}
+	}
+	return ""
+}
+
+func looksLikeVideoErrorJSON(value string) bool {
+	value = strings.TrimSpace(value)
+	return strings.HasPrefix(value, "{") || strings.HasPrefix(value, "[")
+}
+
+func hasCJK(value string) bool {
+	for _, r := range value {
+		if r >= 0x4e00 && r <= 0x9fff {
+			return true
+		}
+	}
+	return false
 }
 
 func videoTaskTime(value time.Time) string {

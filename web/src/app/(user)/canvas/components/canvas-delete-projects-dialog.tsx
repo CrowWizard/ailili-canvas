@@ -1,10 +1,14 @@
 "use client";
 
+import { useMemo } from "react";
 import { Button, Modal } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { formatBytes } from "@/lib/image-utils";
+import { StorageFileTable } from "@/components/layout/storage-usage-modal";
 import { deleteCanvasProjects, deleteCanvasTasks } from "@/services/api/canvas-tasks";
 import { useAssetStore } from "@/stores/use-asset-store";
+import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useCanvasStore } from "../stores/use-canvas-store";
 import { useCanvasUiStore } from "../stores/use-canvas-ui-store";
@@ -15,6 +19,10 @@ export function CanvasDeleteProjectsDialog() {
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
     const removeSelectedIds = useCanvasUiStore((state) => state.removeSelectedProjectIds);
     const deleteProjects = useCanvasStore((state) => state.deleteProjects);
+    const loadUsage = useStorageUsageStore((state) => state.load);
+    const usageProjects = useStorageUsageStore((state) => state.usage?.projects);
+    const exclusiveBytes = usageProjects?.filter((project) => ids.includes(project.id)).reduce((sum, project) => sum + project.exclusiveBytes, 0) || 0;
+    const exclusiveFiles = useMemo(() => (usageProjects ? usageProjects.filter((project) => ids.includes(project.id)).flatMap((project) => project.exclusiveFiles || project.referencedFiles || []) : []), [ids, usageProjects]);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
     const confirm = () => {
         void Promise.all([
@@ -25,6 +33,7 @@ export function CanvasDeleteProjectsDialog() {
         cleanupImages();
         removeSelectedIds(ids);
         setDeleteIds([]);
+        void loadUsage();
     };
 
     return (
@@ -42,7 +51,12 @@ export function CanvasDeleteProjectsDialog() {
                 </>
             }
         >
-            <p className="text-sm" style={{ color: theme.node.muted }}>将删除 {ids.length} 个画布，里面的节点和连线也会一起移除。</p>
+            <p className="text-sm" style={{ color: theme.node.muted }}>将删除 {ids.length} 个画布，并释放约 {formatBytes(exclusiveBytes) || "0 B"} 仅这些画布使用的云存储文件。仍被素材或其他画布引用的文件会保留。</p>
+            {exclusiveFiles.length ? (
+                <div className="mt-4">
+                    <StorageFileTable files={exclusiveFiles} />
+                </div>
+            ) : null}
         </Modal>
     );
 }

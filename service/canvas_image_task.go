@@ -3,9 +3,9 @@ package service
 import (
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
-	"github.com/google/uuid"
 )
 
 type CanvasImageTaskCreateInput struct {
@@ -81,16 +81,51 @@ func BatchUserCanvasImageTasks(userID string, ids []string) ([]map[string]any, e
 }
 
 func DeleteUserCanvasImageTask(userID string, id string) error {
-	return repository.DeleteUserCanvasImageTask(strings.TrimSpace(userID), strings.TrimSpace(id))
+	userID = strings.TrimSpace(userID)
+	id = strings.TrimSpace(id)
+	if err := repository.DeleteUserCanvasImageTask(userID, id); err != nil {
+		return err
+	}
+	return syncTaskStorageRef(userID, model.StorageRefCanvasImageTask, id, "")
 }
 
 func DeleteUserCanvasTasks(userID string, sourceID string, nodeIDs []string) error {
-	return repository.DeleteUserCanvasTasks(strings.TrimSpace(userID), strings.TrimSpace(sourceID), nodeIDs)
+	userID = strings.TrimSpace(userID)
+	sourceID = strings.TrimSpace(sourceID)
+	images, err := repository.ListUserCanvasImageTasksBySource(userID, sourceID, nodeIDs)
+	if err != nil {
+		return err
+	}
+	audios, err := repository.ListUserCanvasAudioTasksBySource(userID, sourceID, nodeIDs)
+	if err != nil {
+		return err
+	}
+	if err := repository.DeleteUserCanvasTasks(userID, sourceID, nodeIDs); err != nil {
+		return err
+	}
+	for _, task := range images {
+		if err := syncTaskStorageRef(userID, model.StorageRefCanvasImageTask, task.ID, ""); err != nil {
+			return err
+		}
+	}
+	for _, task := range audios {
+		if err := syncTaskStorageRef(userID, model.StorageRefCanvasAudioTask, task.ID, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func SaveCanvasImageTask(task model.CanvasImageTask) (model.CanvasImageTask, error) {
 	task.UpdatedAt = now()
-	return repository.UpdateCanvasImageTask(task)
+	saved, err := repository.UpdateCanvasImageTask(task)
+	if err != nil {
+		return saved, err
+	}
+	if err := syncTaskStorageRef(saved.UserID, model.StorageRefCanvasImageTask, saved.ID, saved.StorageKey); err != nil {
+		return saved, err
+	}
+	return saved, nil
 }
 
 func CanvasImageTaskResponse(task model.CanvasImageTask) map[string]any {
@@ -156,4 +191,3 @@ func normalizeCanvasImageTaskSources(sources []string) []string {
 	}
 	return result
 }
-

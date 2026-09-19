@@ -24,6 +24,7 @@ export default function AssetsPage() {
     const { message } = App.useApp();
     const copyText = useCopyText();
     const assetInputRef = useRef<HTMLInputElement>(null);
+    const openedQueryIdRef = useRef("");
     const assets = useAssetStore((state) => state.assets);
     const addAsset = useAssetStore((state) => state.addAsset);
     const removeAsset = useAssetStore((state) => state.removeAsset);
@@ -52,9 +53,17 @@ export default function AssetsPage() {
     }, [filteredAssets, page, pageSize]);
 
     useEffect(() => {
-        const maxPage = Math.max(1, Math.ceil(filteredAssets.length / pageSize));
-        setPage((value) => Math.min(value, maxPage));
-    }, [filteredAssets.length, pageSize]);
+        const id = new URLSearchParams(window.location.search).get("id")?.trim() || "";
+        if (!id || openedQueryIdRef.current === id) return;
+        const asset = validAssets.find((item) => item.id === id);
+        if (!asset) return;
+        openedQueryIdRef.current = id;
+        setKindFilter("all");
+        setKeyword("");
+        setPreviewAsset(asset);
+        const index = validAssets.findIndex((item) => item.id === id);
+        if (index >= 0) setPage(Math.floor(index / pageSize) + 1);
+    }, [validAssets, pageSize]);
 
     const openCreate = () => {
         setEditingAsset(null);

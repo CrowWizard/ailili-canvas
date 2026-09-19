@@ -55,6 +55,26 @@ func DeleteUserVideoTask(w http.ResponseWriter, r *http.Request, id string) {
 	OK(w, map[string]any{"deleted": true})
 }
 
+func RecoverUserVideo(w http.ResponseWriter, r *http.Request) {
+	user, ok := service.UserFromContext(r.Context())
+	if !ok {
+		Fail(w, "未登录或权限不足")
+		return
+	}
+	var input service.RecoverVideoInput
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		Fail(w, "参数无效")
+		return
+	}
+	recovered, err := service.RecoverVideoMedia(user.ID, input)
+	if err != nil || recovered.StorageKey == "" {
+		log.Printf("recover video failed user=%s task=%s err=%v", user.ID, firstNonEmpty(input.TaskID, input.VideoID), err)
+		Fail(w, "视频无法从上游补回，可能已过期")
+		return
+	}
+	OK(w, recovered)
+}
+
 func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
 	body, contentType, modelName, err := readAIRequest(r)
@@ -323,11 +343,20 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	if parsed.ErrorDetail == "" && len(payload) > 0 && parsed.Error != "" {
 		parsed.ErrorDetail = string(payload)
 	}
+	storageKey := task.StorageKey
 	if shouldPersistVideoContent(task.Model, parsed) {
-		if url, err := persistMiniMaxVideoContent(task, channel, pollID); err != nil {
+		if parsed.VideoURL != "" {
+			if next, err := service.PersistRemoteVideoURL(task, parsed.VideoURL); err != nil {
+				log.Printf("persist video url failed model=%s task=%s err=%v", task.Model, task.ID, err)
+			} else {
+				parsed.VideoURL = next.VideoURL
+				storageKey = next.StorageKey
+			}
+		} else if url, key, err := persistMiniMaxVideoContent(task, channel, pollID); err != nil {
 			log.Printf("persist video content failed model=%s task=%s err=%v", task.Model, task.ID, err)
 		} else if url != "" {
 			parsed.VideoURL = url
+			storageKey = key
 		}
 	}
 	saveAIProxyLog(logContext, status, string(transformed), firstNonEmpty(parsed.Error, ""))
@@ -337,6 +366,7 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 		Seconds:      parsed.Seconds,
 		Size:         parsed.Size,
 		VideoURL:     parsed.VideoURL,
+		StorageKey:   storageKey,
 		Error:        parsed.Error,
 		ErrorDetail:  parsed.ErrorDetail,
 		ResponseBody: string(transformed),
@@ -344,8 +374,11 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 }
 
 func shouldPersistVideoContent(modelName string, parsed parsedVideoTaskPayload) bool {
-	if parsed.VideoURL != "" {
+	if parsed.Error != "" {
 		return false
+	}
+	if parsed.VideoURL != "" {
+		return !service.IsStoredVideoURL(parsed.VideoURL)
 	}
 	if service.IsMiniMaxH3ModelName(modelName) {
 		return service.IsCompletedVideoTaskStatus(parsed.Status)
@@ -356,55 +389,55 @@ func shouldPersistVideoContent(modelName string, parsed parsedVideoTaskPayload) 
 	return false
 }
 
-func persistMiniMaxVideoContent(task model.VideoTask, channel model.ModelChannel, taskID string) (string, error) {
+func persistMiniMaxVideoContent(task model.VideoTask, channel model.ModelChannel, taskID string) (string, string, error) {
 	request, err := http.NewRequest(http.MethodGet, resolveAIProxyURL(channel, task.Model, "/videos/"+taskID+"/content"), nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	service.SetModelChannelAuthHeader(request, channel)
 	response, err := service.HTTPClientForChannel(channel).Do(request)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusAccepted {
-		return "", nil
+		return "", "", nil
 	}
 	if response.StatusCode >= http.StatusBadRequest {
-		return "", fmt.Errorf("content request returned %d", response.StatusCode)
+		return "", "", fmt.Errorf("content request returned %d", response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 512<<20))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(body) == 0 {
-		return "", nil
+		return "", "", nil
 	}
 	contentType := response.Header.Get("Content-Type")
 	if strings.Contains(contentType, "application/json") {
 		var payload any
 		if json.Unmarshal(body, &payload) == nil {
-			return findFirstHTTPURL(payload), nil
+			return findFirstHTTPURL(payload), "", nil
 		}
 	}
 	if !strings.HasPrefix(contentType, "video/") {
 		contentType = http.DetectContentType(body)
 	}
 	if !strings.HasPrefix(contentType, "video/") {
-		return "", fmt.Errorf("content response is %s", contentType)
+		return "", "", fmt.Errorf("content response is %s", contentType)
 	}
 	user, found, err := repository.GetUserByID(task.UserID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !found {
-		return "", errors.New("task user not found")
+		return "", "", errors.New("task user not found")
 	}
 	uploaded, err := service.UploadStorageObject(service.WithUser(context.Background(), model.PublicUser(user)), "generated-video.mp4", contentType, body)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return uploaded.URL, nil
+	return uploaded.URL, uploaded.StorageKey, nil
 }
 
 func normalizeVideoCreateBody(body []byte, contentType string, modelName string, channel model.ModelChannel, upstreamPath string) ([]byte, string, error) {

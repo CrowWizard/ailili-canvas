@@ -84,6 +84,7 @@ func New() *gin.Engine {
 	})
 	v1.POST("/ai-logs", gin.WrapF(handler.ClientAICallLog))
 	v1.POST("/videos", gin.WrapF(handler.AIVideos))
+	v1.POST("/videos/recover", gin.WrapF(handler.RecoverUserVideo))
 	v1.GET("/video-tasks", gin.WrapF(handler.UserVideoTasks))
 	v1.DELETE("/video-tasks/:id", func(c *gin.Context) {
 		handler.DeleteUserVideoTask(c.Writer, c.Request, c.Param("id"))
@@ -112,6 +113,8 @@ func New() *gin.Engine {
 	v1.DELETE("/files/:id/record", func(c *gin.Context) {
 		handler.DeleteDirectFileRecord(c.Writer, c.Request, c.Param("id"))
 	})
+	v1.GET("/storage/usage", gin.WrapF(handler.UserStorageUsage))
+	v1.POST("/storage/cleanup", gin.WrapF(handler.CleanupUserStorageOrphans))
 	v1.GET("/user-config", gin.WrapF(handler.UserConfig))
 	v1.GET("/user-config/newapi-tokens", gin.WrapF(handler.UserNewAPITokens))
 	v1.POST("/user-config/model-token", gin.WrapF(handler.BindUserAIModelToken))

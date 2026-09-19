@@ -85,6 +85,16 @@ func ListDueVideoTasks(limit int) ([]model.VideoTask, error) {
 	return tasks, err
 }
 
+func ListVideoTasksMissingStorage() ([]model.VideoTask, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	var tasks []model.VideoTask
+	err = db.Where("status = ? AND video_url <> '' AND (storage_key = '' OR storage_key IS NULL)", "completed").Find(&tasks).Error
+	return tasks, err
+}
+
 func DeleteFinishedVideoTasksBefore(before string) error {
 	db, err := DB()
 	if err != nil {
@@ -93,5 +103,6 @@ func DeleteFinishedVideoTasksBefore(before string) error {
 	return db.
 		Where("completed_at <> ? AND completed_at < ?", "", before).
 		Where("status IN ?", []string{"completed", "failed", "cancelled", "canceled"}).
+		Where("status <> ? OR (storage_key <> '' AND storage_key IS NOT NULL)", "completed").
 		Delete(&model.VideoTask{}).Error
 }

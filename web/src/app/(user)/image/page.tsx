@@ -162,6 +162,7 @@ export default function ImagePage() {
     const saveLogChainRef = useRef<Promise<void>>(Promise.resolve());
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
+    const openedQueryIdRef = useRef("");
     const effectiveConfigRef = useRef(effectiveConfig);
 
     const model = effectiveConfig.imageModel || effectiveConfig.model;
@@ -940,6 +941,15 @@ export default function ImagePage() {
         if (typeof log.config.responseFormatB64Json === "boolean") updateConfig("responseFormatB64Json", log.config.responseFormatB64Json);
         if (typeof log.config.codexCli === "boolean") updateConfig("codexCli", log.config.codexCli);
     };
+
+    useEffect(() => {
+        const id = new URLSearchParams(window.location.search).get("id")?.trim() || "";
+        if (!id || openedQueryIdRef.current === id) return;
+        const log = logs.find((item) => item.id === id);
+        if (!log) return;
+        openedQueryIdRef.current = id;
+        void previewGenerationLog(log);
+    }, [logs]);
 
     const copyPrompt = async (text: string) => {
         await navigator.clipboard.writeText(text);

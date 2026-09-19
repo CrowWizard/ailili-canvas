@@ -93,6 +93,10 @@ func SaveCurrentUserCanvasProject(
 	if saved.DeletedAt != "" {
 		return nil, errors.New("画布项目已删除")
 	}
+	if err := syncJSONStorageRefs(user.ID, model.StorageRefProject, saved.ID, []byte(saved.ProjectData)); err != nil {
+		return nil, err
+	}
+	syncCanvasStorageOrigins(user.ID, saved.ID, saved.ProjectData)
 	return json.RawMessage(saved.ProjectData), nil
 }
 
@@ -118,6 +122,15 @@ func SyncCurrentUserCanvasProjects(
 	if err != nil {
 		return nil, err
 	}
+	for _, project := range saved {
+		if project.DeletedAt != "" {
+			continue
+		}
+		if err := syncJSONStorageRefs(user.ID, model.StorageRefProject, project.ID, []byte(project.ProjectData)); err != nil {
+			return nil, err
+		}
+		syncCanvasStorageOrigins(user.ID, project.ID, project.ProjectData)
+	}
 	return canvasProjectData(saved), nil
 }
 
@@ -130,14 +143,94 @@ func DeleteCurrentUserCanvasProjects(
 		return errors.New("请先登录")
 	}
 
-	for _, projectID := range projectIDs {
-		if strings.TrimSpace(projectID) != "" {
-			return repository.SoftDeleteUserCanvasProjects(
-				user.ID,
-				projectIDs,
-				time.Now().UTC().Format(time.RFC3339Nano),
-			)
+	ids := uniqueTrimmedStorageIDs(projectIDs)
+	if len(ids) == 0 {
+		return errors.New("画布项目参数无效")
+	}
+
+	objectIDs, err := collectProjectReleaseObjectIDs(user.ID, ids)
+	if err != nil {
+		return err
+	}
+	if err := repository.SoftDeleteUserCanvasProjects(
+		user.ID,
+		ids,
+		time.Now().UTC().Format(time.RFC3339Nano),
+	); err != nil {
+		return err
+	}
+	for _, projectID := range ids {
+		if err := syncJSONStorageRefs(user.ID, model.StorageRefProject, projectID, nil); err != nil {
+			return err
+		}
+		if err := deleteCanvasProjectTasksAndRefs(user.ID, projectID); err != nil {
+			return err
 		}
 	}
-	return errors.New("画布项目参数无效")
+	return releaseUnreferencedStorageObjects(ctx, user.ID, objectIDs)
+}
+
+func collectProjectReleaseObjectIDs(userID string, projectIDs []string) ([]string, error) {
+	projectSet := map[string]struct{}{}
+	for _, id := range projectIDs {
+		projectSet[id] = struct{}{}
+	}
+	refs, err := repository.ListStorageObjectRefsByUser(userID)
+	if err != nil {
+		return nil, err
+	}
+	objectIDs := make([]string, 0)
+	for _, ref := range refs {
+		if ref.RefType == model.StorageRefProject {
+			if _, ok := projectSet[ref.RefID]; ok {
+				objectIDs = append(objectIDs, ref.ObjectID)
+			}
+		}
+	}
+	for _, projectID := range projectIDs {
+		images, err := repository.ListUserCanvasImageTasksBySource(userID, projectID, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, task := range images {
+			if id := serverStorageObjectID(task.StorageKey); id != "" {
+				objectIDs = append(objectIDs, id)
+			}
+		}
+		audios, err := repository.ListUserCanvasAudioTasksBySource(userID, projectID, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, task := range audios {
+			if id := serverStorageObjectID(task.StorageKey); id != "" {
+				objectIDs = append(objectIDs, id)
+			}
+		}
+	}
+	return objectIDs, nil
+}
+
+func deleteCanvasProjectTasksAndRefs(userID, projectID string) error {
+	images, err := repository.ListUserCanvasImageTasksBySource(userID, projectID, nil)
+	if err != nil {
+		return err
+	}
+	audios, err := repository.ListUserCanvasAudioTasksBySource(userID, projectID, nil)
+	if err != nil {
+		return err
+	}
+	if err := repository.DeleteUserCanvasTasks(userID, projectID, nil); err != nil {
+		return err
+	}
+	for _, task := range images {
+		if err := syncTaskStorageRef(userID, model.StorageRefCanvasImageTask, task.ID, ""); err != nil {
+			return err
+		}
+	}
+	for _, task := range audios {
+		if err := syncTaskStorageRef(userID, model.StorageRefCanvasAudioTask, task.ID, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }

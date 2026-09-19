@@ -49,7 +49,7 @@ import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey
 import { deleteStoredMedia, downloadRemoteMedia, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer } from "@/services/file-storage";
 import { deleteStoredImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGenerationLogs } from "@/services/api/generation-logs";
-import { createVideoGenerationTask, deleteVideoGenerationTask, listVideoGenerationTasks, pollVideoGenerationTaskStatus, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
+import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { channelProtocolForConfig, useConfigStore, useEffectiveConfig, type AiConfig, type VideoElementItem, type VideoElementReference } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -217,6 +217,7 @@ export default function VideoPage() {
     const [syncingVideoIds, setSyncingVideoIds] = useState<string[]>([]);
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
+    const openedQueryIdRef = useRef("");
     const effectiveConfigRef = useRef(videoConfig);
 
     const model = effectiveConfig.videoModel || effectiveConfig.model;
@@ -1153,7 +1154,7 @@ export default function VideoPage() {
             const durationMs = Date.now() - startedAt;
             const baseLog = { ...log, task, durationMs, lastPolledAt: Date.now() };
             if (isFailedVideoTask(task)) {
-                const nextLog = { ...baseLog, status: "失败" as const, error: task.error?.message || "视频生成失败", errorDetail: errorDetail(new VideoRequestError(task.error?.message || "视频生成失败", task)) };
+                const nextLog = { ...baseLog, status: "失败" as const, error: formatVideoTaskError(task), errorDetail: errorDetail(new VideoRequestError(formatVideoTaskError(task), task)) };
                 await finalizeGenerationLog(nextLog);
                 setResults((value) => updateResultByLogId(value, log.id, { status: "failed", task, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
                 return;
@@ -1166,17 +1167,41 @@ export default function VideoPage() {
                     return;
                 }
                 const video = videoFromTaskResponse(task, durationMs);
-                const stored = await uploadRemoteMediaToServer(video.url, `generated-video-${log.id}.mp4`);
-                const storedVideo = {
-                    ...video,
-                    url: stored.url,
-                    storageKey: stored.storageKey,
-                    width: stored.width || video.width,
-                    height: stored.height || video.height,
-                    bytes: stored.bytes,
-                    mimeType: stored.mimeType,
-                    durationMs: stored.durationMs || video.durationMs,
-                };
+                let storedVideo = video.storageKey.startsWith("server:")
+                    ? { ...video, url: await safeResolveMediaUrl(video.storageKey, video.url) }
+                    : video;
+                if (!storedVideo.storageKey.startsWith("server:")) {
+                    try {
+                        const recovered = await recoverVideoMedia({
+                            url: video.url,
+                            storageKey: video.storageKey,
+                            taskId: task.task_id || task.id,
+                            videoId: task.video_id,
+                            model: task.model || log.model,
+                        });
+                        storedVideo = {
+                            ...video,
+                            url: recovered.url || video.url,
+                            storageKey: recovered.storageKey,
+                        };
+                    } catch {
+                        try {
+                            const stored = await uploadRemoteMediaToServer(video.url, `generated-video-${log.id}.mp4`);
+                            storedVideo = {
+                                ...video,
+                                url: stored.url,
+                                storageKey: stored.storageKey,
+                                width: stored.width || video.width,
+                                height: stored.height || video.height,
+                                bytes: stored.bytes,
+                                mimeType: stored.mimeType,
+                                durationMs: stored.durationMs || video.durationMs,
+                            };
+                        } catch {
+                            storedVideo = video;
+                        }
+                    }
+                }
                 const nextLog = { ...baseLog, status: "成功" as const, video: storedVideo, error: undefined, errorDetail: undefined };
                 await finalizeGenerationLog(nextLog);
                 setResults((value) => value.filter((item) => item.taskLogId !== log.id && item.id !== log.id));
@@ -1226,6 +1251,15 @@ export default function VideoPage() {
         if (log.config.videoWatermark) updateConfig("videoWatermark", log.config.videoWatermark);
         updateConfig("videoCharacterOrientation", normalizeCharacterOrientation(log.config.videoCharacterOrientation));
     };
+
+    useEffect(() => {
+        const id = new URLSearchParams(window.location.search).get("id")?.trim() || "";
+        if (!id || openedQueryIdRef.current === id) return;
+        const log = logs.find((item) => item.id === id);
+        if (!log) return;
+        openedQueryIdRef.current = id;
+        previewGenerationLog(log);
+    }, [logs]);
 
     const retryGenerationLog = (log: GenerationLog) => {
         const retryChannelId = videoTaskChannelId(log.task);
@@ -2827,7 +2861,7 @@ function backendTaskToLog(task: VideoResponse, fallbackConfig: AiConfig): Genera
         status,
         task,
         video,
-        error: status === "失败" ? task.error?.message || "视频生成失败" : undefined,
+        error: status === "失败" ? formatVideoTaskError(task) : undefined,
         errorDetail: status === "失败" ? errorDetail(new VideoRequestError(task.error?.message || "视频生成失败", task)) : undefined,
         lastPolledAt: Date.now(),
     };

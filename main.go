@@ -16,8 +16,12 @@ func main() {
 	if err := service.EnsureDefaultAdmin(); err != nil {
 		log.Fatal(err)
 	}
+	if err := service.RebuildStorageObjectRefs(); err != nil {
+		log.Fatal(err)
+	}
 	service.StartPromptSyncScheduler()
 	service.StartCanvasProjectCleanupScheduler()
 	handler.StartVideoTaskPoller()
+	service.StartVideoMediaBackfill()
 	log.Fatal(router.New().Run(":" + config.Cfg.Port))
 }

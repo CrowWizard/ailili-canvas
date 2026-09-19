@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"strings"
+
 	"github.com/tigerowo/infinite-canvas/model"
 )
 
@@ -31,4 +33,22 @@ func DeleteStorageObjectRecord(id string) error {
 		return err
 	}
 	return db.Delete(&model.StorageObject{}, "id = ?", id).Error
+}
+
+func UpdateStorageObjectOrigin(userID, objectID, projectID, prompt, title, originJSON string) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	updates := map[string]any{"source_project_id": strings.TrimSpace(projectID)}
+	if strings.TrimSpace(prompt) != "" {
+		updates["prompt"] = strings.TrimSpace(prompt)
+	}
+	if strings.TrimSpace(title) != "" {
+		updates["source_title"] = strings.TrimSpace(title)
+	}
+	if strings.TrimSpace(originJSON) != "" {
+		updates["origin_json"] = strings.TrimSpace(originJSON)
+	}
+	return db.Model(&model.StorageObject{}).Where("id = ? AND created_by = ?", strings.TrimSpace(objectID), strings.TrimSpace(userID)).Updates(updates).Error
 }

@@ -44,6 +44,11 @@ func SaveCurrentUserVideoGenerationLogs(ctx context.Context, raws []json.RawMess
 	if err := repository.UpsertVideoGenerationLogs(user.ID, logs); err != nil {
 		return nil, err
 	}
+	for _, log := range logs {
+		if err := syncJSONStorageRefs(user.ID, model.StorageRefVideoLog, log.ID, []byte(log.PayloadJSON)); err != nil {
+			return nil, err
+		}
+	}
 	return CurrentUserVideoGenerationLogs(ctx)
 }
 
@@ -53,7 +58,11 @@ func DeleteCurrentUserVideoGenerationLog(ctx context.Context, id string) error {
 		return errors.New("请先登录")
 	}
 	cleanupGenerationLogs()
-	return repository.SoftDeleteVideoGenerationLog(user.ID, strings.TrimSpace(id), now())
+	id = strings.TrimSpace(id)
+	if err := repository.SoftDeleteVideoGenerationLog(user.ID, id, now()); err != nil {
+		return err
+	}
+	return syncJSONStorageRefs(user.ID, model.StorageRefVideoLog, id, nil)
 }
 
 func DeleteCurrentUserVideoGenerationLogs(ctx context.Context, ids []string) error {
@@ -62,7 +71,15 @@ func DeleteCurrentUserVideoGenerationLogs(ctx context.Context, ids []string) err
 		return errors.New("请先登录")
 	}
 	cleanupGenerationLogs()
-	return repository.SoftDeleteVideoGenerationLogs(user.ID, ids, now())
+	if err := repository.SoftDeleteVideoGenerationLogs(user.ID, ids, now()); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := syncJSONStorageRefs(user.ID, model.StorageRefVideoLog, strings.TrimSpace(id), nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func CurrentUserImageGenerationLogs(ctx context.Context) ([]json.RawMessage, error) {
@@ -97,6 +114,11 @@ func SaveCurrentUserImageGenerationLogs(ctx context.Context, raws []json.RawMess
 	if err := repository.UpsertImageGenerationLogs(user.ID, logs); err != nil {
 		return nil, err
 	}
+	for _, log := range logs {
+		if err := syncJSONStorageRefs(user.ID, model.StorageRefImageLog, log.ID, []byte(log.PayloadJSON)); err != nil {
+			return nil, err
+		}
+	}
 	return CurrentUserImageGenerationLogs(ctx)
 }
 
@@ -106,7 +128,11 @@ func DeleteCurrentUserImageGenerationLog(ctx context.Context, id string) error {
 		return errors.New("请先登录")
 	}
 	cleanupGenerationLogs()
-	return repository.SoftDeleteImageGenerationLog(user.ID, strings.TrimSpace(id), now())
+	id = strings.TrimSpace(id)
+	if err := repository.SoftDeleteImageGenerationLog(user.ID, id, now()); err != nil {
+		return err
+	}
+	return syncJSONStorageRefs(user.ID, model.StorageRefImageLog, id, nil)
 }
 
 func DeleteCurrentUserImageGenerationLogs(ctx context.Context, ids []string) error {
@@ -115,7 +141,15 @@ func DeleteCurrentUserImageGenerationLogs(ctx context.Context, ids []string) err
 		return errors.New("请先登录")
 	}
 	cleanupGenerationLogs()
-	return repository.SoftDeleteImageGenerationLogs(user.ID, ids, now())
+	if err := repository.SoftDeleteImageGenerationLogs(user.ID, ids, now()); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := syncJSONStorageRefs(user.ID, model.StorageRefImageLog, strings.TrimSpace(id), nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func videoGenerationPayloads(logs []model.VideoGenerationLog) []json.RawMessage {
@@ -273,4 +307,3 @@ func migrateUserImageGenerationLogs(userID string) error {
 	_, err = repository.SaveUserConfig(config)
 	return err
 }
-

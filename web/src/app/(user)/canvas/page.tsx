@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { App, Button } from "antd";
 import { Download, FileUp, Plus } from "lucide-react";
@@ -10,6 +10,8 @@ import { readZip } from "@/lib/zip";
 import { setMediaBlob } from "@/services/file-storage";
 import { setImageBlob } from "@/services/image-storage";
 import { useThemeStore } from "@/stores/use-theme-store";
+import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
+import { useUserStore } from "@/stores/use-user-store";
 import { CanvasDeleteProjectsDialog } from "./components/canvas-delete-projects-dialog";
 import { CanvasProjectCard } from "./components/canvas-project-card";
 import type { CanvasExportFile } from "./export-types";
@@ -37,11 +39,17 @@ function CanvasProjectList() {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const inputRef = useRef<HTMLInputElement>(null);
     const hydrated = useCanvasStore((state) => state.hydrated);
+    const token = useUserStore((state) => state.token);
+    const loadUsage = useStorageUsageStore((state) => state.load);
     const projects = useCanvasStore((state) => state.projects);
     const createProject = useCanvasStore((state) => state.createProject);
     const importProject = useCanvasStore((state) => state.importProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
+
+    useEffect(() => {
+        if (hydrated && token) void loadUsage();
+    }, [hydrated, token, loadUsage]);
 
     const enterProject = (id: string) => {
         router.push(`/canvas?id=${encodeURIComponent(id)}`);

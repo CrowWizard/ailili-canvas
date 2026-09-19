@@ -36,9 +36,32 @@ export type CanvasProject = {
     agentPanel: CanvasSidePanelState;
 };
 
+export type CanvasRestoreMediaPayload = {
+    projectId: string;
+    storageKey: string;
+    url: string;
+    mimeType: string;
+    prompt: string;
+    bytes: number;
+    title?: string;
+    width?: number;
+    height?: number;
+    settings?: Record<string, unknown>;
+    references?: {
+        kind: string;
+        role?: string;
+        storageKey?: string;
+        url?: string;
+        mimeType?: string;
+        title?: string;
+        content?: string;
+    }[];
+};
+
 type CanvasStore = {
     hydrated: boolean;
     projects: CanvasProject[];
+    pendingRestore: CanvasRestoreMediaPayload | null;
     createProject: (title?: string, options?: { agentConfig?: CanvasAgentConfig; pendingAgentRequest?: CanvasPendingAgentRequest }) => string;
     importProject: (project: Partial<CanvasProject>) => string;
     openProject: (id: string) => CanvasProject | null;
@@ -48,6 +71,8 @@ type CanvasStore = {
         id: string,
         patch: Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest">>,
     ) => void;
+    setPendingRestore: (payload: CanvasRestoreMediaPayload | null) => void;
+    consumePendingRestore: (projectId: string) => CanvasRestoreMediaPayload | null;
     resetAccountState: () => void;
     loadAccountProjects: (token: string, userId: string, syncEnabled: boolean) => Promise<void>;
     syncWithRemote: (token: string, syncEnabled: boolean) => Promise<void>;
@@ -156,6 +181,7 @@ export const useCanvasStore = create<CanvasStore>()(
         (set, get) => ({
             hydrated: false,
             projects: [],
+            pendingRestore: null,
             createProject: (title = "未命名画布", options) => {
                 const now = new Date().toISOString();
                 const id = nanoid();
@@ -209,6 +235,13 @@ export const useCanvasStore = create<CanvasStore>()(
                 return project.id;
             },
             openProject: (id) => get().projects.find((item) => item.id === id) || null,
+            setPendingRestore: (payload) => set({ pendingRestore: payload }),
+            consumePendingRestore: (projectId) => {
+                const payload = get().pendingRestore;
+                if (!payload || payload.projectId !== projectId) return null;
+                set({ pendingRestore: null });
+                return payload;
+            },
             renameProject: (id, title) => {
                 const project = get().projects.find((item) => item.id === id);
                 if (!project) return;
@@ -250,7 +283,7 @@ export const useCanvasStore = create<CanvasStore>()(
                 saveTimer = null;
                 projectSaveTimers.forEach((timer) => clearTimeout(timer));
                 projectSaveTimers.clear();
-                set({ projects: [], hydrated: false });
+                set({ projects: [], hydrated: false, pendingRestore: null });
             },
             loadAccountProjects: async (token, userId, syncEnabled) => {
                 if (!isCurrentUserSession(token, userId)) return;

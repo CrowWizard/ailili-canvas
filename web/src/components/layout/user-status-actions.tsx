@@ -1,19 +1,23 @@
 "use client";
 
 import type { CSSProperties, RefObject } from "react";
+import { useEffect, useState } from "react";
 import { Avatar, Dropdown, Tooltip } from "antd";
-import { BookOpen, Keyboard, LogOut, Settings2, Shield } from "lucide-react";
+import { BookOpen, Cloud, Keyboard, LogOut, Settings2, Shield } from "lucide-react";
 import type { ItemType } from "antd/es/menu/interface";
 import Link from "next/link";
 
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
 import { AgentSkillsModal } from "@/components/layout/agent-skills-modal";
+import { StorageUsageModal } from "@/components/layout/storage-usage-modal";
 
 import { CreditSymbol } from "@/constant/credits";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { formatBytes } from "@/lib/image-utils";
 import { useConfigStore } from "@/stores/use-config-store";
 import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
+import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -34,6 +38,13 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
     const logout = useUserStore((state) => state.clearSession);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
+    const usedBytes = useStorageUsageStore((state) => state.usage?.usedBytes || 0);
+    const loadUsage = useStorageUsageStore((state) => state.load);
+    const [storageOpen, setStorageOpen] = useState(false);
+    useEffect(() => {
+        if (user) void loadUsage();
+        else useStorageUsageStore.setState({ usage: null, loading: false });
+    }, [user, loadUsage]);
     const canvasTheme = canvasThemes[theme];
     const userName = user?.displayName || user?.username || "";
     const credits = user?.credits ?? 0;
@@ -45,6 +56,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
     const avatarStyle: CSSProperties | undefined = variant === "canvas" ? { borderColor: canvasTheme.toolbar.border, color: canvasTheme.node.text, background: "transparent" } : undefined;
     const menuItems: ItemType[] = [
         { key: "user", disabled: true, label: <span className="font-medium text-current">{userName}</span> },
+        { key: "storage", icon: <Cloud className="size-4" />, label: `云存储 ${formatBytes(usedBytes) || "0 B"}`, onClick: () => setStorageOpen(true) },
         { key: "settings", icon: <Settings2 className="size-4" />, label: "用户设置", onClick: () => openConfigDialog(false) },
         { key: "skills", icon: <BookOpen className="size-4" />, label: "我的技能", onClick: () => setManageDialogOpen(true) },
         ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
@@ -100,6 +112,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
             ) : null}
             </div>
             <AgentSkillsModal />
+            <StorageUsageModal open={storageOpen} onClose={() => setStorageOpen(false)} />
         </>
     );
 }

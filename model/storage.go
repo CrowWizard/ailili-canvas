@@ -2,18 +2,39 @@ package model
 
 // StorageObject 存储对象（S3/R2、WebDAV 共用文件索引）。
 type StorageObject struct {
-	ID         string `json:"id" gorm:"primaryKey"`
-	ProviderID string `json:"providerId" gorm:"index"`
-	Bucket     string `json:"bucket"`
-	ObjectKey  string `json:"objectKey" gorm:"uniqueIndex"`
-	PublicURL  string `json:"publicUrl"`
-	MimeType   string `json:"mimeType"`
-	Bytes      int64  `json:"bytes"`
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
-	SHA256     string `json:"sha256"`
-	Direct     bool   `json:"direct"`
-	CreatedBy  string `json:"createdBy" gorm:"index"`
-	CreatedAt  string `json:"createdAt"`
-	DeletedAt  string `json:"deletedAt"`
+	ID              string `json:"id" gorm:"primaryKey"`
+	ProviderID      string `json:"providerId" gorm:"index"`
+	Bucket          string `json:"bucket"`
+	ObjectKey       string `json:"objectKey" gorm:"uniqueIndex"`
+	PublicURL       string `json:"publicUrl"`
+	MimeType        string `json:"mimeType"`
+	Bytes           int64  `json:"bytes"`
+	Width           int    `json:"width"`
+	Height          int    `json:"height"`
+	SHA256          string `json:"sha256"`
+	Direct          bool   `json:"direct"`
+	CreatedBy       string `json:"createdBy" gorm:"index"`
+	SourceProjectID string `json:"sourceProjectId"`
+	SourceTitle     string `json:"sourceTitle"`
+	Prompt          string `json:"prompt" gorm:"type:text"`
+	OriginJSON      string `json:"originJson" gorm:"type:text"`
+	CreatedAt       string `json:"createdAt"`
+	DeletedAt       string `json:"deletedAt"`
+}
+
+const (
+	StorageRefProject         = "project"
+	StorageRefAsset           = "asset"
+	StorageRefImageLog        = "image_log"
+	StorageRefVideoLog        = "video_log"
+	StorageRefCanvasImageTask = "canvas_image_task"
+	StorageRefCanvasAudioTask = "canvas_audio_task"
+)
+
+// StorageObjectRef 存储对象与业务数据的引用。
+type StorageObjectRef struct {
+	ObjectID string `json:"objectId" gorm:"primaryKey;index:idx_storage_object_refs_user_object,priority:2"`
+	RefType  string `json:"refType" gorm:"primaryKey;index:idx_storage_object_refs_user_type_id,priority:2"`
+	RefID    string `json:"refId" gorm:"primaryKey;index:idx_storage_object_refs_user_type_id,priority:3"`
+	UserID   string `json:"userId" gorm:"primaryKey;index:idx_storage_object_refs_user_type_id,priority:1;index:idx_storage_object_refs_user_object,priority:1"`
 }

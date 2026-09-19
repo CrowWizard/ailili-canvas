@@ -27,6 +27,64 @@ export type PresignedStorageObject = {
 
 export type CompletedStorageObject = RegisteredStorageObject;
 
+export type StorageOriginRef = {
+    kind: string;
+    role?: string;
+    storageKey?: string;
+    url?: string;
+    mimeType?: string;
+    title?: string;
+    content?: string;
+};
+
+export type StorageFileItem = {
+    id: string;
+    url: string;
+    mimeType: string;
+    bytes: number;
+    refType?: string;
+    refId?: string;
+    prompt?: string;
+    projectId?: string;
+    projectTitle?: string;
+    title?: string;
+    width?: number;
+    height?: number;
+    settings?: Record<string, unknown>;
+    references?: StorageOriginRef[];
+};
+
+export type StorageUsageBucket = {
+    bytes: number;
+    objectCount: number;
+    files?: StorageFileItem[];
+};
+
+export type StorageProjectUsage = {
+    id: string;
+    referencedBytes: number;
+    exclusiveBytes: number;
+    objectCount: number;
+    referencedFiles?: StorageFileItem[];
+    exclusiveFiles?: StorageFileItem[];
+};
+
+export type StorageUsage = {
+    usedBytes: number;
+    objectCount: number;
+    projects: StorageProjectUsage[];
+    canvas: StorageUsageBucket;
+    assets: StorageUsageBucket;
+    images: StorageUsageBucket;
+    videos: StorageUsageBucket;
+    orphans: StorageUsageBucket;
+};
+
+export type StorageCleanupResult = {
+    deletedCount: number;
+    deletedBytes: number;
+};
+
 export function getStorageObjectInfo(id: string) {
     return apiGet<StorageObjectInfo>(`/api/files/${encodeURIComponent(id)}`);
 }
@@ -45,4 +103,12 @@ export function completeStorageObject(token: string, payload: { objectKey: strin
 
 export function deleteDirectStorageObjectRecord(token: string, id: string) {
     return apiDelete<boolean>(`/api/v1/files/${encodeURIComponent(id)}/record`, token);
+}
+
+export function getStorageUsage(token: string) {
+    return apiGet<StorageUsage>("/api/v1/storage/usage", undefined, token);
+}
+
+export function cleanupStorageOrphans(token: string) {
+    return apiPost<StorageCleanupResult>("/api/v1/storage/cleanup", {}, token);
 }

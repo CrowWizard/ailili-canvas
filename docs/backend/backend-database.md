@@ -30,6 +30,7 @@ description: 当前后端主要数据表与字段说明
 - `canvas_projects`
 - `user_configs`
 - `storage_objects`
+- `storage_object_refs`
 - `agent_skills`
 - `agent_skill_files`
 
@@ -124,8 +125,26 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `sha256` | string | 文件内容摘要 |
 | `direct` | boolean | 是否由登录用户的浏览器直接上传至 WebDAV |
 | `created_by` | string | 创建用户 ID |
+| `source_project_id` | string | 最近一次出现在画布中的项目 ID，删除节点后仍保留，供可清理文件还原 |
+| `source_title` | string | 来源画布标题 |
+| `prompt` | text | 来源节点提示词 |
+| `origin_json` | text | 来源快照：画布、提示词，以及连入的参考图/文/视频/音频 |
 | `created_at` | string | 创建时间 |
 | `deleted_at` | string | 预留字段；当前删除链路直接删除索引记录 |
+
+### storage_object_refs
+
+对象与画布项目、素材、生图/视频历史、画布任务的多对多引用。不改 `canvas_projects.project_data`。启动时全量重建，保存和删除时增量覆盖。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `object_id` | string | `storage_objects.id`，联合主键 |
+| `ref_type` | string | `project`、`asset`、`image_log`、`video_log`、`canvas_image_task`、`canvas_audio_task` |
+| `ref_id` | string | 项目、素材、记录或任务 ID |
+| `user_id` | string | 所属用户，联合主键；画布项目 ID 由前端生成，不同用户可以相同 |
+
+联合主键 `(object_id, ref_type, ref_id, user_id)`。索引：`(user_id, ref_type, ref_id)`、`(user_id, object_id)`。只收录 `server:<id>` 引用；上传当时不写引用。
+
 
 ### prompts
 
@@ -183,7 +202,8 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `progress` | number | 生成进度，0-100 |
 | `seconds` | string | 视频秒数 |
 | `size` | string | 视频尺寸 |
-| `video_url` | text | 完成后的视频临时 URL |
+| `video_url` | text | 完成后的视频地址，优先对象存储公开链 |
+| `storage_key` | string | 对象存储键，形如 `server:<id>` |
 | `error` | text | 失败摘要 |
 | `error_detail` | text | 失败详情或最近一次轮询错误详情 |
 | `request_body` | text | 创建任务时的请求摘要 |

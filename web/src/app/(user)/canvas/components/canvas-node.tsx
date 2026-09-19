@@ -8,6 +8,7 @@ import { ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, Refre
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
+import { resolveMediaUrl } from "@/services/file-storage";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
@@ -574,10 +575,9 @@ export const CanvasNode = React.memo(function CanvasNode({
 function NodeContent(props: NodeContentRendererProps) {
     if (props.node.type === CanvasNodeType.Group) return null;
     if ((props.node.type === CanvasNodeType.Config || props.node.type === CanvasNodeType.Director) && props.renderNodeContent) return props.renderNodeContent(props.node);
-    if (props.isBatchRoot) return props.node.type === CanvasNodeType.Panorama ? <PanoramaNodeContent {...props} /> : <ImageNodeContent {...props} />;
-    if (props.node.metadata?.status === "loading" && !props.node.metadata?.content?.trim()) return <LoadingContent node={props.node} theme={props.theme} now={props.now} />;
+    if (props.node.metadata?.status === "loading" && props.node.type !== CanvasNodeType.Text) return <LoadingContent node={props.node} theme={props.theme} now={props.now} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} />;
-
+    if (props.isBatchRoot) return props.node.type === CanvasNodeType.Panorama ? <PanoramaNodeContent {...props} /> : <ImageNodeContent {...props} />;
     const Renderer = nodeContentRenderers[props.node.type];
     return Renderer ? <Renderer {...props} /> : <UnknownNodeContent theme={props.theme} />;
 }
@@ -648,7 +648,12 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
 
 function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "node" | "theme" | "onRetry">) {
     return (
-        <div className="flex max-w-[260px] flex-col items-center gap-3 px-5 text-center">
+        <div className="flex max-w-[280px] flex-col items-center gap-3 px-5 text-center">
+            {node.metadata?.errorDetails ? (
+                <p className="m-0 text-xs leading-5" style={{ color: theme.node.text }}>
+                    {node.metadata.errorDetails}
+                </p>
+            ) : null}
             <button
                 type="button"
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition hover:scale-[1.02]"
@@ -785,7 +790,19 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
     const [isPlaying, setIsPlaying] = useState(false);
     const [mediaDurationMs, setMediaDurationMs] = useState(0);
     const [currentTime, setCurrentTime] = useState(0);
+    const [src, setSrc] = useState(node.metadata?.content || "");
     const seekingRef = useRef(false);
+    useEffect(() => {
+        let cancelled = false;
+        const fallback = node.metadata?.content || "";
+        setSrc(fallback);
+        void resolveMediaUrl(node.metadata?.storageKey, fallback).then((url) => {
+            if (!cancelled) setSrc(url || fallback);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [node.metadata?.storageKey, node.metadata?.content]);
     const togglePlayback = () => {
         const video = videoRef.current;
         if (!video) return;
@@ -806,8 +823,8 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
             videoRef.current?.pause();
             if (document.activeElement === videoRef.current) videoRef.current?.blur();
         }
-    }, [isSelected, node.metadata?.content]);
-    if (!node.metadata?.content)
+    }, [isSelected, src]);
+    if (!src)
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.placeholder }}>
                 <Video className="size-7 opacity-35" />
@@ -825,8 +842,9 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
     return (
         <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-black">
             <video
+                key={src}
                 ref={videoRef}
-                src={node.metadata.content}
+                src={src}
                 tabIndex={-1}
                 playsInline
                 className="h-full w-full object-contain outline-none"
@@ -911,7 +929,18 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
 }
 
 function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
-    if (!node.metadata?.content)
+    const [src, setSrc] = useState(node.metadata?.content || "");
+    useEffect(() => {
+        let cancelled = false;
+        const fallback = node.metadata?.content || "";
+        void resolveMediaUrl(node.metadata?.storageKey, fallback).then((url) => {
+            if (!cancelled) setSrc(url || fallback);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [node.metadata?.storageKey, node.metadata?.content]);
+    if (!src)
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2" style={{ color: theme.node.placeholder }}>
                 <Music2 className="size-7 opacity-35" />
@@ -924,7 +953,7 @@ function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
                 <Music2 className="size-4 shrink-0" />
                 <span className="truncate">{node.title || "音频"}</span>
             </div>
-            <audio src={node.metadata.content} controls className="w-full" data-canvas-no-zoom />
+            <audio src={src} controls className="w-full" data-canvas-no-zoom />
         </div>
     );
 }

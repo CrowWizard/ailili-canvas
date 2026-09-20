@@ -314,7 +314,7 @@ export function videoSizeLabel(value: string) {
     const presetRatio = seedanceRatioOptions.find((item) => item.value !== "adaptive" && videoResolutionOptions.some((resolution) => seedancePixelLabel(resolution.value, item.value) === value));
     if (presetRatio) return presetRatio.label;
     const size = normalizeVideoSizeValue(value);
-    return sizeOptions.find((item) => item.value === size)?.label || size;
+    return size;
 }
 
 export function videoSecondsLabel(value: string) {

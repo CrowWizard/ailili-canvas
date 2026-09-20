@@ -29,11 +29,11 @@ func GetUserVideoTask(userID string, id string) (model.VideoTask, bool, error) {
 		return model.VideoTask{}, false, err
 	}
 	var task model.VideoTask
-	err = db.First(&task, "user_id = ? AND (id = ? OR upstream_task_id = ? OR upstream_video_id = ?)", userID, id, id, id).Error
-	if err != nil {
-		return model.VideoTask{}, false, nil
+	result := db.Where("user_id = ? AND (id = ? OR upstream_task_id = ? OR upstream_video_id = ?)", userID, id, id, id).Limit(1).Find(&task)
+	if result.Error != nil {
+		return model.VideoTask{}, false, result.Error
 	}
-	return task, true, nil
+	return task, result.RowsAffected > 0, nil
 }
 
 func ListUserVideoTasks(userID string, source string, limit int) ([]model.VideoTask, error) {

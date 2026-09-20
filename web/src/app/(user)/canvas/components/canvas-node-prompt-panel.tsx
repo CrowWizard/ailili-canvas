@@ -88,7 +88,7 @@ export function CanvasNodePromptPanel({
         const text = (typeof nextPrompt === "string" ? nextPrompt : prompt).trim();
         if ((!text && !canSubmit) || isRunning) return;
         if (!text && !(isPanorama && (hasImageContent || mentionReferences.length > 0))) return;
-        onGenerate(node.id, mode, text, { count: Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1))) });
+        onGenerate(node.id, mode, text, { count: Math.max(1, Math.min(10, Math.floor(Math.abs(Number(config.count)) || 1))) });
     };
 
     return (

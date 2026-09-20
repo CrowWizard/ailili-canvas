@@ -35,7 +35,7 @@ func attachOrphanOrigins(userID string, objectByID map[string]model.StorageObjec
 		byURL := map[string]string{}
 		byFile := map[string]string{}
 		for id, object := range objectByID {
-			if publicURL := strings.TrimSpace(object.PublicURL); publicURL != "" {
+			if publicURL := publicStorageObjectURL(object); publicURL != "" {
 				byURL[publicURL] = id
 			}
 			if name := objectFileName(object.ObjectKey); name != "" {
@@ -43,7 +43,11 @@ func attachOrphanOrigins(userID string, objectByID map[string]model.StorageObjec
 			}
 		}
 		for _, project := range projects {
-			title, origins := canvasMediaOrigins(project.ProjectData, byURL, byFile)
+			projectData, err := canvasProjectStorageJSON(project)
+			if err != nil {
+				continue
+			}
+			title, origins := canvasMediaOrigins(projectData, byURL, byFile)
 			for objectID, origin := range origins {
 				if current, exists := scanned[objectID]; exists && current.Prompt != "" && len(current.References) > 0 {
 					continue

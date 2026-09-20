@@ -40,6 +40,7 @@ type CanvasNodeProps = {
     renderPanel?: (node: CanvasNodeData) => ReactNode;
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
     batchCount?: number;
+    groupPreview?: CanvasNodeData;
     groupChildCount?: number;
     isGroupDropTarget?: boolean;
     batchExpanded?: boolean;
@@ -109,6 +110,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     renderPanel,
     renderNodeContent,
     batchCount = 0,
+    groupPreview,
     groupChildCount = 0,
     isGroupDropTarget = false,
     batchExpanded = false,
@@ -141,7 +143,9 @@ export const CanvasNode = React.memo(function CanvasNode({
     const textEditorOpen = isTextEditorOpen || isEditingContent;
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content);
+    const canConnect = !isGroup || Boolean(data.metadata?.imageGroup);
     const isBatchRoot = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.isBatchRoot) && batchCount > 1;
+    const isBatchVisual = isBatchRoot || (isGroup && Boolean(data.metadata?.imageGroup));
     const isBatchChild = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.batchRootId);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
     const isSelectedText = data.type === CanvasNodeType.Text && isSelected;
@@ -368,7 +372,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             ) : null}
             {isGroup && !referenceSelectionState ? (
                 <div className="pointer-events-none absolute right-3 top-[-28px] z-[65] text-xs opacity-75" style={{ color: theme.node.text }}>
-                    {groupChildCount} 个节点
+                    {data.metadata?.imageGroup ? `${groupChildCount} 张图片` : `${groupChildCount} 个节点`}
                 </div>
             ) : null}
 
@@ -420,7 +424,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         event.stopPropagation();
                         return;
                     }
-                    if (isBatchRoot) {
+                    if (isBatchRoot || (isGroup && data.metadata?.imageGroup)) {
                         event.stopPropagation();
                         onToggleBatch?.(data.id);
                         return;
@@ -449,7 +453,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     />
                 ) : null}
                 <div
-                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${isBatchRoot ? "overflow-visible" : "overflow-hidden"}`}
+                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${isBatchVisual ? "overflow-visible" : "overflow-hidden"}`}
                     style={
                         {
                             background: isGroup ? "transparent" : hasImageContent || hasVideoContent ? "transparent" : theme.node.fill,
@@ -461,7 +465,9 @@ export const CanvasNode = React.memo(function CanvasNode({
                         } as React.CSSProperties
                     }
                 >
-                    {!isGroup ? (
+                    {isGroup && data.metadata?.imageGroup ? (
+                        <GroupImagePreview node={groupPreview} batchCount={groupChildCount} batchExpanded={Boolean(data.metadata?.imageBatchExpanded)} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
+                    ) : !isGroup ? (
                         <NodeContent
                             node={data}
                             theme={theme}
@@ -517,10 +523,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                 {!referenceSelectionState ? <ResizeHandle corner="bottom-right" onMouseDown={handleResizeMouseDown} /> : null}
             </div>
 
-            {!referenceSelectionState && !isGroup ? (
+            {!referenceSelectionState && canConnect ? (
                 <>
                     <ConnectionHandleDot side="left" visible={hovered || isSelected || isConnecting} onMouseDown={(event) => onConnectStart(event, data.id, "target")} />
-                    <ConnectionHandleDot side="right" visible={data.type !== CanvasNodeType.Config && (hovered || isSelected || isConnecting)} onMouseDown={(event) => onConnectStart(event, data.id, "source")} />
+                    <ConnectionHandleDot side="right" visible={hovered || isSelected || isConnecting} onMouseDown={(event) => onConnectStart(event, data.id, "source")} />
                 </>
             ) : null}
 
@@ -571,6 +577,38 @@ export const CanvasNode = React.memo(function CanvasNode({
         </div>
     );
 });
+
+function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
+    const visibleCount = Math.max(batchCount, 1);
+    return (
+        <BatchFrame batchCount={visibleCount} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
+            <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-3xl" style={{ background: theme.node.fill }}>
+                {node?.metadata?.content ? (
+                    <img src={node.metadata.content} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
+                ) : (
+                    <div className="text-xs opacity-55" style={{ color: theme.node.muted }}>
+                        拖入图片
+                    </div>
+                )}
+            </div>
+            {batchCount > 1 ? (
+                <button
+                    type="button"
+                    className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-semibold shadow-[0_6px_18px_rgba(15,23,42,.10)] backdrop-blur-md"
+                    style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onToggleBatch();
+                    }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <span className="leading-none text-[#2f80ff]">{batchCount}</span>
+                    <ChevronRight className={`size-3.5 opacity-55 transition-transform ${batchExpanded ? "rotate-90" : ""}`} />
+                </button>
+            ) : null}
+        </BatchFrame>
+    );
+}
 
 function NodeContent(props: NodeContentRendererProps) {
     if (props.node.type === CanvasNodeType.Group) return null;

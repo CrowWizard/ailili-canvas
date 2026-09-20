@@ -1,3 +1,4 @@
+import { ApiRequestError } from "@/services/api/request";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
@@ -22,6 +23,8 @@ export type CanvasProject = {
     title: string;
     createdAt: string;
     updatedAt: string;
+    flowId?: string;
+    flowRevision?: number;
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
     chatSessions: CanvasAssistantSession[];
@@ -116,18 +119,29 @@ function queueProjectSave(project: CanvasProject) {
         setTimeout(() => {
             projectSaveTimers.delete(project.id);
             if (!token || !syncEnabled || !accountCanvasSyncEnabled || !isCurrentUserSession(token, userId)) return;
-            void saveCanvasProject(token, project).catch(() => undefined);
+            void saveCanvasProject(token, project)
+                .then((savedProject) => {
+                    if (!isCurrentUserSession(token, userId)) return;
+                    useCanvasStore.setState((state) => ({
+                        projects: state.projects.map((item) => (item.id === savedProject.id ? savedProject : item)),
+                    }));
+                })
+                .catch((error: unknown) => {
+                    if (!(error instanceof ApiRequestError) || error.status !== 409) return;
+                    void refreshProjectAfterConflict(token, userId, project.id);
+                });
         }, 400),
     );
 }
 
-function cancelProjectSaves(ids: string[]) {
-    ids.forEach((id) => {
-        const timer = projectSaveTimers.get(id);
-        if (!timer) return;
-        clearTimeout(timer);
-        projectSaveTimers.delete(id);
-    });
+async function refreshProjectAfterConflict(token: string, userId: string, projectId: string) {
+    const remoteProjects = await listCanvasProjects(token).catch(() => null);
+    if (!remoteProjects || !isCurrentUserSession(token, userId)) return;
+    const remoteProject = remoteProjects.find((item) => item.id === projectId);
+    if (!remoteProject) return;
+    useCanvasStore.setState((state) => ({
+        projects: state.projects.map((item) => (item.id === projectId ? remoteProject : item)),
+    }));
 }
 
 async function reconcileCanvasProjects(token: string, remoteProjects: CanvasProject[], localProjects: CanvasProject[]) {
@@ -143,11 +157,23 @@ async function reconcileCanvasProjects(token: string, remoteProjects: CanvasProj
     localProjects.forEach((project) => {
         const remote = remoteById.get(project.id);
         if (remote && Date.parse(project.updatedAt || "") > Date.parse(remote.updatedAt || "")) {
-            queueProjectSave(project);
+            queueProjectSave({
+                ...project,
+                flowId: project.flowId || remote.flowId,
+                flowRevision: project.flowRevision ?? remote.flowRevision ?? 0,
+            });
         }
     });
 
     return projects;
+}
+
+function cancelProjectSaves(ids: string[]) {
+    ids.forEach((id) => {
+        const timer = projectSaveTimers.get(id);
+        clearTimeout(timer);
+        projectSaveTimers.delete(id);
+    });
 }
 
 const canvasStorage: PersistStorage<CanvasStore> = {
@@ -190,6 +216,7 @@ export const useCanvasStore = create<CanvasStore>()(
                     title,
                     createdAt: now,
                     updatedAt: now,
+                    flowRevision: 0,
                     nodes: [],
                     connections: [],
                     chatSessions: [],
@@ -216,6 +243,8 @@ export const useCanvasStore = create<CanvasStore>()(
                     title: source.title || "导入画布",
                     createdAt: source.createdAt || now,
                     updatedAt: now,
+                    flowId: source.flowId,
+                    flowRevision: source.flowRevision ?? 0,
                     nodes: source.nodes || [],
                     connections: source.connections || [],
                     chatSessions: source.chatSessions || [],

@@ -28,6 +28,8 @@ type RecoveredVideo struct {
 	StorageKey string `json:"storageKey"`
 }
 
+var errVideoTaskNotReady = errors.New("上游视频任务尚未完成")
+
 func IsStoredVideoURL(videoURL string) bool {
 	value := strings.TrimSpace(videoURL)
 	if value == "" {
@@ -193,6 +195,11 @@ func recoverVideoFromUpstream(userID string, input RecoverVideoInput) (Recovered
 func recoverVideoByUpstreamID(userID, modelName string, channel model.ModelChannel, client *http.Client, id string) (RecoveredVideo, error) {
 	statusURL := BuildModelChannelURL(channel, "/videos/"+id)
 	if payload, err := getJSONPayload(client, channel, statusURL); err == nil {
+		status := upstreamVideoStatus(payload)
+		if IsFailedVideoTaskStatus(status) {
+			message := upstreamVideoErrorMessage(payload)
+			return RecoveredVideo{}, errors.New(firstNonEmptyString(message, "上游视频任务失败"))
+		}
 		if remoteURL := firstHTTPURL(payload); remoteURL != "" && !IsStoredVideoURL(remoteURL) {
 			next, persistErr := PersistRemoteVideoURL(model.VideoTask{ID: id, UserID: userID, Model: modelName, Status: "completed", VideoURL: remoteURL}, remoteURL)
 			if persistErr == nil && next.StorageKey != "" {
@@ -201,6 +208,9 @@ func recoverVideoByUpstreamID(userID, modelName string, channel model.ModelChann
 			if persistErr != nil {
 				return RecoveredVideo{}, persistErr
 			}
+		}
+		if status != "" && !IsCompletedVideoTaskStatus(status) {
+			return RecoveredVideo{}, errVideoTaskNotReady
 		}
 	}
 	contentURL := BuildModelChannelURL(channel, "/videos/"+id+"/content")
@@ -232,6 +242,49 @@ func recoverVideoByUpstreamID(userID, modelName string, channel model.ModelChann
 		return RecoveredVideo{URL: uploaded.URL, StorageKey: uploaded.StorageKey}, nil
 	}
 	return RecoveredVideo{URL: uploaded.URL, StorageKey: uploaded.StorageKey}, nil
+}
+
+func upstreamVideoStatus(value any) string {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"status", "state"} {
+		if status, ok := object[key].(string); ok && strings.TrimSpace(status) != "" {
+			return NormalizeVideoTaskStatus(status)
+		}
+	}
+	for _, key := range []string{"data", "result", "video"} {
+		if status := upstreamVideoStatus(object[key]); status != "" {
+			return status
+		}
+	}
+	return ""
+}
+
+func upstreamVideoErrorMessage(value any) string {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"error", "error_detail", "detail", "message"} {
+		switch item := object[key].(type) {
+		case string:
+			if strings.TrimSpace(item) != "" {
+				return strings.TrimSpace(item)
+			}
+		default:
+			if message := upstreamVideoErrorMessage(item); message != "" {
+				return message
+			}
+		}
+	}
+	for _, key := range []string{"data", "result", "video"} {
+		if message := upstreamVideoErrorMessage(object[key]); message != "" {
+			return message
+		}
+	}
+	return ""
 }
 
 func uploadRemoteVideoForUser(userID, videoURL string) (UploadedStorageObject, error) {

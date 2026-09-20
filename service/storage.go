@@ -162,9 +162,18 @@ func serverStorageProvider() model.StorageProvider {
 	}
 }
 
-// StorageObjectInfo 获取存储对象元数据。
+// StorageObjectInfo 获取已按当前存储配置解析公开地址的对象元数据。
 func StorageObjectInfo(id string) (model.StorageObject, error) {
-	return repository.GetStorageObject(id)
+	object, err := repository.GetStorageObject(id)
+	if err != nil {
+		return model.StorageObject{}, err
+	}
+	object.PublicURL = publicStorageObjectURL(object)
+	return object, nil
+}
+
+func NormalizeStorageObjectPublicURLs() error {
+	return repository.NormalizeServerStorageObjectPublicURLs()
 }
 
 // SaveCurrentUserStorageProvider 保存用户配置的存储提供商。
@@ -236,13 +245,16 @@ func CompletePresignedStorageObject(ctx context.Context, input CompleteStorageOb
 		return UploadedStorageObject{}, errors.New("对象 MIME 类型或大小与上传申请不一致")
 	}
 	objectID := uuid.NewString()
-	publicURL := objectURL(provider, input.ObjectKey)
-	object := model.StorageObject{ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.ObjectKey, PublicURL: publicURL, MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
+	object := model.StorageObject{ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.ObjectKey, PublicURL: relativeStorageObjectURL(input.ObjectKey), MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
 	if _, err := repository.SaveStorageObject(object); err != nil {
 		return UploadedStorageObject{}, err
 	}
 	deletePresignedStorageObject(input.ObjectKey)
-	return UploadedStorageObject{ID: objectID, URL: publicURL, StorageKey: "server:" + objectID, Bytes: actualBytes, MimeType: actualType}, nil
+	url := publicStorageObjectURL(object)
+	if url == "" {
+		url = "/api/files/" + objectID + "/content"
+	}
+	return UploadedStorageObject{ID: objectID, URL: url, StorageKey: "server:" + objectID, Bytes: actualBytes, MimeType: actualType}, nil
 }
 
 // UploadStorageObject 上传对象到存储。
@@ -275,20 +287,19 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 		log.Printf("storage upload failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		return UploadedStorageObject{}, err
 	}
-	publicURL := objectURL(provider, objectKey)
 	object := model.StorageObject{
-		ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: objectKey, PublicURL: publicURL,
+		ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: objectKey, PublicURL: relativeStorageObjectURL(objectKey),
 		MimeType: contentType, Bytes: int64(len(data)), SHA256: hex.EncodeToString(sum[:]), CreatedBy: userID, CreatedAt: now(),
 	}
 	if _, err := repository.SaveStorageObject(object); err != nil {
 		log.Printf("storage metadata save failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		return UploadedStorageObject{}, err
 	}
-	url := "/api/files/" + objectID + "/content"
-	if publicURL != "" {
-		url = publicURL
+	url := publicStorageObjectURL(object)
+	if url == "" {
+		url = "/api/files/" + objectID + "/content"
 	}
-	log.Printf("storage upload completed object_id=%s user_id=%s duration=%s public_url_set=%t", objectID, userID, time.Since(startedAt), publicURL != "")
+	log.Printf("storage upload completed object_id=%s user_id=%s duration=%s public_url_set=%t", objectID, userID, time.Since(startedAt), url != "")
 	return UploadedStorageObject{ID: objectID, URL: url, StorageKey: "server:" + objectID, Bytes: int64(len(data)), MimeType: contentType}, nil
 }
 
@@ -824,11 +835,34 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func objectURL(provider model.StorageProvider, objectKey string) string {
-	if provider.PublicBaseURL == "" {
+func relativeStorageObjectURL(objectKey string) string {
+	key := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+	if key == "" {
 		return ""
 	}
-	return strings.TrimRight(provider.PublicBaseURL, "/") + "/" + strings.TrimLeft(objectKey, "/")
+	return "/" + key
+}
+
+func publicStorageObjectURL(object model.StorageObject) string {
+	if object.ProviderID == "server-s3" {
+		return storagePublicURL(relativeStorageObjectURL(object.ObjectKey))
+	}
+	return storagePublicURL(object.PublicURL)
+}
+
+func storagePublicURL(relativeURL string) string {
+	value := strings.TrimSpace(relativeURL)
+	if value == "" {
+		return ""
+	}
+	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
+		return value
+	}
+	base := strings.TrimRight(strings.TrimSpace(config.Cfg.StoragePublicURL), "/")
+	if base == "" {
+		return ""
+	}
+	return base + "/" + strings.TrimLeft(value, "/")
 }
 
 func presignS3PutObject(provider model.StorageProvider, objectKey, contentType string, expiresAt time.Time) (string, error) {
@@ -1047,9 +1081,7 @@ func findStorageProviderForObject(object model.StorageObject, providers []model.
 			return provider, true
 		}
 		if object.Bucket != "" && provider.Bucket == object.Bucket {
-			if object.PublicURL == "" || provider.PublicBaseURL == "" || strings.HasPrefix(object.PublicURL, strings.TrimRight(provider.PublicBaseURL, "/")+"/") {
-				return provider, true
-			}
+			return provider, true
 		}
 	}
 	return model.StorageProvider{}, false

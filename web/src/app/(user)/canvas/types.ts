@@ -81,6 +81,7 @@ export type CanvasNodeMetadata = {
     batchUsesReferenceImages?: boolean;
     primaryImageId?: string;
     imageBatchExpanded?: boolean;
+    imageGroup?: boolean;
     storageKey?: string;
     mimeType?: string;
     bytes?: number;
@@ -182,17 +183,7 @@ export type CanvasAssistantImage = {
     source?: "asset" | "library";
 };
 
-export type CanvasAgentPhase =
-    | "intake"
-    | "concept"
-    | "script"
-    | "breakdown"
-    | "references"
-    | "storyboard"
-    | "video"
-    | "audio"
-    | "review"
-    | "complete";
+export type CanvasAgentPhase = "intake" | "concept" | "script" | "breakdown" | "references" | "storyboard" | "video" | "audio" | "review" | "complete";
 
 export type CanvasAgentConfig = {
     imageQuality: string;
@@ -214,12 +205,7 @@ export type CanvasAgentState = {
     completedTaskIds: string[];
 };
 
-export type CanvasAgentContent =
-    | string
-    | Array<
-        | { type: "text"; text: string }
-        | { type: "image_url"; image_url: { url: string } }
-    >;
+export type CanvasAgentContent = string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }>;
 
 export type CanvasAgentToolCall = {
     id: string;
@@ -274,20 +260,20 @@ export type SelectionBox = {
 
 export type ContextMenuState =
     | {
-        type: "canvas";
-        x: number;
-        y: number;
-        position: Position;
-    }
+          type: "canvas";
+          x: number;
+          y: number;
+          position: Position;
+      }
     | {
-        type: "node";
-        x: number;
-        y: number;
-        nodeId: string;
-    }
+          type: "node";
+          x: number;
+          y: number;
+          nodeId: string;
+      }
     | {
-        type: "connection";
-        x: number;
-        y: number;
-        connectionId: string;
-    };
+          type: "connection";
+          x: number;
+          y: number;
+          connectionId: string;
+      };

@@ -207,7 +207,7 @@ func ListLiveCanvasProjectsForStorageRefs() ([]model.CanvasProject, error) {
 		return nil, err
 	}
 	var projects []model.CanvasProject
-	err = db.Select("user_id", "id", "project_data").Where("deleted_at = ''").Find(&projects).Error
+	err = db.Select("user_id", "id", "title", "workspace_data", "project_data", "created_at", "updated_at").Where("deleted_at = ''").Find(&projects).Error
 	return projects, err
 }
 
@@ -217,7 +217,7 @@ func ListUserCanvasProjectsIncludingDeleted(userID string) ([]model.CanvasProjec
 		return nil, err
 	}
 	var projects []model.CanvasProject
-	err = db.Select("user_id", "id", "project_data", "deleted_at").Where("user_id = ?", strings.TrimSpace(userID)).Order("deleted_at ASC, updated_at DESC").Find(&projects).Error
+	err = db.Select("user_id", "id", "title", "workspace_data", "project_data", "created_at", "updated_at", "deleted_at").Where("user_id = ?", strings.TrimSpace(userID)).Order("deleted_at ASC, updated_at DESC").Find(&projects).Error
 	return projects, err
 }
 

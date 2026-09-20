@@ -2,30 +2,41 @@ import type { CanvasProject } from "@/app/(user)/canvas/stores/use-canvas-store"
 import { apiGet, apiPost } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
 
+export type CanvasFlowVersion = {
+    flowId: string;
+    revision: number;
+    data: { nodes: unknown[]; connections: unknown[]; config?: Record<string, unknown> };
+    createdBy: string;
+    changeType: string;
+    createdAt: string;
+};
+
 export async function listCanvasProjects(token: string) {
     return apiGet<CanvasProject[]>("/api/v1/canvas/projects", undefined, token);
 }
 
-export async function saveCanvasProject(
-    token: string,
-    project: CanvasProject,
-) {
+export async function saveCanvasProject(token: string, project: CanvasProject, options: { createVersion?: boolean; changeType?: string } = {}) {
     return apiPost<CanvasProject>(
         "/api/v1/canvas/projects",
-        { data: project },
+        { data: project, flowRevision: project.flowRevision ?? 0, ...options },
         token,
     );
 }
 
-export async function syncCanvasProjects(
-    token: string,
-    projects: CanvasProject[],
-) {
-    return apiPost<CanvasProject[]>(
-        "/api/v1/canvas/projects/sync",
-        { projects },
-        token,
-    );
+export async function syncCanvasProjects(token: string, projects: CanvasProject[]) {
+    return apiPost<CanvasProject[]>("/api/v1/canvas/projects/sync", { projects }, token);
+}
+
+export async function listCanvasFlowVersions(token: string, projectId: string) {
+    return apiGet<CanvasFlowVersion[]>(`/api/v1/canvas/projects/${encodeURIComponent(projectId)}/flow/versions`, undefined, token);
+}
+
+export async function getCanvasFlowVersion(token: string, projectId: string, revision: number) {
+    return apiGet<CanvasFlowVersion>(`/api/v1/canvas/projects/${encodeURIComponent(projectId)}/flow/versions/${revision}`, undefined, token);
+}
+
+export async function restoreCanvasFlow(token: string, projectId: string, revision: number, expectedRevision: number) {
+    return apiPost<CanvasProject>(`/api/v1/canvas/projects/${encodeURIComponent(projectId)}/flow/restore`, { revision, expectedRevision }, token);
 }
 
 export async function deleteCanvasTasks(sourceId: string, nodeIds: string[] = []) {
@@ -34,23 +45,14 @@ export async function deleteCanvasTasks(sourceId: string, nodeIds: string[] = []
     if (!token || !source) return;
     return apiPost<{ deleted: boolean }>(
         "/api/v1/canvas/tasks/delete",
-        {
-            source_id: source,
-            node_ids: Array.from(new Set(nodeIds.map((id) => id.trim()).filter(Boolean))),
-        },
+        { source_id: source, node_ids: Array.from(new Set(nodeIds.map((id) => id.trim()).filter(Boolean))) },
         token,
     );
 }
 
 export async function deleteCanvasProjects(ids: string[]) {
     const token = useUserStore.getState().token;
-    const projectIds = Array.from(
-        new Set(ids.map((id) => id.trim()).filter(Boolean)),
-    );
+    const projectIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
     if (!token || !projectIds.length) return;
-    return apiPost<{ deleted: boolean }>(
-        "/api/v1/canvas/projects/delete",
-        { ids: projectIds },
-        token,
-    );
+    return apiPost<{ deleted: boolean }>("/api/v1/canvas/projects/delete", { ids: projectIds }, token);
 }

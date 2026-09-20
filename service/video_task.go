@@ -331,7 +331,7 @@ func NormalizeVideoTaskStatus(status string) string {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "completed", "complete", "done", "succeeded", "success":
 		return "completed"
-	case "failed", "fail", "error", "cancelled", "canceled":
+	case "failed", "failure", "fail", "error", "cancelled", "canceled":
 		return "failed"
 	case "running", "processing", "in_progress", "in-progress":
 		return "processing"

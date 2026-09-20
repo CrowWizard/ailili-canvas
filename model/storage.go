@@ -6,7 +6,7 @@ type StorageObject struct {
 	ProviderID      string `json:"providerId" gorm:"index"`
 	Bucket          string `json:"bucket"`
 	ObjectKey       string `json:"objectKey" gorm:"uniqueIndex"`
-	PublicURL       string `json:"publicUrl"`
+	PublicURL       string `json:"publicUrl"` // Stored as an object-relative path; resolved from configuration before responses.
 	MimeType        string `json:"mimeType"`
 	Bytes           int64  `json:"bytes"`
 	Width           int    `json:"width"`

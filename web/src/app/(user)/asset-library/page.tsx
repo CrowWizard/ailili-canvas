@@ -44,6 +44,7 @@ export default function AssetLibraryPage() {
 
     const saveToMyAssets = async (asset: AssetLibraryItem) => {
         try {
+            const imageUrl = asset.url || asset.coverUrl;
             if (asset.type === "image") {
                 addAsset({
                     kind: "image",
@@ -52,7 +53,7 @@ export default function AssetLibraryPage() {
                     tags: asset.tags,
                     source: asset.category,
                     note: asset.description,
-                    data: { dataUrl: asset.url, width: 0, height: 0, bytes: 0, mimeType: "image/*" },
+                    data: { dataUrl: imageUrl, width: 0, height: 0, bytes: 0, mimeType: "image/*" },
                     metadata: { source: "asset-library", assetId: asset.id },
                 });
             } else if (asset.type === "video") {

@@ -65,6 +65,8 @@ func DB() (*gorm.DB, error) {
 			&model.CanvasImageTask{},
 			&model.CanvasAudioTask{},
 			&model.CanvasProject{},
+			&model.Flow{},
+			&model.FlowVersion{},
 			&model.UserNewAPICredential{},
 			&model.UserNewAPIToken{},
 			&model.AIModel{},

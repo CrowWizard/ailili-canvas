@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/tigerowo/infinite-canvas/model"
+	"gorm.io/gorm"
 )
 
 // SaveStorageObject 保存存储对象记录。
@@ -33,6 +34,16 @@ func DeleteStorageObjectRecord(id string) error {
 		return err
 	}
 	return db.Delete(&model.StorageObject{}, "id = ?", id).Error
+}
+
+func NormalizeServerStorageObjectPublicURLs() error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Model(&model.StorageObject{}).
+		Where("provider_id = ? AND (public_url LIKE ? OR public_url LIKE ?)", "server-s3", "http://%", "https://%").
+		Update("public_url", gorm.Expr("'/' || ltrim(object_key, '/')")).Error
 }
 
 func UpdateStorageObjectOrigin(userID, objectID, projectID, prompt, title, originJSON string) error {

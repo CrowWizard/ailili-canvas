@@ -4,33 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import {
-    ChevronLeft,
-    ChevronRight,
-    Download,
-    Globe2,
-    Home,
-    ImageIcon,
-    Images,
-    Layers3,
-    List,
-    Maximize,
-    Menu,
-    Bot,
-    Music2,
-    Pause,
-    Play,
-    Plus,
-    Redo2,
-    Settings2,
-    Trash2,
-    Undo2,
-    Upload,
-    Video,
-    Volume2,
-    VolumeX,
-    X,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Globe2, Home, ImageIcon, Images, Layers3, List, Maximize, Menu, Bot, Music2, Pause, Play, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, Volume2, VolumeX, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
 import { deleteCanvasProjects, deleteCanvasTasks } from "@/services/api/canvas-tasks";
@@ -189,12 +163,36 @@ function restoreOriginReferenceNode(
     const url = restoreOriginMediaUrl(storageKey, reference.url);
     if (!url && !storageKey.startsWith("server:")) return null;
     if (reference.kind === "video") {
-        return { id: nanoid(), type: CanvasNodeType.Video, title: reference.title || videoSpec.title, position, width: videoSpec.width, height: videoSpec.height, metadata: { content: url, storageKey, status: NODE_STATUS_SUCCESS, mimeType: reference.mimeType || "video/mp4" } };
+        return {
+            id: nanoid(),
+            type: CanvasNodeType.Video,
+            title: reference.title || videoSpec.title,
+            position,
+            width: videoSpec.width,
+            height: videoSpec.height,
+            metadata: { content: url, storageKey, status: NODE_STATUS_SUCCESS, mimeType: reference.mimeType || "video/mp4" },
+        };
     }
     if (reference.kind === "audio") {
-        return { id: nanoid(), type: CanvasNodeType.Audio, title: reference.title || audioSpec.title, position, width: audioSpec.width, height: audioSpec.height, metadata: { content: url, storageKey, status: NODE_STATUS_SUCCESS, mimeType: reference.mimeType || "audio/mpeg" } };
+        return {
+            id: nanoid(),
+            type: CanvasNodeType.Audio,
+            title: reference.title || audioSpec.title,
+            position,
+            width: audioSpec.width,
+            height: audioSpec.height,
+            metadata: { content: url, storageKey, status: NODE_STATUS_SUCCESS, mimeType: reference.mimeType || "audio/mpeg" },
+        };
     }
-    return { id: nanoid(), type: CanvasNodeType.Image, title: reference.title || imageSpec.title, position, width: imageSpec.width, height: imageSpec.height, metadata: { content: url, storageKey, status: NODE_STATUS_SUCCESS, mimeType: reference.mimeType || "image/png" } };
+    return {
+        id: nanoid(),
+        type: CanvasNodeType.Image,
+        title: reference.title || imageSpec.title,
+        position,
+        width: imageSpec.width,
+        height: imageSpec.height,
+        metadata: { content: url, storageKey, status: NODE_STATUS_SUCCESS, mimeType: reference.mimeType || "image/png" },
+    };
 }
 
 function restoreOriginSettings(settings?: Record<string, unknown>): Partial<CanvasNodeMetadata> {
@@ -376,7 +374,21 @@ function ConnectionCreateOption({ theme, icon, title, description, onClick }: { 
     );
 }
 
-function NodeCreateMenu({ position, onCreate, onUpload, onOpenAssetLibrary, onClose }: { position: Position; onCreate: (type: CanvasNodeType) => void; onUpload: () => void; onOpenAssetLibrary: () => void; onClose: () => void }) {
+function NodeCreateMenu({
+    position,
+    onCreate,
+    onCreateImageGroup,
+    onUpload,
+    onOpenAssetLibrary,
+    onClose,
+}: {
+    position: Position;
+    onCreate: (type: CanvasNodeType) => void;
+    onCreateImageGroup: () => void;
+    onUpload: () => void;
+    onOpenAssetLibrary: () => void;
+    onClose: () => void;
+}) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const menuRef = useRef<HTMLDivElement>(null);
 
@@ -407,6 +419,7 @@ function NodeCreateMenu({ position, onCreate, onUpload, onOpenAssetLibrary, onCl
             <div className="grid gap-1">
                 <ConnectionCreateOption theme={theme} icon={<List className="size-5" />} title="文本生成" description="脚本、广告词、品牌文案" onClick={() => onCreate(CanvasNodeType.Text)} />
                 <ConnectionCreateOption theme={theme} icon={<ImageIcon className="size-5" />} title="图片生成" onClick={() => onCreate(CanvasNodeType.Image)} />
+                <ConnectionCreateOption theme={theme} icon={<Images className="size-5" />} title="图片组" description="组合多张图片并生成全景" onClick={onCreateImageGroup} />
                 <ConnectionCreateOption theme={theme} icon={<Video className="size-5" />} title="视频生成" onClick={() => onCreate(CanvasNodeType.Video)} />
                 <ConnectionCreateOption theme={theme} icon={<Music2 className="size-5" />} title="音频参考" onClick={() => onCreate(CanvasNodeType.Audio)} />
                 <ConnectionCreateOption theme={theme} icon={<Globe2 className="size-5" />} title="全景图" description="文生全景、图生全景" onClick={() => onCreate(CanvasNodeType.Panorama)} />
@@ -679,7 +692,6 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         void restore();
     }, [hydrated, openProject, projectId, router]);
 
-
     useEffect(() => {
         if (!projectLoaded || applyingHistoryRef.current || historyPausedRef.current) return;
         const next = createHistoryEntry();
@@ -726,7 +738,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setNodes((prev) => applyCanvasVideoTaskUpdate(prev, node.id, task, generationConfig, node.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
                         const uploaded = await persistCompletedCanvasVideo(node.id, task);
                         if (!uploaded) return;
-                        setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)));
+                        setNodes((prev) =>
+                            prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)),
+                        );
                     })
                     .catch(() => undefined)
                     .finally(() => {
@@ -1051,12 +1065,17 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const previewNode = previewNodeId ? nodeById.get(previewNodeId) || null : null;
     const openDirectorNode = openDirectorNodeId ? nodeById.get(openDirectorNodeId) || null : null;
     const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
-    const activeNodeId = hasMultipleSelectedNodes ? null : hoveredNodeId || (selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
     const canCreateGroup = useMemo(() => {
         if (selectedNodeIds.size < 2) return false;
         const selectedNodes = nodes.filter((node) => selectedNodeIds.has(node.id));
         return selectedNodes.length === selectedNodeIds.size && selectedNodes.every((node) => node.type !== CanvasNodeType.Group && node.type !== CanvasNodeType.Config && node.type !== CanvasNodeType.Director && !node.metadata?.groupId);
     }, [nodes, selectedNodeIds]);
+    const canCreateImageGroup = useMemo(() => {
+        if (selectedNodeIds.size < 2) return false;
+        const selectedNodes = nodes.filter((node) => selectedNodeIds.has(node.id));
+        return selectedNodes.length === selectedNodeIds.size && selectedNodes.every((node) => isCanvasImageNodeType(node.type) && Boolean(node.metadata?.content) && !node.metadata?.groupId && !node.metadata?.batchRootId && !node.metadata?.isBatchRoot);
+    }, [nodes, selectedNodeIds]);
+    const activeNodeId = hasMultipleSelectedNodes ? null : hoveredNodeId || (selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
     const batchChildCountById = useMemo(() => {
         const map = new Map<string, number>();
         nodes.forEach((node) => {
@@ -1069,6 +1088,14 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         nodes.forEach((node) => {
             const groupId = node.metadata?.groupId;
             if (groupId) map.set(groupId, (map.get(groupId) || 0) + 1);
+        });
+        return map;
+    }, [nodes]);
+    const groupPreviewById = useMemo(() => {
+        const map = new Map<string, CanvasNodeData>();
+        nodes.forEach((node) => {
+            const groupId = node.metadata?.groupId;
+            if (groupId && isCanvasImageNodeType(node.type) && node.metadata?.content && !map.has(groupId)) map.set(groupId, node);
         });
         return map;
     }, [nodes]);
@@ -1393,31 +1420,72 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [getGroupedNodeIds],
     );
 
-    const createGroupFromSelection = useCallback((nodeIds?: string[]) => {
+    const createGroupFromSelection = useCallback((nodeIds?: string[], imageGroup = false, sourceNodes?: CanvasNodeData[]) => {
+        const baseNodes = sourceNodes || nodesRef.current;
         const selectedIds = new Set(nodeIds || Array.from(selectedNodeIdsRef.current));
-        const selectedNodes = nodesRef.current.filter((node) => selectedIds.has(node.id));
+        const selectedNodes = baseNodes.filter((node) => selectedIds.has(node.id));
         if (selectedNodes.length < 2 || selectedNodes.some((node) => node.type === CanvasNodeType.Group || node.type === CanvasNodeType.Config || node.type === CanvasNodeType.Director || node.metadata?.groupId)) return null;
 
         const bounds = getNodeBounds(selectedNodes);
         const width = bounds.right - bounds.left + GROUP_PADDING * 2;
         const height = bounds.bottom - bounds.top + GROUP_PADDING * 2;
-        const group = createCanvasNode(CanvasNodeType.Group, {
-            x: bounds.left - GROUP_PADDING + width / 2,
-            y: bounds.top - GROUP_PADDING + height / 2,
-        });
+        const group = createCanvasNode(
+            CanvasNodeType.Group,
+            {
+                x: bounds.left - GROUP_PADDING + width / 2,
+                y: bounds.top - GROUP_PADDING + height / 2,
+            },
+            imageGroup ? { imageGroup: true } : undefined,
+        );
+        group.title = imageGroup ? "图片组" : group.title;
         group.width = width;
         group.height = height;
         group.position = { x: bounds.left - GROUP_PADDING, y: bounds.top - GROUP_PADDING };
 
-        const nextNodes = [...nodesRef.current.map((node) => (selectedIds.has(node.id) ? { ...node, metadata: { ...node.metadata, groupId: group.id } } : node)), group];
+        const nextNodes = [...baseNodes.map((node) => (selectedIds.has(node.id) ? { ...node, metadata: { ...node.metadata, groupId: group.id } } : node)), group];
+        const nextConnections = imageGroup ? [...connectionsRef.current, ...selectedNodes.map((node) => ({ id: nanoid(), fromNodeId: group.id, toNodeId: node.id }))] : connectionsRef.current;
         nodesRef.current = nextNodes;
+        connectionsRef.current = nextConnections;
         selectedNodeIdsRef.current = new Set([group.id]);
         setNodes(nextNodes);
+        setConnections(nextConnections);
         setSelectedNodeIds(new Set([group.id]));
-        setSelectedConnectionId(null);
         setDialogNodeId(null);
         return group.id;
     }, []);
+
+    const createImageGroupFromSelection = useCallback(() => {
+        const selectedIds = new Set(selectedNodeIdsRef.current);
+        const selectedNodes = nodesRef.current.filter((node) => selectedIds.has(node.id));
+        if (selectedNodes.length < 2 || selectedNodes.some((node) => !isCanvasImageNodeType(node.type) || !node.metadata?.content || node.metadata.groupId || node.metadata.batchRootId || node.metadata.isBatchRoot)) return null;
+        return createGroupFromSelection(Array.from(selectedIds), true);
+    }, [createGroupFromSelection]);
+
+    const createPanoramaFromImageGroup = useCallback(
+        (groupId: string) => {
+            const group = nodesRef.current.find((node) => node.id === groupId);
+            const imageNodes = nodesRef.current.filter((node) => node.metadata?.groupId === groupId && isCanvasImageNodeType(node.type) && node.metadata?.content);
+            if (!group?.metadata?.imageGroup || !imageNodes.length) {
+                message.warning("图片组中没有可用图片");
+                return;
+            }
+            const panorama = createCanvasNode(CanvasNodeType.Panorama, {
+                x: group.position.x + group.width + 96 + PANORAMA_NODE_SIZE.width / 2,
+                y: group.position.y + group.height / 2,
+            });
+            panorama.title = `${group.title || "图片组"}全景图`;
+            const nextNodes = [...nodesRef.current, panorama];
+            const nextConnections = [...connectionsRef.current, ...imageNodes.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: panorama.id }))];
+            nodesRef.current = nextNodes;
+            connectionsRef.current = nextConnections;
+            setNodes(nextNodes);
+            setConnections(nextConnections);
+            setSelectedNodeIds(new Set([panorama.id]));
+            setSelectedConnectionId(null);
+            setDialogNodeId(panorama.id);
+        },
+        [message],
+    );
 
     const copySelectedNodes = useCallback(() => {
         const selectedIds = selectedNodeIdsRef.current;
@@ -1451,9 +1519,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const copiedIds = getGroupedNodeIds(nodeId);
             if (!copiedIds.size) return;
             clipboardRef.current = {
-                nodes: nodesRef.current
-                    .filter((node) => copiedIds.has(node.id))
-                    .map((node) => ({ ...node, position: { ...node.position }, metadata: node.metadata ? { ...node.metadata } : undefined })),
+                nodes: nodesRef.current.filter((node) => copiedIds.has(node.id)).map((node) => ({ ...node, position: { ...node.position }, metadata: node.metadata ? { ...node.metadata } : undefined })),
                 connections: connectionsRef.current.filter((connection) => copiedIds.has(connection.fromNodeId) && copiedIds.has(connection.toNodeId)).map((connection) => ({ ...connection })),
             };
             message.success("节点已复制");
@@ -1697,19 +1763,31 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setIsNodeDragging(false);
         if (dragRef.current.hasMoved && clientX != null && clientY != null) {
             const movedIds = new Set(initialPositions.map((item) => item.id));
-            setNodes((prev) => {
-                const moved = prev.map((node) => {
-                    const initial = initialPositions.find((item) => item.id === node.id);
-                    return initial ? { ...node, position: { x: initial.x + dx, y: initial.y + dy } } : node;
-                });
-                const targetGroup = findGroupDropTarget(movedIds, moved);
-                if (targetGroup) return snapNodesIntoGroup(movedIds, moved, targetGroup);
-                return moved.map((node) => {
-                    if (!movedIds.has(node.id) || node.type === CanvasNodeType.Group) return node;
-                    const groupId = findContainingGroupId(node, moved);
-                    return node.metadata?.groupId === groupId ? node : { ...node, metadata: { ...node.metadata, groupId } };
-                });
+            const moved = nodesRef.current.map((node) => {
+                const initial = initialPositions.find((item) => item.id === node.id);
+                return initial ? { ...node, position: { x: initial.x + dx, y: initial.y + dy } } : node;
             });
+            const targetGroup = findGroupDropTarget(movedIds, moved);
+            if (targetGroup) {
+                const nextNodes = snapNodesIntoGroup(movedIds, moved, targetGroup);
+                const movedIntoImageGroup = targetGroup.metadata?.imageGroup ? moved.filter((node) => movedIds.has(node.id) && isCanvasImageNodeType(node.type)) : [];
+                const existingPairs = new Set(connectionsRef.current.filter((connection) => connection.fromNodeId === targetGroup.id).map((connection) => connection.toNodeId));
+                const nextConnections = movedIntoImageGroup.length
+                    ? [...connectionsRef.current, ...movedIntoImageGroup.filter((node) => !existingPairs.has(node.id)).map((node) => ({ id: nanoid(), fromNodeId: targetGroup.id, toNodeId: node.id }))]
+                    : connectionsRef.current;
+                nodesRef.current = nextNodes;
+                connectionsRef.current = nextConnections;
+                setNodes(nextNodes);
+                setConnections(nextConnections);
+            } else {
+                const imageNodes = moved.filter((node) => movedIds.has(node.id));
+                const canCreateImageGroup = imageNodes.length > 1 && imageNodes.every((node) => isCanvasImageNodeType(node.type) && Boolean(node.metadata?.content) && !node.metadata?.groupId && !node.metadata?.batchRootId && !node.metadata?.isBatchRoot);
+                if (canCreateImageGroup) createGroupFromSelection(Array.from(movedIds), true, moved);
+                else {
+                    nodesRef.current = moved;
+                    setNodes(moved);
+                }
+            }
         }
 
         dragRef.current.isDraggingNode = false;
@@ -3057,15 +3135,32 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             event.preventDefault();
             const payload = draggedAssetPayloadRef.current;
             if (event.dataTransfer.getData(CANVAS_ASSET_DRAG_TYPE) && payload) {
-                void insertAssetAt(payload, screenToCanvas(event.clientX, event.clientY));
+                const position = screenToCanvas(event.clientX, event.clientY);
+                void (async () => {
+                    if (payload.kind === "image" && payload.storageKey) {
+                        await insertAssetAt({ ...payload, dataUrl: await resolveImageUrl(payload.storageKey, payload.dataUrl) }, position);
+                    } else if ((payload.kind === "video" || payload.kind === "audio") && payload.storageKey) {
+                        await insertAssetAt({ ...payload, url: await resolveMediaUrl(payload.storageKey, payload.url) }, position);
+                    } else {
+                        await insertAssetAt(payload, position);
+                    }
+                })().catch((error) => message.error(error instanceof Error ? error.message : "读取素材失败"));
                 return;
             }
-            const file = Array.from(event.dataTransfer.files).find((item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item));
-            if (!file) return;
-            const pos = screenToCanvas(event.clientX, event.clientY);
-            void (isAudioFile(file) ? createAudioFileNode(file, pos) : file.type.startsWith("video/") ? createVideoFileNode(file, pos) : createImageFileNode(file, pos, true));
+            const files = Array.from(event.dataTransfer.files).filter((item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item));
+            if (!files.length) return;
+            const position = screenToCanvas(event.clientX, event.clientY);
+            const columns = Math.min(files.length, 3);
+            void Promise.all(
+                files.map((file, index) => {
+                    const column = index % columns;
+                    const row = Math.floor(index / columns);
+                    const nodePosition = { x: position.x + (column - (columns - 1) / 2) * 460, y: position.y + row * 340 };
+                    return isAudioFile(file) ? createAudioFileNode(file, nodePosition) : file.type.startsWith("video/") ? createVideoFileNode(file, nodePosition) : createImageFileNode(file, nodePosition, files.length === 1);
+                }),
+            );
         },
-        [createAudioFileNode, createImageFileNode, createVideoFileNode, insertAssetAt, screenToCanvas],
+        [createAudioFileNode, createImageFileNode, createVideoFileNode, insertAssetAt, message, screenToCanvas],
     );
 
     const pasteAssistantImage = useCallback(
@@ -3550,7 +3645,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     );
                     setNodes((prev) => applyCanvasVideoTaskUpdate(prev, videoId, created.task, videoGenerationConfig, generationStartedAt, spec));
                     const uploaded = await persistCompletedCanvasVideo(videoId, created.task);
-                    if (uploaded) setNodes((prev) => prev.map((item) => (item.id === videoId ? { ...item, metadata: { ...item.metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)));
+                    if (uploaded)
+                        setNodes((prev) =>
+                            prev.map((item) => (item.id === videoId ? { ...item, metadata: { ...item.metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)),
+                        );
                     return;
                 }
 
@@ -4176,7 +4274,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     });
                     setNodes((prev) => applyCanvasVideoTaskUpdate(prev, node.id, created.task, videoGenerationConfig, retryStartedAt, { width: node.width, height: node.height }));
                     const uploaded = await persistCompletedCanvasVideo(node.id, created.task);
-                    if (uploaded) setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)));
+                    if (uploaded)
+                        setNodes((prev) =>
+                            prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)),
+                        );
                     return;
                 }
                 if (node.type === CanvasNodeType.Audio) {
@@ -4483,6 +4584,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             showPanel={dialogNodeId === node.id && !selectionBox}
                             batchCount={batchChildCountById.get(node.id) || 0}
                             groupChildCount={groupChildCountById.get(node.id) || 0}
+                            groupPreview={node.metadata?.imageGroup ? groupPreviewById.get(node.id) : undefined}
                             isGroupDropTarget={dropTargetGroupId === node.id}
                             batchExpanded={Boolean(node.metadata?.imageBatchExpanded)}
                             batchClosing={Boolean(node.metadata?.batchRootId && collapsingBatchIds.has(node.metadata.batchRootId))}
@@ -4602,6 +4704,14 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                 createNode(type, nodeCreatePosition);
                                 setNodeCreatePosition(null);
                             }}
+                            onCreateImageGroup={() => {
+                                const group = createCanvasNode(CanvasNodeType.Group, nodeCreatePosition, { imageGroup: true });
+                                group.title = "图片组";
+                                setNodes((prev) => [...prev, group]);
+                                setSelectedNodeIds(new Set([group.id]));
+                                setSelectedConnectionId(null);
+                                setNodeCreatePosition(null);
+                            }}
                             onUpload={() => {
                                 handleUploadRequest(undefined, nodeCreatePosition);
                                 setNodeCreatePosition(null);
@@ -4660,6 +4770,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             .then(() => message.success("已复制全文"))
                             .catch(() => message.error("复制失败"));
                     }}
+                    onGeneratePanorama={(node) => createPanoramaFromImageGroup(node.id)}
                     onSaveAsset={(node) => void saveNodeAsset(node)}
                     onUploadMediaToCloud={(node) => void uploadNodeMediaToCloud(node)}
                     onUploadImageToCloud={(node) => void uploadNodeImageToCloud(node)}
@@ -4686,6 +4797,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 <CanvasToolbar
                     selectedCount={selectedNodeIds.size}
                     canCreateGroup={canCreateGroup}
+                    canCreateImageGroup={canCreateImageGroup}
                     canvasTool={canvasTool}
                     canUndo={historyState.canUndo}
                     canRedo={historyState.canRedo}
@@ -4693,6 +4805,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     showImageInfo={showImageInfo}
                     onAddImage={() => createNode(CanvasNodeType.Image)}
                     onAddVideo={() => createNode(CanvasNodeType.Video)}
+                    onAddImageGroup={() => {
+                        const group = createCanvasNode(CanvasNodeType.Group, getCanvasCenter(), { imageGroup: true });
+                        group.title = "图片组";
+                        setNodes((prev) => [...prev, group]);
+                        setSelectedNodeIds(new Set([group.id]));
+                        setSelectedConnectionId(null);
+                    }}
                     onAddAudio={() => createNode(CanvasNodeType.Audio)}
                     onAddText={() => createNode(CanvasNodeType.Text)}
                     onAddPanorama={() => createNode(CanvasNodeType.Panorama)}
@@ -4703,6 +4822,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onUpload={() => handleUploadRequest()}
                     onCreateGroup={() => {
                         if (!createGroupFromSelection()) message.warning("请选择两个或以上未分组的普通节点");
+                    }}
+                    onCreateImageGroup={() => {
+                        if (!createImageGroupFromSelection()) message.warning("请选择两个或以上未分组的图片");
                     }}
                     onDelete={() => deleteNodes(new Set(selectedNodeIds))}
                     onClear={() => setClearConfirmOpen(true)}
@@ -5604,9 +5726,9 @@ async function hydrateCanvasImages(nodes: CanvasNodeData[], config?: AiConfig) {
             }
             const content = node.metadata?.content;
             if (node.type === CanvasNodeType.Audio && node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveMediaUrl(node.metadata.storageKey, content) } };
-            if (!isCanvasImageNodeType(node.type) || !content) return node;
+            if (!isCanvasImageNodeType(node.type)) return node;
             if (node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveImageUrl(node.metadata.storageKey, content) } };
-            if (!content.startsWith("data:image/")) return node;
+            if (!content || !content.startsWith("data:image/")) return node;
             return { ...node, metadata: { ...node.metadata, ...imageMetadata(await uploadImage(content)) } };
         }),
     );
@@ -5634,7 +5756,7 @@ function syncAssistantReferences(sessions: CanvasAssistantSession[], nodes: Canv
 }
 
 function getGenerationCount(count: string) {
-    return Math.max(1, Math.min(15, Math.floor(Math.abs(Number(count)) || 1)));
+    return Math.max(1, Math.min(10, Math.floor(Math.abs(Number(count)) || 1)));
 }
 
 function applyNodeConfigPatch(node: CanvasNodeData, patch: Partial<CanvasNodeData["metadata"]>) {
@@ -5657,7 +5779,7 @@ function normalizeConnection(firstNodeId: string, secondNodeId: string, nodes: C
     const first = nodes.find((node) => node.id === firstNodeId);
     const second = nodes.find((node) => node.id === secondNodeId);
     if (!first || !second || first.id === second.id) return null;
-    if (first.type === CanvasNodeType.Group || second.type === CanvasNodeType.Group) return null;
+    if (second.type === CanvasNodeType.Group || (first.type === CanvasNodeType.Group && !first.metadata?.imageGroup)) return null;
     if (second.type === CanvasNodeType.Director) {
         if (!isCanvasImageNodeType(first.type)) return null;
         return firstHandleType === "target" ? { fromNodeId: second.id, toNodeId: first.id } : { fromNodeId: first.id, toNodeId: second.id };
@@ -5944,7 +6066,6 @@ function isSeedance25Model(key: string) {
     return key.includes("seedance-2-5") || key.includes("seedance2-5") || key.includes("seedance-25");
 }
 
-
 function isCanvasAgentKlingV3(key: string) {
     return key.includes("kling-v3") || key.includes("kling-3-0");
 }
@@ -6052,15 +6173,15 @@ function isAudioFile(file: File) {
 }
 
 function isHiddenBatchChild(node: CanvasNodeData, nodes: CanvasNodeData[], collapsingBatchIds?: Set<string>) {
-    const rootId = node.metadata?.batchRootId;
+    const rootId = node.metadata?.batchRootId || node.metadata?.groupId;
     if (!rootId) return false;
     const root = nodes.find((item) => item.id === rootId);
     if (root && collapsingBatchIds?.has(rootId)) return false;
-    return Boolean(root && !root.metadata?.imageBatchExpanded);
+    return Boolean(root && (!root.metadata?.imageBatchExpanded || (node.metadata?.groupId && !root.metadata?.imageGroup)));
 }
 
 function isHiddenBatchConnectionEndpoint(node: CanvasNodeData, nodes: CanvasNodeData[]) {
-    const rootId = node.metadata?.batchRootId;
+    const rootId = node.metadata?.batchRootId || node.metadata?.groupId;
     if (!rootId) return false;
     const root = nodes.find((item) => item.id === rootId);
     return Boolean(root && !root.metadata?.imageBatchExpanded);

@@ -63,7 +63,9 @@ export function getGenerationResourceNodes(nodeId: string, nodes: CanvasNodeData
 function getContextResourceNodes(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]) {
     return connections
         .filter((connection) => connection.toNodeId === nodeId)
-        .map((connection) => nodes.find((node) => node.id === connection.fromNodeId))
+        .map((connection) => ({ connection, source: nodes.find((node) => node.id === connection.fromNodeId), target: nodes.find((node) => node.id === connection.toNodeId) }))
+        .filter(({ source, target }) => Boolean(source && target && !(source.type === CanvasNodeType.Group && source.metadata?.imageGroup && target.metadata?.groupId === source.id)))
+        .map(({ source }) => source)
         .filter((node): node is CanvasNodeData => Boolean(node && isCanvasReferenceNode(node)));
 }
 
@@ -107,6 +109,7 @@ export function isCanvasReferenceNode(node: CanvasNodeData) {
 }
 
 function resourceKind(node: CanvasNodeData): CanvasResourceKind | null {
+    if (node.type === CanvasNodeType.Group && node.metadata?.imageGroup) return "image";
     if (isCanvasImageNodeType(node.type) && node.metadata?.content) return "image";
     if (node.type === CanvasNodeType.Video && node.metadata?.content) return "video";
     if (node.type === CanvasNodeType.Audio && node.metadata?.content) return "audio";

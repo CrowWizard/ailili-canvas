@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { fetchAssetLibrary, type AssetLibraryItem } from "@/services/api/assets";
-import { uploadAssetMediaFile } from "@/services/file-storage";
-import { uploadImage } from "@/services/image-storage";
+import { uploadAssetMediaFile, resolveMediaUrl } from "@/services/file-storage";
+import { uploadImage, resolveImageUrl } from "@/services/image-storage";
 import type { InsertAssetPayload } from "../types";
 
 export type { InsertAssetPayload } from "../types";
@@ -83,7 +83,7 @@ function LibraryTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (payloa
             } else if (asset.type === "audio") {
                 onInsert({ kind: "audio", url: asset.url, title: asset.title, source: "library" });
             } else {
-                onInsert({ kind: "image", dataUrl: asset.url, title: asset.title, source: "library" });
+                onInsert({ kind: "image", dataUrl: asset.url || asset.coverUrl, title: asset.title, source: "library" });
             }
         } catch {
             message.error("插入失败");
@@ -157,7 +157,17 @@ function PickerCard({ theme, title, kind, cover, loading, onClick }: { theme: Ca
     return (
         <button
             type="button"
-            className="group relative cursor-pointer overflow-hidden rounded-lg border border-[var(--canvas-border)] bg-[var(--canvas-panel)] text-left transition hover:border-[var(--canvas-hover)] hover:shadow-md" style={{ "--canvas-panel": theme.node.panel, "--canvas-border": theme.toolbar.border, "--canvas-hover": theme.node.activeStroke, "--canvas-text": theme.node.text, "--canvas-muted": theme.node.muted, "--canvas-fill": theme.node.fill } as CSSProperties}
+            className="group relative cursor-pointer overflow-hidden rounded-lg border border-[var(--canvas-border)] bg-[var(--canvas-panel)] text-left transition hover:border-[var(--canvas-hover)] hover:shadow-md"
+            style={
+                {
+                    "--canvas-panel": theme.node.panel,
+                    "--canvas-border": theme.toolbar.border,
+                    "--canvas-hover": theme.node.activeStroke,
+                    "--canvas-text": theme.node.text,
+                    "--canvas-muted": theme.node.muted,
+                    "--canvas-fill": theme.node.fill,
+                } as CSSProperties
+            }
             onClick={onClick}
             disabled={loading}
         >
@@ -177,7 +187,9 @@ function PickerCard({ theme, title, kind, cover, loading, onClick }: { theme: Ca
                     <Spin size="small" />
                 </div>
             )}
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-medium opacity-0 transition group-hover:opacity-100" style={{ background: theme.canvas.selectionStroke, color: theme.node.panel }}>插入</div>
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-medium opacity-0 transition group-hover:opacity-100" style={{ background: theme.canvas.selectionStroke, color: theme.node.panel }}>
+                插入
+            </div>
         </button>
     );
 }
@@ -213,17 +225,51 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
         setPage((v) => Math.min(v, maxPage));
     }, [filtered.length]);
 
-    const handleInsert = (asset: Asset) => {
-        if (asset.kind === "text") {
-            onInsert({ kind: "text", content: asset.data.content, title: asset.title, assetId: asset.id, source: "asset" });
-        } else {
-            onInsert(
-                asset.kind === "video"
-                    ? { kind: "video", url: asset.data.url, storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id, width: asset.data.width, height: asset.data.height, bytes: asset.data.bytes, mimeType: asset.data.mimeType, source: "asset" }
-                    : asset.kind === "audio"
-                      ? { kind: "audio", url: asset.data.url, storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id, bytes: asset.data.bytes, mimeType: asset.data.mimeType, durationMs: asset.data.durationMs, source: "asset" }
-                      : { kind: "image", dataUrl: asset.data.dataUrl, storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id, width: asset.data.width, height: asset.data.height, bytes: asset.data.bytes, mimeType: asset.data.mimeType, source: "asset" },
-            );
+    const handleInsert = async (asset: Asset) => {
+        try {
+            if (asset.kind === "text") {
+                onInsert({ kind: "text", content: asset.data.content, title: asset.title, assetId: asset.id, source: "asset" });
+            } else if (asset.kind === "image") {
+                onInsert({
+                    kind: "image",
+                    dataUrl: await resolveImageUrl(asset.data.storageKey, asset.data.dataUrl),
+                    storageKey: asset.data.storageKey,
+                    title: asset.title,
+                    assetId: asset.id,
+                    width: asset.data.width,
+                    height: asset.data.height,
+                    bytes: asset.data.bytes,
+                    mimeType: asset.data.mimeType,
+                    source: "asset",
+                });
+            } else if (asset.kind === "video") {
+                onInsert({
+                    kind: "video",
+                    url: await resolveMediaUrl(asset.data.storageKey, asset.data.url),
+                    storageKey: asset.data.storageKey,
+                    title: asset.title,
+                    assetId: asset.id,
+                    width: asset.data.width,
+                    height: asset.data.height,
+                    bytes: asset.data.bytes,
+                    mimeType: asset.data.mimeType,
+                    source: "asset",
+                });
+            } else {
+                onInsert({
+                    kind: "audio",
+                    url: await resolveMediaUrl(asset.data.storageKey, asset.data.url),
+                    storageKey: asset.data.storageKey,
+                    title: asset.title,
+                    assetId: asset.id,
+                    bytes: asset.data.bytes,
+                    mimeType: asset.data.mimeType,
+                    durationMs: asset.data.durationMs,
+                    source: "asset",
+                });
+            }
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "读取素材失败");
         }
     };
 
@@ -262,7 +308,9 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                     coverUrl: stored?.url || createUrl.trim(),
                     tags: [],
                     source: "素材选择器",
-                    data: stored ? { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType } : { dataUrl: createUrl.trim(), width: 0, height: 0, bytes: 0, mimeType: "image/*" },
+                    data: stored
+                        ? { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType }
+                        : { dataUrl: createUrl.trim(), width: 0, height: 0, bytes: 0, mimeType: "image/*" },
                 });
             } else if (createKind === "video") {
                 if (!selectedFile && !createUrl.trim()) {
@@ -343,7 +391,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             {visible.length ? (
                 <div className="grid grid-cols-4 gap-3">
                     {visible.map((asset) => (
-                        <PickerCard key={asset.id} theme={theme} title={asset.title} kind={asset.kind} cover={asset.coverUrl || (asset.kind === "image" ? asset.data.dataUrl : "")} onClick={() => handleInsert(asset)} />
+                        <PickerCard key={asset.id} theme={theme} title={asset.title} kind={asset.kind} cover={asset.coverUrl || (asset.kind === "image" ? asset.data.dataUrl : "")} onClick={() => void handleInsert(asset)} />
                     ))}
                 </div>
             ) : (
@@ -385,7 +433,13 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                         <Input.TextArea value={createText} autoSize={{ minRows: 5, maxRows: 10 }} placeholder="文本内容" onChange={(event) => setCreateText(event.target.value)} />
                     ) : (
                         <div className="space-y-2">
-                            <input ref={fileInputRef} type="file" accept={createKind === "image" ? "image/*" : createKind === "video" ? "video/*" : "audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav"} className="hidden" onChange={(event) => setSelectedFile(event.target.files?.[0] || null)} />
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept={createKind === "image" ? "image/*" : createKind === "video" ? "video/*" : "audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav"}
+                                className="hidden"
+                                onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
+                            />
                             <Button icon={<ImagePlus className="size-4" />} onClick={() => fileInputRef.current?.click()}>
                                 {selectedFile ? selectedFile.name : createKind === "image" ? "选择图片" : createKind === "video" ? "选择视频" : "选择音频"}
                             </Button>

@@ -1,7 +1,7 @@
 "use client";
 
-import { type CSSProperties, type ReactNode } from "react";
-import { Input, Switch } from "antd";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { Input, Slider, Switch } from "antd";
 
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import {
@@ -27,18 +27,16 @@ export const videoResolutionOptions = [
     { value: "2k", label: "2K" },
     { value: "4k", label: "4K" },
 ];
-const resolutionButtonOptions = videoResolutionOptions.slice(0, 2);
-
-const sizeOptions = [
-    { value: "1280x720", label: "横屏", width: 1280, height: 720 },
-    { value: "720x1280", label: "竖屏", width: 720, height: 1280 },
-    { value: "1024x1024", label: "方形", width: 1024, height: 1024 },
-    { value: "1792x1024", label: "宽屏", width: 1792, height: 1024 },
-    { value: "1024x1792", label: "长图", width: 1024, height: 1792 },
-    { value: "auto", label: "auto", width: 0, height: 0 },
-];
-
-const secondOptions = [6, 10, 12, 16, 20];
+const ratioOptions = [
+    { value: "auto", label: "Auto" },
+    { value: "16:9", label: "16:9" },
+    { value: "4:3", label: "4:3" },
+    { value: "1:1", label: "1:1" },
+    { value: "3:4", label: "3:4" },
+    { value: "9:16", label: "9:16" },
+    { value: "21:9", label: "21:9" },
+] as const;
+const resolutionButtonOptions = videoResolutionOptions;
 const klingV26ModeOptions = [
     { value: "std", title: "标准模式", desc: "(720P 无声)" },
     { value: "pro", title: "专业模式", desc: "(1080P 音频)" },
@@ -68,7 +66,7 @@ type VideoSettingsPanelProps = {
     visualOnly?: boolean;
 };
 
-export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", hideNegativePrompt = false, visualOnly = false }: VideoSettingsPanelProps) {
+export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, showTitle = true, className = "w-[300px] space-y-3 rounded-2xl px-1 py-0.5", hideNegativePrompt = false, visualOnly = false }: VideoSettingsPanelProps) {
     if (isAPIMartKlingV26Config(config, modelName || config.model || config.videoModel) || isAPIMartKlingV3Config(config, modelName || config.model || config.videoModel)) {
         return <KlingV26VideoSettingsPanel config={config} modelName={modelName} onConfigChange={onConfigChange} theme={theme} showTitle={showTitle} className={className} hideNegativePrompt={hideNegativePrompt} visualOnly={visualOnly} />;
     }
@@ -79,9 +77,9 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
     const model = modelName || config.model || config.videoModel;
     const cogVideoX3 = isCogVideoX3Model(model);
     const seconds = cogVideoX3 ? normalizeCogVideoX3Duration(config.videoSeconds) : config.videoSeconds || "6";
-    const size = normalizeVideoSizeValue(config.size);
-    const dimensions = readSizeDimensions(size);
+    const duration = Math.max(1, Math.min(30, Math.floor(Number(seconds) || 6)));
     const resolution = normalizeVideoResolutionValue(config.vquality);
+    const ratio = normalizeSeedanceRatio(config.size);
     const audioGenerationEnabled = supportsVideoAudioGeneration(model);
     const generateAudio = boolConfig(config.videoGenerateAudio, false);
     const updateResolution = (value: string) => {
@@ -89,73 +87,62 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
         onConfigChange("vquality", nextResolution);
         onConfigChange("size", videoSizeForResolution(nextResolution, config.size));
     };
-    const updateDimension = (key: "width" | "height", value: number | null) => {
-        const next = Math.max(1, Math.floor(value || dimensions[key] || 720));
-        const width = key === "width" ? next : dimensions.width;
-        const height = key === "height" ? next : dimensions.height;
-        const pixels = width * height;
-        const nearestResolution = ["480", "720", "1080", "2k", "4k"].reduce((nearest, candidate) => {
-            const [candidateWidth, candidateHeight] = seedancePixelLabel(candidate, "16:9").split("x").map(Number);
-            const [nearestWidth, nearestHeight] = seedancePixelLabel(nearest, "16:9").split("x").map(Number);
-            return Math.abs(candidateWidth * candidateHeight - pixels) < Math.abs(nearestWidth * nearestHeight - pixels) ? candidate : nearest;
-        });
-        onConfigChange("size", `${width}x${height}`);
-        onConfigChange("vquality", nearestResolution);
-    };
 
     return (
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
-                {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
-                <SettingGroup title="清晰度" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2.5">
-                        {resolutionButtonOptions.map((item) => (
-                            <OptionPill key={item.value} selected={resolution === item.value} theme={theme} onClick={() => updateResolution(item.value)}>
-                                {item.label}
-                            </OptionPill>
+                {showTitle ? <div className="text-base font-semibold">视频设置</div> : null}
+                <SettingGroup title="比例" color={theme.node.muted}>
+                    <div className="grid grid-cols-4 gap-1.5">
+                        {ratioOptions.slice(0, 4).map((item) => (
+                            <RatioOption
+                                key={item.value}
+                                label={item.label}
+                                ratio={item.value}
+                                selected={ratio === (item.value === "auto" ? "adaptive" : item.value)}
+                                theme={theme}
+                                onClick={() => onConfigChange("size", item.value === "auto" ? "auto" : videoSizeForResolution(resolution, item.value))}
+                            />
                         ))}
-                        <ResolutionInput value={resolution} theme={theme} onChange={updateResolution} />
+                    </div>
+                    <div className="mx-auto mt-1.5 grid w-3/4 grid-cols-3 gap-1.5">
+                        {ratioOptions.slice(4).map((item) => (
+                            <RatioOption
+                                key={item.value}
+                                label={item.label}
+                                ratio={item.value}
+                                selected={ratio === (item.value === "auto" ? "adaptive" : item.value)}
+                                theme={theme}
+                                onClick={() => onConfigChange("size", item.value === "auto" ? "auto" : videoSizeForResolution(resolution, item.value))}
+                            />
+                        ))}
                     </div>
                 </SettingGroup>
-                <SettingGroup title="尺寸" color={theme.node.muted}>
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
-                        <DimensionInput prefix="W" value={dimensions.width} disabled={size === "auto"} theme={theme} onChange={(value) => updateDimension("width", value)} />
-                        <span className="text-lg opacity-45">↔</span>
-                        <DimensionInput prefix="H" value={dimensions.height} disabled={size === "auto"} theme={theme} onChange={(value) => updateDimension("height", value)} />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2.5">
-                        {seedanceRatioOptions.map((item) => (
-                            <button
-                                key={item.value}
-                                type="button"
-                                className="flex h-[68px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border bg-transparent px-1 text-sm transition hover:opacity-80"
-                                style={{
-                                    borderColor: normalizeSeedanceRatio(config.size) === item.value ? theme.node.text : theme.node.stroke,
-                                    color: theme.node.text,
-                                }}
-                                onMouseDown={(event) => event.stopPropagation()}
-                                onClick={() => onConfigChange("size", item.value === "adaptive" ? "auto" : seedancePixelLabel(resolution, item.value))}
-                            >
-                                <SizePreview width={ratioPreview(item.value).width} height={ratioPreview(item.value).height} color={theme.node.text} />
-                                <span>{item.label}</span>
-                                <span className="text-[10px] leading-none opacity-55">{item.value === "adaptive" ? "adaptive" : seedancePixelLabel(resolution, item.value)}</span>
-                            </button>
+                <SettingGroup title="清晰度" color={theme.node.muted}>
+                    <div className="grid grid-cols-2 gap-1.5">
+                        {resolutionButtonOptions.map((item) => (
+                            <ConfigChoice key={item.value} selected={resolution === item.value} theme={theme} onClick={() => updateResolution(item.value)}>
+                                {item.label}
+                            </ConfigChoice>
                         ))}
                     </div>
                 </SettingGroup>
                 {!visualOnly ? (
                     <>
-                        <SettingGroup title="秒数" color={theme.node.muted}>
-                            <div className="grid grid-cols-3 gap-2.5">
-                                {(cogVideoX3 ? COGVIDEOX3_DURATIONS : secondOptions).map((value) => (
-                                    <OptionPill key={value} selected={seconds === String(value)} theme={theme} onClick={() => onConfigChange("videoSeconds", String(value))}>
-                                        {value}s
-                                    </OptionPill>
-                                ))}
-                                {cogVideoX3 ? null : <NumberInput value={seconds} min={1} max={30} theme={theme} onChange={(value) => onConfigChange("videoSeconds", value)} />}
-                            </div>
+                        <SettingGroup title="视频时长" color={theme.node.muted}>
+                            {cogVideoX3 ? (
+                                <div className="grid grid-cols-2 gap-2">
+                                    {COGVIDEOX3_DURATIONS.map((value) => (
+                                        <ConfigChoice key={value} selected={seconds === String(value)} theme={theme} onClick={() => onConfigChange("videoSeconds", String(value))}>
+                                            {value}s
+                                        </ConfigChoice>
+                                    ))}
+                                </div>
+                            ) : (
+                                <DurationSlider value={duration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
+                            )}
                         </SettingGroup>
-                        {audioGenerationEnabled ? <AudioGenerationSetting checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
+                        {audioGenerationEnabled ? <BinaryChoice label="生成音频" checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
                     </>
                 ) : null}
             </div>
@@ -173,7 +160,7 @@ function KlingV26VideoSettingsPanel({ config, modelName, onConfigChange, theme, 
     return (
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
-                {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
+                {showTitle ? <div className="text-base font-semibold">视频设置</div> : null}
                 {hideNegativePrompt || visualOnly ? null : (
                     <SettingGroup title="负面提示词" color={theme.node.muted}>
                         <Input.TextArea
@@ -193,7 +180,7 @@ function KlingV26VideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                             <button
                                 key={item.value}
                                 type="button"
-                                className="flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-full border bg-transparent px-2 text-sm leading-4 transition hover:opacity-80"
+                                className="flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-full border bg-transparent px-2 text-xs leading-4 transition hover:opacity-80"
                                 style={{ borderColor: mode === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => onConfigChange("videoMode", item.value)}
@@ -205,19 +192,21 @@ function KlingV26VideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                     </div>
                 </SettingGroup>
                 <SettingGroup title="比例" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className={`grid gap-2 ${isV3 ? "grid-cols-3" : "grid-cols-2"}`}>
                         {klingV26RatioOptions.map((item) => (
                             <button
                                 key={item.value}
                                 type="button"
-                                className="flex h-[68px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border bg-transparent px-1 text-sm transition hover:opacity-80"
+                                className="canvas-video-choice canvas-video-ratio-button canvas-video-ratio-button--meta h-12 cursor-pointer rounded-lg border bg-transparent px-1 text-[10px] transition hover:opacity-80"
                                 style={{ borderColor: ratio === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => onConfigChange("size", item.value)}
                             >
-                                <SizePreview width={ratioPreview(item.value).width} height={ratioPreview(item.value).height} color={theme.node.text} />
-                                <span>{item.label}</span>
-                                <span className="text-[10px] leading-none opacity-55">{klingV26RatioLabels[item.value]}</span>
+                                <span className="canvas-video-ratio-preview">
+                                    <SizePreview width={ratioPreview(item.value).width} height={ratioPreview(item.value).height} color={theme.node.text} />
+                                </span>
+                                <span className="canvas-video-ratio-label">{item.label}</span>
+                                <span className="canvas-video-ratio-meta">{klingV26RatioLabels[item.value]}</span>
                             </button>
                         ))}
                     </div>
@@ -254,9 +243,9 @@ function SeedanceVideoSettingsPanel({ config, modelName, onConfigChange, theme, 
     return (
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
-                {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
+                {showTitle ? <div className="text-base font-semibold">视频设置</div> : null}
                 <SettingGroup title="分辨率" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-3 gap-2">
                         {seedanceResolutionOptions.map((item) => {
                             const disabled = item.value === "1080p" && isSeedanceFastOrMiniModel(model);
                             return (
@@ -269,19 +258,21 @@ function SeedanceVideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                     {isSeedanceFastOrMiniModel(model) ? <div className="text-[11px] leading-4 opacity-55">fast / mini 模型不支持 1080p，会自动使用 720p。</div> : null}
                 </SettingGroup>
                 <SettingGroup title="比例" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-3 gap-2">
                         {seedanceRatioOptions.map((item) => (
                             <button
                                 key={item.value}
                                 type="button"
-                                className="flex h-[68px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border bg-transparent px-1 text-sm transition hover:opacity-80"
+                                className="canvas-video-choice canvas-video-ratio-button canvas-video-ratio-button--meta h-12 cursor-pointer rounded-lg border bg-transparent px-1 text-[10px] transition hover:opacity-80"
                                 style={{ borderColor: ratio === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => onConfigChange("size", item.value)}
                             >
-                                <SizePreview width={ratioPreview(item.value).width} height={ratioPreview(item.value).height} color={theme.node.text} />
-                                <span>{item.label}</span>
-                                <span className="text-[10px] leading-none opacity-55">{item.value === "adaptive" ? "adaptive" : seedancePixelLabel(resolution, item.value)}</span>
+                                <span className="canvas-video-ratio-preview">
+                                    <SizePreview width={ratioPreview(item.value).width} height={ratioPreview(item.value).height} color={theme.node.text} />
+                                </span>
+                                <span className="canvas-video-ratio-label">{item.label}</span>
+                                <span className="canvas-video-ratio-meta">{item.value === "adaptive" ? "adaptive" : seedancePixelLabel(resolution, item.value)}</span>
                             </button>
                         ))}
                     </div>
@@ -364,7 +355,7 @@ function OptionPill({ selected, disabled = false, theme, onClick, children }: { 
         <button
             type="button"
             disabled={disabled}
-            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-35"
+            className="canvas-video-choice h-7 cursor-pointer rounded-full border px-2 text-[10px] transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-35"
             style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
@@ -376,8 +367,8 @@ function OptionPill({ selected, disabled = false, theme, onClick, children }: { 
 
 function SettingGroup({ title, color, children }: { title: string; color: string; children: ReactNode }) {
     return (
-        <div className="space-y-2.5">
-            <div className="text-xs font-medium" style={{ color }}>
+        <div className="space-y-2">
+            <div className="text-[11px] font-medium" style={{ color }}>
                 {title}
             </div>
             {children}
@@ -385,48 +376,102 @@ function SettingGroup({ title, color, children }: { title: string; color: string
     );
 }
 
-function ResolutionInput({ value, theme, onChange }: { value: string; theme: CanvasTheme; onChange: (value: string) => void }) {
+function RatioOption({ label, ratio, selected, theme, onClick }: { label: string; ratio: string; selected: boolean; theme: CanvasTheme; onClick: () => void }) {
+    const preview = ratioPreview(ratio === "auto" ? "adaptive" : ratio);
     return (
-        <label className="flex h-9 overflow-hidden rounded-full border text-sm" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
-            <input type="text" className="min-w-0 flex-1 bg-transparent px-3 text-center outline-none" value={value} onChange={(event) => onChange(event.target.value)} onMouseDown={(event) => event.stopPropagation()} />
-            {/^\d{3,}$/.test(value.trim()) ? (
-                <span className="grid w-7 place-items-center pr-1" style={{ color: theme.node.muted }}>
-                    p
-                </span>
-            ) : null}
-        </label>
-    );
-}
-
-function DimensionInput({ prefix, value, disabled, theme, onChange }: { prefix: string; value: number; disabled: boolean; theme: CanvasTheme; onChange: (value: number | null) => void }) {
-    return (
-        <label className="flex h-9 overflow-hidden rounded-xl text-sm" style={{ background: theme.node.fill, color: theme.node.text, opacity: disabled ? 0.55 : 1 }}>
-            <span className="grid w-9 place-items-center" style={{ color: theme.node.muted }}>
-                {prefix}
+        <button
+            type="button"
+            className="canvas-video-choice canvas-video-ratio-button h-14 min-w-0 rounded-lg border bg-transparent text-[10px] transition hover:opacity-80"
+            style={{ borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={onClick}
+        >
+            <span className="canvas-video-ratio-preview">
+                {ratio === "auto" ? <span className="size-3 rounded-[2px] border" style={{ borderColor: theme.node.muted }} /> : <SizePreview width={preview.width} height={preview.height} color={theme.node.text} />}
             </span>
-            <input
-                type="number"
-                min={1}
-                disabled={disabled}
-                className="min-w-0 flex-1 bg-transparent px-2 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                value={value || ""}
-                onChange={(event) => onChange(Number(event.target.value) || null)}
-                onMouseDown={(event) => event.stopPropagation()}
-            />
-        </label>
+            <span className="canvas-video-ratio-label">{label}</span>
+        </button>
     );
 }
 
-function NumberInput({ value, min, max, theme, onChange }: { value: string; min: number; max: number; theme: CanvasTheme; onChange: (value: string) => void }) {
+function DurationSlider({ value, theme, onChange }: { value: number; theme: CanvasTheme; onChange: (value: number) => void }) {
+    return (
+        <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+            <Slider
+                min={1}
+                max={30}
+                value={value}
+                tooltip={{ open: false }}
+                styles={{ rail: { background: theme.node.stroke }, track: { background: theme.node.text }, handle: { borderColor: theme.node.text, background: theme.node.text } }}
+                onChange={onChange}
+            />
+            <div className="flex h-7 min-w-12 items-center justify-center gap-0 rounded-md border px-1" style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}>
+                <NumberInput
+                    value={String(value)}
+                    min={1}
+                    max={30}
+                    theme={theme}
+                    className="canvas-video-choice h-6 w-7 border-0 bg-transparent px-0 text-[10px] outline-none"
+                    onChange={(next) => onChange(Math.max(1, Math.min(30, Math.floor(Number(next) || 1))))}
+                />
+                <span className="canvas-video-choice text-[10px] opacity-60">s</span>
+            </div>
+        </div>
+    );
+}
+
+function BinaryChoice({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: CanvasTheme; onChange: (checked: boolean) => void }) {
+    return (
+        <SettingGroup title={label} color={theme.node.muted}>
+            <div className="grid grid-cols-2 gap-2">
+                <ConfigChoice selected={checked} theme={theme} onClick={() => onChange(true)}>
+                    开启
+                </ConfigChoice>
+                <ConfigChoice selected={!checked} theme={theme} onClick={() => onChange(false)}>
+                    关闭
+                </ConfigChoice>
+            </div>
+        </SettingGroup>
+    );
+}
+
+function ConfigChoice({ selected, theme, onClick, children }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
+    return (
+        <button
+            type="button"
+            className="canvas-video-choice h-7 rounded-lg border text-[10px] transition hover:opacity-80"
+            style={{ borderColor: selected ? theme.node.text : theme.node.stroke, color: selected ? theme.node.text : theme.node.muted }}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={onClick}
+        >
+            {children}
+        </button>
+    );
+}
+
+function NumberInput({ value, min, max, theme, className, onChange }: { value: string; min: number; max: number; theme: CanvasTheme; className?: string; onChange: (value: string) => void }) {
+    const [draft, setDraft] = useState(value);
+
+    useEffect(() => {
+        setDraft(value);
+    }, [value]);
+
     return (
         <input
             type="number"
             min={min}
             max={max}
-            className="h-9 rounded-full border bg-transparent px-3 text-center text-sm outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className={className || "h-8 rounded-full border bg-transparent px-2 text-center text-xs outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"}
             style={{ borderColor: theme.node.stroke, color: theme.node.text, WebkitTextFillColor: theme.node.text }}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
+            value={draft}
+            onChange={(event) => {
+                const next = event.target.value;
+                setDraft(next);
+                if (next) onChange(next);
+            }}
+            onBlur={() => {
+                if (!draft) setDraft(value);
+            }}
             onMouseDown={(event) => event.stopPropagation()}
         />
     );
@@ -437,7 +482,7 @@ function SizePreview({ width, height, color }: { width: number; height: number; 
     const longSide = Math.max(width, height);
     const previewWidth = Math.max(10, Math.round((width / longSide) * 26));
     const previewHeight = Math.max(10, Math.round((height / longSide) * 26));
-    return <span className="rounded-[3px] border-2" style={{ width: previewWidth, height: previewHeight, borderColor: color }} />;
+    return <span className="rounded-[3px] border" style={{ width: previewWidth, height: previewHeight, borderColor: color }} />;
 }
 
 function ratioPreview(ratio: string) {
@@ -453,7 +498,7 @@ function ratioPreview(ratio: string) {
 function SwitchRow({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: CanvasTheme; onChange: (checked: boolean) => void }) {
     return (
         <div className="flex h-8 items-center justify-between gap-3">
-            <span className="text-sm" style={{ color: theme.node.text }}>
+            <span className="text-xs" style={{ color: theme.node.text }}>
                 {label}
             </span>
             <span onMouseDown={(event) => event.stopPropagation()}>

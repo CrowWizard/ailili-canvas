@@ -5,7 +5,7 @@ description: 画布本地存储、节点结构、媒体文件与清理机制
 
 # 画布数据结构
 
-本文档说明当前画布在前端本地保存的数据结构、图片文件的存储和清理方式，以及后续接入后端存储时建议保持的兼容边界。
+本文档说明当前画布在前端本地保存的数据结构、服务端 Project/Flow 拆分、Flow revision、图片文件的存储和清理机制。
 
 ## 当前存储位置
 
@@ -18,9 +18,28 @@ description: 画布本地存储、节点结构、媒体文件与清理机制
 
 画布 JSON 不直接长期保存大体积 base64 图片或视频。图片节点、视频节点、助手图片和素材媒体只保存展示 URL、`storageKey` 和元信息，真实 Blob 通过 `storageKey` 读取。
 
+## 画布项目与 Flow 边界
+
+前端本地仍可使用组合后的 `CanvasProject`，服务端持久化拆分为：
+
+```text
+canvas_projects.workspace_data
+  聊天会话、Agent 配置、视口、侧栏和其他 UI 状态
+
+flows.data
+  nodes、connections 和 Flow 配置
+
+flow_versions.data
+  重要 Flow revision 的不可变快照
+```
+
+`flowRevision` 是 Flow 的乐观锁版本。自动保存会递增当前 Flow revision，但默认不会创建历史快照；手动保存版本、发布、执行前或恢复操作可以写入 `flow_versions`。
+
+服务端首次启动会从旧 `canvas_projects.project_data` 提取工作区和 Flow 数据。新保存路径不再写入旧列。
+
 ## 画布项目结构
 
-每个画布项目是一个 `CanvasProject`：
+前端组合结构仍可表示为：
 
 ```ts
 type CanvasProject = {
@@ -28,6 +47,8 @@ type CanvasProject = {
   title: string;
   createdAt: string;
   updatedAt: string;
+  flowId?: string;
+  flowRevision?: number;
   nodes: CanvasNodeData[];
   connections: CanvasConnection[];
   chatSessions: CanvasAssistantSession[];

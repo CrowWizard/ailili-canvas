@@ -492,13 +492,16 @@ settings                 public/private 系统配置
 prompts                  提示词、分类、标签和预览
 assets                   后台服务器素材库
 storage_objects          S3/R2/WebDAV 文件索引
-canvas_projects          完整画布项目 JSON
+storage_object_refs      对象与项目、素材、历史和任务引用
+canvas_projects          项目元数据、工作区和聊天状态
+flows                    当前 Flow JSON 与 revision
+flow_versions            重要 Flow 的不可变历史快照
 canvas_image_tasks       画布图片异步任务
 canvas_audio_tasks       画布音频异步任务
 video_tasks              视频生成运行态任务
 video_generation_logs    视频生成历史
 image_generation_logs    图片生成历史
-a i_call_logs             后端 AI 调用日志
+ai_call_logs             后端 AI 调用日志
 creative_workflows       创作工作流模板
 ```
 

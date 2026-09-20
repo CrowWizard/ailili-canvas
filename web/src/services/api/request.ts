@@ -1,5 +1,7 @@
 import axios from "axios";
 
+const API_REQUEST_TIMEOUT_MS = 8_000;
+
 export type ApiParams = Record<string, string | string[] | number | number[] | undefined>;
 
 type ApiResponse<T> = {
@@ -7,6 +9,20 @@ type ApiResponse<T> = {
     data: T;
     msg: string;
 };
+
+export class ApiRequestError extends Error {
+    status: number;
+    code: number;
+    data: unknown;
+
+    constructor(message: string, status: number, code: number, data: unknown) {
+        super(message);
+        this.name = "ApiRequestError";
+        this.status = status;
+        this.code = code;
+        this.data = data;
+    }
+}
 
 export function compactApiParams(params: ApiParams) {
     return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== "" && value !== undefined && (!Array.isArray(value) || value.length > 0))) as ApiParams;
@@ -61,6 +77,7 @@ async function apiRequest<T>(config: { url: string; method: "GET" | "POST" | "DE
             paramsSerializer: { serialize: (params) => serializeApiParams(params as ApiParams).toString() },
             data: config.data,
             headers: config.headers,
+            timeout: API_REQUEST_TIMEOUT_MS,
             validateStatus: () => true,
         });
     } catch {
@@ -74,7 +91,7 @@ async function apiRequest<T>(config: { url: string; method: "GET" | "POST" | "DE
 
     const payload = result as ApiResponse<T>;
     if (response.status < 200 || response.status >= 300 || payload.code !== 0) {
-        throw new Error(payload.msg || "请求失败");
+        throw new ApiRequestError(payload.msg || "请求失败", response.status, payload.code, payload.data);
     }
 
     return payload.data;

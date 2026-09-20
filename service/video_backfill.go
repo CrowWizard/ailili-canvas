@@ -2,12 +2,57 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 
 	"github.com/tigerowo/infinite-canvas/model"
 	"github.com/tigerowo/infinite-canvas/repository"
 )
+
+type videoBackfillStats struct {
+	recovered int
+	failed    int
+	skipped   int
+}
+
+func (stats *videoBackfillStats) record(outcome videoRecoveryOutcome) {
+	switch outcome {
+	case videoRecoveryRecovered, videoRecoveryCached:
+		stats.recovered++
+	case videoRecoveryFailed:
+		stats.failed++
+	case videoRecoverySkipped:
+		stats.skipped++
+	}
+}
+
+type videoRecoveryOutcome uint8
+
+const (
+	videoRecoveryNoop videoRecoveryOutcome = iota
+	videoRecoveryRecovered
+	videoRecoveryCached
+	videoRecoverySkipped
+	videoRecoveryFailed
+	videoRecoverySuppressed
+)
+
+type videoRecoveryCache struct {
+	recovered           map[string]RecoveredVideo
+	failed              map[string]struct{}
+	skipped             map[string]struct{}
+	unavailableChannels map[string]struct{}
+}
+
+func newVideoRecoveryCache() videoRecoveryCache {
+	return videoRecoveryCache{
+		recovered:           map[string]RecoveredVideo{},
+		failed:              map[string]struct{}{},
+		skipped:             map[string]struct{}{},
+		unavailableChannels: map[string]struct{}{},
+	}
+}
 
 func StartVideoMediaBackfill() {
 	go func() {
@@ -18,103 +63,156 @@ func StartVideoMediaBackfill() {
 }
 
 func BackfillStoredVideos() error {
-	cache := map[string]RecoveredVideo{}
-	recovered := 0
-	failed := 0
+	cache := newVideoRecoveryCache()
+	stats := videoBackfillStats{}
 	tasks, err := repository.ListVideoTasksMissingStorage()
 	if err != nil {
 		return err
 	}
 	for _, task := range tasks {
-		if next, ok := recoverCached(task.UserID, RecoverVideoInput{URL: task.VideoURL, StorageKey: task.StorageKey, TaskID: firstNonEmptyString(task.UpstreamTaskID, task.ID), VideoID: task.UpstreamVideoID, Model: task.Model}, cache); ok {
-			recovered++
-			_ = next
-			continue
-		}
-		failed++
+		_, _, outcome := recoverCached(task.UserID, RecoverVideoInput{URL: task.VideoURL, StorageKey: task.StorageKey, TaskID: firstNonEmptyString(task.UpstreamTaskID, task.ID), VideoID: task.UpstreamVideoID, Model: task.Model}, &cache)
+		stats.record(outcome)
 	}
 	logs, err := repository.ListLiveVideoGenerationLogsForStorageRefs()
 	if err != nil {
 		return err
 	}
 	for _, item := range logs {
-		next, changed := patchVideoLogPayload(item, cache)
+		next, changed := patchVideoLogPayload(item, &cache, &stats)
 		if !changed {
 			continue
 		}
 		if err := repository.UpsertVideoGenerationLogs(item.UserID, []model.VideoGenerationLog{next}); err != nil {
-			failed++
+			stats.failed++
 			log.Printf("video log backfill save failed id=%s err=%v", item.ID, err)
 			continue
 		}
 		if err := syncJSONStorageRefs(item.UserID, model.StorageRefVideoLog, next.ID, []byte(next.PayloadJSON)); err != nil {
 			log.Printf("video log backfill refs failed id=%s err=%v", item.ID, err)
 		}
-		recovered++
 	}
 	projects, err := repository.ListLiveCanvasProjectsForStorageRefs()
 	if err != nil {
 		return err
 	}
 	for _, project := range projects {
-		data, changed, err := patchCanvasProjectVideos(project, cache)
+		data, changed, err := patchCanvasProjectVideos(project, &cache, &stats)
 		if err != nil {
-			failed++
+			stats.failed++
 			log.Printf("canvas video backfill parse failed user=%s project=%s err=%v", project.UserID, project.ID, err)
 			continue
 		}
 		if !changed {
 			continue
 		}
-		if err := repository.PatchCanvasProjectData(project.UserID, project.ID, data); err != nil {
-			failed++
+		currentFlow, err := repository.GetUserFlow(project.UserID, project.ID)
+		if err != nil {
+			stats.failed++
+			log.Printf("canvas video backfill flow missing user=%s project=%s err=%v", project.UserID, project.ID, err)
+			continue
+		}
+		nextProject, nextFlow, _, err := splitCanvasProject([]byte(data), project.UserID)
+		if err != nil {
+			stats.failed++
+			log.Printf("canvas video backfill split failed user=%s project=%s err=%v", project.UserID, project.ID, err)
+			continue
+		}
+		nextFlow.ID = currentFlow.ID
+		_, savedFlow, err := repository.SaveCanvasProjectBundle(nextProject, nextFlow, currentFlow.Revision, nil)
+		if err != nil {
+			stats.failed++
 			log.Printf("canvas video backfill save failed user=%s project=%s err=%v", project.UserID, project.ID, err)
 			continue
 		}
-		if err := syncJSONStorageRefs(project.UserID, model.StorageRefProject, project.ID, []byte(data)); err != nil {
+		combined, err := composeCanvasProject(nextProject, savedFlow)
+		if err != nil {
+			stats.failed++
+			continue
+		}
+		if err := syncJSONStorageRefs(project.UserID, model.StorageRefProject, project.ID, combined); err != nil {
 			log.Printf("canvas video backfill refs failed user=%s project=%s err=%v", project.UserID, project.ID, err)
 		}
-		recovered++
 	}
-	log.Printf("video media backfill finished recovered=%d failed=%d", recovered, failed)
+	log.Printf("video media backfill finished recovered=%d failed=%d skipped=%d", stats.recovered, stats.failed, stats.skipped)
 	return nil
 }
 
-func recoverCached(userID string, input RecoverVideoInput, cache map[string]RecoveredVideo) (RecoveredVideo, bool) {
+func recoverCached(userID string, input RecoverVideoInput, cache *videoRecoveryCache) (RecoveredVideo, bool, videoRecoveryOutcome) {
 	if recovered, ok := recoveredFromStored(input); ok {
-		return recovered, true
+		return recovered, true, videoRecoveryNoop
 	}
-	key := recoverCacheKey(input)
-	if key != "" {
-		if recovered, ok := cache[key]; ok {
-			return recovered, recovered.StorageKey != ""
+	if !hasRecoverableVideoSource(input) {
+		return RecoveredVideo{}, false, videoRecoverySkipped
+	}
+	key := recoverCacheKey(userID, input)
+	if recovered, ok := cache.recovered[key]; ok {
+		return recovered, recovered.StorageKey != "", videoRecoveryCached
+	}
+	if _, ok := cache.failed[key]; ok {
+		return RecoveredVideo{}, false, videoRecoverySuppressed
+	}
+	if _, ok := cache.skipped[key]; ok {
+		return RecoveredVideo{}, false, videoRecoverySuppressed
+	}
+	if needsUpstreamVideoChannel(input) {
+		channelKey := strings.TrimSpace(userID) + "|" + strings.TrimSpace(input.Model)
+		if _, unavailable := cache.unavailableChannels[channelKey]; unavailable {
+			cache.skipped[key] = struct{}{}
+			return RecoveredVideo{}, false, videoRecoverySuppressed
+		}
+		if _, err := NewAPIModelChannelForUserID(userID, input.Model); err != nil {
+			cache.unavailableChannels[channelKey] = struct{}{}
+			cache.skipped[key] = struct{}{}
+			return RecoveredVideo{}, false, videoRecoverySkipped
 		}
 	}
 	recovered, err := RecoverVideoMedia(userID, input)
-	if key != "" && err == nil && recovered.StorageKey != "" {
-		cache[key] = recovered
-	}
 	if err != nil {
+		if errors.Is(err, errVideoTaskNotReady) {
+			cache.skipped[key] = struct{}{}
+			return RecoveredVideo{}, false, videoRecoverySkipped
+		}
+		cache.failed[key] = struct{}{}
 		log.Printf("recover video failed user=%s task=%s err=%v", userID, firstNonEmptyString(input.TaskID, input.VideoID), err)
-		return RecoveredVideo{}, false
+		return RecoveredVideo{}, false, videoRecoveryFailed
 	}
-	return recovered, recovered.StorageKey != ""
+	if recovered.StorageKey == "" {
+		err = errors.New("视频恢复未返回存储地址")
+		cache.failed[key] = struct{}{}
+		log.Printf("recover video failed user=%s task=%s err=%v", userID, firstNonEmptyString(input.TaskID, input.VideoID), err)
+		return RecoveredVideo{}, false, videoRecoveryFailed
+	}
+	cache.recovered[key] = recovered
+	return recovered, true, videoRecoveryRecovered
 }
 
-func recoverCacheKey(input RecoverVideoInput) string {
+func hasRecoverableVideoSource(input RecoverVideoInput) bool {
+	return recoverableVideoURL(input.URL) != "" || firstNonEmptyString(input.TaskID, input.VideoID) != ""
+}
+
+func needsUpstreamVideoChannel(input RecoverVideoInput) bool {
+	return recoverableVideoURL(input.URL) == "" && firstNonEmptyString(input.TaskID, input.VideoID) != ""
+}
+
+func recoverCacheKey(userID string, input RecoverVideoInput) string {
+	prefix := strings.TrimSpace(userID) + "|" + strings.TrimSpace(input.Model) + "|"
 	if id := firstNonEmptyString(input.TaskID, input.VideoID); id != "" {
-		return "id:" + id
+		return prefix + "id:" + id
 	}
 	if url := recoverableVideoURL(input.URL); url != "" {
-		return "url:" + url
+		return prefix + "url:" + url
 	}
 	return ""
 }
 
-func patchCanvasProjectVideos(project model.CanvasProject, cache map[string]RecoveredVideo) (string, bool, error) {
+func patchCanvasProjectVideos(project model.CanvasProject, cache *videoRecoveryCache, stats *videoBackfillStats) (string, bool, error) {
+	projectData, err := canvasProjectStorageJSON(project)
+	if err != nil {
+		return projectData, false, err
+	}
 	var data map[string]any
-	if err := json.Unmarshal([]byte(project.ProjectData), &data); err != nil {
-		return project.ProjectData, false, err
+	if err := json.Unmarshal([]byte(projectData), &data); err != nil {
+		return projectData, false, err
 	}
 	nodes, _ := data["nodes"].([]any)
 	changed := false
@@ -134,8 +232,12 @@ func patchCanvasProjectVideos(project model.CanvasProject, cache map[string]Reco
 			VideoID:    jsonString(meta["videoTaskVideoId"]),
 			Model:      jsonString(meta["model"]),
 		}
-		recovered, ok := recoverCached(project.UserID, input, cache)
+		recovered, ok, outcome := recoverCached(project.UserID, input, cache)
+		stats.record(outcome)
 		if !ok {
+			continue
+		}
+		if jsonString(meta["content"]) == recovered.URL && jsonString(meta["storageKey"]) == recovered.StorageKey {
 			continue
 		}
 		meta["content"] = recovered.URL
@@ -144,16 +246,16 @@ func patchCanvasProjectVideos(project model.CanvasProject, cache map[string]Reco
 		changed = true
 	}
 	if !changed {
-		return project.ProjectData, false, nil
+		return projectData, false, nil
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return project.ProjectData, false, err
+		return projectData, false, err
 	}
 	return string(raw), true, nil
 }
 
-func patchVideoLogPayload(item model.VideoGenerationLog, cache map[string]RecoveredVideo) (model.VideoGenerationLog, bool) {
+func patchVideoLogPayload(item model.VideoGenerationLog, cache *videoRecoveryCache, stats *videoBackfillStats) (model.VideoGenerationLog, bool) {
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(item.PayloadJSON), &payload); err != nil {
 		return item, false
@@ -167,8 +269,14 @@ func patchVideoLogPayload(item model.VideoGenerationLog, cache map[string]Recove
 		VideoID:    firstNonEmptyString(item.VideoID, jsonString(task["video_id"]), jsonString(video["id"])),
 		Model:      firstNonEmptyString(jsonString(payload["model"]), jsonString(task["model"])),
 	}
-	recovered, ok := recoverCached(item.UserID, input, cache)
+	recovered, ok, outcome := recoverCached(item.UserID, input, cache)
+	stats.record(outcome)
 	if !ok {
+		return item, false
+	}
+	currentURL := firstNonEmptyString(jsonString(video["url"]), jsonString(task["video_url"]), jsonString(task["url"]))
+	currentStorageKey := firstNonEmptyString(jsonString(video["storageKey"]), jsonString(task["storageKey"]))
+	if currentURL == recovered.URL && currentStorageKey == recovered.StorageKey {
 		return item, false
 	}
 	if video == nil {

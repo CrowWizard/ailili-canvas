@@ -28,13 +28,63 @@ description: 当前后端主要数据表与字段说明
 - `canvas_image_tasks`
 - `canvas_audio_tasks`
 - `canvas_projects`
+- `flows`
+- `flow_versions`
 - `user_configs`
 - `storage_objects`
 - `storage_object_refs`
 - `agent_skills`
 - `agent_skill_files`
+- NewAPI / AI model 相关表
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### canvas_projects
+
+画布项目元数据和工作区状态。当前项目的 Flow 不再作为完整 `project_data` 的长期事实源。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `user_id` | string | 所属用户，与 `id` 组成复合主键 |
+| `id` | string | 画布项目 ID |
+| `title` | string | 项目标题 |
+| `workspace_data` | text | UI 状态、Agent 配置和聊天会话 JSON |
+| `created_at` / `updated_at` | string | 项目时间 |
+| `deleted_at` | string | 软删除时间 |
+
+`project_data` 是旧版本迁移遗留列。启动时会从其中提取 Flow 和工作区数据；新保存路径不再写入该列。
+
+### flows
+
+当前可编辑 Flow。一个用户项目当前对应一个 Flow，节点和连线仍保存在 `data` JSON 中，不拆成节点表。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | Flow 主键 |
+| `user_id` | string | 所属用户 |
+| `project_id` | string | 所属画布项目 |
+| `name` | string | Flow 名称 |
+| `data` | text | `nodes`、`connections` 和 Flow 配置 JSON |
+| `revision` | number | 当前乐观锁版本 |
+| `created_at` / `updated_at` | string | Flow 时间 |
+
+唯一约束：`(user_id, project_id)`。
+
+### flow_versions
+
+重要 Flow 版本的不可变快照。自动保存只更新 `flows.data` 和 `revision`，不会默认创建历史行。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 版本主键 |
+| `flow_id` | string | 所属 Flow |
+| `revision` | number | 对应 Flow revision |
+| `data` | text | 仅 Flow JSON，不含视口、侧栏和聊天会话 |
+| `created_by` | string | 创建用户 |
+| `change_type` | string | `manual`、`publish`、`execution`、`checkpoint`、`restore` 等 |
+| `created_at` | string | 创建时间 |
+
+唯一约束：`(flow_id, revision)`。
 
 ### agent_skills
 
@@ -117,7 +167,8 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `provider_id` | string | 创建文件时使用的 S3/R2 或 WebDAV Provider ID |
 | `bucket` | string | S3/R2 Bucket；WebDAV 为空 |
 | `object_key` | string | Provider 内相对对象路径，唯一索引 |
-| `public_url` | string | S3/MinIO 必须保存的公开直链；WebDAV 为空并通过 `/api/files/:id/content` 读取 |
+| `public_url` | string | S3/MinIO 对象相对路径；接口响应时按 `STORAGE_PUBLIC_BASE_URL` 组装公开直链，WebDAV 为空并通过 `/api/files/:id/content` 读取 |
+
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
 | `width` | number | 预留字段，当前上传链路未写入，默认 `0` |
@@ -129,12 +180,15 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `source_title` | string | 来源画布标题 |
 | `prompt` | text | 来源节点提示词 |
 | `origin_json` | text | 来源快照：画布、提示词，以及连入的参考图/文/视频/音频 |
+
 | `created_at` | string | 创建时间 |
 | `deleted_at` | string | 预留字段；当前删除链路直接删除索引记录 |
 
+旧绝对地址仅在设置 `STORAGE_NORMALIZE_PUBLIC_URLS=true` 后的下次服务启动时归一化为相对路径；完成后应关闭该环境变量。
+
 ### storage_object_refs
 
-对象与画布项目、素材、生图/视频历史、画布任务的多对多引用。不改 `canvas_projects.project_data`。启动时全量重建，保存和删除时增量覆盖。
+对象与画布项目、素材、生图/视频历史、画布任务的多对多引用。画布项目引用由当前 `canvas_projects.workspace_data` 和关联 `flows.data` 合并计算，不读取已清空的旧 `project_data`。启动时全量重建，保存和删除时增量覆盖。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -307,21 +361,6 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `completed_at` | string | 完成时间 |
 
 索引：`idx_canvas_audio_tasks_user_source_node (user_id, source, source_id, node_id)`
-
-### canvas_projects
-
-画布项目表。一条画布项目对应一行，完整项目 JSON 保存在 `project_data`，包含节点、连线、聊天会话、画布设置和视口；不拆节点表。
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `user_id` | string | 所属用户，与 `id` 组成主键 |
-| `id` | string | 画布项目 ID |
-| `project_data` | text | 完整 `CanvasProject` JSON |
-| `created_at` | string | 项目创建时间 |
-| `updated_at` | string | 项目更新时间 |
-| `deleted_at` | string | 软删除时间，空字符串表示未删除；超过 7 天由启动时和每天定时任务物理清理 |
-
-索引：`idx_canvas_projects_user_deleted_updated (user_id, deleted_at, updated_at)`、`idx_canvas_projects_deleted_at (deleted_at)`
 
 
 ### settings

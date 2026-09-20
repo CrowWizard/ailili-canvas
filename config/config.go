@@ -10,30 +10,31 @@ import (
 )
 
 type Config struct {
-	Port                    string `env:"PORT" envDefault:"8080"`
-	AdminUsername           string `env:"ADMIN_USERNAME" envDefault:"admin"`
-	AdminPassword           string `env:"ADMIN_PASSWORD" envDefault:"infinite-canvas"`
-	JWTSecret               string `env:"JWT_SECRET" envDefault:"infinite-canvas"`
-	JWTExpireHours          int    `env:"JWT_EXPIRE_HOURS" envDefault:"168"`
-	StorageDriver           string `env:"STORAGE_DRIVER" envDefault:"postgres"`
-	StorageProvider         string `env:"STORAGE_PROVIDER" envDefault:"s3"`
-	StorageEndpoint         string `env:"STORAGE_ENDPOINT"`
-	StoragePresignEndpoint  string `env:"STORAGE_PRESIGN_ENDPOINT"`
-	StorageRegion           string `env:"STORAGE_REGION" envDefault:"us-east-1"`
-	StorageBucket           string `env:"STORAGE_BUCKET"`
-	StorageAccessKey        string `env:"STORAGE_ACCESS_KEY"`
-	StorageSecretKey        string `env:"STORAGE_SECRET_KEY"`
-	StoragePathStyle        bool   `env:"STORAGE_USE_PATH_STYLE" envDefault:"true"`
-	StoragePublicURL        string `env:"STORAGE_PUBLIC_BASE_URL"`
-	VideoReferenceInputMode string `env:"VIDEO_REFERENCE_INPUT_MODE" envDefault:"url"`
-	PublicBaseURL           string `env:"PUBLIC_BASE_URL"`
-	DatabaseDSN             string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
-	LinuxDoAuthorizeURL     string `env:"LINUX_DO_AUTHORIZE_URL" envDefault:"https://connect.linux.do/oauth2/authorize"`
-	LinuxDoTokenURL         string `env:"LINUX_DO_TOKEN_URL" envDefault:"https://connect.linux.do/oauth2/token"`
-	LinuxDoUserInfoURL      string `env:"LINUX_DO_USERINFO_URL" envDefault:"https://connect.linux.do/api/user"`
-	AILogDir                string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
-	NewAPIBaseURL           string `env:"NEWAPI_BASE_URL"`
-	CredentialKey           string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
+	Port                      string `env:"PORT" envDefault:"8080"`
+	AdminUsername             string `env:"ADMIN_USERNAME" envDefault:"admin"`
+	AdminPassword             string `env:"ADMIN_PASSWORD" envDefault:"infinite-canvas"`
+	JWTSecret                 string `env:"JWT_SECRET" envDefault:"infinite-canvas"`
+	JWTExpireHours            int    `env:"JWT_EXPIRE_HOURS" envDefault:"168"`
+	StorageDriver             string `env:"STORAGE_DRIVER" envDefault:"postgres"`
+	StorageProvider           string `env:"STORAGE_PROVIDER" envDefault:"s3"`
+	StorageEndpoint           string `env:"STORAGE_ENDPOINT"`
+	StoragePresignEndpoint    string `env:"STORAGE_PRESIGN_ENDPOINT"`
+	StorageRegion             string `env:"STORAGE_REGION" envDefault:"us-east-1"`
+	StorageBucket             string `env:"STORAGE_BUCKET"`
+	StorageAccessKey          string `env:"STORAGE_ACCESS_KEY"`
+	StorageSecretKey          string `env:"STORAGE_SECRET_KEY"`
+	StoragePathStyle          bool   `env:"STORAGE_USE_PATH_STYLE" envDefault:"true"`
+	StorageNormalizePublicURL bool   `env:"STORAGE_NORMALIZE_PUBLIC_URLS" envDefault:"false"`
+	StoragePublicURL          string `env:"STORAGE_PUBLIC_BASE_URL"`
+	VideoReferenceInputMode   string `env:"VIDEO_REFERENCE_INPUT_MODE" envDefault:"url"`
+	PublicBaseURL             string `env:"PUBLIC_BASE_URL"`
+	DatabaseDSN               string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
+	LinuxDoAuthorizeURL       string `env:"LINUX_DO_AUTHORIZE_URL" envDefault:"https://connect.linux.do/oauth2/authorize"`
+	LinuxDoTokenURL           string `env:"LINUX_DO_TOKEN_URL" envDefault:"https://connect.linux.do/oauth2/token"`
+	LinuxDoUserInfoURL        string `env:"LINUX_DO_USERINFO_URL" envDefault:"https://connect.linux.do/api/user"`
+	AILogDir                  string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
+	NewAPIBaseURL             string `env:"NEWAPI_BASE_URL"`
+	CredentialKey             string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
 }
 
 var Cfg Config

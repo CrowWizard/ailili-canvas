@@ -146,7 +146,7 @@ function VideoSettingsPortal({
     onMetadataChange?: CanvasVideoSettingsPopoverProps["onMetadataChange"];
     visualOnly: boolean;
 }) {
-    const width = 356;
+    const width = 320;
     const gap = 8;
     const margin = 12;
     const alignRight = placement?.endsWith("Right");
@@ -160,9 +160,9 @@ function VideoSettingsPortal({
         left: Math.max(margin, Math.min(window.innerWidth - width - margin, left)),
         ...(topPlacement ? { bottom: window.innerHeight - buttonRect.top + gap, maxHeight: Math.max(260, buttonRect.top - margin * 2) } : { top: buttonRect.bottom + gap, maxHeight: Math.max(260, window.innerHeight - buttonRect.bottom - margin * 2) }),
         background: theme.toolbar.panel,
-        borderRadius: 18,
-        boxShadow: "0 18px 54px rgba(28, 25, 23, 0.16)",
-        padding: 18,
+        borderRadius: 16,
+        boxShadow: "0 16px 44px rgba(28, 25, 23, 0.16)",
+        padding: 14,
         overflowY: "auto",
         color: theme.node.text,
     } as const;
@@ -176,8 +176,8 @@ function VideoSettingsPortal({
 
     return createPortal(
         <div ref={panelRef} className="canvas-image-settings-popover" style={style} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-            <div className="space-y-4">
-                <div className="text-lg font-semibold">视频设置</div>
+            <div className="space-y-3">
+                <div className="text-base font-semibold">视频设置</div>
                 {!visualOnly && isKlingMotionControl ? <CharacterOrientationSetting value={config.videoCharacterOrientation} theme={theme} onChange={(value) => onConfigChange("videoCharacterOrientation", value)} /> : null}
                 {!visualOnly && isKlingV3 ? <KlingV3AdvancedSettings config={config} metadata={metadata} resourceOptions={resourceOptions} theme={theme} onConfigChange={onConfigChange} onMetadataChange={onMetadataChange} /> : null}
                 {!visualOnly && frameReferencesEnabled ? (
@@ -194,7 +194,7 @@ function VideoSettingsPortal({
                     onConfigChange={(key, value) => onConfigChange(key, value)}
                     theme={theme}
                     showTitle={false}
-                    className="space-y-4"
+                    className="space-y-3"
                     hideNegativePrompt={isKlingV3}
                     visualOnly={visualOnly}
                 />
@@ -655,7 +655,7 @@ function NumberField({ value, min, max, theme, onChange }: { value: string; min:
             type="number"
             min={min}
             max={max}
-            className="h-8 w-16 rounded-full border bg-transparent px-2 text-center text-sm outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="h-7 w-14 rounded-full border bg-transparent px-1.5 text-center text-xs outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             style={{ borderColor: theme.node.stroke, color: theme.node.text, WebkitTextFillColor: theme.node.text }}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -668,7 +668,7 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
     return (
         <button
             type="button"
-            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
+            className="h-8 cursor-pointer rounded-full border px-2 text-xs transition hover:opacity-80"
             style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
@@ -680,8 +680,8 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
 
 function CanvasSettingGroup({ title, color, children }: { title: string; color: string; children: ReactNode }) {
     return (
-        <div className="space-y-2.5">
-            <div className="text-xs font-medium" style={{ color }}>
+        <div className="space-y-2">
+            <div className="text-[11px] font-medium" style={{ color }}>
                 {title}
             </div>
             {children}
@@ -691,9 +691,9 @@ function CanvasSettingGroup({ title, color, children }: { title: string; color: 
 
 function SwitchRow({ label, hint, checked, theme, onChange }: { label: string; hint?: string; checked: boolean; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onChange: (checked: boolean) => void }) {
     return (
-        <div className="flex min-h-9 items-center justify-between gap-3">
+        <div className="flex min-h-8 items-center justify-between gap-2">
             <span className="min-w-0">
-                <span className="block text-sm" style={{ color: theme.node.text }}>
+                <span className="block text-xs" style={{ color: theme.node.text }}>
                     {label}
                 </span>
                 {hint ? <span className="block text-[11px] leading-4 opacity-55">{hint}</span> : null}

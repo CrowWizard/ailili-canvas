@@ -124,6 +124,15 @@ func New() *gin.Engine {
 	v1.POST("/canvas/projects", gin.WrapF(handler.SaveUserCanvasProject))
 	v1.POST("/canvas/projects/sync", gin.WrapF(handler.SyncUserCanvasProjects))
 	v1.POST("/canvas/projects/delete", gin.WrapF(handler.DeleteUserCanvasProjects))
+	v1.GET("/canvas/projects/:id/flow/versions", func(c *gin.Context) {
+		handler.UserCanvasFlowVersions(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.GET("/canvas/projects/:id/flow/versions/:revision", func(c *gin.Context) {
+		handler.UserCanvasFlowVersion(c.Writer, c.Request, c.Param("id"), c.Param("revision"))
+	})
+	v1.POST("/canvas/projects/:id/flow/restore", func(c *gin.Context) {
+		handler.RestoreUserCanvasFlow(c.Writer, c.Request, c.Param("id"))
+	})
 	v1.GET("/user-data/image-history", gin.WrapF(handler.UserImageHistory))
 	v1.POST("/user-data/image-history", gin.WrapF(handler.SaveUserImageHistory))
 	v1.GET("/generation-logs/videos", gin.WrapF(handler.UserVideoGenerationLogs))

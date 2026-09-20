@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
-import { ConfigProvider, Switch } from "antd";
+import { type ReactNode, useEffect, useState } from "react";
+import { ConfigProvider, Slider, Switch } from "antd";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -50,7 +50,7 @@ type ImageSettingsPanelProps = {
     quickCount?: number;
 };
 
-export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, showSize = true, showCount = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10 }: ImageSettingsPanelProps) {
+export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, showSize = true, showCount = true, className = "w-[300px] space-y-3 rounded-2xl px-1 py-0.5", maxCount = 10 }: ImageSettingsPanelProps) {
     const [snapDimensionToStep, setSnapDimensionToStep] = useState(true);
     const quality = config.quality || "auto";
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
@@ -79,10 +79,10 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                     if (document.activeElement instanceof HTMLInputElement && event.currentTarget.contains(document.activeElement)) document.activeElement.blur();
                 }}
             >
-                {showTitle ? <div className="text-lg font-semibold">图像设置</div> : null}
-                <div className="space-y-2.5">
+                {showTitle ? <div className="text-base font-semibold">图像设置</div> : null}
+                <div className="space-y-2">
                     <SettingTitle color={theme.node.muted}>质量</SettingTitle>
-                    <div className="grid grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-4 gap-1.5">
                         {qualityOptions.map((item) => (
                             <OptionPill key={item.value} selected={quality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                                 {item.label}
@@ -92,11 +92,11 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 </div>
                 {showSize ? (
                     <>
-                        <div className="space-y-2.5">
+                        <div className="space-y-2">
                             <div className="flex items-center justify-between gap-3">
                                 <SettingTitle color={theme.node.muted}>尺寸</SettingTitle>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-xs font-medium" style={{ color: theme.node.muted }}>
+                                    <span className="text-[10px] font-medium" style={{ color: theme.node.muted }}>
                                         16倍数对齐
                                     </span>
                                     <span title="输入完成后自动向上补成 16 的倍数" onMouseDown={(event) => event.stopPropagation()}>
@@ -110,14 +110,14 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                 <DimensionInput prefix="H" value={dimensions.height} disabled={activeSize === "auto"} theme={theme} alignToStep={snapDimensionToStep} onChange={(value) => updateDimension("height", value)} />
                             </div>
                         </div>
-                        <div className="space-y-2.5">
+                        <div className="space-y-2">
                             <SettingTitle color={theme.node.muted}>宽高比</SettingTitle>
-                            <div className="grid grid-cols-4 gap-2.5">
+                            <div className="grid grid-cols-4 gap-1.5">
                                 {aspectOptions.map((item) => (
                                     <button
                                         key={item.value}
                                         type="button"
-                                        className="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
+                                        className="canvas-video-choice flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border bg-transparent px-1 text-[10px] transition hover:opacity-80"
                                         style={{ borderColor: selectedAspect?.value === item.value ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
                                         onMouseDown={(event) => event.stopPropagation()}
                                         onClick={() => selectAspect(item.value)}
@@ -131,16 +131,9 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                     </>
                 ) : null}
                 {showCount ? (
-                    <div className="space-y-2.5">
+                    <div className="space-y-2">
                         <SettingTitle color={theme.node.muted}>生成张数</SettingTitle>
-                        <div className="grid grid-cols-4 gap-2.5">
-                            {Array.from({ length: quickCount }, (_, index) => index + 1).map((value) => (
-                                <OptionPill key={value} selected={count === value} theme={theme} onClick={() => onConfigChange("count", String(value))}>
-                                    {value} 张
-                                </OptionPill>
-                            ))}
-                            <CountInput value={count} max={maxCount} theme={theme} onChange={(value) => onConfigChange("count", String(value || 1))} />
-                        </div>
+                        <ImageCountSlider value={count} max={maxCount} theme={theme} onChange={(value) => onConfigChange("count", String(value))} />
                     </div>
                 ) : null}
             </div>
@@ -173,7 +166,7 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
     return (
         <button
             type="button"
-            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
+            className="canvas-video-choice h-7 cursor-pointer rounded-full border px-2 text-[10px] transition hover:opacity-80"
             style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
@@ -191,7 +184,7 @@ function DimensionInput({ prefix, value, disabled, theme, alignToStep, onChange 
     };
 
     return (
-        <label className="flex h-9 overflow-hidden rounded-xl text-sm" style={{ background: theme.node.fill, color: theme.node.text, opacity: disabled ? 0.55 : 1 }}>
+        <label className="flex h-8 overflow-hidden rounded-xl text-xs" style={{ background: theme.node.fill, color: theme.node.text, opacity: disabled ? 0.55 : 1 }}>
             <span className="grid w-9 place-items-center" style={{ color: theme.node.muted }}>
                 {prefix}
             </span>
@@ -213,19 +206,51 @@ function DimensionInput({ prefix, value, disabled, theme, alignToStep, onChange 
 }
 
 function CountInput({ value, max, theme, onChange }: { value: number; max: number; theme: CanvasTheme; onChange: (value: number | null) => void }) {
+    const [draft, setDraft] = useState(String(value));
+
+    useEffect(() => {
+        setDraft(String(value));
+    }, [value]);
+
     return (
-        <label className="col-span-2 flex h-9 overflow-hidden rounded-full border text-sm" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
+        <label className="flex h-7 min-w-10 overflow-hidden rounded-md border text-xs" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
             <input
                 type="number"
                 min={1}
                 max={max}
-                className="min-w-0 flex-1 bg-transparent px-3 text-center outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="w-full min-w-0 bg-transparent px-1 text-center outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 style={{ color: theme.node.text, WebkitTextFillColor: theme.node.text }}
-                value={value || ""}
-                onChange={(event) => onChange(Number(event.target.value) || null)}
+                value={draft}
+                onChange={(event) => {
+                    const next = event.target.value;
+                    setDraft(next);
+                    if (next !== "") onChange(Math.max(1, Math.min(max, Math.floor(Number(next) || 1))));
+                }}
+                onBlur={() => {
+                    if (!draft) setDraft(String(value));
+                }}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                }}
                 onMouseDown={(event) => event.stopPropagation()}
             />
         </label>
+    );
+}
+
+function ImageCountSlider({ value, max, theme, onChange }: { value: number; max: number; theme: CanvasTheme; onChange: (value: number) => void }) {
+    return (
+        <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+            <Slider
+                min={1}
+                max={max}
+                value={value}
+                tooltip={{ open: false }}
+                styles={{ rail: { background: theme.node.stroke }, track: { background: theme.node.text }, handle: { borderColor: theme.node.text, background: theme.node.text } }}
+                onChange={(next) => onChange(Math.max(1, Math.min(max, Math.floor(Number(next) || 1))))}
+            />
+            <CountInput value={value} max={max} theme={theme} onChange={(next) => onChange(Math.max(1, Math.min(max, Math.floor(Number(next) || 1))))} />
+        </div>
     );
 }
 
@@ -236,7 +261,7 @@ function AspectIcon({ type, width, height, color }: { type: string; width: numbe
     const boxHeight = ratio >= 1 ? Math.max(10, 24 / ratio) : 24;
     return (
         <span className="grid h-7 w-9 place-items-center">
-            <span className="border-2" style={{ width: boxWidth, height: boxHeight, borderColor: color }} />
+            <span className="border" style={{ width: boxWidth, height: boxHeight, borderColor: color }} />
         </span>
     );
 }

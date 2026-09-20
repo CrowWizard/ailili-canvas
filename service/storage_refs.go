@@ -86,11 +86,19 @@ func RebuildStorageObjectRefs() error {
 		return err
 	}
 	for _, project := range projects {
-		for _, objectID := range collectServerStorageObjectIDs([]byte(project.ProjectData)) {
+		for _, objectID := range collectServerStorageObjectIDs([]byte(project.WorkspaceData)) {
 			add(project.UserID, model.StorageRefProject, project.ID, objectID)
 		}
 	}
-
+	flows, err := repository.ListLiveFlowsForStorageRefs()
+	if err != nil {
+		return err
+	}
+	for _, flow := range flows {
+		for _, objectID := range collectServerStorageObjectIDs([]byte(flow.Data)) {
+			add(flow.UserID, model.StorageRefProject, flow.ProjectID, objectID)
+		}
+	}
 	configs, err := repository.ListUserConfigsForStorageRefs()
 	if err != nil {
 		return err
@@ -553,7 +561,7 @@ func storageUsageBucket(ids map[string]struct{}, objectByID map[string]model.Sto
 }
 
 func storageFileItem(object model.StorageObject, refType, refID string) StorageFileItem {
-	url := strings.TrimSpace(object.PublicURL)
+	url := publicStorageObjectURL(object)
 	if url == "" {
 		url = "/api/files/" + object.ID + "/content"
 	}

@@ -145,7 +145,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
             ["audioModel", config.audioModel, models.audioModels],
         ];
         selections.forEach(([key, current, available]) => {
-            if (available.length && !available.includes(current)) updateConfig(key, available[0] as never);
+            if (!current && available.length) updateConfig(key, available[0] as never);
         });
     }
 }

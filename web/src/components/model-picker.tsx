@@ -25,13 +25,19 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
     const channelOptions = useMemo(() => {
         const channels = (config.publicChannels ?? []).map((channel) => ({ id: channel.id, protocol: channel.protocol, name: channel.name || "云端渠道", baseUrl: channel.baseUrl, models: channel.models }));
         const models = channels.flatMap((channel) => (channel.models ?? []).map((model) => ({ key: `${channel.id}::${model}`, channelId: channel.id, channelName: channel.name, protocol: channel.protocol, model })));
-        if (config.channelMode === "remote") {
-            const remoteModels = capability === "image" ? config.imageModels : capability === "video" ? config.videoModels : capability === "audio" ? config.audioModels : capability === "text" ? config.textModels : config.models;
-            if (remoteModels.length) return remoteModels.map((model) => ({ key: model, channelId: "", channelName: "NewAPI", protocol: "openai" as const, model }));
-        }
-        if (!capability) return models;
-        return models.filter((item) => filterModelsByCapability([item.model], capability, item.protocol || "").length > 0);
-    }, [capability, config]);
+        const baseModels = capability === "image" ? config.imageModels : capability === "video" ? config.videoModels : capability === "audio" ? config.audioModels : capability === "text" ? config.textModels : config.models;
+        const remoteModels = value && !baseModels.includes(value) ? [...baseModels, value] : baseModels;
+        const remoteOptions = remoteModels.map((model) => ({ key: model, channelId: "", channelName: "NewAPI", protocol: "openai" as const, model }));
+        const capabilityOptions = capability ? models.filter((item) => filterModelsByCapability([item.model], capability, item.protocol || "").length > 0) : models;
+        const mergedOptions = config.channelMode === "remote" ? [...remoteOptions, ...capabilityOptions] : capabilityOptions;
+        const seen = new Set<string>();
+        return mergedOptions.filter((item) => {
+            const key = `${item.channelId}::${item.model}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    }, [capability, config, value]);
     const currentOption = useMemo(() => {
         if (!value) return undefined;
         return channelOptions.find((item) => item.model === value && item.channelId === channelId) || channelOptions.find((item) => item.model === value);

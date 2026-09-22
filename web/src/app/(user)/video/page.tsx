@@ -40,6 +40,7 @@ import { KlingV26WorkbenchPanel } from "@/app/(user)/video/components/kling-v26-
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { VideoSettingsPanel, normalizeVideoResolutionValue, normalizeVideoSizeValue, videoResolutionOptions, videoSizeForResolution, videoSizeOptions } from "@/components/video-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { isMiniMaxH3Model } from "@/lib/minimax-video";
 import { isWan3VideoModel } from "@/lib/wan3-video";
@@ -679,7 +680,7 @@ export default function VideoPage() {
             message.warning("请先登录后再生成视频");
             return null;
         }
-        const text = promptText.trim();
+        const text = normalizeSubmittedText(promptText).trim();
         const currentNegativePrompt = (negativePromptText ?? configValue.videoNegativePrompt ?? negativePrompt).trim();
         const klingV26 = isAPIMartKlingV26Config(configValue, modelValue);
         const klingV3 = isKlingV3Config(configValue, modelValue);

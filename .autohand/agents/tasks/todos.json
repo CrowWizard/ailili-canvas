@@ -1,37 +1,30 @@
 [
   {
-    "content": "审查现有存储、上传与视频参考素材实现及项目文档",
-    "activeForm": "正在审查现有实现",
-    "status": "in_progress",
-    "id": "task-1788841774560-0",
-    "title": "审查现有存储、上传与视频参考素材实现及项目文档"
+    "activeForm": "检查同步代码与验证结果",
+    "content": "检查账号同步隔离、失败重试和冲突处理实现",
+    "status": "completed",
+    "id": "task-1790090776473-0",
+    "title": "检查账号同步隔离、失败重试和冲突处理实现"
   },
   {
-    "content": "实现后端 S3/MinIO 预签名申请与完成确认流程",
-    "activeForm": "正在实现后端直传流程",
-    "status": "pending",
-    "id": "task-1788841774560-1",
-    "title": "实现后端 S3/MinIO 预签名申请与完成确认流程"
+    "activeForm": "整理类型检查结论",
+    "content": "区分本次同步改动相关错误与工作区已有错误，确认没有新增同步文件错误",
+    "status": "completed",
+    "id": "task-1790090776473-1",
+    "title": "区分本次同步改动相关错误与工作区已有错误，确认没有新增同步文件错误"
   },
   {
-    "content": "将前端图片和文件上传切换为预签名浏览器直传",
-    "activeForm": "正在迁移前端直传流程",
-    "status": "pending",
-    "id": "task-1788841774560-2",
-    "title": "将前端图片和文件上传切换为预签名浏览器直传"
+    "activeForm": "更新待测试与变更记录",
+    "content": "确认待测试文档和 todo 文档状态与本次变更一致",
+    "status": "completed",
+    "id": "task-1790090776473-2",
+    "title": "确认待测试文档和 todo 文档状态与本次变更一致"
   },
   {
-    "content": "实现视频参考素材 URL / data URL 策略",
-    "activeForm": "正在实现视频参考策略",
-    "status": "pending",
-    "id": "task-1788841774560-3",
-    "title": "实现视频参考素材 URL / data URL 策略"
-  },
-  {
-    "content": "更新环境示例与进度文档并核对改动",
-    "activeForm": "正在更新文档并核对改动",
-    "status": "pending",
-    "id": "task-1788841774560-4",
-    "title": "更新环境示例与进度文档并核对改动"
+    "activeForm": "汇总完成情况",
+    "content": "汇总测试、检查结果和剩余人工验证事项",
+    "status": "completed",
+    "id": "task-1790090776473-3",
+    "title": "汇总测试、检查结果和剩余人工验证事项"
   }
 ]

@@ -28,6 +28,7 @@ import remarkGfm from "remark-gfm";
 import { ImageGenerationPending } from "@/components/image-generation-pending";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { cn } from "@/lib/utils";
+import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { imageToDataUrl } from "@/services/image-storage";
 import { fetchSystemAgentSkillFile, fetchUserAgentSkillFile, type AgentSkill } from "@/services/api/agent-skills";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -262,6 +263,7 @@ export function CanvasAssistantPanel({
     };
 
     const sendMessage = async (text: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[]) => {
+        text = normalizeSubmittedText(text);
         const session = activeSession || createSession();
         if (!activeSession) {
             commitSessions([session], session.id);
@@ -436,7 +438,7 @@ export function CanvasAssistantPanel({
     }, [initialRequest, onInitialRequestConsumed, skills, skillsLoading, skillsReady]);
 
     const submit = async (nextPrompt = prompt, referenceIds = composerReferenceIds) => {
-        const text = nextPrompt.trim();
+        const text = normalizeSubmittedText(nextPrompt).trim();
         if (!text || isRunning) return;
         await sendMessage(text, resolveReferences(referenceIds));
     };

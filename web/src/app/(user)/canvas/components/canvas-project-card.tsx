@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Download, Pencil, Trash2, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+
 import type { CSSProperties } from "react";
 import { Button, Input } from "antd";
 
@@ -14,7 +14,7 @@ import { useCanvasUiStore } from "../stores/use-canvas-ui-store";
 import { exportCanvasProjects } from "../utils/canvas-export";
 
 export function CanvasProjectCard({ project }: { project: CanvasProject }) {
-    const router = useRouter();
+
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const exclusiveBytes = useStorageUsageStore((state) => state.usage?.projects?.find((item) => item.id === project.id)?.exclusiveBytes || 0);
     const renameProject = useCanvasStore((state) => state.renameProject);
@@ -28,7 +28,7 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
     const editing = editingId === project.id;
     const selected = selectedIds.includes(project.id);
-    const open = () => router.push(`/canvas?id=${encodeURIComponent(project.id)}`);
+    const open = () => window.location.assign(`/canvas?id=${encodeURIComponent(project.id)}`);
     const saveTitle = () => {
         renameProject(project.id, editingTitle);
         stopEditing();

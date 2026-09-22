@@ -186,6 +186,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
+	log.Printf("AI proxy request started: endpoint=%s model=%s channel=%s url=%s", path, modelName, channel.Name, request.URL.String())
 	if credits > 0 {
 		if err := service.ConsumeUserCredits(user.ID, modelName, credits, upstreamPath); err != nil {
 			FailError(w, err)

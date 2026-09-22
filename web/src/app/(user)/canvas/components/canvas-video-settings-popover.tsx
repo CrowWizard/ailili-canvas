@@ -7,6 +7,7 @@ import { Button, Input, Switch } from "antd";
 
 import { VideoSettingsPanel, isAPIMartKlingMotionControlConfig, isAPIMartKlingV3Config, videoResolutionLabel, videoSecondsLabel, videoSizeLabel } from "@/components/video-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { GROK_VIDEO_SPLIT_MAX, GROK_VIDEO_SPLIT_MIN, isGrokVideoModel, normalizeGrokVideoSplitCount } from "@/lib/grok-video";
 import { supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { channelProtocolForConfig, type AiConfig } from "@/stores/use-config-store";
@@ -167,17 +168,49 @@ function VideoSettingsPortal({
         color: theme.node.text,
     } as const;
     const model = config.model || config.videoModel || "";
+    const isGrokVideo = isGrokVideoModel(model);
     const isKlingV3 = isAPIMartKlingV3Config(config, model);
     const isKlingMotionControl = isAPIMartKlingMotionControlConfig(config, model);
     const frameReferencesEnabled = !isKlingV3 && supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
     const optionIds = useMemo(() => new Set(frameOptions.map((item) => item.nodeId)), [frameOptions]);
     const firstFrameValue = firstFrameNodeId && optionIds.has(firstFrameNodeId) ? firstFrameNodeId : "";
     const lastFrameValue = lastFrameNodeId && optionIds.has(lastFrameNodeId) ? lastFrameNodeId : "";
+    const grokSplitMode = metadata?.grokSplitMode === "auto" || metadata?.grokSplitMode === "custom" ? metadata.grokSplitMode : "minimum";
+    const grokSplitCount = normalizeGrokVideoSplitCount(metadata?.grokSplitCount);
 
     return createPortal(
         <div ref={panelRef} className="canvas-image-settings-popover" style={style} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
             <div className="space-y-3">
                 <div className="text-base font-semibold">视频设置</div>
+                {!visualOnly && isGrokVideo ? (
+                    <CanvasSettingGroup title="超长提示词分片" color={theme.node.muted}>
+                        <div className="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="超长提示词分片模式">
+                            <OptionPill role="radio" selected={grokSplitMode === "auto"} theme={theme} onClick={() => onMetadataChange?.({ grokSplitMode: "auto" })}>
+                                自动
+                            </OptionPill>
+                            <OptionPill role="radio" selected={grokSplitMode === "minimum"} theme={theme} onClick={() => onMetadataChange?.({ grokSplitMode: "minimum" })}>
+                                最小
+                            </OptionPill>
+                            <OptionPill role="radio" selected={grokSplitMode === "custom"} theme={theme} onClick={() => onMetadataChange?.({ grokSplitMode: "custom", grokSplitCount })}>
+                                自定义
+                            </OptionPill>
+                        </div>
+                        {grokSplitMode === "custom" ? (
+                            <div className="mt-2 flex items-center justify-between gap-2">
+                                <span className="text-xs" style={{ color: theme.node.text }}>
+                                    分片数量
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    <NumberField value={String(grokSplitCount)} min={GROK_VIDEO_SPLIT_MIN} max={GROK_VIDEO_SPLIT_MAX} theme={theme} onChange={(value) => onMetadataChange?.({ grokSplitCount: normalizeGrokVideoSplitCount(value) })} />
+                                    <span className="text-[10px] opacity-60">片</span>
+                                </div>
+                            </div>
+                        ) : null}
+                        <div className="mt-1 text-[11px] leading-4 opacity-60">
+                            自动：至少满足系统计算的最低分片数，模型可按叙事边界增加；最小：严格按最低分片数；自定义：按设置数量拆分，低于最低分片数时自动按最低分片数拆分。自定义范围为 2–20 片，默认 2 片。
+                        </div>
+                    </CanvasSettingGroup>
+                ) : null}
                 {!visualOnly && isKlingMotionControl ? <CharacterOrientationSetting value={config.videoCharacterOrientation} theme={theme} onChange={(value) => onConfigChange("videoCharacterOrientation", value)} /> : null}
                 {!visualOnly && isKlingV3 ? <KlingV3AdvancedSettings config={config} metadata={metadata} resourceOptions={resourceOptions} theme={theme} onConfigChange={onConfigChange} onMetadataChange={onMetadataChange} /> : null}
                 {!visualOnly && frameReferencesEnabled ? (
@@ -664,10 +697,12 @@ function NumberField({ value, min, max, theme, onChange }: { value: string; min:
     );
 }
 
-function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onClick: () => void; children: ReactNode }) {
+function OptionPill({ selected, theme, onClick, children, role }: { selected: boolean; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onClick: () => void; children: ReactNode; role?: "radio" }) {
     return (
         <button
             type="button"
+            role={role}
+            aria-checked={role === "radio" ? selected : undefined}
             className="h-8 cursor-pointer rounded-full border px-2 text-xs transition hover:opacity-80"
             style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}

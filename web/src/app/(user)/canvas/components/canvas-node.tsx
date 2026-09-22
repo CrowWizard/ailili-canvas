@@ -139,13 +139,14 @@ export const CanvasNode = React.memo(function CanvasNode({
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [titleDraft, setTitleDraft] = useState(data.title || "");
     const isGroup = data.type === CanvasNodeType.Group;
+    const isVideoSequenceGroup = isGroup && data.metadata?.groupKind === "video-sequence";
     const hasImageContent = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.content);
     const textEditorOpen = isTextEditorOpen || isEditingContent;
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content);
     const canConnect = !isGroup || Boolean(data.metadata?.imageGroup);
     const isBatchRoot = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.isBatchRoot) && batchCount > 1;
-    const isBatchVisual = isBatchRoot || (isGroup && Boolean(data.metadata?.imageGroup));
+    const isBatchVisual = isBatchRoot || (isGroup && Boolean(data.metadata?.imageGroup || data.metadata?.groupKind === "video-sequence"));
     const isBatchChild = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.batchRootId);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
     const isSelectedText = data.type === CanvasNodeType.Text && isSelected;
@@ -372,7 +373,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             ) : null}
             {isGroup && !referenceSelectionState ? (
                 <div className="pointer-events-none absolute right-3 top-[-28px] z-[65] text-xs opacity-75" style={{ color: theme.node.text }}>
-                    {data.metadata?.imageGroup ? `${groupChildCount} 张图片` : `${groupChildCount} 个节点`}
+                    {data.metadata?.imageGroup ? `${groupChildCount} 张图片` : isVideoSequenceGroup ? `${groupChildCount} 个镜头` : `${groupChildCount} 个节点`}
                 </div>
             ) : null}
 
@@ -424,7 +425,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         event.stopPropagation();
                         return;
                     }
-                    if (isBatchRoot || (isGroup && data.metadata?.imageGroup)) {
+                    if (isBatchRoot || (isGroup && Boolean(data.metadata?.imageGroup || data.metadata?.groupKind === "video-sequence"))) {
                         event.stopPropagation();
                         onToggleBatch?.(data.id);
                         return;
@@ -467,6 +468,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                 >
                     {isGroup && data.metadata?.imageGroup ? (
                         <GroupImagePreview node={groupPreview} batchCount={groupChildCount} batchExpanded={Boolean(data.metadata?.imageBatchExpanded)} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
+                    ) : isVideoSequenceGroup ? (
+                        <GroupVideoSequencePreview node={groupPreview} batchCount={groupChildCount} batchExpanded={batchExpanded} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
                     ) : !isGroup ? (
                         <NodeContent
                             node={data}
@@ -590,6 +593,35 @@ function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, the
                         拖入图片
                     </div>
                 )}
+            </div>
+            {batchCount > 1 ? (
+                <button
+                    type="button"
+                    className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-semibold shadow-[0_6px_18px_rgba(15,23,42,.10)] backdrop-blur-md"
+                    style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onToggleBatch();
+                    }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <span className="leading-none text-[#2f80ff]">{batchCount}</span>
+                    <ChevronRight className={`size-3.5 opacity-55 transition-transform ${batchExpanded ? "rotate-90" : ""}`} />
+                </button>
+            ) : null}
+        </BatchFrame>
+    );
+}
+
+function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
+    return (
+        <BatchFrame batchCount={Math.max(batchCount, 1)} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
+            <div className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl" style={{ background: theme.node.fill, color: theme.node.text }}>
+                {node?.metadata?.thumbnailUrl ? <img src={node.metadata.thumbnailUrl} alt="视频序列首帧" className="pointer-events-none block h-full w-full object-cover opacity-80" /> : node?.metadata?.content ? <video src={node.metadata.content} muted playsInline className="pointer-events-none block h-full w-full object-cover opacity-75" /> : <Video className="size-10 opacity-45" />}
+                <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-2 text-xs font-medium" style={{ color: theme.node.text }}>
+                    <span>视频序列</span>
+                    {node?.metadata?.sequenceStatus === "composing" ? <span className="opacity-60">合成中</span> : null}
+                </div>
             </div>
             {batchCount > 1 ? (
                 <button

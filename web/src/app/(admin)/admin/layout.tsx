@@ -40,19 +40,19 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             ? "/admin/prompts"
             : pathname.startsWith("/admin/agent-skills")
               ? "/admin/agent-skills"
-            : pathname.startsWith("/admin/ai-logs")
-              ? "/admin/ai-logs"
-              : pathname.startsWith("/admin/credit-logs")
-                ? "/admin/credit-logs"
-                : pathname.startsWith("/admin/users")
-                  ? "/admin/users"
-                  : pathname.startsWith("/admin/newapi-tokens")
-                    ? "/admin/newapi-tokens"
-                    : pathname.startsWith("/admin/user-models")
-                      ? "/admin/user-models"
-                      : pathname.startsWith("/admin/models")
-                        ? "/admin/models"
-                        : "";
+              : pathname.startsWith("/admin/ai-logs")
+                ? "/admin/ai-logs"
+                : pathname.startsWith("/admin/credit-logs")
+                  ? "/admin/credit-logs"
+                  : pathname.startsWith("/admin/users")
+                    ? "/admin/users"
+                    : pathname.startsWith("/admin/newapi-tokens")
+                      ? "/admin/newapi-tokens"
+                      : pathname.startsWith("/admin/user-models")
+                        ? "/admin/user-models"
+                        : pathname.startsWith("/admin/models")
+                          ? "/admin/models"
+                          : "";
     const pageTitle = pathname.startsWith("/admin/settings")
         ? "系统设置"
         : pathname.startsWith("/admin/assets")
@@ -61,17 +61,17 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             ? "提示词管理"
             : pathname.startsWith("/admin/agent-skills")
               ? "Agent Skill 管理"
-            : pathname.startsWith("/admin/ai-logs")
-              ? "AI 日志"
-              : pathname.startsWith("/admin/credit-logs")
-                ? "算力点日志"
-                : pathname.startsWith("/admin/newapi-tokens")
-                  ? "用户 Token"
-                  : pathname.startsWith("/admin/user-models")
-                    ? "用户模型"
-                    : pathname.startsWith("/admin/models")
-                      ? "模型管理"
-                      : "用户管理";
+              : pathname.startsWith("/admin/ai-logs")
+                ? "AI 日志"
+                : pathname.startsWith("/admin/credit-logs")
+                  ? "算力点日志"
+                  : pathname.startsWith("/admin/newapi-tokens")
+                    ? "用户 Token"
+                    : pathname.startsWith("/admin/user-models")
+                      ? "用户模型"
+                      : pathname.startsWith("/admin/models")
+                        ? "模型管理"
+                        : "用户管理";
 
     useEffect(() => {
         if (!isReady) return;

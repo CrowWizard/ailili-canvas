@@ -24,7 +24,10 @@ export function AppTopNav() {
                 <header className="sticky top-0 z-20 h-16 shrink-0 border-b border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800">
                     <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
                         <div className="flex min-w-0 items-center gap-2">
-                            <Link href="/" className="flex h-9 shrink-0 items-center gap-2 rounded-md px-1 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:text-stone-100 dark:hover:text-stone-300 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950">
+                            <Link
+                                href="/"
+                                className="flex h-9 shrink-0 items-center gap-2 rounded-md px-1 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:text-stone-100 dark:hover:text-stone-300 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950"
+                            >
                                 <span
                                     className="size-5 shrink-0 bg-current"
                                     style={{
@@ -49,17 +52,19 @@ export function AppTopNav() {
                                 {navigationTools.map((tool) => {
                                     const Icon = tool.icon;
                                     const active = tool.slug === activeToolSlug;
-                                    return (
-                                        <Link
-                                            key={tool.slug}
-                                            href={`/${tool.slug}`}
-                                            className={cn(
-                                                "relative flex h-9 shrink-0 items-center gap-2 rounded-md px-3 text-sm leading-6 transition hover:text-stone-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:text-stone-100 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950 after:absolute after:inset-x-3 after:bottom-0 after:h-0.5",
-                                                active
-                                                    ? "font-semibold text-stone-950 after:bg-stone-950 dark:text-stone-100 dark:after:bg-stone-100"
-                                                    : "text-stone-500 after:bg-transparent hover:text-stone-950 dark:text-stone-400 dark:hover:text-stone-100",
-                                            )}
-                                        >
+                                    const className = cn(
+                                        "relative flex h-9 shrink-0 items-center gap-2 rounded-md px-3 text-sm leading-6 transition hover:text-stone-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:text-stone-100 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950 after:absolute after:inset-x-3 after:bottom-0 after:h-0.5",
+                                        active
+                                            ? "font-semibold text-stone-950 after:bg-stone-950 dark:text-stone-100 dark:after:bg-stone-100"
+                                            : "text-stone-500 after:bg-transparent hover:text-stone-950 dark:text-stone-400 dark:hover:text-stone-100",
+                                    );
+                                    return tool.slug === "canvas" ? (
+                                        <a key={tool.slug} href="/canvas" className={className}>
+                                            <Icon className="size-4" />
+                                            <span className="truncate">{tool.label}</span>
+                                        </a>
+                                    ) : (
+                                        <Link key={tool.slug} href={`/${tool.slug}`} className={className}>
                                             <Icon className="size-4" />
                                             <span className="truncate">{tool.label}</span>
                                         </Link>

@@ -34,7 +34,17 @@ export type CameraControlOptions = {
 
 export type CanvasNodeMetadata = {
     content?: string;
+    thumbnailUrl?: string;
     groupId?: string;
+    groupKind?: "video-sequence";
+    sequenceShotIds?: string[];
+    sequenceOutputId?: string;
+    sequenceGroupId?: string;
+    sequenceStatus?: "generating" | "composing" | "success" | "error";
+    sequencePrompt?: string;
+    sequenceExpanded?: boolean;
+    grokSplitMode?: "auto" | "minimum" | "custom";
+    grokSplitCount?: number;
     composerContent?: string;
     prompt?: string;
     excludeUpstreamText?: boolean;
@@ -94,6 +104,7 @@ export type CanvasNodeMetadata = {
     audioTaskResultId?: string;
     videoTaskId?: string;
     videoTaskVideoId?: string;
+    composeSourceIds?: string[];
     firstFrameNodeId?: string;
     lastFrameNodeId?: string;
     multiShot?: string;

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { AppTopNav } from "@/components/layout/app-top-nav";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
+import { beginAccountSyncSession } from "@/services/account-sync-session";
 import { fetchUserConfig } from "@/services/api/user-config";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -33,6 +34,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
                 import("@/services/file-storage"),
             ]);
             if (cancelled) return;
+            beginAccountSyncSession();
             useCanvasStore.getState().resetAccountState();
             useAssetStore.getState().resetAccountState();
             imageStorage.clearImageStorageCache();

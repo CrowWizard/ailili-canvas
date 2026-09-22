@@ -10,6 +10,7 @@ import { localForageStorage } from "@/lib/localforage-storage";
 import { cleanupUnusedImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { cleanupUnusedMedia, resolveMediaUrl } from "@/services/file-storage";
 import { fetchUserAssetData, syncUserAssetData } from "@/services/api/user-config";
+import { getAccountSyncSessionId, isActiveAccountSyncSession } from "@/services/account-sync-session";
 
 export type AssetKind = "text" | "image" | "video" | "audio";
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
@@ -46,6 +47,7 @@ type AssetStore = {
 const ASSET_STORE_KEY = "infinite-canvas:asset_store";
 let activeAssetSyncToken = "";
 let accountAssetSyncEnabled = false;
+let accountAssetSyncSessionId = 0;
 let isHydratingAccountAssets = false;
 const imageLogStore = createUserScopedLocalForage("image_generation_logs");
 const videoLogStore = createUserScopedLocalForage("video_generation_logs");
@@ -183,10 +185,13 @@ export const useAssetStore = create<AssetStore>()(
                 if (!isCurrentUserSession(token, userId)) return;
                 activeAssetSyncToken = token;
                 accountAssetSyncEnabled = syncEnabled;
+                accountAssetSyncSessionId = syncEnabled ? getAccountSyncSessionId() : 0;
                 isHydratingAccountAssets = true;
                 try {
-                    await useAssetStore.persist.rehydrate();
-                    skipNextAssetPersist = false;
+                    if (!syncEnabled) {
+                        await useAssetStore.persist.rehydrate();
+                        skipNextAssetPersist = false;
+                    }
                     if (!isCurrentUserSession(token, userId)) return;
                     const remote = await fetchUserAssetData<AssetSnapshot>(token);
                     if (!isCurrentUserSession(token, userId)) return;
@@ -201,12 +206,14 @@ export const useAssetStore = create<AssetStore>()(
                 }
             },
             syncAccountAssets: async (token) => {
-                if (!token || !accountAssetSyncEnabled || activeAssetSyncToken !== token) return;
+                const sessionId = accountAssetSyncSessionId;
+                if (!token || !accountAssetSyncEnabled || activeAssetSyncToken !== token || !isActiveAccountSyncSession(sessionId)) return;
                 await syncUserAssetData(token, { assets: get().assets });
             },
             resetAccountState: () => {
                 activeAssetSyncToken = "";
                 accountAssetSyncEnabled = false;
+                accountAssetSyncSessionId = 0;
                 isHydratingAccountAssets = false;
                 if (syncTimer) window.clearTimeout(syncTimer);
                 syncTimer = null;
@@ -267,12 +274,21 @@ export const useAssetStore = create<AssetStore>()(
 );
 
 function scheduleAssetSync(get: () => AssetStore) {
-    if (isHydratingAccountAssets || !activeAssetSyncToken || !accountAssetSyncEnabled || typeof window === "undefined") return;
+    if (isHydratingAccountAssets || !activeAssetSyncToken || !accountAssetSyncEnabled || !isActiveAccountSyncSession(accountAssetSyncSessionId) || typeof window === "undefined") return;
     if (syncTimer) window.clearTimeout(syncTimer);
     syncTimer = window.setTimeout(() => {
+        const sessionId = accountAssetSyncSessionId;
         void get()
             .syncAccountAssets(activeAssetSyncToken)
-            .catch(() => {});
+            .catch(() => {
+                if (sessionId !== accountAssetSyncSessionId || !isActiveAccountSyncSession(sessionId)) return;
+                syncTimer = window.setTimeout(() => {
+                    syncTimer = null;
+                    void get()
+                        .syncAccountAssets(activeAssetSyncToken)
+                        .catch(() => {});
+                }, 5000);
+            });
     }, 600);
 }
 

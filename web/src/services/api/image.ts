@@ -15,6 +15,11 @@ export type ChatCompletionMessage = {
     content: string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }>;
 };
 
+export type StructuredTextSchema = {
+    name: string;
+    schema: Record<string, unknown>;
+};
+
 type ImageApiResponse = {
     data?: Array<Record<string, unknown>>;
     error?: { message?: string };
@@ -1159,7 +1164,9 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
 }
 
 export async function requestImageQuestion(config: AiConfig, messages: ChatCompletionMessage[], onDelta: (text: string) => void) {
+    const textApiMode = publicChannelForActiveModel(config)?.textApiMode;
     if (isGeminiConfig(config)) return requestGeminiText(config, messages, onDelta);
+    if (textApiMode === "responses") return requestResponsesText(config, messages, onDelta);
     let answer = "";
 
     try {
@@ -1193,6 +1200,138 @@ export async function requestImageQuestion(config: AiConfig, messages: ChatCompl
     }
     refreshRemoteUser(config);
     return answer || "没有返回内容";
+}
+
+async function requestResponsesText(config: AiConfig, messages: ChatCompletionMessage[], onDelta: (text: string) => void) {
+    const configuredSystemPrompt = (config.systemPrompts.text || config.systemPrompt).trim();
+    const explicitSystemPrompt = messages
+        .filter((message) => message.role === "system")
+        .map((message) => textContent(message.content))
+        .filter(Boolean)
+        .join("\n\n");
+    const instructions = [configuredSystemPrompt, explicitSystemPrompt].filter(Boolean).join("\n\n");
+    let answer = "";
+    await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
+        const response = await fetch(aiApiUrl(config, "/responses"), {
+            method: "POST",
+            headers: aiHeaders(config, "application/json"),
+            body: JSON.stringify({
+                model: config.model,
+                ...(instructions ? { instructions } : {}),
+                input: messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role, content: responsesTextContent(message.content) })),
+                stream: true,
+                store: false,
+            }),
+            signal,
+        });
+        if (!response.ok) {
+            const detail = await fetchErrorDetail(response, "请求失败");
+            throw new Error(detail.message);
+        }
+
+        await readJsonServerSentEvents(response, (event) => {
+            if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") {
+                throw new Error(readTextResponseError(event, response.status || 502));
+            }
+            if (event.type !== "response.output_text.delta" || typeof event.delta !== "string") return;
+            answer += event.delta;
+            onDelta(answer);
+        });
+    });
+    refreshRemoteUser(config);
+    return answer || "没有返回内容";
+}
+
+function textContent(content: ChatCompletionMessage["content"]) {
+    return typeof content === "string"
+        ? content
+        : content
+              .filter((part) => part.type === "text")
+              .map((part) => part.text)
+              .join("\n");
+}
+
+function responsesTextContent(content: ChatCompletionMessage["content"]) {
+    if (typeof content === "string") return content;
+    return content.map((part) => (part.type === "text" ? { type: "input_text", text: part.text } : { type: "input_image", image_url: part.image_url.url }));
+}
+
+export async function requestStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
+    const textApiMode = publicChannelForActiveModel(config)?.textApiMode;
+    if (isGeminiConfig(config)) return requestGeminiStructuredText(config, messages, responseFormat);
+    if (textApiMode === "responses") return requestResponsesStructuredText(config, messages, responseFormat);
+    return requestChatStructuredText(config, messages, responseFormat);
+}
+
+async function requestChatStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
+    let responseText = "";
+    await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
+        const response = await fetch(aiApiUrl(config, "/chat/completions"), {
+            method: "POST",
+            headers: aiHeaders(config, "application/json"),
+            body: JSON.stringify({
+                model: config.model,
+                messages: withSystemMessage(config, messages),
+                stream: true,
+                response_format: { type: "json_schema", json_schema: { name: responseFormat.name, strict: true, schema: responseFormat.schema } },
+            }),
+            signal,
+        });
+        if (!response.ok) {
+            const detail = await fetchErrorDetail(response, "请求失败");
+            throw new ImageRequestError(detail.message, detail.detail);
+        }
+        await readJsonServerSentEvents(response, (event) => {
+            const delta = (event.choices as Array<{ delta?: { content?: string } }> | undefined)?.[0]?.delta?.content || "";
+            if (delta) responseText += delta;
+        });
+    });
+    if (!responseText) throw new ImageRequestError("文本模型没有返回结构化内容");
+    refreshRemoteUser(config);
+    return responseText;
+}
+
+async function requestResponsesStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
+    const configuredSystemPrompt = (config.systemPrompts.text || config.systemPrompt).trim();
+    let responseText = "";
+    await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
+        const response = await fetch(aiApiUrl(config, "/responses"), {
+            method: "POST",
+            headers: aiHeaders(config, "application/json"),
+            body: JSON.stringify({
+                model: config.model,
+                ...(configuredSystemPrompt ? { instructions: configuredSystemPrompt } : {}),
+                input: messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role, content: message.content })),
+                stream: true,
+                store: false,
+                text: { format: { type: "json_schema", name: responseFormat.name, strict: true, schema: responseFormat.schema } },
+            }),
+            signal,
+        });
+        if (!response.ok) {
+            const detail = await fetchErrorDetail(response, "请求失败");
+            throw new ImageRequestError(detail.message, detail.detail);
+        }
+        await readJsonServerSentEvents(response, (event) => {
+            if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") {
+                throw new ImageRequestError(readTextResponseError(event, response.status || 502), event);
+            }
+            if (event.type === "response.output_text.delta" && typeof event.delta === "string") responseText += event.delta;
+        });
+    });
+    if (!responseText) throw new ImageRequestError("文本模型没有返回结构化内容");
+    refreshRemoteUser(config);
+    return responseText;
+}
+
+async function requestGeminiStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
+    return requestGeminiText(config, messages, () => {}, responseFormat);
+}
+
+function readTextResponseError(payload: Record<string, unknown>, status: number) {
+    const error = payload.error && typeof payload.error === "object" && !Array.isArray(payload.error) ? payload.error : null;
+    const message = error && "message" in error && typeof error.message === "string" ? error.message : "";
+    return message || (typeof payload.msg === "string" ? payload.msg : `文本模型请求失败（${status}）`);
 }
 
 export async function fetchImageModels(config: AiConfig) {
@@ -1336,8 +1475,8 @@ function parseGeminiImages(payload: Record<string, unknown>) {
     return images;
 }
 
-async function requestGeminiText(config: AiConfig, messages: ChatCompletionMessage[], onDelta: (text: string) => void) {
-    const body = await createGeminiTextBody(config, withSystemMessage(config, messages));
+async function requestGeminiText(config: AiConfig, messages: ChatCompletionMessage[], onDelta: (text: string) => void, responseFormat?: StructuredTextSchema) {
+    const body = await createGeminiTextBody(config, withSystemMessage(config, messages), responseFormat);
     const proxy = usesAccountProxy(config);
     const channel = publicChannelForActiveModel(config);
     const response = await fetch(proxy ? "/api/v1/chat/completions" : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "streamGenerateContent"), {
@@ -1368,7 +1507,7 @@ async function requestGeminiText(config: AiConfig, messages: ChatCompletionMessa
     return answer || "没有返回内容";
 }
 
-async function createGeminiTextBody(config: AiConfig, messages: ChatCompletionMessage[]) {
+async function createGeminiTextBody(config: AiConfig, messages: ChatCompletionMessage[], responseFormat?: StructuredTextSchema) {
     const systemParts: Array<{ text: string }> = [];
     const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = [];
     for (const message of messages) {
@@ -1390,7 +1529,8 @@ async function createGeminiTextBody(config: AiConfig, messages: ChatCompletionMe
         }
         contents.push({ role: message.role === "assistant" ? "model" : "user", parts });
     }
-    return { model: config.model, stream: true, ...(systemParts.length ? { systemInstruction: { parts: systemParts } } : {}), contents };
+    const generationConfig = responseFormat ? { responseMimeType: "application/json", responseJsonSchema: responseFormat.schema } : undefined;
+    return { model: config.model, stream: true, ...(systemParts.length ? { systemInstruction: { parts: systemParts } } : {}), ...(generationConfig ? { generationConfig } : {}), contents };
 }
 
 async function fetchGeminiModels(baseUrl: string, apiKey: string) {

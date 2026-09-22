@@ -64,13 +64,7 @@ class CanvasAgentRequestError extends Error {
     }
 }
 
-function logCanvasAgentRequest(
-    config: { model: string },
-    systemPrompt: string,
-    messages: CanvasAgentProtocolMessage[],
-    tools: CanvasAgentToolDefinition[],
-    attempt: number,
-) {
+function logCanvasAgentRequest(config: { model: string }, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], attempt: number) {
     if (process.env.NODE_ENV === "production") return;
     console.groupCollapsed(`[Canvas Agent] LLM 请求 attempt=${attempt + 1}`);
     console.log("request summary", {
@@ -121,8 +115,9 @@ export async function requestCanvasAgentTurn(input: RequestCanvasAgentTurnInput)
 }
 
 async function requestCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"], reasoningEnabled?: boolean) {
+    const textApiMode = publicChannelForActiveModel(config)?.textApiMode;
     if (isGeminiConfig(config)) return requestGeminiCompletion(config, systemPrompt, messages, tools, signal, reasoningEnabled);
-    if (publicChannelForActiveModel(config)?.textApiMode === "responses") return requestResponsesCompletion(config, systemPrompt, messages, tools, signal, onDelta, reasoningEnabled);
+    if (textApiMode === "responses") return requestResponsesCompletion(config, systemPrompt, messages, tools, signal, onDelta, reasoningEnabled);
     const body: Record<string, unknown> = {
         model: config.model,
         messages: [{ role: "system", content: systemPrompt }, ...messages.map(toChatCompletionMessage)],
@@ -168,15 +163,23 @@ async function requestCompletion(config: AiConfig, systemPrompt: string, message
     };
 }
 
-async function requestResponsesCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, onDelta?: RequestCanvasAgentTurnInput["onDelta"], reasoningEnabled?: boolean) {
+async function requestResponsesCompletion(
+    config: AiConfig,
+    systemPrompt: string,
+    messages: CanvasAgentProtocolMessage[],
+    tools: CanvasAgentToolDefinition[],
+    signal?: AbortSignal,
+    onDelta?: RequestCanvasAgentTurnInput["onDelta"],
+    reasoningEnabled?: boolean,
+) {
     const body: Record<string, unknown> = { model: config.model, instructions: systemPrompt, input: messages.flatMap(toResponsesInputItems), stream: Boolean(onDelta), store: false, include: ["reasoning.encrypted_content"] };
     if (tools.length) body.tools = tools.map((tool) => ({ type: "function", ...tool.function }));
     if (reasoningEnabled) body.reasoning = { effort: "high" };
     const response = await fetch(aiApiUrl(config, "/responses"), { method: "POST", headers: aiHeaders(config, "application/json"), body: JSON.stringify(body), signal });
     if (onDelta && response.ok && response.body) return requestStreamingResponses(response, config, onDelta);
-    const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) throw new CanvasAgentRequestError(readError(payload, response.status), response.status);
-    const output = Array.isArray(payload.output) ? payload.output as Array<Record<string, unknown>> : [];
+    const output = Array.isArray(payload.output) ? (payload.output as Array<Record<string, unknown>>) : [];
     const { content, reasoningContent, toolCalls } = readResponsesOutput(output);
     if (!content && !toolCalls.length) throw new CanvasAgentRequestError("文本模型没有返回内容", response.status);
     refreshRemoteUser(config);
@@ -199,10 +202,32 @@ async function requestStreamingResponses(response: Response, config: AiConfig, o
         if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") {
             throw new CanvasAgentRequestError(readResponsesStreamError(event), response.status || 502);
         }
-        if (event.type === "response.output_text.delta") { const delta = String(event.delta || ""); content += delta; onDelta({ content: delta }); return; }
-        if (event.type === "response.reasoning_summary_text.delta" || event.type === "response.reasoning_text.delta") { const delta = String(event.delta || ""); reasoningContent += delta; onDelta({ reasoningContent: delta }); return; }
-        if (event.type === "response.output_item.added") { const item = event.item as Record<string, unknown> | undefined; if (item?.type === "function_call") { const id = String(item.call_id || item.id || ""); toolCalls.set(id, { id, name: String(item.name || ""), args: "" }); } return; }
-        if (event.type === "response.function_call_arguments.delta") { const id = String(event.call_id || event.item_id || ""); const call = toolCalls.get(id) || { id, name: "", args: "" }; call.args += String(event.delta || ""); toolCalls.set(id, call); }
+        if (event.type === "response.output_text.delta") {
+            const delta = String(event.delta || "");
+            content += delta;
+            onDelta({ content: delta });
+            return;
+        }
+        if (event.type === "response.reasoning_summary_text.delta" || event.type === "response.reasoning_text.delta") {
+            const delta = String(event.delta || "");
+            reasoningContent += delta;
+            onDelta({ reasoningContent: delta });
+            return;
+        }
+        if (event.type === "response.output_item.added") {
+            const item = event.item as Record<string, unknown> | undefined;
+            if (item?.type === "function_call") {
+                const id = String(item.call_id || item.id || "");
+                toolCalls.set(id, { id, name: String(item.name || ""), args: "" });
+            }
+            return;
+        }
+        if (event.type === "response.function_call_arguments.delta") {
+            const id = String(event.call_id || event.item_id || "");
+            const call = toolCalls.get(id) || { id, name: "", args: "" };
+            call.args += String(event.delta || "");
+            toolCalls.set(id, call);
+        }
         if (event.type === "response.completed") {
             terminalEvent = true;
             const response = event.response as Record<string, unknown> | undefined;
@@ -214,7 +239,17 @@ async function requestStreamingResponses(response: Response, config: AiConfig, o
         }
         if (event.type === "response.done") terminalEvent = true;
     };
-    while (true) { const { value, done } = await reader.read(); buffer += decoder.decode(value || new Uint8Array(), { stream: !done }); const lines = buffer.split(/\r?\n/); buffer = lines.pop() || ""; for (const line of lines) if (line.trim()) consume(line); if (done) { if (buffer.trim()) consume(buffer); break; } }
+    while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+        for (const line of lines) if (line.trim()) consume(line);
+        if (done) {
+            if (buffer.trim()) consume(buffer);
+            break;
+        }
+    }
     const streamedToolCalls = [...toolCalls.values()].filter((call) => call.name).map((call) => ({ id: call.id, name: call.name, arguments: parseToolArguments(call.args) }));
     const completedToolCalls = responseItems ? readResponsesOutput(responseItems).toolCalls : [];
     const finalToolCalls = streamedToolCalls.length ? streamedToolCalls : completedToolCalls;
@@ -224,7 +259,6 @@ async function requestStreamingResponses(response: Response, config: AiConfig, o
     refreshRemoteUser(config);
     return { content, ...(reasoningContent ? { reasoningContent } : {}), ...(responseItems ? { responseItems } : {}), toolCalls: finalToolCalls };
 }
-
 
 async function requestStreamingChatCompletion(response: Response, config: AiConfig, onDelta: NonNullable<RequestCanvasAgentTurnInput["onDelta"]>) {
     const reader = response.body!.getReader();
@@ -276,26 +310,31 @@ async function requestStreamingChatCompletion(response: Response, config: AiConf
 }
 
 async function requestGeminiCompletion(config: AiConfig, systemPrompt: string, messages: CanvasAgentProtocolMessage[], tools: CanvasAgentToolDefinition[], signal?: AbortSignal, reasoningEnabled?: boolean) {
-    const contents = await Promise.all(messages.filter((message) => message.role !== "system").map(async (message) => {
-        if (message.role === "assistant") {
-            return {
-                role: "model",
-                parts: [
-                    ...(message.content ? [{ text: message.content }] : []),
-                    ...(message.toolCalls || []).map((call) => ({ functionCall: { name: call.name, args: call.arguments } })),
-                ],
-            };
-        }
-        if (message.role === "tool") {
-            return { role: "user", parts: [{ functionResponse: { name: message.name, response: parseGeminiToolResponse(message.content) } }] };
-        }
-        const parts = await Promise.all((typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content).map(async (part) => {
-            if (part.type === "text") return { text: part.text };
-            return dataUrlToGeminiInlineData(await imageToDataUrl({ dataUrl: part.image_url.url, url: part.image_url.url }));
-        }));
-        return { role: "user", parts };
-    }));
-    const extraSystemParts = messages.filter((message) => message.role === "system").flatMap((message) => typeof message.content === "string" ? [{ text: message.content }] : message.content.flatMap((part) => part.type === "text" ? [{ text: part.text }] : []));
+    const contents = await Promise.all(
+        messages
+            .filter((message) => message.role !== "system")
+            .map(async (message) => {
+                if (message.role === "assistant") {
+                    return {
+                        role: "model",
+                        parts: [...(message.content ? [{ text: message.content }] : []), ...(message.toolCalls || []).map((call) => ({ functionCall: { name: call.name, args: call.arguments } }))],
+                    };
+                }
+                if (message.role === "tool") {
+                    return { role: "user", parts: [{ functionResponse: { name: message.name, response: parseGeminiToolResponse(message.content) } }] };
+                }
+                const parts = await Promise.all(
+                    (typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content).map(async (part) => {
+                        if (part.type === "text") return { text: part.text };
+                        return dataUrlToGeminiInlineData(await imageToDataUrl({ dataUrl: part.image_url.url, url: part.image_url.url }));
+                    }),
+                );
+                return { role: "user", parts };
+            }),
+    );
+    const extraSystemParts = messages
+        .filter((message) => message.role === "system")
+        .flatMap((message) => (typeof message.content === "string" ? [{ text: message.content }] : message.content.flatMap((part) => (part.type === "text" ? [{ text: part.text }] : []))));
     const body: Record<string, unknown> = {
         model: config.model,
         stream: false,
@@ -313,21 +352,21 @@ async function requestGeminiCompletion(config: AiConfig, systemPrompt: string, m
         body: JSON.stringify(proxy ? body : nativeBody),
         signal,
     });
-    const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) throw new CanvasAgentRequestError(geminiErrorMessage(payload, "文本模型请求失败"), response.status);
-    const candidates = Array.isArray(payload.candidates) ? payload.candidates as Array<Record<string, unknown>> : [];
+    const candidates = Array.isArray(payload.candidates) ? (payload.candidates as Array<Record<string, unknown>>) : [];
     const parts = candidates.flatMap((candidate) => {
-        const content = candidate.content && typeof candidate.content === "object" ? candidate.content as Record<string, unknown> : {};
-        return Array.isArray(content.parts) ? content.parts as Array<Record<string, unknown>> : [];
+        const content = candidate.content && typeof candidate.content === "object" ? (candidate.content as Record<string, unknown>) : {};
+        return Array.isArray(content.parts) ? (content.parts as Array<Record<string, unknown>>) : [];
     });
     if (!parts.length) throw new CanvasAgentRequestError(geminiErrorMessage(payload, "文本模型没有返回内容"), response.status);
     refreshRemoteUser(config);
     return {
-        content: parts.map((part) => typeof part.text === "string" ? part.text : "").join(""),
+        content: parts.map((part) => (typeof part.text === "string" ? part.text : "")).join(""),
         toolCalls: parts.flatMap((part, index) => {
-            const call = part.functionCall && typeof part.functionCall === "object" ? part.functionCall as Record<string, unknown> : null;
+            const call = part.functionCall && typeof part.functionCall === "object" ? (part.functionCall as Record<string, unknown>) : null;
             const name = typeof call?.name === "string" ? call.name.trim() : "";
-            return name ? [{ id: `gemini-tool-${index}`, name, arguments: call?.args && typeof call.args === "object" ? call.args as Record<string, unknown> : {} }] : [];
+            return name ? [{ id: `gemini-tool-${index}`, name, arguments: call?.args && typeof call.args === "object" ? (call.args as Record<string, unknown>) : {} }] : [];
         }),
     };
 }
@@ -341,16 +380,17 @@ function parseGeminiToolResponse(value: string) {
     }
 }
 
-
-
 function readError(payload: ChatCompletionPayload, status: number) {
-    return payload.error?.message || payload.msg || (status ? "文本模型请求失败：" + status : "文本模型请求失败");
+    const message = payload.error?.message || payload.msg;
+    if (message) return message;
+    if (status === 504) return "文本模型网关超时（504）：请求未在代理等待时间内完成，请检查上游渠道状态或缩短 Agent 上下文后重试";
+    return status ? "文本模型请求失败：" + status : "文本模型请求失败";
 }
 
 function readResponsesStreamError(event: Record<string, unknown>) {
-    const response = event.response && typeof event.response === "object" ? event.response as Record<string, unknown> : undefined;
-    const error = event.error && typeof event.error === "object" ? event.error as Record<string, unknown> : undefined;
-    const details = response?.error && typeof response.error === "object" ? response.error as Record<string, unknown> : undefined;
+    const response = event.response && typeof event.response === "object" ? (event.response as Record<string, unknown>) : undefined;
+    const error = event.error && typeof event.error === "object" ? (event.error as Record<string, unknown>) : undefined;
+    const details = response?.error && typeof response.error === "object" ? (response.error as Record<string, unknown>) : undefined;
     return String(error?.message || details?.message || response?.status_details || event.message || "文本模型流式响应失败");
 }
 

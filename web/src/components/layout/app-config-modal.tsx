@@ -14,6 +14,7 @@ import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions } from "@/lib/mimo-tts";
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { syncNewAPI } from "@/services/api/auth";
 import { bindUserAIModelToken, fetchModelDirectory, fetchUserNewAPITokens, type AIModel, type UserNewAPIToken } from "@/services/api/models";
 import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
 
@@ -39,6 +40,7 @@ export function AppConfigModal() {
     const [newApiTokens, setNewApiTokens] = useState<UserNewAPIToken[]>([]);
     const [newApiModels, setNewApiModels] = useState<AIModel[]>([]);
     const [loadingNewApiSettings, setLoadingNewApiSettings] = useState(false);
+    const [syncingNewApi, setSyncingNewApi] = useState(false);
     const [savingModelToken, setSavingModelToken] = useState<string | null>(null);
     const config = useConfigStore((state) => state.config);
     const updateConfig = useConfigStore((state) => state.updateConfig);
@@ -115,6 +117,30 @@ export function AppConfigModal() {
             setSavingModelToken(null);
         }
     };
+    const syncMyNewAPI = async () => {
+        if (!token) return;
+        setSyncingNewApi(true);
+        try {
+            await syncNewAPI(token);
+            const [tokens, directory] = await Promise.all([fetchUserNewAPITokens(token), fetchModelDirectory(token)]);
+            const textModels = directory.text.map((item) => item.modelId);
+            const imageModels = directory.image.map((item) => item.modelId);
+            const videoModels = directory.video.map((item) => item.modelId);
+            const audioModels = directory.audio.map((item) => item.modelId);
+            setNewApiTokens(tokens);
+            setNewApiModels(Object.values(directory).flat());
+            updateConfig("models", [...textModels, ...imageModels, ...videoModels, ...audioModels]);
+            updateConfig("textModels", textModels);
+            updateConfig("imageModels", imageModels);
+            updateConfig("videoModels", videoModels);
+            updateConfig("audioModels", audioModels);
+            message.success("API Key 已同步");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "获取 API Key 失败");
+        } finally {
+            setSyncingNewApi(false);
+        }
+    };
 
     const finishConfig = async () => {
         const modelIncomplete = !modelConfig.imageModel.trim() || !modelConfig.videoModel.trim() || !modelConfig.textModel.trim();
@@ -174,6 +200,12 @@ export function AppConfigModal() {
                                         <div className="text-sm text-stone-500">请先登录后配置模型 Token。</div>
                                     ) : (
                                         <div className="space-y-3">
+                                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                                                <div className="min-w-0 text-xs text-stone-500">从 NewAPI 获取当前账号的 API Key 并安全同步到服务端，密钥不会显示在浏览器中。</div>
+                                                <Button size="small" loading={syncingNewApi} onClick={() => void syncMyNewAPI()}>
+                                                    主动获取 API Key
+                                                </Button>
+                                            </div>
                                             <div className="text-xs text-stone-500">为每个模型选择实际使用的 Token。未绑定 Token 的模型不会自动回退到默认或第一条 Token。</div>
                                             {newApiTokens.length === 0 ? <div className="text-sm text-stone-500">暂无可用 Token，请先完成 NewAPI 同步。</div> : null}
                                             {loadingNewApiSettings ? (
@@ -204,7 +236,7 @@ export function AppConfigModal() {
                                 },
                             ]}
                         />
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                             {modelGroups.map((group) => (
                                 <Form.Item key={group.modelKey} label={group.defaultLabel} className="mb-4">
                                     <ModelPicker

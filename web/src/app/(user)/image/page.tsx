@@ -36,6 +36,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { CreativeWorkflowWorkspace, type WorkflowExternalTaskFailure, type WorkflowExternalTaskStart, type WorkflowExternalTaskSuccess } from "@/components/workflows/creative-workflow-workspace";
 import { useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -966,7 +967,7 @@ export default function ImagePage() {
             message.warning("请先登录后再生成图片");
             return null;
         }
-        const text = promptText.trim();
+        const text = normalizeSubmittedText(promptText).trim();
         if (!text) {
             message.error("请输入生图提示词");
             return null;

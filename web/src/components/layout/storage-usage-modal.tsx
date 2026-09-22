@@ -49,7 +49,19 @@ function StorageFileThumb({ file, onOpen }: { file: StorageFileItem; onOpen?: (f
         </button>
     );
 }
-export function StorageFileTable({ files, empty = "没有可释放的文件", onNavigate, onPreview, onRestore }: { files?: StorageFileItem[]; empty?: string; onNavigate?: () => void; onPreview?: (file: StorageFileItem) => void; onRestore?: (file: StorageFileItem) => void }) {
+export function StorageFileTable({
+    files,
+    empty = "没有可释放的文件",
+    onNavigate,
+    onPreview,
+    onRestore,
+}: {
+    files?: StorageFileItem[];
+    empty?: string;
+    onNavigate?: () => void;
+    onPreview?: (file: StorageFileItem) => void;
+    onRestore?: (file: StorageFileItem) => void;
+}) {
     return (
         <Table
             size="small"
@@ -273,7 +285,14 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                                     dataIndex: "title",
                                     ellipsis: true,
                                     render: (title: string, project: StorageProjectUsage) => (
-                                        <Link href={`/canvas?id=${encodeURIComponent(project.id)}`} onClick={(event) => { event.stopPropagation(); onClose(); }} className="text-current hover:underline">
+                                        <Link
+                                            href={`/canvas?id=${encodeURIComponent(project.id)}`}
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                onClose();
+                                            }}
+                                            className="text-current hover:underline"
+                                        >
                                             {title}
                                         </Link>
                                     ),

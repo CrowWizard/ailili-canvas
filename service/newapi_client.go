@@ -39,8 +39,8 @@ func NewAPI() (*NewAPIClient, error) {
 		return nil, errors.New("NEWAPI_BASE_URL 未配置")
 	}
 	parsed, err := url.Parse(base)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && !(parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1"))) {
-		return nil, errors.New("NEWAPI_BASE_URL 必须是 HTTPS 地址，本地开发可使用 localhost 或 127.0.0.1")
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return nil, errors.New("NEWAPI_BASE_URL 必须是有效的 HTTP 或 HTTPS 地址")
 	}
 	return &NewAPIClient{BaseURL: base, HTTP: &http.Client{Timeout: 30 * time.Second}}, nil
 }

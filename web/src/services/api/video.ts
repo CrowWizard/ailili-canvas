@@ -3,6 +3,7 @@ import axios from "axios";
 import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
 import { isMiniMaxH3Model, normalizeMiniMaxH3Duration, normalizeMiniMaxH3Ratio, normalizeMiniMaxH3Resolution } from "@/lib/minimax-video";
 import { isWan3VideoModel, normalizeWan3Ratio, normalizeWan3Resolution, normalizeWan3Seconds } from "@/lib/wan3-video";
+import { GROK_VIDEO_PROMPT_TOO_LONG, grokVideoPromptOverLimit, isGrokVideoModel } from "@/lib/grok-video";
 import { dataUrlToGeminiInlineData, geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, geminiOperationUrl, isGeminiConfig, isGeminiVideoModel } from "@/lib/gemini";
 import { isGeminiVeo31Model, normalizeGeminiVideoDuration, normalizeGeminiVideoRatio, normalizeGeminiVideoResolution } from "@/lib/gemini-video";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio } from "@/lib/seedance-video";
@@ -47,6 +48,21 @@ export type VideoGenerationResult = { id: string; url: string; durationMs: numbe
 export type CreatedVideoGenerationTask = { task: VideoResponse; pollId: string; startedAt: number; requestBody: unknown };
 export type VideoProgressHandler = (progress: number, task: VideoResponse) => void;
 export type VideoTaskCreateOptions = { clientTaskId?: string; source?: "video-workbench" | "canvas"; sourceId?: string };
+export async function concatCanvasVideos(storageKeys: string[]) {
+    const token = useUserStore.getState().token;
+    if (!token) throw new Error("请先登录后再合成视频");
+    const payload = (
+        await axios.post<{ code: number; data?: { url?: string; storageKey?: string; bytes?: number; mimeType?: string } | null; msg?: string }>("/api/v1/videos/concat", { storageKeys }, { headers: { Authorization: `Bearer ${token}` }, timeout: 10 * 60 * 1000 })
+    ).data;
+    const data = payload.data;
+    if (payload.code !== 0 || !data?.storageKey) throw new VideoRequestError(payload.msg || "视频合成失败");
+    return {
+        url: data.storageKey.startsWith("server:") ? `/api/files/${encodeURIComponent(data.storageKey.slice("server:".length))}/content` : data.url || "",
+        storageKey: data.storageKey,
+        bytes: data.bytes || 0,
+        mimeType: data.mimeType || "video/mp4",
+    };
+}
 export const VIDEO_POLL_INTERVAL_MS = 5000;
 
 export class VideoRequestError extends Error {
@@ -275,10 +291,6 @@ function videoTaskErrorHint(code: string, combined: string, raw: string) {
     return "视频生成失败，请稍后重试";
 }
 
-function isGrokVideoModel(model: string) {
-    const normalizedModel = model.trim().toLowerCase();
-    return normalizedModel === "grok-imagine-video" || normalizedModel === "grok-imagine-video-1.5";
-}
 
 async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: VideoResponse) {
     if (task.storageKey) return task;
@@ -303,6 +315,7 @@ async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: Vi
 }
 
 async function createGrokVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
+    if (grokVideoPromptOverLimit("", prompt)) throw new VideoRequestError(GROK_VIDEO_PROMPT_TOO_LONG);
     const body: Record<string, unknown> = {
         model,
         prompt,

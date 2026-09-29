@@ -15,16 +15,20 @@ import (
 
 const maxConcatVideos = 20
 
-func ConcatUserVideos(ctx context.Context, storageKeys []string) (UploadedStorageObject, error) {
+type ConcatClip struct {
+	StorageKey   string `json:"storageKey"`
+	SourceNodeID string `json:"sourceNodeId"`
+}
+
+func ConcatUserVideos(ctx context.Context, clips []ConcatClip, fileName string) (UploadedStorageObject, error) {
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
 		return UploadedStorageObject{}, errors.New("请先登录")
 	}
-	keys := uniqueStorageKeys(storageKeys)
-	if len(keys) < 2 {
+	if len(clips) < 2 {
 		return UploadedStorageObject{}, errors.New("至少需要两段视频才能合成")
 	}
-	if len(keys) > maxConcatVideos {
+	if len(clips) > maxConcatVideos {
 		return UploadedStorageObject{}, errors.New("一次最多合成 20 段视频")
 	}
 
@@ -36,19 +40,29 @@ func ConcatUserVideos(ctx context.Context, storageKeys []string) (UploadedStorag
 
 	listPath := filepath.Join(dir, "list.txt")
 	list := strings.Builder{}
-	for index, key := range keys {
-		id := strings.TrimPrefix(strings.TrimSpace(key), "server:")
+	seen := make(map[string]struct{}, len(clips))
+	for index, clip := range clips {
+		key := strings.TrimSpace(clip.StorageKey)
+		id := strings.TrimPrefix(key, "server:")
 		if id == "" {
-			return UploadedStorageObject{}, errors.New("镜头视频尚未保存，无法合成")
+			return UploadedStorageObject{}, fmt.Errorf("来源节点 %s 的视频尚未保存，无法合成", strings.TrimSpace(clip.SourceNodeID))
 		}
+		if _, exists := seen[id]; exists {
+			return UploadedStorageObject{}, errors.New("合成来源不能重复")
+		}
+		seen[id] = struct{}{}
 		downloaded, err := DownloadStorageObject(id, "")
 		if err != nil {
-			log.Printf("concat download failed user=%s object=%s err=%v", user.ID, id, err)
+			log.Printf("concat download failed user=%s object=%s source=%s err=%v", user.ID, id, clip.SourceNodeID, err)
 			return UploadedStorageObject{}, errors.New("镜头视频读取失败，无法合成")
 		}
 		if downloaded.Object.CreatedBy != "" && downloaded.Object.CreatedBy != user.ID {
 			downloaded.Stream.Close()
 			return UploadedStorageObject{}, errors.New("镜头视频读取失败，无法合成")
+		}
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(downloaded.Object.MimeType)), "video/") {
+			downloaded.Stream.Close()
+			return UploadedStorageObject{}, errors.New("合成来源必须是视频")
 		}
 		payload, err := io.ReadAll(downloaded.Stream)
 		downloaded.Stream.Close()
@@ -59,7 +73,7 @@ func ConcatUserVideos(ctx context.Context, storageKeys []string) (UploadedStorag
 		if err := os.WriteFile(clipPath, payload, 0644); err != nil {
 			return UploadedStorageObject{}, errors.New("视频合成失败")
 		}
-		list.WriteString("file '" + strings.ReplaceAll(clipPath, "'", `'\''`) + "'\n")
+		list.WriteString("file '" + strings.ReplaceAll(clipPath, "'", `\'\''`) + "'\n")
 	}
 	if err := os.WriteFile(listPath, []byte(list.String()), 0644); err != nil {
 		return UploadedStorageObject{}, errors.New("视频合成失败")
@@ -77,24 +91,11 @@ func ConcatUserVideos(ctx context.Context, storageKeys []string) (UploadedStorag
 	if err != nil || len(data) == 0 {
 		return UploadedStorageObject{}, errors.New("视频合成失败")
 	}
-	return UploadStorageObject(ctx, "composed-video.mp4", "video/mp4", data)
-}
-
-func uniqueStorageKeys(values []string) []string {
-	seen := map[string]struct{}{}
-	keys := make([]string, 0, len(values))
-	for _, value := range values {
-		key := strings.TrimSpace(value)
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		keys = append(keys, key)
+	outputName := filepath.Base(strings.TrimSpace(fileName))
+	if outputName == "." || outputName == "" || outputName == "/" {
+		outputName = "composed-video.mp4"
 	}
-	return keys
+	return UploadStorageObject(ctx, outputName, "video/mp4", data)
 }
 
 func runFFmpeg(ctx context.Context, args ...string) error {

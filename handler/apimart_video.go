@@ -187,7 +187,7 @@ func apimartVideoConfig(modelName string) apimartInputConfig {
 	}
 
 	switch {
-	case strings.Contains(model, "doubao-seedance-2"):
+	case isAPIMartSeedance2Model(model):
 		config.aspectField = "size"
 		config.imageRefKind = "seedance2"
 		config.videoRefField = "video_urls"
@@ -562,7 +562,7 @@ func normalizeAPIMartImageCount(payload map[string]any, config apimartInputConfi
 
 func applyAPIMartVideoDefaults(payload map[string]any, modelName string) {
 	model := normalizeAPIMartModelName(modelName)
-	if model == "doubao-seedance-2.5" {
+	if isAPIMartSeedance25Model(model) {
 		switch strings.ToLower(strings.TrimSpace(toStringSafe(payload["resolution"]))) {
 		case "1080p", "1080", "2k", "4k":
 			payload["resolution"] = "720p"
@@ -648,7 +648,7 @@ func applyAPIMartVideoGenerateAudioInput(payload map[string]any, modelName strin
 	enabled := boolLike(value)
 	model := normalizeAPIMartModelName(modelName)
 	switch {
-	case strings.Contains(model, "doubao-seedance-2"), strings.Contains(model, "veo") && strings.Contains(model, "official"):
+	case isAPIMartSeedance2Model(model), strings.Contains(model, "veo") && strings.Contains(model, "official"):
 		payload["generate_audio"] = enabled
 	case strings.Contains(model, "doubao-seedance-1-5"), strings.Contains(model, "seedance-1-5"):
 		payload["audio"] = enabled
@@ -681,7 +681,7 @@ func clearAPIMartConflictingReferences(payload map[string]any, modelName string)
 	if model == "happyhorse-1-1" && !isEmptyValue(payload["first_frame_image"]) {
 		delete(payload, "image_urls")
 	}
-	if strings.Contains(model, "doubao-seedance-2") && !isEmptyValue(payload["image_with_roles"]) {
+	if isAPIMartSeedance2Model(model) && !isEmptyValue(payload["image_with_roles"]) {
 		delete(payload, "image_urls")
 		if hasAPIMartFirstLastImageRole(payload) {
 			delete(payload, "video_urls")
@@ -1647,6 +1647,16 @@ func normalizeAPIMartModelName(modelName string) string {
 	model = strings.ReplaceAll(model, ".", "-")
 	model = strings.ReplaceAll(model, "/", "-")
 	return model
+}
+
+func isAPIMartSeedance2Model(modelName string) bool {
+	model := normalizeAPIMartModelName(modelName)
+	return strings.Contains(model, "seedance-2-")
+}
+
+func isAPIMartSeedance25Model(modelName string) bool {
+	model := normalizeAPIMartModelName(modelName)
+	return strings.HasSuffix(model, "seedance-2-5")
 }
 
 func normalizeAPIMartRatio(value string) string {

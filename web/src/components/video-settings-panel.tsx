@@ -6,18 +6,21 @@ import { Input, Slider, Switch } from "antd";
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import {
     boolConfig,
+    isSeedance25Model,
     isSeedanceFastOrMiniModel,
+    isSeedanceVideoModel,
     isSeedanceVideoConfig,
-    normalizeSeedanceDuration,
+    normalizeSeedanceDurationForModel,
     normalizeSeedanceRatio,
     normalizeSeedanceResolution,
     seedanceDurationOptions,
     seedancePixelLabel,
     seedanceRatioOptions,
-    seedanceResolutionOptions,
+    seedanceResolutionOptionsForModel,
 } from "@/lib/seedance-video";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { COGVIDEOX3_DURATIONS, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
+import { GROK_VIDEO_MAX_SECONDS, isGrokVideoModel } from "@/lib/grok-video";
 import { channelIdForActiveModel, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 
 export const videoResolutionOptions = [
@@ -76,8 +79,10 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
 
     const model = modelName || config.model || config.videoModel;
     const cogVideoX3 = isCogVideoX3Model(model);
+    const grokVideo = isGrokVideoModel(model);
+    const maxDuration = grokVideo ? GROK_VIDEO_MAX_SECONDS : 30;
     const seconds = cogVideoX3 ? normalizeCogVideoX3Duration(config.videoSeconds) : config.videoSeconds || "6";
-    const duration = Math.max(1, Math.min(30, Math.floor(Number(seconds) || 6)));
+    const duration = Math.max(1, Math.min(maxDuration, Math.floor(Number(seconds) || 6)));
     const resolution = normalizeVideoResolutionValue(config.vquality);
     const ratio = normalizeSeedanceRatio(config.size);
     const audioGenerationEnabled = supportsVideoAudioGeneration(model);
@@ -139,7 +144,7 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
                                     ))}
                                 </div>
                             ) : (
-                                <DurationSlider value={duration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
+                                <DurationSlider value={duration} max={maxDuration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", String(value))} />
                             )}
                         </SettingGroup>
                         {audioGenerationEnabled ? <BinaryChoice label="生成音频" checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
@@ -234,28 +239,28 @@ function KlingV26VideoSettingsPanel({ config, modelName, onConfigChange, theme, 
 function SeedanceVideoSettingsPanel({ config, modelName, onConfigChange, theme, showTitle, className, visualOnly }: VideoSettingsPanelProps) {
     const model = modelName || config.model || config.videoModel;
     const resolution = normalizeSeedanceResolution(config.vquality, model);
+    const resolutionOptions = seedanceResolutionOptionsForModel(model);
+    const resolutionGridClass = resolutionOptions.length === 4 ? "grid-cols-4" : resolutionOptions.length === 2 ? "grid-cols-2" : "grid-cols-3";
     const ratio = normalizeSeedanceRatio(config.size);
-    const duration = normalizeSeedanceDuration(config.videoSeconds);
-    const watermark = boolConfig(config.videoWatermark, false);
-    const audioGenerationEnabled = supportsVideoAudioGeneration(model);
+    const duration = normalizeSeedanceDurationForModel(config.videoSeconds, model);
+    const maxDuration = isSeedance25Model(model) ? 30 : 15;
+    const audioGenerationEnabled = !isSeedanceVideoModel(model) && supportsVideoAudioGeneration(model);
     const generateAudio = boolConfig(config.videoGenerateAudio, false);
+    const watermark = boolConfig(config.videoWatermark, false);
 
     return (
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-base font-semibold">视频设置</div> : null}
                 <SettingGroup title="分辨率" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2">
-                        {seedanceResolutionOptions.map((item) => {
-                            const disabled = item.value === "1080p" && isSeedanceFastOrMiniModel(model);
-                            return (
-                                <OptionPill key={item.value} selected={resolution === item.value} disabled={disabled} theme={theme} onClick={() => onConfigChange("vquality", item.value)}>
-                                    {item.label}
-                                </OptionPill>
-                            );
-                        })}
+                    <div className={`grid gap-2 ${resolutionGridClass}`}>
+                        {resolutionOptions.map((item) => (
+                            <OptionPill key={item.value} selected={resolution === item.value} theme={theme} onClick={() => onConfigChange("vquality", item.value)}>
+                                {item.label}
+                            </OptionPill>
+                        ))}
                     </div>
-                    {isSeedanceFastOrMiniModel(model) ? <div className="text-[11px] leading-4 opacity-55">fast / mini 模型不支持 1080p，会自动使用 720p。</div> : null}
+                    {isSeedanceFastOrMiniModel(model) ? <div className="text-[11px] leading-4 opacity-55">{model.toLowerCase().includes("mini") ? "mini 模型支持 480p、720p。" : "fast 模型仅支持 720p。"}</div> : null}
                 </SettingGroup>
                 <SettingGroup title="比例" color={theme.node.muted}>
                     <div className="grid grid-cols-3 gap-2">
@@ -283,11 +288,11 @@ function SeedanceVideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                             <div className="grid grid-cols-4 gap-2.5">
                                 {seedanceDurationOptions.map((value) => (
                                     <OptionPill key={value} selected={duration === value} theme={theme} onClick={() => onConfigChange("videoSeconds", String(value))}>
-                                        {value === -1 ? "智能" : `${value}s`}
+                                        {value}s
                                     </OptionPill>
                                 ))}
                             </div>
-                            <NumberInput value={String(duration)} min={-1} max={15} theme={theme} onChange={(value) => onConfigChange("videoSeconds", value)} />
+                            <NumberInput value={String(duration)} min={4} max={maxDuration} theme={theme} onChange={(value) => onConfigChange("videoSeconds", value)} />
                         </SettingGroup>
                         {audioGenerationEnabled ? <AudioGenerationSetting checked={generateAudio} theme={theme} onChange={(checked) => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
                         <SettingGroup title="输出" color={theme.node.muted}>
@@ -394,12 +399,12 @@ function RatioOption({ label, ratio, selected, theme, onClick }: { label: string
     );
 }
 
-function DurationSlider({ value, theme, onChange }: { value: number; theme: CanvasTheme; onChange: (value: number) => void }) {
+function DurationSlider({ value, max, theme, onChange }: { value: number; max: number; theme: CanvasTheme; onChange: (value: number) => void }) {
     return (
         <div className="grid grid-cols-[1fr_auto] items-center gap-3">
             <Slider
                 min={1}
-                max={30}
+                max={max}
                 value={value}
                 tooltip={{ open: false }}
                 styles={{ rail: { background: theme.node.stroke }, track: { background: theme.node.text }, handle: { borderColor: theme.node.text, background: theme.node.text } }}
@@ -409,10 +414,10 @@ function DurationSlider({ value, theme, onChange }: { value: number; theme: Canv
                 <NumberInput
                     value={String(value)}
                     min={1}
-                    max={30}
+                    max={max}
                     theme={theme}
                     className="canvas-video-choice h-6 w-7 border-0 bg-transparent px-0 text-[10px] outline-none"
-                    onChange={(next) => onChange(Math.max(1, Math.min(30, Math.floor(Number(next) || 1))))}
+                    onChange={(next) => onChange(Math.max(1, Math.min(max, Math.floor(Number(next) || 1))))}
                 />
                 <span className="canvas-video-choice text-[10px] opacity-60">s</span>
             </div>

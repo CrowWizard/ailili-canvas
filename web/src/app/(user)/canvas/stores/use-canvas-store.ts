@@ -343,19 +343,35 @@ export const useCanvasStore = create<CanvasStore>()(
                 accountCanvasSyncEnabled = syncEnabled;
                 accountCanvasSyncSessionId = syncEnabled ? getAccountSyncSessionId() : 0;
                 if (!syncEnabled) {
-                    await useCanvasStore.persist.rehydrate();
-                    skipNextCanvasPersist = false;
+                    try {
+                        await useCanvasStore.persist.rehydrate();
+                    } finally {
+                        skipNextCanvasPersist = false;
+                        useCanvasStore.setState({ hydrated: true });
+                    }
                     return;
                 }
-                if (!isCurrentUserSession(token, userId)) return;
+                const hydrateLocalProjects = async () => {
+                    try {
+                        await useCanvasStore.persist.rehydrate();
+                    } catch {
+                        return;
+                    } finally {
+                        skipNextCanvasPersist = false;
+                        useCanvasStore.setState({ hydrated: true });
+                    }
+                };
                 const remoteProjects = await listCanvasProjects(token).catch(() => null);
-                if (!remoteProjects || !isCurrentUserSession(token, userId)) return;
+                if (!remoteProjects || !isCurrentUserSession(token, userId)) {
+                    if (isCurrentUserSession(token, userId)) await hydrateLocalProjects();
+                    return;
+                }
                 if (saveTimer) clearTimeout(saveTimer);
                 saveTimer = null;
-                const nextState = { projects: remoteProjects };
+                const nextState = { projects: remoteProjects, hydrated: true };
                 queuedPersistState = nextState;
                 set(nextState);
-                await localForageStorage.setItem(CANVAS_STORE_KEY, JSON.stringify({ state: nextState, version: 0 }));
+                await localForageStorage.setItem(CANVAS_STORE_KEY, JSON.stringify({ state: { projects: remoteProjects }, version: 0 }));
             },
             syncWithRemote: async (token, syncEnabled) => {
                 const userId = useUserStore.getState().user?.id || "";

@@ -74,22 +74,20 @@ type CanvasProject = {
 
 每个节点是一个 `CanvasNodeData`：
 
-```ts
 type CanvasNodeData = {
   id: string;
-  type: "image" | "text" | "config" | "video";
+  type: "image" | "text" | "config" | "video" | "videoCompose" | "audio" | "panorama" | "director" | "group";
   title: string;
   position: { x: number; y: number };
   width: number;
   height: number;
   metadata?: CanvasNodeMetadata;
 };
-```
 
 通用字段：
 
-- `id`：节点 ID。
-- `type`：节点类型，当前有图片、文本、生成配置、视频四类。
+- `type`：节点类型，包含图片、全景图、文本、生成配置、视频、视频合成、音频、导演台和组。
+- `metadata`：节点内容和业务状态。`videoCompose` 保存 `composeSourceIds`、`composeSourceOrder` 和服务端持久化输出。
 - `title`：节点标题。
 - `position`：画布世界坐标，不是屏幕坐标。
 - `width` / `height`：画布世界坐标下的节点尺寸。
@@ -123,6 +121,13 @@ type CanvasNodeMetadata = {
 };
 ```
 
+
+`videoCompose` 节点是服务端硬切合成节点：
+
+- `composeSourceIds` / `composeSourceOrder` 保存直接视频来源及其提交顺序。
+- 第一阶段只消费状态为成功且具有 `server:` 存储键的视频节点。
+- `content` 是当前播放地址，`storageKey` 是刷新和对象引用扫描使用的持久标识。
+- 合成失败写入 `status: "error"` 和 `errorDetails`，重试只重新执行合成，不重新生成来源视频。
 不同节点的使用方式：
 
 - 图片节点：`content` 是当前可展示的图片 URL，通常是 `blob:` URL；`storageKey` 指向本地图片 Blob；`naturalWidth/naturalHeight/bytes/mimeType` 保存原图信息。

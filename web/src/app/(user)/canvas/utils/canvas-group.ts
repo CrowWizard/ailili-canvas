@@ -67,8 +67,10 @@ export function layoutVideoSequenceNodes(nodes: CanvasNodeData[], groupId: strin
     const stackHeight = shots.reduce((height, shot) => height + shot.height, 0) + (shots.length - 1) * rowGap;
     const shotX = group.position.x + groupWidth + 96;
     const shotStartY = centerY - stackHeight / 2;
+    const compose = group.metadata?.sequenceComposeId ? nodes.find((node) => node.id === group.metadata?.sequenceComposeId) : undefined;
     const output = group.metadata?.sequenceOutputId ? nodes.find((node) => node.id === group.metadata?.sequenceOutputId) : undefined;
-    const outputX = shotX + Math.max(...shots.map((shot) => shot.width)) + 96;
+    const composeX = shotX + Math.max(...shots.map((shot) => shot.width)) + 96;
+    const outputX = compose ? composeX + compose.width + 96 : composeX;
     const shotPositions = new Map<string, { x: number; y: number }>();
     let shotY = shotStartY;
     shots.forEach((shot) => {
@@ -80,7 +82,8 @@ export function layoutVideoSequenceNodes(nodes: CanvasNodeData[], groupId: strin
         if (node.id === group.id) return { ...node, width: groupWidth, height: groupHeight, position: { x: group.position.x, y: centerY - groupHeight / 2 } };
         const shotPosition = shotPositions.get(node.id);
         if (shotPosition) return { ...node, position: shotPosition };
-        if (output?.id === node.id && node.position.x >= group.position.x) return { ...node, position: { x: outputX, y: centerY - node.height / 2 } };
+        if (compose?.id === node.id) return { ...node, position: { x: composeX, y: centerY - node.height / 2 } };
+        if (output?.id === node.id) return { ...node, position: { x: outputX, y: centerY - node.height / 2 } };
         return node;
     });
 }

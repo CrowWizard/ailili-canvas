@@ -383,7 +383,7 @@ func shouldPersistVideoContent(modelName string, parsed parsedVideoTaskPayload) 
 	if service.IsMiniMaxH3ModelName(modelName) {
 		return service.IsCompletedVideoTaskStatus(parsed.Status)
 	}
-	if service.IsWan3VideoModelName(modelName) {
+	if service.IsWan3VideoModelName(modelName) || isSeedanceVideoModelName(modelName) {
 		return service.IsCompletedVideoTaskStatus(parsed.Status) || parsed.Progress >= 100
 	}
 	return false

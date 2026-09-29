@@ -119,7 +119,7 @@ OpenAI 兼容图像和文本能力继续复用现有接口：
 - `/v1/chat/completions`：文本问答和带图问答
 - `/v1/models`：读取模型列表；火山方舟 Agent Plan 专属 `/api/plan/v3` 当前未提供 OpenAI `/models` 模型列表接口，需要手动填写模型名
 
-视频能力使用 OpenAI 风格接口：`POST /v1/videos`、`GET /v1/videos/{id}`、`GET /v1/videos/{id}/content`。Seedance 等模型通过 OpenAI 兼容渠道配置即可，后端不再按模型名或 Base URL 改写成火山 `/contents/generations/tasks`。
+- 视频能力使用 OpenAI 风格接口：`POST /v1/videos`、`GET /v1/videos/{id}` 和 `GET /v1/videos/{id}/content`。Seedance 等模型通过 OpenAI 兼容渠道配置，创建请求使用顶层 `model`、`prompt`、`seconds`、`size` 字段及 YAML 定义的参考素材字段。
 
 Base URL 如果已经以 `/v1`、`/api/v3` 或 `/api/plan/v3` 结尾，系统不会再追加 `/v1`。
 
@@ -142,7 +142,7 @@ Base URL 如果已经以 `/v1`、`/api/v3` 或 `/api/plan/v3` 结尾，系统不
 
 视频生成可从文本节点读取 prompt，从图片节点读取参考图，从视频节点读取参考视频，从音频节点读取参考音频
 
-视频创作台支持本地生成记录、刷新恢复、失败详情、远程视频下载、登录后历史同步，以及结果卡片按原卡片模型和视频参数重试。Seedance 2.0 支持最多 9 张参考图、3 个参考视频、3 个参考音频；分辨率支持 `480p`、`720p`、`1080p`（fast 模型不支持 `1080p`），比例支持 `16:9`、`4:3`、`1:1`、`3:4`、`9:16`、`21:9`、`adaptive`，时长支持 4-15 秒或智能时长。生成成功后会把视频插入画布为视频节点并使用原生播放器预览。Seedance 参考视频和参考音频需要公网可访问 URL；本地上传素材会先通过 `/api/v1/media/references` 保存到服务端，再由 `PUBLIC_BASE_URL` 生成可供火山服务器拉取的公开链接
+- 视频创作台底部模式按模型能力展示清晰度和对应尺寸；Seedance 按 OpenAPI 契约发送 `480p`、`720p`、`1080p` 和 4-15 秒（Seedance 2.5 为 4-30 秒），参考图片使用 `input_reference` / `images`，参考视频使用 `input_video`，参考音频不在当前 Seedance 契约内。
 
 - 视频创作台底部模式按模型能力展示清晰度和对应尺寸；通用视频设置支持 `480p`、`720p`、`1080p`、`2K`、`4K`，切换清晰度时会按照当前比例同步实际宽高
 

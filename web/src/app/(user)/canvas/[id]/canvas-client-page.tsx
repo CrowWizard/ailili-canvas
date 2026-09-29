@@ -12,6 +12,7 @@ import { createCanvasImageTask, pollCanvasImageTaskStatus, requestImageQuestion,
 import { createCanvasAudioTask, pollCanvasAudioTaskStatus, type CanvasAudioTask } from "@/services/api/audio";
 import { concatCanvasVideos, createVideoGenerationTask, formatVideoTaskError, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, type VideoResponse } from "@/services/api/video";
 import {
+    GROK_VIDEO_MAX_SECONDS,
     GROK_VIDEO_PROMPT_SPLIT_FAILED,
     GROK_VIDEO_SPLIT_MAX,
     buildGrokVideoShotJsonSchema,
@@ -39,6 +40,8 @@ import { extractAudioWavFromMedia, trimAudioWav } from "../utils/canvas-audio";
 import { PANORAMA_IMAGE_SIZE, PANORAMA_NODE_SIZE, buildPanoramaPrompt, isCanvasImageNodeType, isPanoramaNodeType } from "../utils/canvas-panorama";
 import { applyCameraPrompt } from "../utils/canvas-camera";
 import { GROUP_PADDING, findContainingGroupId, findGroupDropTarget, getNodeBounds, layoutVideoSequenceNodes, snapNodesIntoGroup } from "../utils/canvas-group";
+import { canConnectCanvasNodes, isCanvasVideoNode, validateCanvasConnection } from "../utils/canvas-edge-rules";
+import { migrateLegacyVideoSequences } from "../utils/canvas-video-sequence";
 import { App, Button, Dropdown, Modal } from "antd";
 import { isCogVideoX3Model, modelKey, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { isMimoVoiceCloneModel } from "@/lib/mimo-tts";
@@ -135,7 +138,7 @@ const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
 
-function overlayGeneratingMetadata(current: CanvasNodeMetadata | undefined, next: CanvasNodeMetadata): CanvasNodeMetadata {
+function overlayGeneratingMetadata(current: CanvasNodeMetadata | undefined, next: CanvasNodeMetadata | undefined): CanvasNodeMetadata {
     return {
         ...current,
         ...next,
@@ -352,6 +355,7 @@ function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: Pending
                 <ConnectionCreateOption theme={theme} icon={<List className="size-5" />} title="文本生成" description="脚本、广告词、品牌文案" onClick={() => onCreate(CanvasNodeType.Text)} />
                 <ConnectionCreateOption theme={theme} icon={<ImageIcon className="size-5" />} title="图片生成" onClick={() => onCreate(CanvasNodeType.Image)} />
                 <ConnectionCreateOption theme={theme} icon={<Video className="size-5" />} title="视频生成" onClick={() => onCreate(CanvasNodeType.Video)} />
+                <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-5" />} title="视频合成" description="连接视频后按顺序合成" onClick={() => onCreate(CanvasNodeType.VideoCompose)} />
                 <ConnectionCreateOption theme={theme} icon={<Music2 className="size-5" />} title="音频参考" onClick={() => onCreate(CanvasNodeType.Audio)} />
                 <ConnectionCreateOption theme={theme} icon={<Globe2 className="size-5" />} title="全景图" description="文生全景、图生全景" onClick={() => onCreate(CanvasNodeType.Panorama)} />
                 <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-5" />} title="3D 导演台" description="3D场景、角色、机位" onClick={() => onCreate(CanvasNodeType.Director)} />
@@ -433,6 +437,7 @@ function NodeCreateMenu({
                 <ConnectionCreateOption theme={theme} icon={<ImageIcon className="size-5" />} title="图片生成" onClick={() => onCreate(CanvasNodeType.Image)} />
                 <ConnectionCreateOption theme={theme} icon={<Images className="size-5" />} title="图片组" description="组合多张图片并生成全景" onClick={onCreateImageGroup} />
                 <ConnectionCreateOption theme={theme} icon={<Video className="size-5" />} title="视频生成" onClick={() => onCreate(CanvasNodeType.Video)} />
+                <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-5" />} title="视频合成" description="连接视频后按顺序合成" onClick={() => onCreate(CanvasNodeType.VideoCompose)} />
                 <ConnectionCreateOption theme={theme} icon={<Music2 className="size-5" />} title="音频参考" onClick={() => onCreate(CanvasNodeType.Audio)} />
                 <ConnectionCreateOption theme={theme} icon={<Globe2 className="size-5" />} title="全景图" description="文生全景、图生全景" onClick={() => onCreate(CanvasNodeType.Panorama)} />
                 <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-5" />} title="3D 导演台" description="3D场景、角色、机位" onClick={() => onCreate(CanvasNodeType.Director)} />
@@ -603,7 +608,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const pollingImageNodeIdsRef = useRef(new Set<string>());
     const pollingComposeNodeIdsRef = useRef(new Set<string>());
     const pollingAudioNodeIdsRef = useRef(new Set<string>());
-    const hasLoadingTimedNodes = nodes.some((node) => node.metadata?.status === NODE_STATUS_LOADING && !node.metadata.content && (node.type === CanvasNodeType.Video || isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Audio));
+    const hasLoadingTimedNodes = nodes.some(
+        (node) => node.metadata?.status === NODE_STATUS_LOADING && !node.metadata.content && (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose || isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Audio),
+    );
 
     const createHistoryEntry = useCallback(
         (): CanvasHistoryEntry => ({
@@ -674,11 +681,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         }
 
         const restore = async () => {
-            const hydratedNodes = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes), effectiveConfig);
+            const migrated = migrateLegacyVideoSequences(project.nodes, project.connections);
+            const hydratedNodes = await hydrateCanvasImages(resetInterruptedGeneration(migrated.nodes), effectiveConfig);
             const restoredNodes = hydratedNodes.reduce((current, node) => (node.type === CanvasNodeType.Group && node.metadata?.groupKind === "video-sequence" ? layoutVideoSequenceNodes(current, node.id) : current), hydratedNodes);
+            const restoredConnections = migrated.connections;
             const restoredSessions = syncAssistantReferences(project.chatSessions || [], restoredNodes, true);
             setNodes(restoredNodes);
-            setConnections(project.connections);
+            setConnections(restoredConnections);
             setChatSessions(restoredSessions);
             setActiveChatId(project.activeChatId || null);
             setAgentConfig(project.agentConfig || null);
@@ -696,7 +705,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             }
             lastHistoryRef.current = {
                 nodes: restoredNodes,
-                connections: project.connections,
+                connections: restoredConnections,
                 backgroundMode: project.backgroundMode,
                 showImageInfo: project.showImageInfo || false,
             };
@@ -740,7 +749,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     useEffect(() => {
         if (!projectLoaded) return;
         const pollCanvasTasks = () => {
-            const videoTargets = nodesRef.current.filter((node) => node.type === CanvasNodeType.Video && node.metadata?.status === NODE_STATUS_LOADING && canvasVideoTaskId(node.metadata));
+            const videoTargets = nodesRef.current.filter((node) => (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) && node.metadata?.status === NODE_STATUS_LOADING && canvasVideoTaskId(node.metadata));
             videoTargets.forEach((node) => {
                 if (pollingVideoNodeIdsRef.current.has(node.id)) return;
                 const taskId = canvasVideoTaskId(node.metadata);
@@ -753,7 +762,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         const uploaded = await persistCompletedCanvasVideo(node.id, task);
                         if (!uploaded) return;
                         setNodes((prev) =>
-                            prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)),
+                            prev.map((item) =>
+                                item.id === node.id
+                                    ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } }
+                                    : item,
+                            ),
                         );
                     })
                     .catch(() => undefined)
@@ -787,30 +800,27 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         pollingAudioNodeIdsRef.current.delete(node.id);
                     });
             });
-            const composeTargets = nodesRef.current.filter((node) => {
-                if (node.type !== CanvasNodeType.Video || node.metadata?.status !== NODE_STATUS_LOADING || canvasVideoTaskId(node.metadata)) return false;
-                const sourceIds = node.metadata?.composeSourceIds || connectionsRef.current.filter((connection) => connection.toNodeId === node.id).map((connection) => connection.fromNodeId);
-                return sourceIds.length >= 2;
-            });
+            const composeTargets = nodesRef.current.filter((node) => node.type === CanvasNodeType.VideoCompose && node.metadata?.status === NODE_STATUS_LOADING);
             composeTargets.forEach((node) => {
                 if (pollingComposeNodeIdsRef.current.has(node.id)) return;
-                const sourceIds = node.metadata?.composeSourceIds || connectionsRef.current.filter((connection) => connection.toNodeId === node.id).map((connection) => connection.fromNodeId);
+                const sourceIds = node.metadata?.composeSourceOrder?.length
+                    ? node.metadata.composeSourceOrder
+                    : node.metadata?.composeSourceIds || connectionsRef.current.filter((connection) => connection.toNodeId === node.id).map((connection) => connection.fromNodeId);
                 const sources = sourceIds.map((id) => nodesRef.current.find((item) => item.id === id));
                 if (sources.some((item) => !item)) return;
-                const sequenceGroupId = nodesRef.current.find(
-                    (item) => item.type === CanvasNodeType.Group && item.metadata?.groupKind === "video-sequence" && (item.id === node.metadata?.sequenceGroupId || item.metadata?.sequenceOutputId === node.id),
-                )?.id;
+                const outputId = node.metadata?.composeOutputNodeId || node.id;
+                const sequenceGroup = nodesRef.current.find((item) => item.type === CanvasNodeType.Group && item.metadata?.groupKind === "video-sequence" && (item.id === node.metadata?.sequenceGroupId || item.metadata?.sequenceComposeId === node.id));
                 const updateSequenceState = (status: CanvasNodeMetadata["status"], sequenceStatus: NonNullable<CanvasNodeMetadata["sequenceStatus"]>, errorDetails?: string) => {
                     setNodes((prev) =>
                         prev.map((item) => {
-                            if (item.id !== node.id && item.id !== sequenceGroupId) return item;
-                            if (item.metadata?.status === status && item.metadata?.sequenceStatus === sequenceStatus && item.metadata?.errorDetails === errorDetails) return item;
+                            if (item.id !== node.id && item.id !== outputId && item.id !== sequenceGroup?.id) return item;
                             return { ...item, metadata: { ...item.metadata, status, sequenceStatus, errorDetails } };
                         }),
                     );
                 };
-                if (!(node.metadata?.composeSourceIds || []).length) {
-                    setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, composeSourceIds: sourceIds } } : item)));
+                const sourceOrder = node.metadata?.composeSourceOrder?.length ? node.metadata.composeSourceOrder : sourceIds;
+                if (!(node.metadata?.composeSourceIds || []).length || JSON.stringify(node.metadata?.composeSourceOrder || []) !== JSON.stringify(sourceOrder)) {
+                    setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, composeSourceIds: sourceOrder, composeSourceOrder: sourceOrder } } : item)));
                 }
                 if (sources.some((item) => item?.metadata?.status === NODE_STATUS_ERROR)) {
                     updateSequenceState(NODE_STATUS_ERROR, "error", "镜头生成失败，无法合成视频");
@@ -822,12 +832,27 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 }
                 updateSequenceState(NODE_STATUS_LOADING, "composing");
                 pollingComposeNodeIdsRef.current.add(node.id);
-                void concatCanvasVideos(sources.map((item) => item?.metadata?.storageKey || ""))
+                void concatCanvasVideos(sources.map((item) => ({ storageKey: item?.metadata?.storageKey || "", sourceNodeId: item?.id || "" })))
                     .then((uploaded) => {
-                        const durationMs = Date.now() - (node.metadata?.startedAt || Date.now());
                         setNodes((prev) =>
                             prev.map((item) => {
-                                if (item.id === node.id) {
+                                if (item.id === node.id)
+                                    return {
+                                        ...item,
+                                        metadata: {
+                                            ...item.metadata,
+                                            status: NODE_STATUS_SUCCESS,
+                                            sequenceStatus: "success",
+                                            content: outputId === node.id ? uploaded.url : item.metadata?.content,
+                                            storageKey: outputId === node.id ? uploaded.storageKey : item.metadata?.storageKey,
+                                            bytes: outputId === node.id ? uploaded.bytes : item.metadata?.bytes,
+                                            mimeType: outputId === node.id ? uploaded.mimeType : item.metadata?.mimeType,
+                                            composeOutputStorageKey: uploaded.storageKey,
+                                            progress: 100,
+                                            errorDetails: undefined,
+                                        },
+                                    };
+                                if (item.id === outputId)
                                     return {
                                         ...item,
                                         metadata: {
@@ -840,22 +865,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                             mimeType: uploaded.mimeType,
                                             progress: 100,
                                             errorDetails: undefined,
-                                            durationMs,
                                         },
                                     };
-                                }
-                                if (item.id === sequenceGroupId) return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_SUCCESS, sequenceStatus: "success", progress: 100, errorDetails: undefined, durationMs } };
+                                if (item.id === sequenceGroup?.id) return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_SUCCESS, sequenceStatus: "success", progress: 100, errorDetails: undefined } };
                                 return item;
                             }),
                         );
                     })
-                    .catch((error) => {
-                        const errorDetails = error instanceof Error ? error.message : "视频合成失败";
-                        updateSequenceState(NODE_STATUS_ERROR, "error", errorDetails);
-                    })
-                    .finally(() => {
-                        pollingComposeNodeIdsRef.current.delete(node.id);
-                    });
+                    .catch((error) => updateSequenceState(NODE_STATUS_ERROR, "error", error instanceof Error ? error.message : "视频合成失败"))
+                    .finally(() => pollingComposeNodeIdsRef.current.delete(node.id));
             });
         };
         pollCanvasTasks();
@@ -1041,17 +1059,24 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const connectNodes = useCallback(
         (current: ConnectionHandle, targetNodeId: string) => {
             if (current.nodeId === targetNodeId) return;
-
             const connection = normalizeConnection(current.nodeId, targetNodeId, nodesRef.current, current.handleType);
             if (!connection) {
-                message.warning("配置节点之间不能连接");
+                message.warning("该节点类型不支持连接");
                 return;
             }
-            const { fromNodeId, toNodeId } = connection;
-            const exists = connectionsRef.current.some((conn) => conn.fromNodeId === fromNodeId && conn.toNodeId === toNodeId);
-            if (!exists) {
-                setConnections((prev) => [...prev, { id: `conn-${Date.now()}`, fromNodeId, toNodeId }]);
+            const source = nodesRef.current.find((node) => node.id === connection.fromNodeId);
+            const target = nodesRef.current.find((node) => node.id === connection.toNodeId);
+            const reason = validateCanvasConnection(source, target, connectionsRef.current);
+            if (reason === "duplicate") return;
+            if (reason === "cycle") {
+                message.warning("不能创建循环连接");
+                return;
             }
+            if (reason) {
+                message.warning("该节点类型不支持连接");
+                return;
+            }
+            setConnections((prev) => [...prev, { id: nanoid(), ...connection }]);
             setContextMenu(null);
         },
         [message],
@@ -1133,6 +1158,59 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, [collapsingBatchIds, nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
 
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+    const composeSourcesByNodeId = useMemo(() => {
+        const map = new Map<string, { id: string; title: string; status: "idle" | "success" | "loading" | "error"; ready: boolean }[]>();
+        nodes
+            .filter((node) => node.type === CanvasNodeType.VideoCompose)
+            .forEach((node) => {
+                const incomingIds = connections.filter((connection) => connection.toNodeId === node.id).map((connection) => connection.fromNodeId);
+                const orderedIds = [...(node.metadata?.composeSourceOrder || []), ...incomingIds].filter((id, index, values) => values.indexOf(id) === index);
+                const sources = orderedIds
+                    .map((id) => nodeById.get(id))
+                    .filter((source): source is CanvasNodeData => Boolean(source && isCanvasVideoNode(source)))
+                    .map((source) => ({ id: source.id, title: source.title || "视频", status: source.metadata?.status || "idle", ready: source.metadata?.status === NODE_STATUS_SUCCESS && Boolean(source.metadata?.storageKey?.startsWith("server:")) }));
+                map.set(node.id, sources);
+            });
+        return map;
+    }, [connections, nodeById, nodes]);
+    const moveComposeSource = useCallback((nodeId: string, sourceId: string, direction: -1 | 1) => {
+        setNodes((prev) =>
+            prev.map((node) => {
+                if (node.id !== nodeId || node.type !== CanvasNodeType.VideoCompose) return node;
+                const incomingIds = connectionsRef.current.filter((connection) => connection.toNodeId === nodeId).map((connection) => connection.fromNodeId);
+                const order = [...(node.metadata?.composeSourceOrder || []), ...incomingIds].filter((id, index, values) => values.indexOf(id) === index);
+                const index = order.indexOf(sourceId);
+                const nextIndex = index + direction;
+                if (index < 0 || nextIndex < 0 || nextIndex >= order.length) return node;
+                [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
+                return { ...node, metadata: { ...node.metadata, composeSourceIds: order, composeSourceOrder: order } };
+            }),
+        );
+    }, []);
+    const startComposeNode = useCallback(
+        (nodeId: string) => {
+            const node = nodesRef.current.find((item) => item.id === nodeId);
+            if (!node || node.type !== CanvasNodeType.VideoCompose || pollingComposeNodeIdsRef.current.has(nodeId)) return;
+            const sourceIds = node.metadata?.composeSourceOrder?.length ? node.metadata.composeSourceOrder : connectionsRef.current.filter((connection) => connection.toNodeId === nodeId).map((connection) => connection.fromNodeId);
+            const sources = sourceIds.map((id) => nodesRef.current.find((item) => item.id === id));
+            if (sources.some((source) => !source || !isCanvasVideoNode(source) || source.metadata?.status !== NODE_STATUS_SUCCESS || !source.metadata?.storageKey?.startsWith("server:"))) return message.warning("所有来源视频完成并同步后才能合成");
+            const outputId = node.metadata?.composeOutputNodeId || node.id;
+            const sequenceGroup = nodesRef.current.find((item) => item.type === CanvasNodeType.Group && item.metadata?.groupKind === "video-sequence" && item.metadata?.sequenceComposeId === node.id);
+            setNodes((prev) =>
+                prev.map((item) => {
+                    if (item.id === nodeId)
+                        return {
+                            ...item,
+                            metadata: { ...item.metadata, status: NODE_STATUS_LOADING, content: undefined, storageKey: "", errorDetails: undefined, progress: 0, composeSourceIds: sourceIds, composeSourceOrder: sourceIds, composeStartedAt: Date.now() },
+                        };
+                    if (item.id === outputId) return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, content: undefined, storageKey: "", errorDetails: undefined, progress: 0, sequenceStatus: "composing" } };
+                    if (item.id === sequenceGroup?.id) return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined, progress: 0, sequenceStatus: "composing" } };
+                    return item;
+                }),
+            );
+        },
+        [message],
+    );
     const toolbarNode = toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null;
     const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
     const cropNode = cropNodeId ? nodeById.get(cropNodeId) || null : null;
@@ -1188,9 +1266,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const output = node.metadata.sequenceOutputId ? nodeById.get(node.metadata.sequenceOutputId) : undefined;
             if (output?.metadata?.content) map.set(node.id, output);
             if (map.has(node.id)) return;
-            const firstShot = (node.metadata.sequenceShotIds || [])
-                .map((shotId) => nodeById.get(shotId))
-                .find((shot) => shot?.metadata?.status === NODE_STATUS_SUCCESS && shot.metadata.content);
+            const firstShot = (node.metadata.sequenceShotIds || []).map((shotId) => nodeById.get(shotId)).find((shot) => shot?.metadata?.status === NODE_STATUS_SUCCESS && shot.metadata.content);
             if (firstShot) map.set(node.id, firstShot);
         });
         return map;
@@ -1323,7 +1399,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setNodes((prev) => [...prev, newNode]);
             setSelectedNodeIds(new Set([newNode.id]));
             setSelectedConnectionId(null);
-            if (type !== CanvasNodeType.Text && type !== CanvasNodeType.Audio && type !== CanvasNodeType.Director) setDialogNodeId(newNode.id);
+            if (type !== CanvasNodeType.Text && type !== CanvasNodeType.Audio && type !== CanvasNodeType.Director && type !== CanvasNodeType.VideoCompose) setDialogNodeId(newNode.id);
         },
         [effectiveConfig.canvasImageCount, effectiveConfig.count, effectiveConfig.imageModel, effectiveConfig.model, effectiveConfig.size, getCanvasCenter],
     );
@@ -1429,9 +1505,19 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     const deleteConnection = useCallback((connectionId: string) => {
+        const removed = connectionsRef.current.find((connection) => connection.id === connectionId);
         const nextConnections = connectionsRef.current.filter((connection) => connection.id !== connectionId);
         connectionsRef.current = nextConnections;
         setConnections(nextConnections);
+        if (removed) {
+            setNodes((prev) =>
+                prev.map((node) => {
+                    if (node.type !== CanvasNodeType.VideoCompose || node.id !== removed.toNodeId) return node;
+                    const order = (node.metadata?.composeSourceOrder || []).filter((id) => id !== removed.fromNodeId);
+                    return { ...node, metadata: { ...node.metadata, composeSourceIds: order, composeSourceOrder: order } };
+                }),
+            );
+        }
         setSelectedConnectionId((current) => (current === connectionId ? null : current));
         setContextMenu((current) => (current?.type === "connection" && current.connectionId === connectionId ? null : current));
     }, []);
@@ -1471,11 +1557,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         const ids = new Set([source.id]);
         if (source.type === CanvasNodeType.Group) {
             nodesRef.current.forEach((node) => {
-                if (node.metadata?.groupId === source.id) ids.add(node.id);
+                if (node.metadata?.groupId === source.id || node.metadata?.sequenceGroupId === source.id) ids.add(node.id);
             });
             if (source.metadata?.groupKind === "video-sequence" && source.metadata.sequenceOutputId) ids.add(source.metadata.sequenceOutputId);
+            if (source.metadata?.groupKind === "video-sequence" && source.metadata.sequenceComposeId) ids.add(source.metadata.sequenceComposeId);
         }
-        return ids;
     }, []);
 
     const duplicateNode = useCallback(
@@ -1506,9 +1592,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         ...node.metadata,
                         ...(node.metadata.groupId ? { groupId: remap(node.metadata.groupId) } : {}),
                         ...(node.metadata.sequenceGroupId ? { sequenceGroupId: remap(node.metadata.sequenceGroupId) } : {}),
-                        ...(node.metadata.sequenceShotIds ? { sequenceShotIds: node.metadata.sequenceShotIds.map(remap) } : {}),
                         ...(node.metadata.sequenceOutputId ? { sequenceOutputId: remap(node.metadata.sequenceOutputId) } : {}),
+                        ...(node.metadata.sequenceComposeId ? { sequenceComposeId: remap(node.metadata.sequenceComposeId) } : {}),
+                        ...(node.metadata.composeOutputNodeId ? { composeOutputNodeId: remap(node.metadata.composeOutputNodeId) } : {}),
                         ...(node.metadata.composeSourceIds ? { composeSourceIds: node.metadata.composeSourceIds.map(remap) } : {}),
+                        ...(node.metadata.composeSourceOrder ? { composeSourceOrder: node.metadata.composeSourceOrder.map(remap) } : {}),
                     },
                 };
             });
@@ -2498,12 +2586,22 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     const downloadNodeImage = useCallback((node: CanvasNodeData) => {
-        if ((!isCanvasImageNodeType(node.type) && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.Audio) || !node.metadata?.content) return;
-        saveAs(node.metadata.content, `canvas-${node.type}-${node.id}.${node.type === CanvasNodeType.Video ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`);
+        if ((!isCanvasImageNodeType(node.type) && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.VideoCompose && node.type !== CanvasNodeType.Audio) || !node.metadata?.content) return;
+        saveAs(
+            node.metadata.content,
+            `canvas-${node.type}-${node.id}.${node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`,
+        );
     }, []);
 
     const disconnectNodeReference = useCallback((fromNodeId: string, toNodeId: string) => {
         setConnections((prev) => prev.filter((connection) => connection.fromNodeId !== fromNodeId || connection.toNodeId !== toNodeId));
+        setNodes((prev) =>
+            prev.map((node) => {
+                if (node.type !== CanvasNodeType.VideoCompose || node.id !== toNodeId) return node;
+                const order = (node.metadata?.composeSourceOrder || []).filter((id) => id !== fromNodeId);
+                return { ...node, metadata: { ...node.metadata, composeSourceIds: order, composeSourceOrder: order } };
+            }),
+        );
     }, []);
 
     const startNodeReferenceSelection = useCallback((nodeId: string) => {
@@ -2659,7 +2757,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const uploadNodeMediaToCloud = useCallback(
         async (node: CanvasNodeData) => {
-            if ((node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.Audio) || !node.metadata?.content || node.metadata.storageKey?.startsWith("server:") || uploadingMediaNodeIdsRef.current.has(node.id)) return;
+            if (
+                (node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.VideoCompose && node.type !== CanvasNodeType.Audio) ||
+                !node.metadata?.content ||
+                node.metadata.storageKey?.startsWith("server:") ||
+                uploadingMediaNodeIdsRef.current.has(node.id)
+            )
+                return;
             uploadingMediaNodeIdsRef.current.add(node.id);
             const isAudio = node.type === CanvasNodeType.Audio;
             const mediaName = isAudio ? "音频" : "视频";
@@ -2766,8 +2870,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 message.success("已加入我的素材");
                 return;
             }
-            if (node.type === CanvasNodeType.Video) {
-
+            if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) {
                 if (!node.metadata?.content) return message.error("没有可保存的视频");
                 addAsset({
                     kind: "video",
@@ -3324,8 +3427,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const handleGenerateNode = useCallback(
         async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options?: { count?: number }) => {
-            prompt = normalizeSubmittedText(prompt);
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
+            if (sourceNode?.type === CanvasNodeType.Video && sourceNode.metadata?.sequenceOutput) {
+                message.warning("这是视频序列成片节点，请通过合成节点重新合成");
+                return;
+            }
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
@@ -3764,8 +3870,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         const stackHeight = shots.length * spec.height + (shots.length - 1) * rowGap;
                         const shotStartY = parent.y + parentSize.height / 2 - stackHeight / 2;
                         const shotIds = shots.map(() => nanoid());
-                        const composeId = isEmptyVideoNode ? nodeId : nanoid();
+                        const composeId = nanoid();
+                        const outputId = nanoid();
                         const sequenceGroupId = nanoid();
+                        const composePosition = { x: shotX + spec.width + gap, y: shotStartY + stackHeight / 2 - spec.height / 2 };
+                        const outputPosition = { x: composePosition.x + spec.width + gap, y: composePosition.y };
                         const sequenceGroup: CanvasNodeData = {
                             id: sequenceGroupId,
                             type: CanvasNodeType.Group,
@@ -3778,13 +3887,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                 groupKind: "video-sequence",
                                 sequenceExpanded: false,
                                 sequenceShotIds: shotIds,
-                                sequenceOutputId: composeId,
-                                sequenceStatus: "generating",
+                                sequenceOutputId: outputId,
+                                sequenceComposeId: composeId,
                                 sequencePrompt: requestPrompt,
                                 model: grokModel,
                             },
                         };
-                        pendingChildIds = isEmptyVideoNode ? shotIds : [...shotIds, composeId];
+                        pendingChildIds = [...shotIds, composeId, outputId];
                         const shotNodes: CanvasNodeData[] = shots.map((shot, index) => ({
                             id: shotIds[index],
                             type: CanvasNodeType.Video,
@@ -3815,45 +3924,55 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         }));
                         const composeNode: CanvasNodeData = {
                             id: composeId,
-                            type: CanvasNodeType.Video,
-                            title: "合成视频",
-                            position: isEmptyVideoNode ? sourceNode.position : { x: shotX + spec.width + gap, y: shotStartY + stackHeight / 2 - spec.height / 2 },
-                            width: isEmptyVideoNode ? sourceNode.width : spec.width,
-                            height: isEmptyVideoNode ? sourceNode.height : spec.height,
+                            type: CanvasNodeType.VideoCompose,
+                            title: "Grok分镜合成",
+                            position: composePosition,
+                            width: spec.width,
+                            height: spec.height,
                             metadata: {
-                                prompt: requestPrompt,
-                                sequenceGroupId,
-                                cameraControl: sourceNode?.metadata?.cameraControl,
                                 status: NODE_STATUS_LOADING,
-                                model: grokModel,
-                                size: videoGenerationConfig.size,
-                                seconds: String(shots.reduce((total, shot) => total + Number(shot.seconds), 0)),
+                                sequenceGroupId,
+                                sequenceStatus: "generating",
                                 composeSourceIds: shotIds,
-
+                                composeSourceOrder: shotIds,
+                                composeOutputNodeId: outputId,
+                                composeStartedAt: generationStartedAt,
                                 startedAt: generationStartedAt,
                                 progress: 0,
                             },
                         };
-                        setNodes((prev) => [
-                            ...prev.map((node) =>
-                                node.id === nodeId
-                                    ? isEmptyVideoNode
-                                        ? { ...node, title: composeNode.title, metadata: overlayGeneratingMetadata(node.metadata, composeNode.metadata) }
-                                        : { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } }
-                                    : node,
-                            ),
-                            sequenceGroup,
-                            ...shotNodes,
-                            ...(isEmptyVideoNode ? [] : [composeNode]),
-                        ]);
+                        const outputNode: CanvasNodeData = {
+                            id: outputId,
+                            type: CanvasNodeType.Video,
+                            title: "Grok分镜成片",
+                            position: outputPosition,
+                            width: spec.width,
+                            height: spec.height,
+                            metadata: {
+                                prompt: requestPrompt,
+                                sequenceGroupId,
+                                sequenceOutput: true,
+                                sequenceStatus: "generating",
+                                status: NODE_STATUS_LOADING,
+                                model: grokModel,
+                                channelId: videoGenerationConfig.videoChannelId || videoGenerationConfig.activeChannelId,
+                                size: videoGenerationConfig.size,
+                                seconds: String(shots.reduce((total, shot) => total + Number(shot.seconds), 0)),
+                                cameraControl: sourceNode?.metadata?.cameraControl,
+                                startedAt: generationStartedAt,
+                                progress: 0,
+                            },
+                        };
+                        setNodes((prev) => [...prev.map((node) => (node.id === nodeId && isEmptyVideoNode ? { ...node, metadata: sourceNode?.metadata } : node)), sequenceGroup, ...shotNodes, composeNode, outputNode]);
                         setConnections((prev) => [
                             ...prev,
                             ...(!isEmptyVideoNode ? [{ id: nanoid(), fromNodeId: nodeId, toNodeId: sequenceGroupId }] : []),
                             ...shotIds.flatMap((shotId) => [
                                 { id: nanoid(), fromNodeId: sequenceGroupId, toNodeId: shotId },
-                                ...(isEmptyVideoNode ? [] : [{ id: nanoid(), fromNodeId: nodeId, toNodeId: shotId }]),
+                                ...(!isEmptyVideoNode ? [{ id: nanoid(), fromNodeId: nodeId, toNodeId: shotId }] : []),
                                 { id: nanoid(), fromNodeId: shotId, toNodeId: composeId },
                             ]),
+                            { id: nanoid(), fromNodeId: composeId, toNodeId: outputId },
                         ]);
                         await Promise.all(
                             shotNodes.map(async (shotNode) => {
@@ -3867,12 +3986,18 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                     );
                                     setNodes((prev) => applyCanvasVideoTaskUpdate(prev, shotNode.id, created.task, videoGenerationConfig, generationStartedAt, spec));
                                     const uploaded = await persistCompletedCanvasVideo(shotNode.id, created.task);
-                                    if (uploaded)
+                                    if (uploaded) {
                                         setNodes((prev) =>
                                             prev.map((item) =>
-                                                item.id === shotNode.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item,
+                                                item.id === shotNode.id
+                                                    ? {
+                                                          ...item,
+                                                          metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" },
+                                                      }
+                                                    : item,
                                             ),
                                         );
+                                    }
                                 } catch (error) {
                                     const errorDetails = error instanceof Error ? error.message : "生成失败";
                                     setNodes((prev) => prev.map((item) => (item.id === shotNode.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
@@ -3936,7 +4061,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     const uploaded = await persistCompletedCanvasVideo(videoId, created.task);
                     if (uploaded)
                         setNodes((prev) =>
-                            prev.map((item) => (item.id === videoId ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)),
+                            prev.map((item) =>
+                                item.id === videoId
+                                    ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } }
+                                    : item,
+                            ),
                         );
                     return;
                 }
@@ -4160,7 +4289,6 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             audio: agentEffectiveConfig.audioModel,
                         },
                         imageQuality: agentEffectiveConfig.quality,
-                        imageSize: agentEffectiveConfig.size,
                         videoQuality: agentEffectiveConfig.vquality,
                         videoSize: agentEffectiveConfig.videoSize,
                         imageCount: 1,
@@ -4205,7 +4333,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     const nodeId = stringValue("nodeId");
                     const node = getNode(nodeId);
                     if (!node) return missingNodeResult(nodeId);
-                    if (![CanvasNodeType.Image, CanvasNodeType.Panorama, CanvasNodeType.Video, CanvasNodeType.Audio].includes(node.type)) {
+                    if (![CanvasNodeType.Image, CanvasNodeType.Panorama, CanvasNodeType.Video, CanvasNodeType.VideoCompose, CanvasNodeType.Audio].includes(node.type)) {
                         return { ok: false, code: "not_media_node", message: "节点 " + nodeId + " 不是媒体节点" };
                     }
                     return { ok: true, ...canvasAgentTaskSummary(node) };
@@ -4286,11 +4414,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     if (!fromNode) return missingNodeResult(fromNodeId);
                     if (!toNode) return missingNodeResult(toNodeId);
                     if (fromNodeId === toNodeId) return { ok: false, code: "self_connection", message: "节点不能连接到自身" };
-                    if (fromNode.type === CanvasNodeType.Config && toNode.type === CanvasNodeType.Config) {
-                        return { ok: false, code: "invalid_connection", message: "配置节点之间不能连接" };
-                    }
-                    const existing = connectionsRef.current.find((connection) => connection.fromNodeId === fromNodeId && connection.toNodeId === toNodeId);
-                    if (existing) return { ok: true, connectionId: existing.id, alreadyExists: true };
+                    const reason = validateCanvasConnection(fromNode, toNode, connectionsRef.current);
+                    if (reason === "duplicate") return { ok: false, code: "duplicate_connection", message: "连线已经存在" };
+                    if (reason === "cycle") return { ok: false, code: "cycle_connection", message: "不能创建循环连接" };
+                    if (reason === "invalid_type") return { ok: false, code: "invalid_connection", message: "该节点类型不支持连接" };
+                    if (reason) return { ok: false, code: "invalid_connection", message: "节点不能连接" };
                     const connection = { id: nanoid(), fromNodeId, toNodeId };
                     commitConnections([...connectionsRef.current, connection]);
                     return { ok: true, connectionId: connection.id };
@@ -4472,6 +4600,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const handleRetryNode = useCallback(
         async (node: CanvasNodeData) => {
+            if (node.type === CanvasNodeType.VideoCompose) {
+                startComposeNode(node.id);
+                return;
+            }
+            if (node.type === CanvasNodeType.Video && node.metadata?.sequenceOutput) {
+                const sequenceGroup = nodesRef.current.find((item) => item.type === CanvasNodeType.Group && item.metadata?.groupKind === "video-sequence" && item.metadata?.sequenceOutputId === node.id);
+                if (sequenceGroup?.metadata?.sequenceComposeId) startComposeNode(sequenceGroup.metadata.sequenceComposeId);
+                return;
+            }
             const sourceNode = findRetrySourceNode(node.id, nodesRef.current, connectionsRef.current) || node;
             const isPanorama = isPanoramaNodeType(node.type);
             const batchRoot = node.metadata?.batchRootId ? nodesRef.current.find((item) => item.id === node.metadata?.batchRootId) : null;
@@ -4514,33 +4651,6 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const sequenceGroupId = nodesRef.current.find((item) => item.type === CanvasNodeType.Group && item.metadata?.groupKind === "video-sequence" && (item.id === node.metadata?.sequenceGroupId || item.metadata?.sequenceOutputId === node.id))?.id;
             const sequenceOutputId = sequenceGroupId ? nodesRef.current.find((item) => item.id === sequenceGroupId)?.metadata?.sequenceOutputId : undefined;
             const retryStartedAt = Date.now();
-
-            if (node.type === CanvasNodeType.Video && (node.metadata?.composeSourceIds || []).length) {
-                setNodes((prev) =>
-                    prev.map((item) =>
-                        item.id === node.id
-                            ? {
-                                  ...item,
-                                  metadata: {
-                                      ...item.metadata,
-                                      status: NODE_STATUS_LOADING,
-                                      sequenceStatus: "composing",
-                                      errorDetails: undefined,
-                                      content: undefined,
-                                      storageKey: "",
-                                      progress: 0,
-                                      startedAt: retryStartedAt,
-                                      videoTaskId: undefined,
-                                      videoTaskVideoId: undefined,
-                                  },
-                              }
-                            : item.id === sequenceGroupId
-                              ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, sequenceStatus: "composing", errorDetails: undefined, progress: 0, startedAt: retryStartedAt } }
-                              : item,
-                    ),
-                );
-                return;
-            }
 
             setRunningNodeId(node.id);
             const retryVideoTaskId = node.type === CanvasNodeType.Video ? `client_video_task_${node.id}` : "";
@@ -4608,7 +4718,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     const uploaded = await persistCompletedCanvasVideo(node.id, created.task);
                     if (uploaded)
                         setNodes((prev) =>
-                            prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } } : item)),
+                            prev.map((item) =>
+                                item.id === node.id
+                                    ? { ...item, metadata: { ...item.metadata, content: uploaded.url, thumbnailUrl: uploaded.thumbnailUrl, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType || "video/mp4" } }
+                                    : item,
+                            ),
                         );
                     return;
                 }
@@ -4678,7 +4792,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setRunningNodeId(null);
             }
         },
-        [effectiveConfig, message, openConfigDialog, projectId],
+        [effectiveConfig, message, openConfigDialog, projectId, startComposeNode],
     );
 
     const insertAssistantImage = useCallback(
@@ -4927,7 +5041,16 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             batchMotion={batchMotionById.get(node.id)}
                             showImageInfo={showImageInfo}
                             mentionReferences={mentionReferencesByNodeId.get(node.id) || []}
-                            now={node.metadata?.status === NODE_STATUS_LOADING && !node.metadata.content && (node.type === CanvasNodeType.Video || isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Audio) ? canvasNow : undefined}
+                            composeSources={composeSourcesByNodeId.get(node.id)}
+                            onCompose={node.type === CanvasNodeType.VideoCompose ? () => startComposeNode(node.id) : undefined}
+                            onMoveComposeSource={node.type === CanvasNodeType.VideoCompose ? (sourceId, direction) => moveComposeSource(node.id, sourceId, direction) : undefined}
+                            now={
+                                node.metadata?.status === NODE_STATUS_LOADING &&
+                                !node.metadata.content &&
+                                (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose || isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Audio)
+                                    ? canvasNow
+                                    : undefined
+                            }
                             renderPanel={(panelNode) =>
                                 panelNode.type === CanvasNodeType.Config ? (
                                     <CanvasConfigComposer
@@ -5139,6 +5262,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     showImageInfo={showImageInfo}
                     onAddImage={() => createNode(CanvasNodeType.Image)}
                     onAddVideo={() => createNode(CanvasNodeType.Video)}
+                    onAddVideoCompose={() => createNode(CanvasNodeType.VideoCompose)}
                     onAddImageGroup={() => {
                         const group = createCanvasNode(CanvasNodeType.Group, getCanvasCenter(), { imageGroup: true });
                         group.title = "图片组";
@@ -6113,6 +6237,9 @@ function normalizeConnection(firstNodeId: string, secondNodeId: string, nodes: C
     const first = nodes.find((node) => node.id === firstNodeId);
     const second = nodes.find((node) => node.id === secondNodeId);
     if (!first || !second || first.id === second.id) return null;
+    const source = firstHandleType === "source" ? first : second;
+    const target = firstHandleType === "source" ? second : first;
+    if (!canConnectCanvasNodes(source, target)) return null;
     if (second.type === CanvasNodeType.Group || (first.type === CanvasNodeType.Group && !first.metadata?.imageGroup)) return null;
     if (second.type === CanvasNodeType.Director) {
         if (!isCanvasImageNodeType(first.type)) return null;
@@ -6388,8 +6515,9 @@ function canvasAgentNodeSummary(node: CanvasNodeData) {
 function canvasAgentVideoDurationHint(modelName: string) {
     const key = modelKey(modelName);
     if (isCogVideoX3Model(key)) return { values: [5, 10], range: "仅 5 或 10 秒" };
-    if (isSeedance25Model(key)) return { values: [-1, 4, 5, 6, 8, 10, 12, 15, 20, 30], range: "智能或 4-30 秒" };
-    if (key.includes("seedance")) return { values: [-1, 4, 5, 6, 8, 10, 12, 15], range: "智能或 4-15 秒" };
+    if (isGrokVideoModel(modelName)) return { values: [1, 5, 10, 15], range: "1-15 秒" };
+    if (isSeedance25Model(key)) return { values: [4, 5, 6, 8, 10, 12, 15, 20, 25, 30], range: "4-30 秒" };
+    if (key.includes("seedance")) return { values: [4, 5, 6, 8, 10, 12, 15], range: "4-15 秒" };
     if (isCanvasAgentKlingV3(key)) return { values: [3, 15], range: "3-15 秒" };
     if (isCanvasAgentKlingV26(key)) return { values: [5, 10], range: "仅 5 或 10 秒" };
     return { values: [6, 10, 12, 16, 20], range: "1-30 秒" };
@@ -6399,11 +6527,12 @@ function validateCanvasAgentVideoSeconds(modelName: string, seconds: number) {
     if (!Number.isInteger(seconds)) return "视频时长必须是整数秒";
     const key = modelKey(modelName);
     if (isCogVideoX3Model(key) && seconds !== 5 && seconds !== 10) return "当前 CogVideoX-3 模型仅支持 5 或 10 秒";
-    if (isSeedance25Model(key) && seconds !== -1 && (seconds < 4 || seconds > 30)) return "当前 Seedance 2.5 模型仅支持智能时长或 4-30 秒";
-    if (key.includes("seedance") && seconds !== -1 && (seconds < 4 || seconds > 15)) return "当前 Seedance 模型仅支持智能时长或 4-15 秒";
+    if (isSeedance25Model(key) && (seconds < 4 || seconds > 30)) return "当前 Seedance 2.5 模型仅支持 4-30 秒";
+    if (key.includes("seedance") && (seconds < 4 || seconds > 15)) return "当前 Seedance 模型仅支持 4-15 秒";
     if (isCanvasAgentKlingV3(key) && (seconds < 3 || seconds > 15)) return "当前 Kling 3 模型仅支持 3-15 秒";
     if (isCanvasAgentKlingV26(key) && seconds !== 5 && seconds !== 10) return "当前 Kling 2.6 模型仅支持 5 或 10 秒";
-    if (!key.includes("seedance") && !key.includes("kling") && (seconds < 1 || seconds > 30)) return "当前视频模型仅支持 1-30 秒";
+    if (isGrokVideoModel(modelName) && (seconds < 1 || seconds > GROK_VIDEO_MAX_SECONDS)) return "Grok 视频模型仅支持 1-15 秒";
+    if (!key.includes("seedance") && !key.includes("kling") && !isGrokVideoModel(modelName) && (seconds < 1 || seconds > 30)) return "当前视频模型仅支持 1-30 秒";
     return "";
 }
 

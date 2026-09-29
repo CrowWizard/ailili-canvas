@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { Modal } from "antd";
-import { ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
@@ -19,6 +19,8 @@ type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 const selectionBlue = "#2f80ff";
 const activeBorderColor = "#fff";
 const CanvasPanoramaViewer = dynamic(() => import("./canvas-panorama-viewer"), { ssr: false, loading: () => null });
+
+type ComposeSourceView = { id: string; title: string; status: "idle" | "success" | "loading" | "error"; ready: boolean };
 
 type CanvasNodeProps = {
     data: CanvasNodeData;
@@ -37,6 +39,9 @@ type CanvasNodeProps = {
     showImageInfo: boolean;
     mentionReferences?: CanvasResourceReference[];
     now?: number;
+    composeSources?: ComposeSourceView[];
+    onCompose?: () => void;
+    onMoveComposeSource?: (sourceId: string, direction: -1 | 1) => void;
     renderPanel?: (node: CanvasNodeData) => ReactNode;
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
     batchCount?: number;
@@ -76,11 +81,14 @@ type NodeContentRendererProps = {
     batchOpening: boolean;
     batchRecovering: boolean;
     now?: number;
+    composeSources?: ComposeSourceView[];
+    onCompose?: () => void;
+    onMoveComposeSource?: (sourceId: string, direction: -1 | 1) => void;
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
+    mentionReferences: CanvasResourceReference[];
     onContentChange: (nodeId: string, content: string) => void;
     onStopEditing: () => void;
     textSelectionEnabled?: boolean;
-    mentionReferences: CanvasResourceReference[];
     onRetry?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onToggleBatch?: () => void;
@@ -107,6 +115,9 @@ export const CanvasNode = React.memo(function CanvasNode({
     showImageInfo,
     mentionReferences = [],
     now,
+    composeSources,
+    onCompose,
+    onMoveComposeSource,
     renderPanel,
     renderNodeContent,
     batchCount = 0,
@@ -142,7 +153,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const isVideoSequenceGroup = isGroup && data.metadata?.groupKind === "video-sequence";
     const hasImageContent = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.content);
     const textEditorOpen = isTextEditorOpen || isEditingContent;
-    const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
+    const hasVideoContent = (data.type === CanvasNodeType.Video || data.type === CanvasNodeType.VideoCompose) && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content);
     const canConnect = !isGroup || Boolean(data.metadata?.imageGroup);
     const isBatchRoot = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.isBatchRoot) && batchCount > 1;
@@ -484,6 +495,9 @@ export const CanvasNode = React.memo(function CanvasNode({
                             batchOpening={batchOpening}
                             batchRecovering={batchRecovering}
                             textSelectionEnabled={textSelectionEnabled}
+                            composeSources={composeSources}
+                            onCompose={onCompose}
+                            onMoveComposeSource={onMoveComposeSource}
                             renderNodeContent={renderNodeContent}
                             mentionReferences={mentionReferences}
                             onContentChange={onContentChange}
@@ -533,7 +547,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 </>
             ) : null}
 
-            {!referenceSelectionState && showPanel && !isGroup && renderPanel ? (
+            {!referenceSelectionState && data.type !== CanvasNodeType.VideoCompose && showPanel && !isGroup && renderPanel ? (
                 <div
                     className={
                         "absolute left-1/2 top-full z-[70] max-w-[calc(100vw-24px)] -translate-x-1/2 pt-4 " + (isCanvasImageNodeType(data.type) || data.type === CanvasNodeType.Video || data.type === CanvasNodeType.Audio ? "w-[622px]" : "w-[500px]")
@@ -617,7 +631,13 @@ function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBa
     return (
         <BatchFrame batchCount={Math.max(batchCount, 1)} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl" style={{ background: theme.node.fill, color: theme.node.text }}>
-                {node?.metadata?.thumbnailUrl ? <img src={node.metadata.thumbnailUrl} alt="视频序列首帧" className="pointer-events-none block h-full w-full object-cover opacity-80" /> : node?.metadata?.content ? <video src={node.metadata.content} muted playsInline className="pointer-events-none block h-full w-full object-cover opacity-75" /> : <Video className="size-10 opacity-45" />}
+                {node?.metadata?.thumbnailUrl ? (
+                    <img src={node.metadata.thumbnailUrl} alt="视频序列首帧" className="pointer-events-none block h-full w-full object-cover opacity-80" />
+                ) : node?.metadata?.content ? (
+                    <video src={node.metadata.content} muted playsInline className="pointer-events-none block h-full w-full object-cover opacity-75" />
+                ) : (
+                    <Video className="size-10 opacity-45" />
+                )}
                 <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-2 text-xs font-medium" style={{ color: theme.node.text }}>
                     <span>视频序列</span>
                     {node?.metadata?.sequenceStatus === "composing" ? <span className="opacity-60">合成中</span> : null}
@@ -641,7 +661,6 @@ function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBa
         </BatchFrame>
     );
 }
-
 function NodeContent(props: NodeContentRendererProps) {
     if (props.node.type === CanvasNodeType.Group) return null;
     if ((props.node.type === CanvasNodeType.Config || props.node.type === CanvasNodeType.Director) && props.renderNodeContent) return props.renderNodeContent(props.node);
@@ -658,6 +677,7 @@ const nodeContentRenderers = {
     [CanvasNodeType.Panorama]: PanoramaNodeContent,
     [CanvasNodeType.Config]: EmptyImageContent,
     [CanvasNodeType.Video]: VideoNodeContent,
+    [CanvasNodeType.VideoCompose]: VideoComposeContent,
     [CanvasNodeType.Audio]: AudioNodeContent,
     [CanvasNodeType.Director]: EmptyImageContent,
 } satisfies Partial<Record<CanvasNodeType, (props: NodeContentRendererProps) => ReactNode>>;
@@ -675,13 +695,13 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
     const elapsedMs = Math.max(0, currentNow - startedAt);
     const progress = Math.max(0, Math.min(100, Math.round(node.metadata?.progress || 0)));
 
-    if (node.type === CanvasNodeType.Video) {
+    if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) {
         return (
             <div className="flex h-full w-full flex-col justify-between overflow-hidden p-4" style={{ color: theme.node.text }}>
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
                     <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: selectionBlue }} />
                     <div className="text-sm font-semibold" style={{ color: selectionBlue }}>
-                        正在创作 {progress}%
+                        {node.type === CanvasNodeType.VideoCompose ? "正在合成" : "正在创作"} {progress}%
                     </div>
                     <span className="rounded-full px-2 py-1 text-xs" style={{ background: theme.toolbar.panel, color: theme.node.text }}>
                         {formatDuration(elapsedMs)}
@@ -855,7 +875,7 @@ function EmptyImageContent({ node, theme, isBatchRoot, batchCount, batchExpanded
     return content;
 }
 
-function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentRendererProps) {
+function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "theme" | "isSelected" | "onViewImage">) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [mediaDurationMs, setMediaDurationMs] = useState(0);
@@ -993,6 +1013,87 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: NodeContentR
                 onDoubleClick={(event) => event.stopPropagation()}
             >
                 <Maximize2 className="size-3.5" />
+            </button>
+        </div>
+    );
+}
+
+function VideoComposeContent({ node, theme, composeSources = [], onCompose, onMoveComposeSource, onViewImage }: NodeContentRendererProps) {
+    if (node.metadata?.content) return <VideoNodeContent node={node} theme={theme} isSelected={false} onViewImage={onViewImage} />;
+    const readyCount = composeSources.filter((source) => source.ready).length;
+    const canCompose = composeSources.length >= 2 && readyCount === composeSources.length && node.metadata?.status !== "loading";
+    return (
+        <div className="flex h-full w-full flex-col gap-3 overflow-hidden p-3" style={{ background: theme.node.fill, color: theme.node.text }}>
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                    <Video className="size-4 shrink-0" style={{ color: selectionBlue }} />
+                    <span className="truncate text-sm font-semibold">视频合成</span>
+                </div>
+                <span className="shrink-0 text-[11px]" style={{ color: theme.node.muted }}>
+                    {readyCount}/{composeSources.length} 就绪
+                </span>
+            </div>
+            {composeSources.length ? (
+                <div className="thin-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+                    {composeSources.map((source, index) => (
+                        <div key={source.id} className="flex items-center gap-1.5 rounded-lg px-2 py-1.5" style={{ background: theme.toolbar.panel }}>
+                            <span className="w-4 shrink-0 text-[11px]" style={{ color: theme.node.muted }}>
+                                {index + 1}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-xs">{source.title}</span>
+                            <span className="shrink-0 text-[10px]" style={{ color: source.ready ? "#16a34a" : source.status === "error" ? "#dc2626" : theme.node.muted }}>
+                                {source.ready ? "已就绪" : source.status === "error" ? "失败" : source.status === "loading" ? "生成中" : "待处理"}
+                            </span>
+                            <button
+                                type="button"
+                                aria-label="上移片段"
+                                title="上移片段"
+                                disabled={!onMoveComposeSource || index === 0}
+                                className="grid size-5 place-items-center rounded opacity-60 transition hover:opacity-100 disabled:opacity-20"
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onMoveComposeSource?.(source.id, -1);
+                                }}
+                                onMouseDown={(event) => event.stopPropagation()}
+                            >
+                                <ArrowUp className="size-3" />
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="下移片段"
+                                title="下移片段"
+                                disabled={!onMoveComposeSource || index === composeSources.length - 1}
+                                className="grid size-5 place-items-center rounded opacity-60 transition hover:opacity-100 disabled:opacity-20"
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onMoveComposeSource?.(source.id, 1);
+                                }}
+                                onMouseDown={(event) => event.stopPropagation()}
+                            >
+                                <ArrowDown className="size-3" />
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center text-xs" style={{ color: theme.node.muted }}>
+                    <span>连接 2 个以上视频节点</span>
+                    <span className="mt-1 max-w-64 text-[10px] opacity-75">从视频节点右侧连接到此处；调整顺序后点下方「合成视频」</span>
+                </div>
+            )}
+            <button
+                type="button"
+                disabled={!canCompose}
+                className="flex h-8 shrink-0 items-center justify-center gap-2 rounded-lg border text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40"
+                style={{ borderColor: theme.toolbar.border, background: canCompose ? selectionBlue : theme.toolbar.panel, color: canCompose ? "#fff" : theme.node.muted }}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    onCompose?.();
+                }}
+                onMouseDown={(event) => event.stopPropagation()}
+            >
+                <Play className="size-3.5" />
+                {node.metadata?.status === "success" ? "重新合成" : "合成视频"}
             </button>
         </div>
     );

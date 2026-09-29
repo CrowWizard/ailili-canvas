@@ -96,9 +96,9 @@ func prepareDirectAIRequest(input directAIRequestInput) (directAIRequestPlan, er
 	switch {
 	case isAPIMartChannel(channel, input.Model):
 		provider = "apimart"
-		if input.Endpoint == "/videos" {
+		if input.Endpoint == "/videos" && !isSeedanceVideoModelName(input.Model) {
 			body, contentType, err = normalizeAPIMartVideoBody(body, contentType, input.Model, channel)
-		} else {
+		} else if input.Endpoint != "/videos" {
 			body, contentType, err = normalizeAPIMartImageBody(body, contentType, input.Model, channel)
 		}
 	default:

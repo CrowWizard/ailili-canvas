@@ -42,11 +42,21 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             if (!isReady || !user?.id) return;
             const token = useUserStore.getState().token;
             const userId = user.id;
-            if (!token || cancelled || !isCurrentUserSession(token, userId)) return;
-            const config = await fetchUserConfig(token).catch(() => null);
-            if (!config || cancelled || !isCurrentUserSession(token, userId)) return;
-            const syncEnabled = config.syncCapabilities?.userData === true;
+            if (cancelled) return;
+            if (!token) {
+                await useCanvasStore.persist.rehydrate();
+                return;
+            }
+            if (!isCurrentUserSession(token, userId)) return;
             const canvasStore = useCanvasStore.getState();
+            const config = await fetchUserConfig(token).catch(() => null);
+            if (cancelled || !isCurrentUserSession(token, userId)) return;
+            if (!config) {
+                await canvasStore.loadAccountProjects(token, userId, false);
+                if (!cancelled && isCurrentUserSession(token, userId)) await useAssetStore.getState().hydrateAccountAssets(token, userId, false);
+                return;
+            }
+            const syncEnabled = config.syncCapabilities?.userData === true;
             await canvasStore.loadAccountProjects(token, userId, syncEnabled);
             if (cancelled || !isCurrentUserSession(token, userId)) return;
             await useAssetStore.getState().hydrateAccountAssets(token, userId, syncEnabled);

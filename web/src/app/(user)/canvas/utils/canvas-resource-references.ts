@@ -24,7 +24,7 @@ export function assistantReferenceContentFromNode(node: CanvasNodeData): Partial
     }
     if (!content) return null;
     if (isCanvasImageNodeType(node.type)) return { dataUrl: content, url: undefined, storageKey: node.metadata?.storageKey, mimeType: node.metadata?.mimeType };
-    if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) return { dataUrl: undefined, url: content, storageKey: node.metadata?.storageKey, mimeType: node.metadata?.mimeType };
+    if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose || node.type === CanvasNodeType.Audio) return { dataUrl: undefined, url: content, storageKey: node.metadata?.storageKey, mimeType: node.metadata?.mimeType };
     return null;
 }
 
@@ -111,7 +111,7 @@ export function isCanvasReferenceNode(node: CanvasNodeData) {
 function resourceKind(node: CanvasNodeData): CanvasResourceKind | null {
     if (node.type === CanvasNodeType.Group && node.metadata?.imageGroup) return "image";
     if (isCanvasImageNodeType(node.type) && node.metadata?.content) return "image";
-    if (node.type === CanvasNodeType.Video && node.metadata?.content) return "video";
+    if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) && node.metadata?.content) return "video";
     if (node.type === CanvasNodeType.Audio && node.metadata?.content) return "audio";
     if (node.type === CanvasNodeType.Text && (node.metadata?.content || node.metadata?.prompt)) return "text";
     return null;

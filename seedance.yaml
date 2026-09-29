@@ -1,0 +1,336 @@
+openapi: 3.0.3
+info:
+  title: Seedance 2.5 Video API
+  version: 1.0.0
+  description: |
+    OpenAI-compatible video generation API exposed by new-api for the
+    seedance-2.5 model.
+servers:
+  - url: https://your-new-api.example.com
+    description: Replace with your new-api base URL
+tags:
+  - name: Videos
+    description: Seedance video generation tasks
+paths:
+  /v1/videos:
+    post:
+      operationId: createVideo
+      tags: [Videos]
+      summary: Create a Seedance video task
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoCreateRequest'
+            examples:
+              textToVideo:
+                summary: Text to video
+                value:
+                  model: seedance-2.5
+                  prompt: A white fox running through snowy mountains, cinematic lighting
+                  seconds: 5
+                  size: 720p
+              imageToVideo:
+                summary: Image to video
+                value:
+                  model: seedance-2.5
+                  prompt: Make the person in the image turn around and smile naturally
+                  input_reference: https://example.com/reference.jpg
+                  seconds: 5
+                  size: 1080p
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VideoCreateMultipartRequest'
+      responses:
+        '200':
+          description: Video task created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoTask'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/videos/{task_id}:
+    get:
+      operationId: getVideo
+      tags: [Videos]
+      summary: Get video task status
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Current video task status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoTask'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/videos/{task_id}/content:
+    get:
+      operationId: downloadVideoContent
+      tags: [Videos]
+      summary: Download completed video content
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Generated video file
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API token
+
+  parameters:
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      description: Task ID returned by the create endpoint
+      schema:
+        type: string
+
+  schemas:
+    VideoCreateRequest:
+      type: object
+      required: [model]
+      properties:
+        model:
+          type: string
+          enum: [seedance-2.5]
+          description: Model identifier
+        prompt:
+          type: string
+          description: Text prompt for generation
+        seconds:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 3600
+          description: Output duration in seconds
+        duration:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 3600
+          description: Compatibility alias for seconds
+        size:
+          type: string
+          enum: [480p, 720p, 1080p]
+          description: Output resolution tier
+        resolution:
+          type: string
+          enum: [480p, 720p, 1080p]
+          description: Compatibility alias for size
+        input_reference:
+          type: string
+          format: uri
+          description: Reference image or video URL
+        input_video:
+          type: string
+          format: uri
+          description: Reference video URL
+        video:
+          type: string
+          format: uri
+          description: Compatibility alias for input_video
+        image:
+          type: string
+          format: uri
+          description: Compatibility image URL
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+          description: Reference image URLs
+        input_reference_duration:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 3600
+          description: Reference input duration in seconds
+        reference_video_duration:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 3600
+          description: Reference video duration in seconds
+        input_seconds:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 3600
+          description: Compatibility alias for reference input duration
+        content:
+          type: array
+          description: Structured text, image, or video inputs
+          items:
+            $ref: '#/components/schemas/VideoContentPart'
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Optional gateway or provider metadata
+      additionalProperties: true
+
+    VideoCreateMultipartRequest:
+      type: object
+      required: [model]
+      properties:
+        model:
+          type: string
+          enum: [seedance-2.5]
+        prompt:
+          type: string
+        seconds:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 3600
+        duration:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 3600
+        size:
+          type: string
+          enum: [480p, 720p, 1080p]
+        resolution:
+          type: string
+          enum: [480p, 720p, 1080p]
+        input_reference:
+          type: string
+          format: binary
+          description: Reference image or video file
+        metadata:
+          type: string
+          description: JSON object encoded as a string
+      additionalProperties: true
+
+    VideoContentPart:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [text, image_url, video_url, draft_task]
+        text:
+          type: string
+        image_url:
+          type: object
+          properties:
+            url:
+              type: string
+              format: uri
+        video_url:
+          type: object
+          properties:
+            url:
+              type: string
+              format: uri
+        draft_task:
+          type: object
+          properties:
+            id:
+              type: string
+      additionalProperties: true
+
+    VideoTask:
+      type: object
+      required: [id, object, model, status, progress, created_at, seconds]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          example: video
+        model:
+          type: string
+          example: seedance-2.5
+        status:
+          type: string
+          enum: [queued, in_progress, completed, failed, cancelled, unknown]
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+        created_at:
+          type: integer
+          format: int64
+        completed_at:
+          type: integer
+          format: int64
+        expires_at:
+          type: integer
+          format: int64
+        seconds:
+          type: string
+        size:
+          type: string
+        error:
+          $ref: '#/components/schemas/VideoError'
+        metadata:
+          type: object
+          additionalProperties: true
+
+    VideoError:
+      type: object
+      properties:
+        code:
+          oneOf:
+            - type: integer
+            - type: string
+        message:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          $ref: '#/components/schemas/VideoError'
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Video task not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

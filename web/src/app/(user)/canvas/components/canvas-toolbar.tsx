@@ -1,7 +1,34 @@
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { Button, Segmented, Switch } from "antd";
-import { CircleDot, Eraser, FolderOpen, FolderPlus, Globe2, Grid2x2, Hand, Image as ImageIcon, Images, Info, Layers3, Library, Moon, MousePointer2, Music2, Palette, Redo2, Settings2, Square, Sun, Trash2, Type, Undo2, Upload, Video } from "lucide-react";
+import {
+    CircleDot,
+    Eraser,
+    Film,
+    FolderOpen,
+    FolderPlus,
+    Globe2,
+    Grid2x2,
+    Hand,
+    Image as ImageIcon,
+    Images,
+    Info,
+    Layers3,
+    Library,
+    Moon,
+    MousePointer2,
+    Music2,
+    Palette,
+    Redo2,
+    Settings2,
+    Square,
+    Sun,
+    Trash2,
+    Type,
+    Undo2,
+    Upload,
+    Video,
+} from "lucide-react";
 
 import { canvasThemes, type CanvasBackgroundMode, type CanvasColorTheme, type CanvasTheme } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -17,6 +44,7 @@ export function CanvasToolbar({
     onAddImage,
     onAddImageGroup,
     onAddVideo,
+    onAddVideoCompose,
     onAddAudio,
     onAddText,
     onAddPanorama,
@@ -41,9 +69,12 @@ export function CanvasToolbar({
     canvasTool: "select" | "pan";
     canUndo: boolean;
     canRedo: boolean;
+    backgroundMode: CanvasBackgroundMode;
+    showImageInfo: boolean;
     onAddImage: () => void;
     onAddImageGroup: () => void;
     onAddVideo: () => void;
+    onAddVideoCompose: () => void;
     onAddAudio: () => void;
     onAddText: () => void;
     onAddPanorama: () => void;
@@ -113,6 +144,9 @@ export function CanvasToolbar({
                 </ToolbarButton>
                 <ToolbarButton id="tool-video" label="视频" hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddVideo}>
                     <Video className="size-4.5" />
+                </ToolbarButton>
+                <ToolbarButton id="tool-video-compose" label="视频合成" showLabel hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddVideoCompose}>
+                    <Film className="size-4" />
                 </ToolbarButton>
                 <ToolbarButton id="tool-audio" label="音频" hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddAudio}>
                     <Music2 className="size-4.5" />
@@ -243,6 +277,7 @@ export function CanvasToolbar({
 function ToolbarButton({
     id,
     label,
+    showLabel = false,
     active,
     hovered,
     activeStyle,
@@ -257,6 +292,7 @@ function ToolbarButton({
 }: {
     id: string;
     label: string;
+    showLabel?: boolean;
     active?: boolean;
     hovered: string | null;
     activeStyle?: CSSProperties;
@@ -275,7 +311,7 @@ function ToolbarButton({
         <Button
             type="text"
             aria-label={label}
-            className="!h-8 !w-8 !min-w-8 !p-0"
+            className={showLabel ? "!h-8 !min-w-8 !px-2.5" : "!h-8 !w-8 !min-w-8 !p-0"}
             disabled={disabled}
             style={active ? activeStyle : hovered === id && !disabled ? hoverStyle : { color: danger ? "#f87171" : theme.toolbar.item, opacity: disabled ? 0.35 : 1 }}
             icon={children}
@@ -285,7 +321,9 @@ function ToolbarButton({
             }}
             onMouseLeave={() => onHover(null)}
             onClick={onClick}
-        />
+        >
+            {showLabel ? "视频合成" : null}
+        </Button>
     );
 }
 

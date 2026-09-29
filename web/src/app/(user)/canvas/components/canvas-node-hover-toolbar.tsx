@@ -136,7 +136,7 @@ export function CanvasNodeHoverToolbar({
     const left = viewport.x + (node.position.x + node.width / 2) * viewport.k;
     const top = viewport.y + node.position.y * viewport.k - 14;
     const isImage = isCanvasImageNodeType(node.type);
-    const isVideo = node.type === CanvasNodeType.Video;
+    const isVideo = node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose;
     const isAudio = node.type === CanvasNodeType.Audio;
     const hasImage = isImage && Boolean(node.metadata?.content);
     const hasVideo = isVideo && Boolean(node.metadata?.content);
@@ -144,8 +144,9 @@ export function CanvasNodeHoverToolbar({
     const isText = node.type === CanvasNodeType.Text;
     const isConfig = node.type === CanvasNodeType.Config;
     const isImageGroup = node.type === CanvasNodeType.Group && Boolean(node.metadata?.imageGroup);
+    const isSequenceOutput = node.type === CanvasNodeType.Video && Boolean(node.metadata?.sequenceOutput);
     const canRetry = node.metadata?.status === "error";
-    const canOpenDialog = isText || hasImage || isVideo;
+    const canOpenDialog = !isSequenceOutput && node.type !== CanvasNodeType.VideoCompose && (isText || hasImage || isVideo);
     const quickImageToolIdSet = new Set(quickImageToolIds);
     const copyImagePrompt = (target: CanvasNodeData) => {
         const prompt = (isPanoramaNodeType(target.type) ? target.metadata?.panoramaSourcePrompt : target.metadata?.prompt)?.trim();
@@ -186,7 +187,7 @@ export function CanvasNodeHoverToolbar({
         ...(isText ? [{ id: "decreaseFont", title: "减小字号", label: "缩小", icon: <Minus className="size-4" />, onClick: () => onDecreaseFont(node) }] : []),
         ...(isText ? [{ id: "increaseFont", title: "增大字号", label: "放大", icon: <Plus className="size-4" />, onClick: () => onIncreaseFont(node) }] : []),
         ...(isImage && !isPanorama && !hasImage ? [{ id: "uploadImage", title: "上传图片", label: "上传图片", icon: <Upload className="size-4" />, onClick: () => onUpload(node) }] : []),
-        ...(isVideo ? [{ id: "uploadVideo", title: hasVideo ? "替换视频" : "上传视频", label: hasVideo ? "替换视频" : "上传视频", icon: <Video className="size-4" />, onClick: () => onUpload(node) }] : []),
+        ...(!isSequenceOutput && isVideo ? [{ id: "uploadVideo", title: hasVideo ? "替换视频" : "上传视频", label: hasVideo ? "替换视频" : "上传视频", icon: <Video className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(hasVideo ? [{ id: "extractAudio", title: "分离音频", label: "分离音频", icon: <AudioLines className="size-4" />, onClick: () => onExtractAudio?.(node) }] : []),
         ...(isAudio ? [{ id: "uploadAudio", title: hasAudio ? "替换音频" : "上传音频", label: hasAudio ? "替换音频" : "上传音频", icon: <Music2 className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(hasAudio ? [{ id: "trimAudio", title: "截取", label: "截取", icon: <Scissors className="size-4" />, onClick: () => onTrimAudio?.(node) }] : []),
@@ -320,8 +321,10 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
                                           ? "图片"
                                           : node.type === CanvasNodeType.Panorama
                                             ? "全景图"
-                                            : node.type === CanvasNodeType.Video
-                                              ? "视频"
+                                            : node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose
+                                              ? node.type === CanvasNodeType.VideoCompose
+                                                  ? "视频合成"
+                                                  : "视频"
                                               : node.type === CanvasNodeType.Audio
                                                 ? "音频"
                                                 : node.type === CanvasNodeType.Director

@@ -570,6 +570,10 @@ func resolveAIProxyPath(channel model.ModelChannel, modelName string, path strin
 		}
 		return path
 	}
+	if isSeedanceVideoModelName(modelName) {
+		return path
+	}
+
 	if isAPIMartChannel(channel, modelName) {
 		if path == "/videos" {
 			return "/videos/generations"
@@ -590,6 +594,11 @@ func resolveAIProxyPath(channel model.ModelChannel, modelName string, path strin
 		return path
 	}
 	return path
+}
+func isSeedanceVideoModelName(modelName string) bool {
+	model := strings.ToLower(strings.TrimSpace(modelName))
+	model = strings.NewReplacer(".", "-", "_", "-", "/", "-").Replace(model)
+	return strings.Contains(model, "seedance")
 }
 
 func isCogVideoX3Model(modelName string) bool {

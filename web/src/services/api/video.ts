@@ -3,10 +3,10 @@ import axios from "axios";
 import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
 import { isMiniMaxH3Model, normalizeMiniMaxH3Duration, normalizeMiniMaxH3Ratio, normalizeMiniMaxH3Resolution } from "@/lib/minimax-video";
 import { isWan3VideoModel, normalizeWan3Ratio, normalizeWan3Resolution, normalizeWan3Seconds } from "@/lib/wan3-video";
-import { GROK_VIDEO_PROMPT_TOO_LONG, grokVideoPromptOverLimit, isGrokVideoModel } from "@/lib/grok-video";
+import { GROK_VIDEO_MAX_SECONDS, GROK_VIDEO_PROMPT_TOO_LONG, grokVideoPromptOverLimit, isGrokVideoModel } from "@/lib/grok-video";
 import { dataUrlToGeminiInlineData, geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, geminiOperationUrl, isGeminiConfig, isGeminiVideoModel } from "@/lib/gemini";
 import { isGeminiVeo31Model, normalizeGeminiVideoDuration, normalizeGeminiVideoRatio, normalizeGeminiVideoResolution } from "@/lib/gemini-video";
-import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio } from "@/lib/seedance-video";
+import { boolConfig, isSeedanceVideoConfig, isSeedanceVideoModel, normalizeSeedanceDurationForModel, normalizeSeedanceRatio, normalizeSeedanceResolution } from "@/lib/seedance-video";
 import { isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { isPublicImageUrl, loadStorageConfig, resolveImageReferenceInput, resolveImageUrl } from "@/services/image-storage";
@@ -48,11 +48,17 @@ export type VideoGenerationResult = { id: string; url: string; durationMs: numbe
 export type CreatedVideoGenerationTask = { task: VideoResponse; pollId: string; startedAt: number; requestBody: unknown };
 export type VideoProgressHandler = (progress: number, task: VideoResponse) => void;
 export type VideoTaskCreateOptions = { clientTaskId?: string; source?: "video-workbench" | "canvas"; sourceId?: string };
-export async function concatCanvasVideos(storageKeys: string[]) {
+export type CanvasComposeClip = { storageKey: string; sourceNodeId: string };
+
+export async function concatCanvasVideos(clips: CanvasComposeClip[]) {
     const token = useUserStore.getState().token;
     if (!token) throw new Error("请先登录后再合成视频");
     const payload = (
-        await axios.post<{ code: number; data?: { url?: string; storageKey?: string; bytes?: number; mimeType?: string } | null; msg?: string }>("/api/v1/videos/concat", { storageKeys }, { headers: { Authorization: `Bearer ${token}` }, timeout: 10 * 60 * 1000 })
+        await axios.post<{ code: number; data?: { url?: string; storageKey?: string; bytes?: number; mimeType?: string } | null; msg?: string }>(
+            "/api/v1/videos/concat",
+            { clips, fileName: "composed-video.mp4" },
+            { headers: { Authorization: `Bearer ${token}` }, timeout: 10 * 60 * 1000 },
+        )
     ).data;
     const data = payload.data;
     if (payload.code !== 0 || !data?.storageKey) throw new VideoRequestError(payload.msg || "视频合成失败");
@@ -291,17 +297,17 @@ function videoTaskErrorHint(code: string, combined: string, raw: string) {
     return "视频生成失败，请稍后重试";
 }
 
-
 async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: VideoResponse) {
     if (task.storageKey) return task;
     const grok = isGrokVideoModel(model);
     const wan3 = isWan3VideoModel(model);
-    if (!grok && !wan3) return task;
+    const seedance = isSeedanceVideoModel(model);
+    if (!grok && !wan3 && !seedance) return task;
     const url = task.video_url || task.url || "";
     const contentPath = /\/videos\/[^/]+\/content(?:[?#]|$)/.test(url);
     const playable = Boolean(publicHttpUrl(url)) && !contentPath;
     if (playable) return task;
-    const ready = isCompletedVideoStatus(task.status) || contentPath || (wan3 && (task.progress || 0) >= 100);
+    const ready = isCompletedVideoStatus(task.status) || contentPath || ((wan3 || seedance) && (task.progress || 0) >= 100);
     if (!ready) return task;
     const taskId = task.task_id || task.id || task.video_id || "";
     if (!taskId) return task;
@@ -319,7 +325,7 @@ async function createGrokVideoRequestBody(config: AiConfig, model: string, promp
     const body: Record<string, unknown> = {
         model,
         prompt,
-        seconds: normalizeVideoSeconds(config.videoSeconds),
+        seconds: String(Math.min(GROK_VIDEO_MAX_SECONDS, Number(normalizeVideoSeconds(config.videoSeconds)))),
         resolution: normalizeVideoResolution(config.vquality),
         aspect_ratio: normalizeSeedanceRatio(config.size) === "adaptive" ? "16:9" : normalizeSeedanceRatio(config.size),
     };
@@ -361,7 +367,7 @@ async function createVideoRequestBody(config: AiConfig, model: string, prompt: s
     const size = normalizeVideoSize(config.size);
     if (isGeminiVideoModel(model) && isGeminiConfig(config, model)) return createGeminiVeoRequestBody(config, model, prompt, input);
     if (isGrokVideoModel(model)) return createGrokVideoRequestBody(config, model, prompt, input);
-    if (isMiniMaxH3Model(model)) return createMiniMaxH3VideoRequestBody(config, model, prompt, input);
+    if (isSeedanceVideoModel(model) || isSeedanceVideoConfig(config)) return createSeedanceVideoRequestBody(config, model, prompt, input);
     if (isWan3VideoModel(model)) return createWan3VideoRequestBody(config, model, prompt, input);
     if (isCogVideoX3Model(model)) return createCogVideoX3RequestBody(config, model, prompt, input);
     if (isAgnesVideoV25Model(model)) return createAgnesVideoV25RequestBody(config, model, prompt, input);
@@ -465,6 +471,50 @@ async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, 
         duration: normalizeMiniMaxH3Duration(config.videoSeconds),
         ratio: hasFrames ? "adaptive" : !hasReferences && selectedRatio === "adaptive" ? "16:9" : selectedRatio,
     };
+}
+
+async function createSeedanceVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
+    if (input.audioReferences.length) throw new VideoRequestError("Seedance API 当前契约不支持参考音频");
+    const [firstFrameUrl, lastFrameUrl, imageUrls, videoUrls] = await Promise.all([
+        input.firstFrame ? seedanceImageReferenceUrl(input.firstFrame) : null,
+        input.lastFrame ? seedanceImageReferenceUrl(input.lastFrame) : null,
+        Promise.all(input.references.map(seedanceImageReferenceUrl)),
+        Promise.all(input.videoReferences.map(seedanceMediaReferenceUrl)),
+    ]);
+    const body: Record<string, unknown> = {
+        model,
+        prompt,
+        seconds: normalizeSeedanceDurationForModel(config.videoSeconds, model),
+        size: normalizeSeedanceResolution(config.vquality, model),
+    };
+    if (firstFrameUrl) body.input_reference = firstFrameUrl;
+    else if (imageUrls.length === 1) body.input_reference = imageUrls[0];
+    else if (imageUrls.length > 1) body.images = imageUrls;
+    if (firstFrameUrl && imageUrls.length) body.images = imageUrls;
+    if (videoUrls.length) body.input_video = videoUrls[0];
+
+    const content: Array<Record<string, unknown>> = [];
+    if (lastFrameUrl) content.push({ type: "image_url", image_url: { url: lastFrameUrl }, role: "last_frame" });
+    videoUrls.slice(1).forEach((url) => content.push({ type: "video_url", video_url: { url } }));
+    if (content.length) body.content = content;
+    return body;
+}
+
+async function seedanceImageReferenceUrl(reference: ReferenceImage) {
+    const resolved = await videoImageReferenceInput(reference);
+    if (isPublicImageUrl(resolved)) return resolved;
+    if (resolved.startsWith("data:")) return resolved;
+    throw new VideoRequestError("Seedance 参考图片无法读取，请检查文件或存储配置");
+}
+
+async function seedanceMediaReferenceUrl(reference: ReferenceVideo) {
+    const resolved = await resolveMediaUrl(reference.storageKey, reference.url);
+    if (isPublicImageUrl(resolved) || isPublicImageUrl(reference.url)) return isPublicImageUrl(resolved) ? resolved : reference.url;
+    try {
+        return await readFileAsDataUrl(await mediaReferenceToFile(reference));
+    } catch {
+        throw new VideoRequestError("Seedance 参考视频无法读取，请检查文件或存储配置");
+    }
 }
 
 async function createWan3VideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {

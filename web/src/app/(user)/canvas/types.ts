@@ -15,6 +15,7 @@ export enum CanvasNodeType {
     Text = "text",
     Config = "config",
     Video = "video",
+    VideoCompose = "videoCompose",
     Audio = "audio",
     Director = "director",
     Group = "group",
@@ -39,6 +40,8 @@ export type CanvasNodeMetadata = {
     groupKind?: "video-sequence";
     sequenceShotIds?: string[];
     sequenceOutputId?: string;
+    sequenceComposeId?: string;
+    sequenceOutput?: boolean;
     sequenceGroupId?: string;
     sequenceStatus?: "generating" | "composing" | "success" | "error";
     sequencePrompt?: string;
@@ -100,11 +103,15 @@ export type CanvasNodeMetadata = {
     progress?: number;
     imageTaskId?: string;
     imageTaskResultId?: string;
-    audioTaskId?: string;
-    audioTaskResultId?: string;
     videoTaskId?: string;
     videoTaskVideoId?: string;
+    audioTaskId?: string;
+    audioTaskResultId?: string;
     composeSourceIds?: string[];
+    composeSourceOrder?: string[];
+    composeOutputNodeId?: string;
+    composeStartedAt?: number;
+    composeOutputStorageKey?: string;
     firstFrameNodeId?: string;
     lastFrameNodeId?: string;
     multiShot?: string;

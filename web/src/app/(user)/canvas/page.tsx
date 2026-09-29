@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { App, Button } from "antd";
 import { Download, FileUp, Plus } from "lucide-react";
 
@@ -20,7 +20,6 @@ import { useCanvasUiStore } from "./stores/use-canvas-ui-store";
 import { exportCanvasProjects } from "./utils/canvas-export";
 import CanvasClientPage from "./[id]/canvas-client-page";
 
-
 export default function CanvasPage() {
     return (
         <Suspense fallback={<div className="h-full bg-background" />}>
@@ -36,6 +35,7 @@ function CanvasRoute() {
 
 function CanvasProjectList() {
     const { message } = App.useApp();
+    const router = useRouter();
 
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const inputRef = useRef<HTMLInputElement>(null);
@@ -52,9 +52,7 @@ function CanvasProjectList() {
         if (hydrated && token) void loadUsage();
     }, [hydrated, token, loadUsage]);
 
-    const enterProject = (id: string) => {
-        window.location.assign(`/canvas?id=${encodeURIComponent(id)}`);
-    };
+    const enterProject = (id: string) => router.push(`/canvas?id=${encodeURIComponent(id)}`);
     const createAndEnter = () => enterProject(createProject(`无限画布 ${projects.length + 1}`));
     const importCanvas = async (file?: File) => {
         if (!file) return;

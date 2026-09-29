@@ -3,6 +3,7 @@ import { jsonrepair } from "jsonrepair";
 export const GROK_VIDEO_PROMPT_LIMIT = 4096;
 export const GROK_VIDEO_SPLIT_MIN = 2;
 export const GROK_VIDEO_SPLIT_MAX = 20;
+export const GROK_VIDEO_MAX_SECONDS = 15;
 export const GROK_VIDEO_PROMPT_TOO_LONG = "提示词过长，请删除重复剧情";
 export const GROK_VIDEO_PROMPT_SPLIT_FAILED = "提示词过长，默认文本模型无法完成拆分";
 export const GROK_VIDEO_SHOT_DEFAULT_SECONDS = 3;
@@ -53,7 +54,7 @@ export function buildGrokVideoShotJsonSchema(minimumShotCount: number, exactCoun
                     properties: {
                         title: { type: "string" },
                         prompt: { type: "string" },
-                        seconds: { type: "integer", minimum: 1, maximum: 30 },
+                        seconds: { type: "integer", minimum: 1, maximum: GROK_VIDEO_MAX_SECONDS },
                     },
                 },
             },
@@ -77,8 +78,7 @@ export function buildGrokVideoShotSplitPrompt(prompt: string, minimumShotCount: 
     return [
         "你是视频提示词拆分器。请把下面给 Grok 视频模型的长提示词按叙事、场景或镜头边界拆成多个连续的、可以独立提交的镜头提示词。",
         "保持原文的角色、动作、场景、风格、镜头语言和顺序，不要添加原文没有的剧情；把必要的共享设定重复到每个镜头中，不能使用‘上一镜’或‘下一个镜头’这类无法独立理解的指代。",
-        countInstruction,
-        "每个 prompt 尽量控制在 3600 个 UTF-8 字节以内，并完整表达该镜头；每个 seconds 必须是 1 到 30 的整数秒。",
+        `每个 prompt 尽量控制在 3600 个 UTF-8 字节以内，并完整表达该镜头；每个 seconds 必须是 1 到 ${GROK_VIDEO_MAX_SECONDS} 的整数。`,
         '只输出符合 JSON Schema 的 JSON 对象，不要输出 Markdown、解释或额外文字。格式：{"shots":[{"title":"镜头1","prompt":"独立镜头提示词","seconds":3}]}。',
         "原始长提示词：",
         "<source>",
@@ -168,5 +168,5 @@ function normalizeGrokShotSeconds(value: string, fallbackPrompt: string) {
 }
 
 function clampGrokShotSeconds(seconds: number) {
-    return String(Math.max(1, Math.min(30, seconds)));
+    return String(Math.max(1, Math.min(GROK_VIDEO_MAX_SECONDS, seconds)));
 }

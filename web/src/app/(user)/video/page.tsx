@@ -41,6 +41,7 @@ import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { VideoSettingsPanel, normalizeVideoResolutionValue, normalizeVideoSizeValue, videoResolutionOptions, videoSizeForResolution, videoSizeOptions } from "@/components/video-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
+import { GROK_VIDEO_MAX_SECONDS, isGrokVideoModel } from "@/lib/grok-video";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { isMiniMaxH3Model } from "@/lib/minimax-video";
 import { isWan3VideoModel } from "@/lib/wan3-video";
@@ -1168,9 +1169,7 @@ export default function VideoPage() {
                     return;
                 }
                 const video = videoFromTaskResponse(task, durationMs);
-                let storedVideo = video.storageKey.startsWith("server:")
-                    ? { ...video, url: await safeResolveMediaUrl(video.storageKey, video.url) }
-                    : video;
+                let storedVideo = video.storageKey.startsWith("server:") ? { ...video, url: await safeResolveMediaUrl(video.storageKey, video.url) } : video;
                 if (!storedVideo.storageKey.startsWith("server:")) {
                     try {
                         const recovered = await recoverVideoMedia({
@@ -1693,7 +1692,13 @@ function WorkbenchPanel({
                                     {cogVideoX3 ? (
                                         <QuickSelect label="秒数" value={normalizeCogVideoX3Duration(config.videoSeconds)} options={cogVideoX3DurationOptions} onChange={(value) => updateConfig("videoSeconds", value)} />
                                     ) : (
-                                        <QuickNumber label="秒数" value={normalizeVideoSeconds(config.videoSeconds)} min={1} max={30} onChange={(value) => updateConfig("videoSeconds", value)} />
+                                        <QuickNumber
+                                            label="秒数"
+                                            value={isGrokVideoModel(model) ? String(Math.min(GROK_VIDEO_MAX_SECONDS, Number(normalizeVideoSeconds(config.videoSeconds)))) : normalizeVideoSeconds(config.videoSeconds)}
+                                            min={1}
+                                            max={isGrokVideoModel(model) ? GROK_VIDEO_MAX_SECONDS : 30}
+                                            onChange={(value) => updateConfig("videoSeconds", value)}
+                                        />
                                     )}
                                     {audioGenerationEnabled ? <QuickSwitch label="生成音频" checked={generateAudio} onChange={(checked) => updateConfig("videoGenerateAudio", String(checked))} /> : null}
                                     {motionControl ? (
@@ -3411,7 +3416,15 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
         videoChannelId,
         activeChannelId: videoChannelId,
         size: kling ? normalizeKlingV26Ratio(config.size) : seedance ? normalizeSeedanceRatio(config.size) : normalizeVideoSize(config.size),
-        videoSeconds: cogVideoX3 ? normalizeCogVideoX3Duration(config.videoSeconds) : klingV3 ? normalizeKlingV3Seconds(config.videoSeconds) : klingV26 ? normalizeKlingV26Seconds(config.videoSeconds) : normalizeVideoSeconds(config.videoSeconds),
+        videoSeconds: cogVideoX3
+            ? normalizeCogVideoX3Duration(config.videoSeconds)
+            : klingV3
+              ? normalizeKlingV3Seconds(config.videoSeconds)
+              : klingV26
+                ? normalizeKlingV26Seconds(config.videoSeconds)
+                : isGrokVideoModel(model)
+                  ? String(Math.min(GROK_VIDEO_MAX_SECONDS, Number(normalizeVideoSeconds(config.videoSeconds))))
+                  : normalizeVideoSeconds(config.videoSeconds),
         videoMode,
         videoNegativePrompt: config.videoNegativePrompt || "",
         videoMultiShot: klingV3 ? String(boolConfig(config.videoMultiShot, false)) : "false",

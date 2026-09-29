@@ -15,6 +15,7 @@ export const seedanceResolutionOptions = [
     { value: "480p", label: "480p" },
     { value: "720p", label: "720p" },
     { value: "1080p", label: "1080p" },
+    { value: "4k", label: "4K" },
 ] as const;
 
 export const seedanceRatioOptions = [
@@ -27,7 +28,7 @@ export const seedanceRatioOptions = [
     { value: "adaptive", label: "自适应" },
 ] as const;
 
-export const seedanceDurationOptions = [-1, 4, 5, 6, 8, 10, 12, 15] as const;
+export const seedanceDurationOptions = [4, 5, 6, 8, 10, 12, 15] as const;
 
 const seedancePixels = {
     "480p": {
@@ -77,8 +78,19 @@ export function isSeedanceVideoConfig(config: Pick<AiConfig, "model" | "videoMod
 }
 
 export function isSeedanceVideoModel(model: string) {
-    const value = model.toLowerCase();
+    const value = model.toLowerCase().replace(/[._/]+/g, "-");
     return value.includes("seedance") || value.includes("doubao-seedance");
+}
+
+export function isArkPlanBaseUrl(baseUrl: string) {
+    return baseUrl.toLowerCase().includes("ark.cn-beijing.volces.com/api/plan/v3") || baseUrl.toLowerCase().includes("/api/plan/v3");
+}
+
+export function isSeedance25Model(model: string) {
+    return model
+        .toLowerCase()
+        .replace(/[._/]+/g, "-")
+        .includes("seedance-2-5");
 }
 
 export function isSeedanceFastOrMiniModel(model: string) {
@@ -86,27 +98,51 @@ export function isSeedanceFastOrMiniModel(model: string) {
     return isSeedanceVideoModel(value) && (value.includes("fast") || value.includes("mini"));
 }
 
-export function isArkPlanBaseUrl(baseUrl: string) {
-    return baseUrl.toLowerCase().includes("ark.cn-beijing.volces.com/api/plan/v3") || baseUrl.toLowerCase().includes("/api/plan/v3");
+export function isSeedance20Model(model: string) {
+    return model
+        .toLowerCase()
+        .replace(/[._/]+/g, "-")
+        .includes("seedance-2-0");
+}
+
+export function isSeedance20FastModel(model: string) {
+    return isSeedance20Model(model) && model.toLowerCase().includes("fast");
+}
+
+export function isSeedance20MiniModel(model: string) {
+    return isSeedance20Model(model) && model.toLowerCase().includes("mini");
+}
+
+export function seedanceResolutionOptionsForModel(model: string) {
+    if (isSeedance20FastModel(model)) return seedanceResolutionOptions.filter((item) => item.value === "720p");
+    if (isSeedance20MiniModel(model)) return seedanceResolutionOptions.filter((item) => item.value === "480p" || item.value === "720p");
+    if (isSeedanceFastOrMiniModel(model)) return seedanceResolutionOptions.filter((item) => item.value === "720p");
+    if (isSeedance25Model(model)) return seedanceResolutionOptions.filter((item) => item.value !== "4k");
+    if (isSeedance20Model(model)) return seedanceResolutionOptions;
+    return seedanceResolutionOptions.filter((item) => item.value !== "4k");
 }
 
 export function normalizeSeedanceResolution(value: string, model = "") {
     const normalized = normalizeResolutionToken(value);
-    if (isSeedanceFastOrMiniModel(model) && normalized === "1080p") return "720p";
-    return seedanceResolutionOptions.some((item) => item.value === normalized) ? normalized : "720p";
+    const options = seedanceResolutionOptionsForModel(model);
+    return options.some((item) => item.value === normalized) ? normalized : options[0]?.value || "720p";
 }
 
 export function normalizeResolutionToken(value: string) {
     if (value === "low") return "480p";
     if (value === "auto" || value === "high" || value === "medium") return "720p";
     const resolution = String(value || "").replace(/p$/i, "") || "720";
-    return `${resolution}p`;
+    return /^\d+k$/i.test(resolution) ? resolution.toLowerCase() : `${resolution}p`;
 }
 
 export function normalizeSeedanceDuration(value: string) {
-    if (String(value).trim() === "-1") return -1;
     const seconds = Math.floor(Number(value) || 5);
     return Math.max(4, Math.min(15, seconds));
+}
+
+export function normalizeSeedanceDurationForModel(value: string, model: string) {
+    const seconds = Math.floor(Number(value) || 5);
+    return Math.max(4, Math.min(isSeedance25Model(model) ? 30 : 15, seconds));
 }
 
 export function normalizeSeedanceRatio(value: string) {
@@ -150,11 +186,7 @@ export function seedanceReferenceLabel(kind: "image" | "video" | "audio", index:
 }
 
 export function buildSeedancePromptText(prompt: string, images: ReferenceImage[], videos: ReferenceVideo[], audios: ReferenceAudio[]) {
-    const labels = [
-        ...images.map((_, index) => seedanceReferenceLabel("image", index)),
-        ...videos.map((_, index) => seedanceReferenceLabel("video", index)),
-        ...audios.map((_, index) => seedanceReferenceLabel("audio", index)),
-    ];
+    const labels = [...images.map((_, index) => seedanceReferenceLabel("image", index)), ...videos.map((_, index) => seedanceReferenceLabel("video", index)), ...audios.map((_, index) => seedanceReferenceLabel("audio", index))];
     const text = prompt.trim();
     if (!labels.length) return text;
     return `参考素材编号：${labels.join("、")}。请按这些编号理解提示词中的图片、视频和音频引用。\n\n${text}`;

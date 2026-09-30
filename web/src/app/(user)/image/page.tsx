@@ -778,10 +778,10 @@ export default function ImagePage() {
 
     const loadAccountImageHistory = async (currentToken: string, currentUserId: string) => {
         try {
-            const storedCategories = await readStoredCategories();
-            const remoteLogs = await fetchImageGenerationLogs<GenerationLog>(currentToken);
+            const [storedCategories, localLogs, remoteLogs] = await Promise.all([readStoredCategories(), readStoredLogs(), fetchImageGenerationLogs<GenerationLog>(currentToken)]);
             if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            const categorized = withWorkflowLogCategories(remoteLogs, storedCategories);
+            const mergedLogs = await mergeGenerationLogs(remoteLogs, localLogs);
+            const categorized = withWorkflowLogCategories(mergedLogs, storedCategories);
             await replaceStoredImageHistory(categorized.logs, categorized.categories);
             if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
             setCategories(categorized.categories);

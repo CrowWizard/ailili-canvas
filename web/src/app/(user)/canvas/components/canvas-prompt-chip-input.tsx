@@ -20,6 +20,7 @@ type CanvasPromptChipInputProps = {
     onSubmit?: (value?: string, referenceIds?: string[]) => void;
     onPasteImage?: (file: File) => void;
     pendingReferences?: CanvasResourceReference[];
+    onInsertReferenceReady?: (insert: ((reference: CanvasResourceReference) => void) | null) => void;
     readOnly?: boolean;
     className?: string;
     style?: CSSProperties;
@@ -34,6 +35,7 @@ type MentionState = {
 
 type PromptToken = { type: "text"; value: string } | { type: "reference"; label: string };
 
+
 export function CanvasPromptChipInput({
     value,
     references,
@@ -44,6 +46,7 @@ export function CanvasPromptChipInput({
     onSubmit,
     onPasteImage,
     pendingReferences,
+    onInsertReferenceReady,
     readOnly,
     className,
     style,
@@ -139,6 +142,7 @@ export function CanvasPromptChipInput({
     const insertReference = (reference: CanvasResourceReference) => {
         const editor = editorRef.current;
         if (!editor) return;
+        editor.focus();
         removeActiveMention();
         const leadingSpace = document.createTextNode(" ");
         const chip = createReferenceChip(reference, theme, setImagePreview);
@@ -160,6 +164,12 @@ export function CanvasPromptChipInput({
         closeMention();
         emitChange(serializePromptEditor(editor));
     };
+    const insertReferenceRef = useRef(insertReference);
+    insertReferenceRef.current = insertReference;
+    useEffect(() => {
+        onInsertReferenceReady?.((reference) => insertReferenceRef.current(reference));
+        return () => onInsertReferenceReady?.(null);
+    }, [onInsertReferenceReady]);
 
     const showPlaceholder = !value.trim() && !pendingReferences?.length;
     useEffect(() => {

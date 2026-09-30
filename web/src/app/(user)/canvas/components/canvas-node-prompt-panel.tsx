@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, LoaderCircle, Maximize2 } from "lucide-react";
 import { Button, Modal, Tooltip } from "antd";
 
@@ -66,7 +66,10 @@ export function CanvasNodePromptPanel({
     const isPanorama = isPanoramaNodeType(node.type);
     const hasTextContent = node.type === CanvasNodeType.Text && Boolean(node.metadata?.content?.trim());
     const hasImageContent = isCanvasImageNodeType(node.type) && Boolean(node.metadata?.content);
-    const sourcePrompt = isPanorama ? node.metadata?.panoramaSourcePrompt || "" : node.metadata?.prompt || "";
+    const insertReferenceRef = useRef<((reference: CanvasResourceReference) => void) | null>(null);
+    const expandedInsertReferenceRef = useRef<((reference: CanvasResourceReference) => void) | null>(null);
+    const sourcePromptValue = isPanorama ? node.metadata?.panoramaSourcePrompt : node.metadata?.prompt;
+    const sourcePrompt = typeof sourcePromptValue === "string" ? sourcePromptValue : "";
     const [prompt, setPrompt] = useState(sourcePrompt);
     const [expanded, setExpanded] = useState(false);
     const promptLines = Math.min(10, Math.max(3, prompt.split("\n").length));
@@ -74,8 +77,8 @@ export function CanvasNodePromptPanel({
     const credits = requestCreditCost({ channelMode: config.channelMode, modelCosts, model: config.model, count: mode === "image" ? config.count : 1 });
 
     useEffect(() => {
-        setPrompt(isPanorama ? node.metadata?.panoramaSourcePrompt || "" : node.metadata?.prompt || "");
-    }, [node.id]);
+        setPrompt(sourcePrompt);
+    }, [node.id, sourcePrompt]);
 
     const updatePrompt = (value: string) => {
         setPrompt(value);
@@ -110,12 +113,15 @@ export function CanvasNodePromptPanel({
                     </Tooltip>
                 </div>
                 <div className="pr-8">
-                    <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} trailing={<CanvasPromptLibrary onSelect={updatePrompt} inline />} />
+                    <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} onInsertReference={(reference) => insertReferenceRef.current?.(reference)} trailing={<CanvasPromptLibrary onSelect={updatePrompt} inline />} />
                 </div>
                 <CanvasPromptChipInput
                     value={prompt}
                     references={mentionReferences}
                     onChange={updatePrompt}
+                    onInsertReferenceReady={(insert) => {
+                        insertReferenceRef.current = insert;
+                    }}
                     onContextMenuOpen={onContextMenuOpen}
                     onContextMenuError={onContextMenuError}
                     onSubmit={submit}
@@ -214,6 +220,7 @@ export function CanvasNodePromptPanel({
                     <CanvasNodeReferenceBar
                         nodeId={node.id}
                         connectedNodes={connectedNodes}
+                        onInsertReference={(reference) => expandedInsertReferenceRef.current?.(reference)}
                         onDisconnect={onDisconnectReference}
                         onStartSelection={(nodeId) => {
                             setExpanded(false);
@@ -224,6 +231,9 @@ export function CanvasNodePromptPanel({
                         value={prompt}
                         references={mentionReferences}
                         onChange={updatePrompt}
+                        onInsertReferenceReady={(insert) => {
+                            expandedInsertReferenceRef.current = insert;
+                        }}
                         className="thin-scrollbar h-[52dvh] min-h-80 w-full cursor-text overflow-y-auto rounded-2xl border p-4 text-[15px] leading-6 outline-none"
                         style={{ background: theme.node.fill, borderColor: theme.toolbar.border, color: theme.node.text }}
                         onContextMenuOpen={onContextMenuOpen}

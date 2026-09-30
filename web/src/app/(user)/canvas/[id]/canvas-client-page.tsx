@@ -1562,6 +1562,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             if (source.metadata?.groupKind === "video-sequence" && source.metadata.sequenceOutputId) ids.add(source.metadata.sequenceOutputId);
             if (source.metadata?.groupKind === "video-sequence" && source.metadata.sequenceComposeId) ids.add(source.metadata.sequenceComposeId);
         }
+        return ids;
     }, []);
 
     const duplicateNode = useCallback(

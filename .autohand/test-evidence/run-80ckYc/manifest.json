@@ -1,0 +1,14 @@
+{
+  "status": "not-run",
+  "capture": "not-run",
+  "visualInspection": "not-run",
+  "message": "No existing Playwright installation could be loaded from this workspace. Capture was not run; no packages or browsers were installed.",
+  "url": "http://127.0.0.1:3000/canvas",
+  "startedAt": "2026-09-22T08:28:21.144Z",
+  "completedAt": "2026-09-22T08:28:21.145Z",
+  "completedSteps": 0,
+  "screenshotPaths": [],
+  "outputDirectory": "/home/jswork/infinite-canvas/.autohand/test-evidence/run-80ckYc",
+  "reportPath": "/home/jswork/infinite-canvas/.autohand/test-evidence/run-80ckYc/report.md",
+  "manifestPath": "/home/jswork/infinite-canvas/.autohand/test-evidence/run-80ckYc/manifest.json"
+}

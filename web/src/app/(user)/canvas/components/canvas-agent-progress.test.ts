@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { appendRequestError, projectRunSnapshot, upsertRunBlock } from "./canvas-agent-progress";
+import type { CanvasAgentBlock, CanvasAssistantMessage } from "../types";
+import type { AgentRunSnapshot } from "@/services/api/canvas-agent";
+
+const first: CanvasAgentBlock = { id: "first", runId: "run", order: 0, kind: "commentary", status: "success", text: "先检查画布" };
+const last: CanvasAgentBlock = { id: "last", runId: "run", order: 1, kind: "final", status: "success", text: "最终答复" };
+const message: CanvasAssistantMessage = { id: "assistant", runId: "run", role: "assistant", text: "", blocks: [first], eventId: 5 };
+
+test("full block updates do not duplicate text or retain stale chunk fragments", () => {
+    const partial = { ...last, status: "running" as const, text: "最终" };
+    const blocks = upsertRunBlock(upsertRunBlock([first], partial), last);
+    assert.deepEqual(upsertRunBlock(blocks, last), [first, last]);
+});
+
+test("snapshots cannot overwrite a different run or a newer event", () => {
+    const snapshot: AgentRunSnapshot = { id: "run", sessionId: "session", status: "success", text: "最终答复", blocks: [first, last], plan: [], eventId: 6 };
+    assert.equal(projectRunSnapshot(message, { ...snapshot, id: "other" }), message);
+    assert.equal(projectRunSnapshot(message, { ...snapshot, eventId: 4 }), message);
+    assert.deepEqual(projectRunSnapshot(message, snapshot).blocks, [first, last]);
+});
+
+test("request errors append after public text and repeated errors remain a single notice", () => {
+    const failed = appendRequestError(message, "连接失败");
+    assert.deepEqual(failed.blocks?.[0], first);
+    assert.equal(failed.blocks?.[1].kind, "error");
+    assert.equal(appendRequestError(failed, "仍未连接").blocks?.length, 2);
+    assert.equal(appendRequestError(failed, "仍未连接").blocks?.[1].text, "仍未连接");
+});

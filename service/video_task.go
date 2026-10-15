@@ -246,6 +246,7 @@ func runVideoTaskPoller() {
 				lastCleanupAt = current
 			}
 			for _, task := range tasks {
+				if AgentMediaManagedVideoTask(task.ID) { continue }
 				if _, loaded := inFlight.LoadOrStore(task.ID, true); loaded {
 					continue
 				}

@@ -73,6 +73,11 @@ func DB() (*gorm.DB, error) {
 			&model.UserAIModel{},
 			&model.AgentSkill{},
 			&model.AgentSkillFile{},
+			&model.CanvasAssistantSession{},
+			&model.CanvasAgentRun{},
+			&model.CanvasAgentEvent{},
+			&model.CanvasAgentGuest{},
+			&model.CanvasAgentWorkspace{},
 		)
 	})
 	return db, dbErr

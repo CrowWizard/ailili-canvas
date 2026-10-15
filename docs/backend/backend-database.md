@@ -35,6 +35,11 @@ description: 当前后端主要数据表与字段说明
 - `storage_object_refs`
 - `agent_skills`
 - `agent_skill_files`
+- `canvas_assistant_sessions`
+- `canvas_agent_runs`
+- `canvas_agent_events`
+- `canvas_agent_guests`
+- `canvas_agent_workspaces`
 - NewAPI / AI model 相关表
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
@@ -48,7 +53,7 @@ description: 当前后端主要数据表与字段说明
 | `user_id` | string | 所属用户，与 `id` 组成复合主键 |
 | `id` | string | 画布项目 ID |
 | `title` | string | 项目标题 |
-| `workspace_data` | text | UI 状态、Agent 配置和聊天会话 JSON |
+| `workspace_data` | text | UI 状态和 Agent 配置 JSON；Agent 会话消息以 `canvas_assistant_sessions` 为事实源 |
 | `created_at` / `updated_at` | string | 项目时间 |
 | `deleted_at` | string | 软删除时间 |
 
@@ -114,6 +119,31 @@ Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合
 | `kind` | string | 当前仅保存 `file` |
 | `content` | text | 文件内容 |
 | `sort` | number | 展示顺序 |
+
+### canvas_assistant_sessions
+
+服务端 Agent 会话的展示与业务绑定。按用户或临时令牌哈希、项目和本地工作区类型隔离；`messages` 保存展示消息，`agent_state` 保存创作状态，`active_run_id` 和 `last_run_id` 分别用于当前运行和终态媒体观察。临时会话带 `expires_at`。
+
+不保存模型凭据、浏览器协议历史或第二套上下文 checkpoint；执行上下文由 Harbor 的身份隔离存储负责。
+
+### canvas_agent_runs / canvas_agent_events
+
+`canvas_agent_runs` 保存运行所属会话、用户/临时身份、项目、状态、文本、画布结果、创作状态、审批投影和事件游标。`canvas_agent_events` 以 `(run_id, id)` 为复合主键保存按序追加的 UI 事件。提交画布与发布成功结果必须以实际业务保存结果为依据。
+
+`canvas_agent_runs.blocks` 保存有序公开过程块 JSON，包含稳定块 ID、runId、顺序、种类、状态、文字、工具摘要、节点/任务关联和媒体结算计数；`plan` 保存本轮结构化计划 JSON。`text` 仅作为最终答复摘要，不再承载或覆盖所有过程。会话 assistant 消息同步投影 `runId`、数字 `eventId`、`blocks`、`plan`，历史请求互不覆盖。模型凭据、隐藏推理和原始协议不进入过程块。
+
+服务重启将未结算的 Agent 运行标记为中断，不自动重放外部操作。已提交媒体任务独立保存和查询。
+
+### canvas_agent_guests / canvas_agent_workspaces
+
+`canvas_agent_guests` 只保存临时令牌哈希和有效期。`canvas_agent_workspaces` 以 `(scope, project_id)` 隔离本地画布的临时服务端投影，包含画布 JSON、revision 和有效期；账号 Flow 与临时工作区分别校验 revision。
+
+临时媒体结果可使用 data URL 返回浏览器 localforage；账号同步项目使用现有对象存储。临时工作区不表示永久账号云保存。
+
+### Harbor 执行存储
+
+Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Artifacts、会话上下文和任务机制。其表由固定版本驱动管理，业务 Repository 不直接操作 Harbor 内部表；运行配置与 API Key 只保留在本轮执行内存中。
+
 
 ### users
 

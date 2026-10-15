@@ -318,7 +318,7 @@ AI 调用有两种模式：
 后台渠道：浏览器 → Go API → 渠道选择 → 第三方 AI 平台
 ```
 
-本地直连模式的 API Key 保存在浏览器本地，不经过项目后端。
+上述浏览器直连不适用于画布 Agent。访客 Agent 的 BYOK 配置保存在浏览器 localforage，执行时提交给服务端；凭据不写入 Agent 会话、事件或 Harbor 执行存储。
 
 ### 4. 画布
 
@@ -351,6 +351,10 @@ CanvasProject
 ├── backgroundMode
 └── viewport
 ```
+
+画布 Agent 由 `service/canvas_agent*.go` 嵌入 Harbor `v1.32.1`。网页通过 `/api/canvas/agent` 提交请求、订阅 SSE、停止和审批；工具与媒体提交在服务端完成。登录同步项目以 Flow 和 revision 为事实源，本地项目使用隔离、带有效期的服务端工作区，结果回写浏览器 localforage。会话消息以 `canvas_assistant_sessions` 为事实源，不从画布 JSON 恢复模型协议。
+
+自动保存先串行完成再启动 Agent；应用服务端快照不会再次提交整份画布。版本冲突保留标记为本地的副本，副本不自动进入账号同步。重启后活动执行标为 interrupted，已提交媒体仍可查询，不自动重放工具。
 
 支持：
 
@@ -861,7 +865,7 @@ DELETE      /api/admin/assets/:id
 ### 后端
 
 ```text
-Go 1.25
+Go 1.27.2
 Gin 1.11
 GORM 1.31
 PostgreSQL
@@ -871,6 +875,8 @@ Cron v3
 gowebdav
 godotenv
 caarlos0/env
+Harbor v1.32.1
+FFmpeg / ffprobe
 ```
 
 后端采用 REST API、JSON/multipart 请求、JWT Bearer Token、GORM AutoMigrate、后台 goroutine 轮询任务和 Cron 定时任务。
@@ -919,7 +925,7 @@ Docker 多阶段构建
 2. 生成任务单独建表，保证任务不随页面生命周期结束。
 3. 生成历史采用完整 `payload_json`，便于恢复，但不适合对历史内部字段进行复杂查询。
 4. `storageKey` 将画布节点与 Blob/对象存储解耦，避免大文件进入画布 JSON。
-5. 本地直连模式下 API Key 位于浏览器本地，不是服务端密钥托管方案。
+5. 访客画布 Agent 将浏览器保存的 BYOK 凭据交给服务端执行，仅保留在本轮及已提交媒体执行所需的内存中；账号 NewAPI Token 沿用服务端加密存储。
 6. Seedance 参考媒体依赖 `PUBLIC_BASE_URL`，火山服务必须能够访问该地址。
 7. 服务器素材库目前主要保存 URL 或文本，尚不是完整的文件上传资产系统。
 8. 画布和导演台更适合桌面端，移动端触控体验仍有限。

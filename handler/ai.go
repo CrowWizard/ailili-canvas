@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/tigerowo/infinite-canvas/service"
 	"io"
 	"log"
 	"mime"
@@ -12,9 +14,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/service"
 )
 
 const userModelChannelHeader = "X-User-Model-Channel-ID"
@@ -332,12 +331,7 @@ func saveAIProxyLog(context aiLogContext, status int, responseBody string, error
 }
 
 func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
+	return service.MediaFirstNonEmpty(values...)
 }
 
 func summarizeAIRequest(body []byte, contentType string) string {
@@ -385,28 +379,7 @@ func summarizeMultipartAIRequest(body []byte, contentType string) string {
 }
 
 func readUpstreamAIErrorMessage(body []byte, statusCode int) string {
-	var payload struct {
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Msg     string `json:"msg"`
-		Message string `json:"message"`
-	}
-	if len(body) > 0 && json.Unmarshal(body, &payload) == nil {
-		if payload.Error != nil && strings.TrimSpace(payload.Error.Message) != "" {
-			return payload.Error.Message
-		}
-		if strings.TrimSpace(payload.Msg) != "" {
-			return payload.Msg
-		}
-		if strings.TrimSpace(payload.Message) != "" {
-			return payload.Message
-		}
-	}
-	if statusCode > 0 {
-		return fmt.Sprintf("AI 接口请求失败：%d", statusCode)
-	}
-	return "AI 接口请求失败"
+	return service.MediaReadUpstreamAIErrorMessage(body, statusCode)
 }
 
 func redactLargeImages(value *any) {
@@ -429,12 +402,7 @@ func redactLargeImages(value *any) {
 }
 
 func looksLikeBase64(value string) bool {
-	for _, char := range value[:min(len(value), 200)] {
-		if !(char >= 'A' && char <= 'Z' || char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '+' || char == '/' || char == '=') {
-			return false
-		}
-	}
-	return true
+	return service.MediaLooksLikeBase64(value)
 }
 
 func readAIRequest(r *http.Request) ([]byte, string, string, error) {
@@ -505,108 +473,18 @@ func readAIRequestCount(body []byte, contentType string) int {
 }
 
 func resolveAIProxyURL(channel model.ModelChannel, modelName string, path string) string {
-	if videoID, ok := agnesVideoQueryID(modelName, path); ok {
-		baseURL := strings.TrimRight(strings.TrimSpace(channel.BaseURL), "/")
-		if strings.HasSuffix(strings.ToLower(baseURL), "/v1") {
-			baseURL = strings.TrimRight(baseURL[:len(baseURL)-len("/v1")], "/")
-		}
-		values := url.Values{}
-		values.Set("video_id", videoID)
-		values.Set("model_name", modelName)
-		return baseURL + "/agnesapi?" + values.Encode()
-	}
-	return service.BuildModelChannelURL(channel, path)
-}
-
-func agnesVideoQueryID(modelName string, path string) (string, bool) {
-	if !isAgnesVideoModel(modelName) || !strings.HasPrefix(path, "/videos/") || strings.HasSuffix(path, "/content") {
-		return "", false
-	}
-	id := strings.TrimPrefix(path, "/videos/")
-	if strings.HasPrefix(id, "video_") {
-		return id, true
-	}
-	return "", false
+	return service.MediaResolveAIProxyURL(channel, modelName, path)
 }
 
 func resolveAIProxyPath(channel model.ModelChannel, modelName string, path string) string {
-	if service.IsGeminiChannel(channel) {
-		switch path {
-		case "/chat/completions":
-			return service.GeminiModelActionPath(modelName, "streamGenerateContent") + "?alt=sse"
-		case "/images/generations", "/images/edits", "/audio/speech":
-			return service.GeminiModelActionPath(modelName, "generateContent")
-		case "/videos":
-			return service.GeminiModelActionPath(modelName, "predictLongRunning")
-		}
-		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
-			return service.GeminiOperationPath(strings.TrimPrefix(path, "/videos/"))
-		}
-	}
-	if service.IsMiMoTTSModelName(modelName) && path == "/audio/speech" {
-		return "/chat/completions"
-	}
-	if isMiniMaxH3Channel(channel, modelName) {
-		if path == "/videos" {
-			return "/v1/videos?async=true"
-		}
-		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
-			taskID := strings.TrimSpace(strings.TrimPrefix(path, "/videos/"))
-			if taskID != "" && !strings.Contains(taskID, "/") {
-				return "/v1/videos/" + url.PathEscape(taskID)
-			}
-		}
-		return path
-	}
-	if isCogVideoX3Model(modelName) {
-		if path == "/videos" {
-			return "/videos/generations"
-		}
-		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
-			taskID := strings.TrimSpace(strings.TrimPrefix(path, "/videos/"))
-			if taskID != "" && !strings.Contains(taskID, "/") {
-				return "/async-result/" + url.PathEscape(taskID)
-			}
-		}
-		return path
-	}
-	if isSeedanceVideoModelName(modelName) {
-		return path
-	}
-
-	if isAPIMartChannel(channel, modelName) {
-		if path == "/videos" {
-			return "/videos/generations"
-		}
-		if path == "/images/edits" {
-			model := normalizeAPIMartModelName(modelName)
-			if strings.Contains(model, "grok-imagine") && strings.Contains(model, "edit") {
-				return path
-			}
-			return "/images/generations"
-		}
-		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
-			taskID := strings.TrimSpace(strings.TrimPrefix(path, "/videos/"))
-			if taskID != "" && !strings.Contains(taskID, "/") {
-				return "/tasks/" + url.PathEscape(taskID) + "?language=zh"
-			}
-		}
-		return path
-	}
-	return path
+	return service.MediaResolveAIProxyPath(channel, modelName, path)
 }
 func isSeedanceVideoModelName(modelName string) bool {
-	model := strings.ToLower(strings.TrimSpace(modelName))
-	model = strings.NewReplacer(".", "-", "_", "-", "/", "-").Replace(model)
-	return strings.Contains(model, "seedance")
-}
-
-func isCogVideoX3Model(modelName string) bool {
-	return strings.EqualFold(strings.TrimSpace(modelName), "cogvideox-3")
+	return service.MediaIsSeedanceVideoModelName(modelName)
 }
 
 func isAgnesVideoModel(modelName string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(modelName)), "agnes-video")
+	return service.MediaIsAgnesVideoModel(modelName)
 }
 
 var errMissingModel = &aiError{"缺少模型名称"}

@@ -1,34 +1,47 @@
 "use client";
 
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { History, Bot, Copy, FileText, ImageIcon, Layers3, Music2, PanelRightClose, Pencil, Plus, RotateCcw, Sparkles, Trash2, Type, Video, X } from "lucide-react";
-import { Button, Modal, Tooltip } from "antd";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, History, Bot, PanelRightClose, Pencil, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
+import { Button, Input, Modal, Tooltip, theme as antdTheme } from "antd";
 import { motion } from "motion/react";
 import { nanoid } from "nanoid";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-
-import { ImageGenerationPending } from "@/components/image-generation-pending";
+import localforage from "localforage";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { cn } from "@/lib/utils";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
-import { imageToDataUrl } from "@/services/image-storage";
-import { fetchSystemAgentSkillFile, fetchUserAgentSkillFile, type AgentSkill } from "@/services/api/agent-skills";
 import { useAssetStore } from "@/stores/use-asset-store";
-import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { type AgentSkill } from "@/services/api/agent-skills";
 import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { createCanvasAgentState, runCanvasAgent } from "../agent/canvas-agent-runtime";
-import type { CanvasAgentContext } from "../agent/canvas-agent-context";
-import type { CanvasAgentAction, CanvasAgentToolResult } from "../agent/canvas-agent-tools";
-import { CanvasNodeType, type CanvasAgentConfig, type CanvasAgentState, type CanvasAssistantMessage, type CanvasAssistantReference, type CanvasAssistantSession, type CanvasNodeData } from "../types";
+import {
+    approveCanvasAgentRun,
+    cancelCanvasAgentRun,
+    createCanvasAgentSession,
+    deleteCanvasAgentSession,
+    getCanvasAgentGuestToken,
+    getCanvasAgentRun,
+    isTerminalAgentRunStatus,
+    listCanvasAgentSessions,
+    renameCanvasAgentSession,
+    startCanvasAgentRun,
+    subscribeCanvasAgentRunEvents,
+    type AgentEvent,
+    type AgentRunSnapshot,
+} from "@/services/api/canvas-agent";
+import { useEffectiveConfig } from "@/stores/use-config-store";
+import { useCanvasStore, type CanvasProject } from "../stores/use-canvas-store";
+import { type CanvasAgentConfig, type CanvasAssistantMessage, type CanvasAssistantReference, type CanvasAssistantSession, type CanvasNodeData } from "../types";
 import { assistantReferenceContentFromNode, buildAllCanvasResourceReferences, type CanvasResourceReference } from "../utils/canvas-resource-references";
 import { assistantToPromptReference, CanvasAssistantComposer } from "./canvas-assistant-composer";
 import { CanvasPromptChipInput } from "./canvas-prompt-chip-input";
+import { appendRequestError, projectRunSnapshot, runHasPendingMedia, upsertRunBlock } from "./canvas-agent-progress";
+import { CanvasAssistantProcess } from "./canvas-assistant-process";
 
 const PANEL_MOTION_MS = 500;
 const PANEL_MOTION_SECONDS = PANEL_MOTION_MS / 1000;
+const BYOK_STORAGE_KEY = "infinite-canvas:guest-agent-byok";
+const EMPTY_BYOK = { baseUrl: "", apiKey: "", textModel: "", imageModel: "", videoModel: "", audioModel: "" };
+const BYOK_FIELDS = { baseUrl: "接口地址", textModel: "文本模型", imageModel: "图片模型", videoModel: "视频模型", audioModel: "音频模型" };
 
 type CanvasAssistantPanelProps = {
     nodes: CanvasNodeData[];
@@ -45,8 +58,9 @@ type CanvasAssistantPanelProps = {
     onOpenUpload: () => void;
     onOpenAssets: () => void;
     onFocusNode?: (nodeId: string) => void;
-    getAgentContext: (state: CanvasAgentState) => CanvasAgentContext;
-    onExecuteAction: (action: CanvasAgentAction, messageReferenceNodeIds: string[]) => Promise<CanvasAgentToolResult>;
+    project: CanvasProject;
+    localWorkspace: boolean;
+    onProjectSnapshot: (project: CanvasProject) => void;
     onCollapseStart: () => void;
     onCollapse: () => void;
     initialRequest?: { prompt: string; references: CanvasAssistantReference[]; skillIds?: string[] } | null;
@@ -55,7 +69,6 @@ type CanvasAssistantPanelProps = {
 
 type PendingDeleteConfirmation = {
     title: string;
-    resolve: (confirmed: boolean) => void;
 };
 
 export function CanvasAssistantPanel({
@@ -73,17 +86,19 @@ export function CanvasAssistantPanel({
     onOpenUpload,
     onOpenAssets,
     onFocusNode,
-    getAgentContext,
-    onExecuteAction,
+    project,
+    localWorkspace,
+    onProjectSnapshot,
     onCollapseStart,
     onCollapse,
     initialRequest,
     onInitialRequestConsumed,
 }: CanvasAssistantPanelProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const { token: uiToken } = antdTheme.useToken();
     const effectiveConfig = useEffectiveConfig();
-    const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const token = useUserStore((state) => state.token);
+    const flushProjectSave = useCanvasStore((state) => state.flushProjectSave);
     const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
     const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
     const skillsLoading = useAgentSkillStore((state) => state.isLoading);
@@ -91,14 +106,27 @@ export function CanvasAssistantPanel({
     const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
     const setSelectedSkillIds = useAgentSkillStore((state) => state.setSelectedIds);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
-    const abortRef = useRef<AbortController | null>(null);
+    const controllersRef = useRef(new Set<AbortController>());
+    const liveRunIdsRef = useRef(new Set<string>());
+    const requestsRef = useRef(new Map<string, { sessionId: string; assistantId: string; runId?: string; stopRequested: boolean }>());
+    const sendMessageRef = useRef<((text: string, references?: CanvasAssistantReference[], skillIds?: string[]) => Promise<void>) | null>(null);
+    const onSessionsChangeRef = useRef(onSessionsChange);
+    const onProjectSnapshotRef = useRef(onProjectSnapshot);
+    const onFocusNodeRef = useRef(onFocusNode);
+    onSessionsChangeRef.current = onSessionsChange;
+    onProjectSnapshotRef.current = onProjectSnapshot;
+    onFocusNodeRef.current = onFocusNode;
     const consumedInitialRequestRef = useRef<typeof initialRequest>(null);
-    const pendingDeleteRef = useRef<PendingDeleteConfirmation | null>(null);
+    const pendingApprovalRef = useRef<{ runId: string; token: string } | null>(null);
     const messageListRef = useRef<HTMLDivElement>(null);
+    const nearBottomRef = useRef(true);
+    const [showLatest, setShowLatest] = useState(false);
     const consumedReferenceNodeClickVersionRef = useRef(0);
     const [view, setView] = useState<"chat" | "history">("chat");
     const [prompt, setPrompt] = useState("");
-    const [isRunning, setIsRunning] = useState(false);
+    const [byok, setByok] = useState(EMPTY_BYOK);
+    const [byokOpen, setByokOpen] = useState(false);
+    useEffect(() => { if (!token) void localforage.getItem<typeof EMPTY_BYOK>(BYOK_STORAGE_KEY).then((saved) => { if (saved) setByok(saved); }); }, [token]);
     const [checkedChatIds, setCheckedChatIds] = useState<string[]>([]);
     const [deleteChatIds, setDeleteChatIds] = useState<string[]>([]);
     const [closing, setClosing] = useState(false);
@@ -123,17 +151,40 @@ export function CanvasAssistantPanel({
             .catch(() => undefined)
             .finally(() => setSkillsReady(true));
     }, [loadSkills, token]);
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            try {
+                const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+                const auth = { token: token || undefined, guestToken: guestToken || undefined };
+                const serverSessions = await listCanvasAgentSessions(project.id, localWorkspace, auth);
+                if (cancelled || controllersRef.current.size) return;
+                if (serverSessions.length) {
+                    const active = serverSessions.find((session) => session.id === activeSessionId) || serverSessions[0];
+                    commitSessions(serverSessions, active.id);
+                } else {
+                    const created = await createCanvasAgentSession(project.id, localWorkspace, undefined, auth);
+                    if (!cancelled && !controllersRef.current.size) commitSessions([created], created.id);
+                }
+            } catch {
+                // Keep the local projection available while the server session is unavailable.
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [localWorkspace, project.id, token]);
+    const recoverableRunKey = useMemo(() => sessions.map((session) => `${session.id}:${session.activeRunId || ""}:${session.lastRunId || ""}:${session.messages.filter((message) => message.runId).map((message) => message.runId).join(",")}`).join("|"), [sessions]);
 
     useEffect(
         () => () => {
-            abortRef.current?.abort();
-            pendingDeleteRef.current?.resolve(false);
-            pendingDeleteRef.current = null;
+            for (const controller of controllersRef.current) controller.abort();
         },
         [],
     );
 
     const activeSession = safeSessions.find((session) => session.id === resolvedActiveSessionId) || safeSessions[0] || null;
+    const isRunning = Boolean(activeSession?.messages.some((message) => message.role === "assistant" && (message.status === "thinking" || message.status === "running" || message.status === "waiting")));
 
     const activeSkills = useMemo(() => skills.filter((skill) => skill.enabled && selectedSkillIds.includes(skill.id)), [selectedSkillIds, skills]);
     const activeSkillIds = useMemo(() => activeSkills.map((skill) => skill.id), [activeSkills]);
@@ -144,13 +195,25 @@ export function CanvasAssistantPanel({
     const selectedNodeKey = useMemo(() => Array.from(selectedNodeIds).sort().join(","), [selectedNodeIds]);
 
     useEffect(() => {
-        if (view !== "chat") return;
+        nearBottomRef.current = true;
+        setShowLatest(false);
+    }, [resolvedActiveSessionId, view]);
+
+    useEffect(() => {
+        pendingApprovalRef.current = null;
+        setPendingDelete(null);
+    }, [resolvedActiveSessionId]);
+
+    useEffect(() => {
+        if (view !== "chat" || !nearBottomRef.current) return;
         const frame = window.requestAnimationFrame(() => {
             const element = messageListRef.current;
-            if (element) element.scrollTop = element.scrollHeight;
+            if (element && nearBottomRef.current) element.scrollTop = element.scrollHeight;
         });
         return () => window.cancelAnimationFrame(frame);
-    }, [messages, view]);
+    }, [messages, resolvedActiveSessionId, view]);
+
+    const focusNode = useCallback((nodeId: string) => onFocusNodeRef.current?.(nodeId), []);
     const resourceReferences = useMemo(() => buildAllCanvasResourceReferences(nodes), [nodes]);
     const resourceReferenceById = useMemo(() => new Map(resourceReferences.map((reference) => [reference.nodeId, reference])), [resourceReferences]);
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
@@ -170,44 +233,37 @@ export function CanvasAssistantPanel({
         return resourceReferences.filter((reference) => selectedNodeIds.has(reference.nodeId) && ((!composerReferenceIds.includes(reference.nodeId) && !removedReferenceIds.has(reference.nodeId)) || reference.nodeId === pendingClickNodeId));
     }, [composerReferenceIds, referenceNodeClick, removedReferenceIds, resourceReferences, selectedNodeIds]);
     const iconButtonStyle = { color: theme.node.muted };
-    const settleDeleteConfirmation = (confirmed: boolean) => {
-        const pending = pendingDeleteRef.current;
-        if (!pending) return;
-        pendingDeleteRef.current = null;
-        setPendingDelete(null);
-        pending.resolve(confirmed);
-    };
 
     useEffect(() => {
         setRemovedReferenceIds(new Set());
     }, [selectedNodeKey]);
 
-    const commitSessions = (nextSessions: CanvasAssistantSession[], nextActiveSessionId = activeSessionIdRef.current) => {
+    const commitSessions = useCallback((nextSessions: CanvasAssistantSession[], nextActiveSessionId = activeSessionIdRef.current) => {
         sessionsRef.current = nextSessions;
         activeSessionIdRef.current = nextActiveSessionId;
-        onSessionsChange(nextSessions, nextActiveSessionId);
-    };
+        onSessionsChangeRef.current(nextSessions, nextActiveSessionId);
+    }, []);
 
-    const updateSession = (sessionId: string, updater: (session: CanvasAssistantSession) => CanvasAssistantSession) => {
+    const updateSession = useCallback((sessionId: string, updater: (session: CanvasAssistantSession) => CanvasAssistantSession) => {
         commitSessions(sessionsRef.current.map((session) => (session.id === sessionId ? updater(session) : session)));
-    };
+    }, [commitSessions]);
 
-    const appendMessage = (sessionId: string, message: CanvasAssistantMessage) => {
+    const appendMessage = useCallback((sessionId: string, message: CanvasAssistantMessage) => {
         updateSession(sessionId, (session) => ({
             ...session,
             title: session.messages.length ? session.title : message.text.slice(0, 18) || "新对话",
             messages: [...session.messages, message],
             updatedAt: new Date().toISOString(),
         }));
-    };
+    }, [updateSession]);
 
-    const updateMessage = (sessionId: string, messageId: string, patch: Partial<CanvasAssistantMessage>) => {
+    const updateMessage = useCallback((sessionId: string, messageId: string, patch: Partial<CanvasAssistantMessage>) => {
         updateSession(sessionId, (session) => ({
             ...session,
             messages: session.messages.map((message) => (message.id === messageId ? { ...message, ...patch } : message)),
             updatedAt: new Date().toISOString(),
         }));
-    };
+    }, [updateSession]);
 
     const startChatSession = () => {
         if (activeSession && activeSession.messages.length === 0) {
@@ -227,162 +283,190 @@ export function CanvasAssistantPanel({
             const currentActiveSessionId = activeSessionIdRef.current;
             commitSessions(next, currentActiveSessionId && ids.includes(currentActiveSessionId) ? next[0].id : currentActiveSessionId);
         }
+        void (async () => {
+            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+            const auth = { token: token || undefined, guestToken: guestToken || undefined };
+            const results = await Promise.all(ids.filter((id) => !id.startsWith("local-")).map(async (id) => ({ id, ok: await deleteCanvasAgentSession(id, auth).then(() => true).catch(() => false) })));
+            if (results.some((item) => !item.ok)) {
+                const restored = await listCanvasAgentSessions(project.id, localWorkspace, auth).catch(() => null);
+                if (restored) commitSessions(restored, restored.find((item) => item.id === activeSessionIdRef.current)?.id || restored[0]?.id || null);
+            }
+        })();
         cleanupImages({ sessions: next });
         setCheckedChatIds((previous) => previous.filter((id) => !ids.includes(id)));
     };
 
     const clearSessions = () => {
-        const session = createSession();
-        commitSessions([session], session.id);
+        removeSessions(historySessions.map((session) => session.id));
         setCheckedChatIds([]);
-        cleanupImages({ sessions: [session] });
     };
 
-    const sendMessage = async (text: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[]) => {
-        text = normalizeSubmittedText(text);
-        const session = activeSession || createSession();
-        if (!activeSession) {
-            commitSessions([session], session.id);
+    const applyRunSnapshot = useCallback((sessionId: string, assistantId: string, snapshot: AgentRunSnapshot) => {
+        if (snapshot.sessionId !== sessionId) return false;
+        const session = sessionsRef.current.find((item) => item.id === sessionId);
+        const message = session?.messages.find((item) => item.id === assistantId && item.role === "assistant");
+        if (!session || !message) return false;
+        const projected = projectRunSnapshot(message, snapshot);
+        if (projected === message) return false;
+        const latestRequest = session.messages.filter((item) => item.role === "assistant" && (item.runId || item.status === "thinking" || item.status === "running" || item.status === "waiting")).at(-1)?.id === assistantId;
+        updateSession(sessionId, (current) => ({
+            ...current,
+            ...(latestRequest && snapshot.state ? { agentState: snapshot.state } : {}),
+            ...(latestRequest ? (isTerminalAgentRunStatus(snapshot.status) ? { activeRunId: undefined, lastRunId: snapshot.id } : { activeRunId: snapshot.id }) : {}),
+            messages: current.messages.map((item) => item.id === assistantId ? projected : item),
+            updatedAt: new Date().toISOString(),
+        }));
+        if (snapshot.project) onProjectSnapshotRef.current(snapshot.project);
+        if (latestRequest && sessionId === activeSessionIdRef.current && snapshot.approval) {
+            pendingApprovalRef.current = { runId: snapshot.id, token: snapshot.approval.token };
+            setPendingDelete({ title: snapshot.approval.title || "确认操作" });
+        } else if (pendingApprovalRef.current?.runId === snapshot.id && !snapshot.approval) {
+            pendingApprovalRef.current = null;
+            setPendingDelete(null);
         }
+        return true;
+    }, [updateSession]);
 
+    const applyRunEvent = useCallback((sessionId: string, assistantId: string, runId: string, event: AgentEvent) => {
+        if (event.kind === "snapshot" || event.kind === "done") {
+            if (event.data.id === runId) applyRunSnapshot(sessionId, assistantId, event.data);
+            return;
+        }
+        const message = sessionsRef.current.find((item) => item.id === sessionId)?.messages.find((item) => item.id === assistantId && item.runId === runId);
+        if (!message || event.id <= (message.eventId ?? 0)) return;
+        if ((event.kind === "block" || event.kind === "plan") && event.data.runId !== runId) return;
+        if (event.kind === "block" && event.data.block.runId !== runId) return;
+        const patch: Partial<CanvasAssistantMessage> = { eventId: event.id };
+        if (event.kind === "block") {
+            patch.blocks = upsertRunBlock(message.blocks, event.data.block);
+            if (event.data.block.kind === "final" && event.data.block.status === "success") patch.text = event.data.block.text || "";
+        } else if (event.kind === "plan") patch.plan = event.data.plan;
+        else if (event.kind === "status") { patch.status = event.data.status; patch.activity = event.data.activity; }
+        updateMessage(sessionId, assistantId, patch);
+        if (event.kind === "approval" && sessionId === activeSessionIdRef.current) {
+            pendingApprovalRef.current = { runId, token: event.data.token };
+            setPendingDelete({ title: event.data.title || "确认操作" });
+        } else if (event.kind === "canvas") {
+            if (event.data.project) onProjectSnapshotRef.current(event.data.project);
+            if (event.data.state) updateSession(sessionId, (current) => current.activeRunId === runId ? { ...current, agentState: event.data.state! } : current);
+        }
+    }, [applyRunSnapshot, updateMessage, updateSession]);
+
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+            const auth = { token: token || undefined, guestToken: guestToken || undefined };
+            const runs = sessionsRef.current.flatMap((session) => session.messages.flatMap((message) => {
+                if (message.role !== "assistant" || !message.runId) return [];
+                const pending = message.status === "thinking" || message.status === "running" || message.status === "waiting" || runHasPendingMedia({ blocks: message.blocks || [], plan: message.plan || [] });
+                return pending || session.activeRunId === message.runId || session.lastRunId === message.runId ? [{ sessionId: session.id, assistantId: message.id, runId: message.runId }] : [];
+            }));
+            await Promise.all(runs.map(async ({ sessionId, assistantId, runId }) => {
+                while (!cancelled && !liveRunIdsRef.current.has(runId)) {
+                    const snapshot = await getCanvasAgentRun(runId, auth).catch(() => null);
+                    if (cancelled || liveRunIdsRef.current.has(runId)) return;
+                    if (snapshot) {
+                        applyRunSnapshot(sessionId, assistantId, snapshot);
+                        if (isTerminalAgentRunStatus(snapshot.status) && !runHasPendingMedia(snapshot)) return;
+                    }
+                    await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
+                }
+            }));
+        })().catch(() => undefined);
+        return () => { cancelled = true; };
+    }, [applyRunSnapshot, localWorkspace, project.id, recoverableRunKey, token]);
+
+
+    const sendMessage = async (rawText: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[]) => {
+        const text = normalizeSubmittedText(rawText);
+        const session = sessionsRef.current.find((item) => item.id === activeSessionIdRef.current) || createSession();
+        if (!text.trim() || session.messages.some((item) => item.role === "assistant" && (item.status === "thinking" || item.status === "running" || item.status === "waiting"))) return;
+        if (!token && (!byok.baseUrl || !byok.apiKey || !byok.textModel)) { setByokOpen(true); return; }
+        if (!sessionsRef.current.some((item) => item.id === session.id)) commitSessions([session, ...sessionsRef.current], session.id);
         const references = savedReferences || composerReferences;
-        const messageReferenceNodeIds = references.map((reference) => reference.id);
         const skillIds = [...(savedSkillIds || activeSkillIds)];
         setSelectedSkillIds([]);
-        const selectedSkills = skills.filter((skill) => skill.enabled && skillIds.includes(skill.id));
-        const skillPrompt = selectedSkills.length
-            ? [
-                  "【本轮用户主动启用的 Skill】",
-                  "以下是用户本轮主动选择的 Skill 完整定义。按这些 Skill 的创作规则、Prompt 结构和确认门执行；不得声称读取了未出现在本段或工具结果中的内容。需要附属文件时调用 read_skill_file。",
-                  ...selectedSkills.map((skill) => `【${skill.name}】\nID: ${skill.id}\ndescription: ${skill.description || "未提供描述"}\n完整定义:\n${skill.content || "未提供定义"}`),
-                  "【本轮用户主动启用的 Skill 结束】",
-              ].join("\n\n")
-            : "";
-
         const userMessage: CanvasAssistantMessage = { id: nanoid(), role: "user", text, references, skillIds, status: "success" };
         const assistantId = nanoid();
         appendMessage(session.id, userMessage);
-        appendMessage(session.id, { id: assistantId, role: "assistant", text: "", skillIds, status: "thinking", activity: "正在理解画布和创作目标" });
+        appendMessage(session.id, { id: assistantId, role: "assistant", text: "", blocks: [], plan: [], skillIds, status: "thinking", activity: "正在连接 Agent 服务" });
+        nearBottomRef.current = true;
+        setShowLatest(false);
         setPrompt("");
         setComposerReferenceIds([]);
         setRemovedReferenceIds(new Set(selectedNodeIds));
-
-        const requestConfig = {
-            ...effectiveConfig,
-            model: effectiveConfig.textModel || effectiveConfig.model,
-            activeChannelId: effectiveConfig.textChannelId || effectiveConfig.activeChannelId,
-            textChannelId: effectiveConfig.textChannelId,
-        };
-        if (!isAiConfigReady(requestConfig, requestConfig.model)) {
-            updateMessage(session.id, assistantId, {
-                text: "全局文本模型尚未配置完成。请先从应用原有的全局配置入口选择文本模型和渠道，然后再继续。",
-                status: "error",
-                activity: undefined,
-            });
-            return;
-        }
-
+        const requestConfig = token ? { ...effectiveConfig, model: effectiveConfig.textModel || effectiveConfig.model, activeChannelId: effectiveConfig.textChannelId || effectiveConfig.activeChannelId, textChannelId: effectiveConfig.textChannelId } : { ...effectiveConfig, ...byok, model: byok.textModel, channelMode: "local" as const, activeChannelId: "byok", textChannelId: "byok", imageChannelId: "byok", videoChannelId: "byok", audioChannelId: "byok", channels: [], localChannels: [] };
         const controller = new AbortController();
-        abortRef.current = controller;
-        setIsRunning(true);
+        controllersRef.current.add(controller);
+        const request = { sessionId: session.id, assistantId, runId: undefined as string | undefined, stopRequested: false };
+        requestsRef.current.set(assistantId, request);
+        let targetSessionId = session.id;
         try {
-            const modelReferences = await Promise.all(
-                references.map(async (reference) => {
-                    if (!reference.dataUrl) return reference;
-                    try {
-                        return { ...reference, dataUrl: await imageToDataUrl(reference) };
-                    } catch {
-                        return reference;
-                    }
-                }),
+            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+            const auth = { token: token || undefined, guestToken: guestToken || undefined };
+            const flushedProject = await flushProjectSave(project.id);
+            const latestProject = flushedProject || useCanvasStore.getState().projects.find((item) => item.id === project.id) || project;
+            let serverSession = session;
+            if (!sessions.some((item) => item.id === session.id) || session.id.startsWith("local-")) {
+                const createdSession = await createCanvasAgentSession(latestProject.id, localWorkspace, session.title, auth);
+                serverSession = { ...createdSession, messages: [...(sessionsRef.current.find((item) => item.id === session.id)?.messages || [])], agentState: session.agentState };
+                commitSessions([serverSession, ...sessionsRef.current.filter((item) => item.id !== session.id)], serverSession.id);
+            }
+            targetSessionId = serverSession.id;
+            request.sessionId = serverSession.id;
+            const snapshot = await startCanvasAgentRun(
+                serverSession.id,
+                {
+                    prompt: text,
+                    local: localWorkspace,
+                    references,
+                    skillIds,
+                    selectedNodeIds: Array.from(selectedNodeIds),
+                    project: latestProject,
+                    revision: latestProject.flowRevision,
+                    state: serverSession.agentState,
+                    config: { ...requestConfig, ...agentConfig, imageQuality: agentConfig.imageQuality, imageSize: agentConfig.imageSize, videoQuality: agentConfig.videoQuality, videoSize: agentConfig.videoSize },
+                },
+                auth,
             );
-            let streamedText = "";
-            let streamedReasoning = "";
-            const result = await runCanvasAgent({
-                config: requestConfig,
-                initialState: session.agentState,
-                protocolMessages: session.protocolMessages,
-                userText: text,
-                references: modelReferences,
-                skillPrompt,
-                reasoningEnabled: agentConfig.reasoningEnabled,
-                getContext: getAgentContext,
-                getInitialContext: (state) => {
-                    const context = getAgentContext(state);
-                    return { ...context, nodes: [], connections: [] };
-                },
-                executeAction: async (action) => {
-                    if (action.name === "read_skill") {
-                        const skillId = typeof action.arguments.skillId === "string" ? action.arguments.skillId : "";
-                        const skill = selectedSkills.find((item) => item.id === skillId);
-                        return skill ? { ok: true, skillId, name: skill.name, description: skill.description, content: skill.content } : { ok: false, code: "skill_unavailable", message: "Skill 未启用或未选择" };
-                    }
-                    if (action.name === "read_skill_file") {
-                        const skillId = typeof action.arguments.skillId === "string" ? action.arguments.skillId : "";
-                        const path = typeof action.arguments.path === "string" ? action.arguments.path : "";
-                        const skill = selectedSkills.find((item) => item.id === skillId);
-                        if (!skill) return { ok: false, code: "skill_unavailable", message: "Skill 未启用或未选择" };
-                        try {
-                            const file = skill.source === "user" && token ? await fetchUserAgentSkillFile(token, skill.id, path) : skill.source === "system" ? await fetchSystemAgentSkillFile(skill.id, path) : null;
-                            return file ? { ok: true, path: file.path, content: file.content, kind: file.kind } : { ok: false, code: "skill_unavailable", message: "Skill 文件不可用" };
-                        } catch {
-                            return { ok: false, code: "skill_file_unavailable", message: "Skill 文件不可用" };
-                        }
-                    }
-                    if (action.name !== "delete_node") return onExecuteAction(action, messageReferenceNodeIds);
-                    const nodeId = typeof action.arguments.nodeId === "string" ? action.arguments.nodeId : "";
-                    const node = nodes.find((item) => item.id === nodeId);
-                    const confirmed = await new Promise<boolean>((resolve) => {
-                        const pending = { title: node?.title || "未命名节点", resolve };
-                        pendingDeleteRef.current = pending;
-                        setPendingDelete(pending);
-                    });
-                    return confirmed ? onExecuteAction(action, messageReferenceNodeIds) : { ok: false, code: "delete_cancelled", message: "用户取消删除，原节点已保留" };
-                },
-                signal: controller.signal,
-                onEvent: (event) => updateMessage(session.id, assistantId, { status: event.status, activity: event.label }),
-                onTextDelta: (delta) => {
-                    if (delta.content) streamedText += delta.content;
-                    if (delta.reasoningContent) streamedReasoning += delta.reasoningContent;
-                    updateMessage(session.id, assistantId, {
-                        ...(streamedText ? { text: streamedText } : {}),
-                        ...(streamedReasoning ? { activity: "正在推理：" + streamedReasoning.slice(-120) } : {}),
-                    });
-                },
-                onCheckpoint: (checkpoint) =>
-                    updateSession(session.id, (current) => ({
-                        ...current,
-                        agentState: checkpoint.state,
-                        protocolMessages: checkpoint.protocolMessages,
-                        contextCheckpoint: checkpoint.contextCheckpoint,
-                        updatedAt: new Date().toISOString(),
-                    })),
-            });
-            updateSession(session.id, (current) => ({
-                ...current,
-                agentState: result.state,
-                protocolMessages: result.protocolMessages,
-                contextCheckpoint: result.contextCheckpoint,
-                messages: current.messages.map((message) => (message.id === assistantId ? { ...message, text: result.reply, status: "success", activity: undefined } : message)),
-                updatedAt: new Date().toISOString(),
-            }));
+            request.runId = snapshot.id;
+            liveRunIdsRef.current.add(snapshot.id);
+            if (controller.signal.aborted) return;
+            applyRunSnapshot(serverSession.id, assistantId, snapshot);
+            if (request.stopRequested) {
+                const stopped = await cancelCanvasAgentRun(snapshot.id, auth).catch(() => null);
+                if (stopped) applyRunSnapshot(serverSession.id, assistantId, stopped);
+            }
+            try {
+                await subscribeCanvasAgentRunEvents(snapshot.id, {
+                    after: sessionsRef.current.find((item) => item.id === serverSession.id)?.messages.find((item) => item.runId === snapshot.id)?.eventId,
+                    signal: controller.signal,
+                    auth,
+                    onEvent: (event) => applyRunEvent(serverSession.id, assistantId, snapshot.id, event),
+                });
+            } catch {
+                if (controller.signal.aborted) return;
+                // Observe the existing run after a disconnect; never submit the tools again.
+            }
+            while (!controller.signal.aborted) {
+                const latest = await getCanvasAgentRun(snapshot.id, auth).catch(() => null);
+                if (controller.signal.aborted) return;
+                if (latest) {
+                    applyRunSnapshot(serverSession.id, assistantId, latest);
+                    if (isTerminalAgentRunStatus(latest.status) && !runHasPendingMedia(latest)) break;
+                }
+                await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
+            }
         } catch (error) {
-            const stopped = error instanceof Error && error.name === "AbortError";
-            updateMessage(session.id, assistantId, {
-                text: stopped ? "已停止继续执行。已经创建的节点和已经提交的媒体任务会保留。" : error instanceof Error ? error.message : "Agent 执行失败",
-                status: stopped ? "waiting" : "error",
-                activity: undefined,
-            });
-            updateSession(session.id, (current) => ({
-                ...current,
-                contextCheckpoint: JSON.stringify({ version: 1, state: current.agentState, protocolMessages: current.protocolMessages, interrupted: stopped, savedAt: new Date().toISOString() }),
-                updatedAt: new Date().toISOString(),
-            }));
+            if (!controller.signal.aborted) updateSession(targetSessionId, (current) => ({ ...current, messages: current.messages.map((message) => message.id === assistantId ? appendRequestError(message, error instanceof Error ? error.message : "Agent 执行失败") : message) }));
         } finally {
-            if (abortRef.current === controller) abortRef.current = null;
-            setIsRunning(false);
+            if (request.runId) liveRunIdsRef.current.delete(request.runId);
+            requestsRef.current.delete(assistantId);
+            controllersRef.current.delete(controller);
         }
     };
+    sendMessageRef.current = sendMessage;
 
     useEffect(() => {
         if (!initialRequest || consumedInitialRequestRef.current === initialRequest) return;
@@ -397,7 +481,7 @@ export function CanvasAssistantPanel({
                 if (!activeSession) commitSessions([session], session.id);
                 const names = missing.map((id) => skills.find((skill) => skill.id === id)?.name || id).join("、");
                 appendMessage(session.id, { id: nanoid(), role: "user", text: initialRequest.prompt, references: initialRequest.references, skillIds, status: "success" });
-                appendMessage(session.id, { id: nanoid(), role: "assistant", text: `首页选择的 Skill 不可用：${names}。请重新选择后发送，不会静默去掉 Skill 后继续。`, skillIds, status: "error" });
+                appendMessage(session.id, appendRequestError({ id: nanoid(), role: "assistant", text: "", skillIds }, `首页选择的 Skill 不可用：${names}。请重新选择后发送，不会静默去掉 Skill 后继续。`));
                 setSelectedSkillIds(skillIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)));
                 return;
             }
@@ -411,11 +495,46 @@ export function CanvasAssistantPanel({
         await sendMessage(text, resolveReferences(referenceIds));
     };
 
-    const retryMessage = (message: CanvasAssistantMessage) => {
-        const index = messages.findIndex((item) => item.id === message.id);
-        const user = messages.slice(0, index).findLast((item) => item.role === "user");
-        if (user) void sendMessage(user.text, user.references, user.skillIds);
-    };
+    const retryMessage = useCallback((messageId: string) => {
+        const current = sessionsRef.current.find((session) => session.id === activeSessionIdRef.current);
+        const index = current?.messages.findIndex((item) => item.id === messageId) ?? -1;
+        const user = current?.messages.slice(0, index).filter((item) => item.role === "user").at(-1);
+        if (index >= 0 && user) void sendMessageRef.current?.(user.text, user.references, user.skillIds);
+    }, []);
+
+    const stopRun = useCallback(() => {
+        const session = sessionsRef.current.find((item) => item.id === activeSessionIdRef.current);
+        const request = Array.from(requestsRef.current.values()).find((item) => item.sessionId === session?.id && (!item.runId || item.runId === session?.activeRunId));
+        if (request && session && request.sessionId === session.id) request.stopRequested = true;
+        const runId = session?.activeRunId || (request?.sessionId === session?.id ? request?.runId : undefined);
+        if (!session || !runId) return;
+        const assistant = session.messages.find((message) => message.role === "assistant" && message.runId === runId);
+        if (!assistant) return;
+        updateMessage(session.id, assistant.id, { activity: "正在停止执行" });
+        void (async () => {
+            try {
+                const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+                const snapshot = await cancelCanvasAgentRun(runId, { token: token || undefined, guestToken: guestToken || undefined });
+                applyRunSnapshot(session.id, assistant.id, snapshot);
+            } catch {
+                updateMessage(session.id, assistant.id, { activity: "停止请求未送达，仍在同步执行进度" });
+            }
+        })();
+    }, [applyRunSnapshot, localWorkspace, token, updateMessage]);
+
+    const answerApproval = useCallback((approved: boolean) => {
+        const approval = pendingApprovalRef.current;
+        if (!approval) return;
+        pendingApprovalRef.current = null;
+        setPendingDelete(null);
+        void (async () => {
+            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+            const snapshot = await approveCanvasAgentRun(approval.runId, approval.token, approved, { token: token || undefined, guestToken: guestToken || undefined });
+            const session = sessionsRef.current.find((item) => item.messages.some((message) => message.role === "assistant" && message.runId === approval.runId));
+            const assistant = session?.messages.find((message) => message.role === "assistant" && message.runId === approval.runId);
+            if (session && assistant) applyRunSnapshot(session.id, assistant.id, snapshot);
+        })().catch(() => undefined);
+    }, [applyRunSnapshot, localWorkspace, token]);
 
     const startResize = () => {
         const move = (event: MouseEvent) => onWidthChange(Math.min(760, Math.max(320, window.innerWidth - event.clientX)));
@@ -462,6 +581,7 @@ export function CanvasAssistantPanel({
                         {view === "history" ? "历史记录" : "创作 Agent"}
                     </div>
                     <div className="flex items-center gap-1">
+                        {!token ? <Tooltip title="访客渠道配置"><Button aria-label="访客渠道配置" type="text" shape="circle" style={iconButtonStyle} icon={<Settings2 className="size-4" />} onClick={() => setByokOpen(true)} /></Tooltip> : null}
                         {view === "history" ? (
                             <>
                                 <Tooltip title="删除选中">
@@ -503,7 +623,12 @@ export function CanvasAssistantPanel({
                     </div>
                 </div>
 
-                <div ref={messageListRef} className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                <div ref={messageListRef} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-3 [overflow-anchor:none]" onScroll={(event) => {
+                    const element = event.currentTarget;
+                    const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+                    nearBottomRef.current = nearBottom;
+                    setShowLatest(!nearBottom);
+                }}>
                     {view === "history" ? (
                         <AssistantHistory
                             sessions={historySessions}
@@ -518,11 +643,15 @@ export function CanvasAssistantPanel({
                                 const nextTitle = title.trim();
                                 if (!nextTitle) return;
                                 updateSession(id, (session) => ({ ...session, title: nextTitle, updatedAt: new Date().toISOString() }));
+                                void (async () => {
+                                    const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
+                                    await renameCanvasAgentSession(id, nextTitle, { token: token || undefined, guestToken: guestToken || undefined }).catch(() => undefined);
+                                })();
                             }}
                             onDelete={(id) => setDeleteChatIds([id])}
                         />
                     ) : messages.length ? (
-                        <AssistantMessages messages={messages} skills={skills} nodes={nodes} onFocusNode={onFocusNode} onRetry={retryMessage} />
+                        <AssistantMessages messages={messages} skills={skills} nodes={nodes} onFocusNode={focusNode} onRetry={retryMessage} retryDisabled={isRunning} />
                     ) : (
                         <div className="flex h-full flex-col items-center justify-center px-8 text-center">
                             <div className="grid size-12 place-items-center rounded-2xl" style={{ background: theme.node.fill }}>
@@ -533,6 +662,12 @@ export function CanvasAssistantPanel({
                         </div>
                     )}
                 </div>
+                {view === "chat" && showLatest ? <div className="flex justify-center pb-2"><Button type="text" size="small" icon={<ArrowDown className="size-3.5" />} style={{ color: theme.node.muted }} onClick={() => {
+                    nearBottomRef.current = true;
+                    setShowLatest(false);
+                    const element = messageListRef.current;
+                    if (element) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+                }}>回到最新</Button></div> : null}
 
                 {view === "chat" ? (
                     <>
@@ -543,12 +678,8 @@ export function CanvasAssistantPanel({
                                     <div className="mt-0.5 text-xs opacity-55">相关连线和任务记录将按现有逻辑清理</div>
                                 </div>
                                 <div className="grid grid-cols-2 border-t" style={{ borderColor: theme.node.stroke }}>
-                                    <button type="button" className="h-9 cursor-pointer border-0 bg-transparent text-sm" style={{ color: theme.node.text }} onClick={() => settleDeleteConfirmation(false)}>
-                                        取消
-                                    </button>
-                                    <button type="button" className="h-9 cursor-pointer border-0 border-l bg-transparent text-sm font-medium" style={{ borderColor: theme.node.stroke, color: "#ef4444" }} onClick={() => settleDeleteConfirmation(true)}>
-                                        确认删除
-                                    </button>
+                                    <button type="button" className="h-9 cursor-pointer border-0 bg-transparent text-sm" style={{ color: theme.node.text }} onClick={() => answerApproval(false)}>取消</button>
+                                    <button type="button" className="h-9 cursor-pointer border-0 border-l bg-transparent text-sm font-medium" style={{ borderColor: theme.node.stroke, color: uiToken.colorError }} onClick={() => answerApproval(true)}>确认执行</button>
                                 </div>
                             </div>
                         ) : null}
@@ -571,16 +702,21 @@ export function CanvasAssistantPanel({
                                 setComposerReferenceIds(ids);
                             }}
                             onSubmit={submit}
-                            onStop={() => {
-                                settleDeleteConfirmation(false);
-                                abortRef.current?.abort();
-                            }}
+                            onStop={stopRun}
                             onOpenUpload={onOpenUpload}
                             onOpenAssets={onOpenAssets}
                             onPasteImage={onPasteImage}
                         />
                     </>
                 ) : null}
+
+                <Modal title="访客渠道配置" open={byokOpen} centered okText="保存" cancelText="取消" onCancel={() => setByokOpen(false)} onOk={() => { void localforage.setItem(BYOK_STORAGE_KEY, byok).then(() => setByokOpen(false)); }}>
+                    <p className="mb-4 text-sm opacity-60">配置保存在本浏览器；执行时将接口地址与 API Key 交给服务端，仅用于本轮请求。</p>
+                    <div className="space-y-3">
+                        {(Object.entries(BYOK_FIELDS) as [keyof typeof BYOK_FIELDS, string][]).map(([field, label]) => <label key={field} className="block text-sm"><span className="mb-1 block">{label}</span><Input aria-label={label} value={byok[field]} onChange={(event) => setByok((current) => ({ ...current, [field]: event.target.value.trim() }))} placeholder={field === "baseUrl" ? "https://api.example.com/v1" : label} /></label>)}
+                        <label className="block text-sm"><span className="mb-1 block">API Key</span><Input.Password aria-label="API Key" value={byok.apiKey} onChange={(event) => setByok((current) => ({ ...current, apiKey: event.target.value.trim() }))} /></label>
+                    </div>
+                </Modal>
 
                 <Modal
                     title="删除对话记录？"
@@ -610,195 +746,30 @@ export function CanvasAssistantPanel({
     );
 }
 
-const NODE_TYPE_LABEL: Record<string, string> = {
-    image: "图片",
-    panorama: "全景图",
-    text: "文本",
-    config: "生成配置",
-    video: "视频",
-    audio: "音频",
-    director: "导演台",
-    group: "组",
-};
 
-function markdownChildText(children: unknown): string {
-    if (typeof children === "string" || typeof children === "number") return String(children);
-    if (Array.isArray(children)) return children.map(markdownChildText).join("");
-    if (children && typeof children === "object" && "props" in children) {
-        const props = children.props;
-        if (props && typeof props === "object" && "children" in props) return markdownChildText(props.children);
-    }
-    return "";
-}
-
-function AssistantMarkdown({ children, nodes, onFocusNode }: { children: string; nodes: CanvasNodeData[]; onFocusNode?: (nodeId: string) => void }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-    const renderBlock = (tag: "p" | "li") => {
-        const Tag = tag;
-        return ({ children: blockChildren }: { children?: unknown }) => {
-            const text = markdownChildText(blockChildren).trim();
-            const node = text ? nodeById.get(text) : undefined;
-            if (node) return <NodeSummaryCard node={node} onFocus={onFocusNode} />;
-            return <Tag>{blockChildren as never}</Tag>;
-        };
-    };
-
-    return (
-        <div
-            className={cn(
-                "min-w-0 whitespace-normal break-words",
-                "[&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0",
-                "[&_h1]:mb-2 [&_h1]:mt-4 [&_h1]:text-lg [&_h1]:font-semibold [&_h1:first-child]:mt-0",
-                "[&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h2:first-child]:mt-0",
-                "[&_h3]:mb-1.5 [&_h3]:mt-3 [&_h3]:font-semibold [&_h3:first-child]:mt-0",
-                "[&_h4]:my-2 [&_h4]:font-semibold",
-                "[&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1",
-                "[&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-[color:var(--agent-markdown-border)] [&_blockquote]:pl-3 [&_blockquote]:opacity-80",
-                "[&_hr]:my-3 [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-[color:var(--agent-markdown-border)]",
-                "[&_code]:rounded [&_code]:bg-[var(--agent-markdown-surface)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.85em]",
-                "[&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[var(--agent-markdown-surface)] [&_pre]:p-3",
-                "[&_pre_code]:bg-transparent [&_pre_code]:p-0",
-                "[&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_th]:border-b [&_th]:border-[color:var(--agent-markdown-border)] [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_td]:border-b [&_td]:border-[color:var(--agent-markdown-border)] [&_td]:px-2 [&_td]:py-1.5",
-            )}
-            style={
-                {
-                    "--agent-markdown-surface": theme.toolbar.itemHover,
-                    "--agent-markdown-border": theme.node.stroke,
-                } as CSSProperties
-            }
-        >
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ASSISTANT_MARKDOWN_LINK, p: renderBlock("p"), li: renderBlock("li") }} skipHtml>
-                {children}
-            </ReactMarkdown>
-        </div>
-    );
-}
-
-const ASSISTANT_MARKDOWN_LINK: Components["a"] = ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4" />;
-
-function NodeSummaryCard({ node, onFocus }: { node: CanvasNodeData; onFocus?: (nodeId: string) => void }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const status = node.metadata?.status || "idle";
-    const statusColor = status === "success" ? "#16a34a" : status === "loading" ? "#2563eb" : status === "error" ? "#dc2626" : theme.node.muted;
-    const icon =
-        node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose ? (
-            <Video className="size-3.5" />
-        ) : node.type === CanvasNodeType.Audio ? (
-            <Music2 className="size-3.5" />
-        ) : node.type === CanvasNodeType.Text ? (
-            <Type className="size-3.5" />
-        ) : node.type === CanvasNodeType.Group ? (
-            <Layers3 className="size-3.5" />
-        ) : isCanvasImageType(node.type) ? (
-            <ImageIcon className="size-3.5" />
-        ) : (
-            <FileText className="size-3.5" />
-        );
-    const preview = isCanvasImageType(node.type) && node.metadata?.content && !node.metadata.content.startsWith("data:") ? node.metadata.content : "";
-    const excerpt = node.type === CanvasNodeType.Text ? (node.metadata?.content || node.metadata?.prompt || "").slice(0, 80) : (node.metadata?.prompt || "").slice(0, 80);
-    return (
-        <button
-            type="button"
-            className="my-2 flex w-full max-w-[260px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left"
-            style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}
-            onClick={() => onFocus?.(node.id)}
-        >
-            <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg border" style={{ borderColor: theme.node.stroke, background: theme.toolbar.itemHover, color: statusColor }}>
-                {preview ? <img src={preview} alt="" className="size-full object-cover" /> : icon}
-            </span>
-            <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5 text-[11px] opacity-60">
-                    {icon}
-                    {NODE_TYPE_LABEL[node.type] || node.type}
-                    <span className="size-1.5 rounded-full" style={{ background: statusColor }} />
-                </span>
-                <span className="mt-0.5 block truncate text-sm">{node.title || "未命名节点"}</span>
-                {excerpt ? <span className="mt-0.5 block truncate text-[11px] opacity-55">{excerpt}</span> : null}
-            </span>
-        </button>
-    );
-}
-
-function isCanvasImageType(type: CanvasNodeType) {
-    return type === CanvasNodeType.Image || type === CanvasNodeType.Panorama;
-}
-
-function AssistantMessages({
-    messages,
-    skills,
-    nodes,
-    onFocusNode,
-    onRetry,
-}: {
+const AssistantMessages = memo(function AssistantMessages({ messages, skills, nodes, onFocusNode, onRetry, retryDisabled }: {
     messages: CanvasAssistantMessage[];
     skills: AgentSkill[];
     nodes: CanvasNodeData[];
     onFocusNode?: (nodeId: string) => void;
-    onRetry: (message: CanvasAssistantMessage) => void;
+    onRetry: (messageId: string) => void;
+    retryDisabled: boolean;
 }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-
-    return (
-        <>
-            {messages.map((message) => {
-                const running = message.status === "thinking" || message.status === "running";
-                const messageSkills = (message.skillIds || []).map((id) => ({ id, name: skills.find((skill) => skill.id === id)?.name || id }));
-                return (
-                    <div key={message.id} className={cn("flex flex-col gap-2", message.role === "user" ? "items-end" : "items-start")}>
-                        {message.text ? (
-                            <div
-                                className="max-w-[88%] whitespace-pre-wrap rounded-2xl border px-3 py-2 text-sm leading-6"
-                                style={
-                                    message.role === "user" ? { background: theme.toolbar.activeBg, borderColor: theme.node.stroke, color: theme.toolbar.activeText } : { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }
-                                }
-                            >
-                                {message.role === "assistant" ? (
-                                    <div className="mb-1 flex items-center gap-1.5 text-xs opacity-60">
-                                        <Bot className="size-3.5" />
-                                        Agent
-                                    </div>
-                                ) : null}
-                                {message.role === "assistant" ? (
-                                    <AssistantMarkdown nodes={nodes} onFocusNode={onFocusNode}>
-                                        {message.text}
-                                    </AssistantMarkdown>
-                                ) : (
-                                    <UserMessageContent message={message} />
-                                )}
-                                {messageSkills.length ? (
-                                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: theme.node.muted }}>
-                                        <span>本轮 Skill</span>
-                                        {messageSkills.map(({ id, name }) => {
-                                            const skill = skills.find((item) => item.id === id);
-                                            return (
-                                                <Tooltip key={id} title={skill?.description || name}>
-                                                    <span
-                                                        className="cursor-default rounded-md border px-1.5 py-0.5 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
-                                                        style={{ borderColor: theme.node.stroke, background: theme.toolbar.itemHover, color: theme.node.text }}
-                                                    >
-                                                        {name}
-                                                    </span>
-                                                </Tooltip>
-                                            );
-                                        })}
-                                    </div>
-                                ) : null}
-                            </div>
-                        ) : null}
-                        {running ? <ImageGenerationPending compact label={message.activity || "正在执行"} className="w-[250px] rounded-2xl border" /> : null}
-                        {message.role === "assistant" && !running && message.text ? (
-                            <div className="flex items-center gap-1">
-                                <Button shape="circle" size="small" style={{ borderColor: theme.node.stroke }} icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard?.writeText(message.text)} title="复制" />
-                                <Button shape="circle" size="small" style={{ borderColor: theme.node.stroke }} icon={<RotateCcw className="size-3.5" />} onClick={() => onRetry(message)} title="重试" />
-                            </div>
-                        ) : null}
-                    </div>
-                );
-            })}
-        </>
-    );
-}
+    return <>{messages.map((message) => message.role === "assistant" ? (
+        <CanvasAssistantProcess key={message.id} message={message} nodes={nodes} onFocusNode={onFocusNode} onRetry={onRetry} retryDisabled={retryDisabled} />
+    ) : (
+        <div key={message.id} className="flex justify-end">
+            <div className="max-w-[88%] whitespace-pre-wrap rounded-2xl border px-3 py-2 text-sm leading-6" style={{ background: theme.toolbar.activeBg, borderColor: theme.node.stroke, color: theme.toolbar.activeText }}>
+                <UserMessageContent message={message} />
+                {message.skillIds?.length ? <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: theme.node.muted }}><span>本轮 Skill</span>{message.skillIds.map((id) => {
+                    const skill = skills.find((item) => item.id === id);
+                    return <Tooltip key={id} title={skill?.description || id}><span className="rounded-md border px-1.5 py-0.5" style={{ borderColor: theme.node.stroke, background: theme.toolbar.itemHover, color: theme.node.text }}>{skill?.name || id}</span></Tooltip>;
+                })}</div> : null}
+            </div>
+        </div>
+    ))}</>;
+});
 
 function AssistantHistory({
     sessions,
@@ -894,11 +865,16 @@ function nodeToReference(node: CanvasNodeData, resource: CanvasResourceReference
 function createSession(): CanvasAssistantSession {
     const now = new Date().toISOString();
     return {
-        id: nanoid(),
+        id: `local-${nanoid()}`,
         title: "新对话",
         messages: [],
-        agentState: createCanvasAgentState(),
-        protocolMessages: [],
+        agentState: {
+            phase: "intake",
+            approvedNodeIds: [],
+            referenceNodeIds: [],
+            pendingTaskIds: [],
+            completedTaskIds: [],
+        },
         createdAt: now,
         updatedAt: now,
     };

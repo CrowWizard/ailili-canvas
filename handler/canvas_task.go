@@ -7,7 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"image"
+	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/tigerowo/infinite-canvas/service"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -16,14 +17,10 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"net/http/httptest"
 	"net/textproto"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/service"
 )
 
 func CreateCanvasImageTask(w http.ResponseWriter, r *http.Request) {
@@ -334,22 +331,15 @@ func runCanvasAudioTask(task model.CanvasAudioTask, user model.AuthUser, body []
 }
 
 func executeCanvasAIRequest(user model.AuthUser, endpoint string, body []byte, contentType string, channelID string, userChannelID string) ([]byte, int, string, error) {
-	request := httptest.NewRequest(http.MethodPost, "http://canvas.local/api/v1"+endpoint, bytes.NewReader(body))
-	request = request.WithContext(service.WithUser(context.Background(), user))
-	if contentType != "" {
-		request.Header.Set("Content-Type", contentType)
+	modelName := readAIModelFromBody(body, contentType)
+	channel, _, err := selectAIRequestChannel(user, modelName, channelID, userChannelID)
+	if err != nil {
+		return nil, 0, "", err
 	}
-	if strings.TrimSpace(userChannelID) != "" {
-		request.Header.Set(userModelChannelHeader, userChannelID)
-	} else if strings.TrimSpace(channelID) != "" {
-		request.Header.Set("X-Model-Channel-ID", channelID)
-	}
-	recorder := httptest.NewRecorder()
-	proxyAIRequest(recorder, request, endpoint)
-	response := recorder.Result()
-	defer response.Body.Close()
-	payload, _ := io.ReadAll(io.LimitReader(response.Body, 32*1024*1024))
-	return payload, response.StatusCode, response.Header.Get("Content-Type"), nil
+	ctx, cancel := context.WithTimeout(service.WithUser(context.Background(), user), 15*time.Minute)
+	defer cancel()
+	payload, status, responseType, _, err := service.ExecuteCanvasMediaRequest(ctx, service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: endpoint, Body: body, ContentType: contentType})
+	return payload, status, responseType, err
 }
 
 func saveFailedCanvasImageTask(task model.CanvasImageTask, message string, detail string) {
@@ -505,25 +495,7 @@ func readAIModelFromBody(body []byte, contentType string) string {
 }
 
 func readWrappedTaskError(payload []byte) string {
-	var root struct {
-		Code  *int   `json:"code"`
-		Msg   string `json:"msg"`
-		Error any    `json:"error"`
-		Data  any    `json:"data"`
-	}
-	if len(payload) == 0 || json.Unmarshal(payload, &root) != nil {
-		return ""
-	}
-	if root.Code != nil && *root.Code != 0 {
-		return firstNonEmpty(root.Msg, "AI 接口请求失败")
-	}
-	if root.Error != nil {
-		if errMap, ok := root.Error.(map[string]any); ok {
-			return firstNonEmpty(toStringSafe(errMap["message"]), toStringSafe(errMap["msg"]), toStringSafe(root.Error))
-		}
-		return toStringSafe(root.Error)
-	}
-	return ""
+	return service.MediaReadWrappedTaskError(payload)
 }
 
 func imageBytesFromAIResponse(payload []byte) ([]byte, string, error) {
@@ -541,187 +513,15 @@ func imageBytesFromAIResponse(payload []byte) ([]byte, string, error) {
 }
 
 func imageURLsFromAIResponse(payload []byte, contentType string, collectAll bool, includeChatImages bool) ([]string, string, int64, error) {
-	candidates, err := imageCandidatesFromAIResponse(payload, contentType, includeChatImages)
-	if err != nil {
-		return nil, "", 0, err
-	}
-	urls := make([]string, 0, len(candidates))
-	seen := map[string]bool{}
-	firstMimeType := ""
-	var firstBytes int64
-	for _, candidate := range candidates {
-		url := candidate
-		mimeType := ""
-		var bytes int64
-		if !strings.HasPrefix(candidate, "http://") && !strings.HasPrefix(candidate, "https://") {
-			data, detectedMimeType, err := imageCandidateBytes(candidate)
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			mimeType = detectedMimeType
-			bytes = int64(len(data))
-			if !strings.HasPrefix(candidate, "data:image/") {
-				url = "data:" + mimeType + ";base64," + candidate
-			}
-		}
-		if seen[url] {
-			continue
-		}
-		seen[url] = true
-		urls = append(urls, url)
-		if len(urls) == 1 {
-			firstMimeType = mimeType
-			firstBytes = bytes
-		}
-		if !collectAll {
-			return urls, firstMimeType, firstBytes, nil
-		}
-	}
-	if len(urls) == 0 {
-		return nil, "", 0, errors.New("图片接口没有返回图片")
-	}
-	return urls, firstMimeType, firstBytes, nil
-}
-
-type serverSentJSONEvent struct {
-	name string
-	data any
+	return service.MediaImageURLsFromAIResponse(payload, contentType, collectAll, includeChatImages)
 }
 
 func imageCandidatesFromAIResponse(payload []byte, contentType string, includeChatImages bool) ([]string, error) {
-	if !isServerSentEventResponse(payload, contentType) {
-		var root any
-		if err := json.Unmarshal(payload, &root); err != nil {
-			return nil, err
-		}
-		return collectImageCandidates(root, 0, includeChatImages), nil
-	}
-
-	events, err := parseServerSentJSONEvents(payload)
-	if err != nil {
-		return nil, err
-	}
-	var candidates []string
-	for index := len(events) - 1; index >= 0; index-- {
-		event := events[index]
-		encoded, _ := json.Marshal(event.data)
-		if message := readWrappedTaskError(encoded); message != "" {
-			return nil, errors.New(message)
-		}
-		if strings.EqualFold(event.name, "error") {
-			return nil, errors.New("图片流式接口返回错误")
-		}
-		candidates = append(candidates, collectImageCandidates(event.data, 0, includeChatImages)...)
-	}
-	return candidates, nil
-}
-
-func isServerSentEventResponse(payload []byte, contentType string) bool {
-	if strings.Contains(strings.ToLower(contentType), "text/event-stream") {
-		return true
-	}
-	trimmed := bytes.TrimSpace(payload)
-	return bytes.HasPrefix(trimmed, []byte("event:")) || bytes.HasPrefix(trimmed, []byte("data:"))
-}
-
-func parseServerSentJSONEvents(payload []byte) ([]serverSentJSONEvent, error) {
-	normalized := strings.ReplaceAll(string(payload), "\r\n", "\n")
-	events := make([]serverSentJSONEvent, 0)
-	for _, block := range strings.Split(normalized, "\n\n") {
-		name := ""
-		dataLines := make([]string, 0)
-		for _, line := range strings.Split(block, "\n") {
-			switch {
-			case strings.HasPrefix(line, "event:"):
-				name = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
-			case strings.HasPrefix(line, "data:"):
-				dataLines = append(dataLines, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
-			}
-		}
-		data := strings.TrimSpace(strings.Join(dataLines, "\n"))
-		if data == "" || data == "[DONE]" {
-			continue
-		}
-		var decoded any
-		if err := json.Unmarshal([]byte(data), &decoded); err != nil {
-			return nil, err
-		}
-		events = append(events, serverSentJSONEvent{name: name, data: decoded})
-	}
-	if len(events) == 0 {
-		return nil, errors.New("图片流式接口没有返回可解析事件")
-	}
-	return events, nil
-}
-
-func collectImageCandidates(value any, depth int, includeChatImages bool) []string {
-	if depth > 7 || value == nil {
-		return nil
-	}
-	switch typed := value.(type) {
-	case string:
-		text := strings.TrimSpace(typed)
-		if strings.HasPrefix(text, "http://") || strings.HasPrefix(text, "https://") || strings.HasPrefix(text, "data:image/") || looksLikeBase64(text) {
-			return []string{text}
-		}
-	case []any:
-		var result []string
-		for _, item := range typed {
-			result = append(result, collectImageCandidates(item, depth+1, includeChatImages)...)
-		}
-		return result
-	case map[string]any:
-		keys := []string{"url", "b64_json", "partial_image_b64", "image_url", "image", "image_data", "base64", "inlineData", "parts", "content", "candidates", "result", "response", "data", "output"}
-		if includeChatImages {
-			keys = append(keys, "choices", "message", "images")
-		}
-		var result []string
-		for _, key := range keys {
-			result = append(result, collectImageCandidates(typed[key], depth+1, includeChatImages)...)
-		}
-		return result
-	}
-	return nil
+	return service.MediaImageCandidatesFromAIResponse(payload, contentType, includeChatImages)
 }
 
 func imageCandidateBytes(value string) ([]byte, string, error) {
-	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
-		request, err := http.NewRequest(http.MethodGet, value, nil)
-		if err != nil {
-			return nil, "", err
-		}
-		response, err := service.SafeProxyHTTPClient().Do(request)
-		if err != nil {
-			return nil, "", err
-		}
-		defer response.Body.Close()
-		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			return nil, "", errors.New(response.Status)
-		}
-		data, err := io.ReadAll(io.LimitReader(response.Body, 32*1024*1024))
-		if err != nil {
-			return nil, "", err
-		}
-		mimeType := response.Header.Get("Content-Type")
-		if mimeType == "" {
-			mimeType = http.DetectContentType(data)
-		}
-		return data, strings.Split(mimeType, ";")[0], nil
-	}
-	if strings.HasPrefix(value, "data:image/") {
-		parts := strings.SplitN(value, ",", 2)
-		if len(parts) != 2 {
-			return nil, "", errors.New("无效图片 data url")
-		}
-		mimeType := strings.TrimPrefix(strings.Split(strings.TrimPrefix(parts[0], "data:"), ";")[0], " ")
-		data, err := base64.StdEncoding.DecodeString(parts[1])
-		return data, mimeType, err
-	}
-	data, err := base64.StdEncoding.DecodeString(value)
-	if err != nil {
-		return nil, "", err
-	}
-	return data, http.DetectContentType(data), nil
+	return service.MediaImageCandidateBytes(value)
 }
 
 func persistCanvasImageResults(user model.AuthUser, candidates []string) ([]string, string, string, int64, int, int, error) {
@@ -756,11 +556,7 @@ func persistCanvasImageResults(user model.AuthUser, candidates []string) ([]stri
 }
 
 func imageSize(data []byte) (int, int) {
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return 0, 0
-	}
-	return config.Width, config.Height
+	return service.MediaImageSize(data)
 }
 
 func taskTime() string {

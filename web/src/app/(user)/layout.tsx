@@ -16,7 +16,8 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const router = useRouter();
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
-    const isProtectedPage = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+    const isCanvasPath = pathname === "/canvas" || pathname.startsWith("/canvas/");
+    const isProtectedPage = !isCanvasPath && protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
     const isCanvasDetailPage = /^\/canvas\/[^/]+/.test(pathname);
 
     useEffect(() => {
@@ -39,14 +40,17 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             useAssetStore.getState().resetAccountState();
             imageStorage.clearImageStorageCache();
             fileStorage.clearFileStorageCache();
-            if (!isReady || !user?.id) return;
+            if (!isReady) return;
+            if (!user?.id) {
+                if (isCanvasPath) {
+                    await useCanvasStore.persist.rehydrate();
+                    if (!cancelled) useCanvasStore.setState({ hydrated: true });
+                }
+                return;
+            }
             const token = useUserStore.getState().token;
             const userId = user.id;
             if (cancelled) return;
-            if (!token) {
-                await useCanvasStore.persist.rehydrate();
-                return;
-            }
             if (!isCurrentUserSession(token, userId)) return;
             const canvasStore = useCanvasStore.getState();
             const config = await fetchUserConfig(token).catch(() => null);
@@ -64,7 +68,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         return () => {
             cancelled = true;
         };
-    }, [isReady, user?.id]);
+    }, [isCanvasPath, isReady, user?.id]);
 
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">

@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@/services/api/request";
+import localforage from "localforage";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
@@ -16,6 +17,25 @@ export type CanvasSidePanelState = {
     width: number;
 };
 
+const GUEST_CANVAS_STORAGE_KEY = "infinite-canvas:guest:canvas_store";
+
+function hasGuestCanvasSession() {
+    return typeof window !== "undefined" && !useUserStore.getState().token;
+}
+
+const guestCanvasStorage: PersistStorage<CanvasStore> = {
+    getItem: async () => {
+        if (!hasGuestCanvasSession()) return null;
+        const value = await localforage.getItem<string>(GUEST_CANVAS_STORAGE_KEY);
+        return value ? (JSON.parse(value) as StorageValue<CanvasStore>) : null;
+    },
+    setItem: async (_name, value) => {
+        if (hasGuestCanvasSession()) await localforage.setItem(GUEST_CANVAS_STORAGE_KEY, JSON.stringify(value));
+    },
+    removeItem: async () => {
+        if (hasGuestCanvasSession()) await localforage.removeItem(GUEST_CANVAS_STORAGE_KEY);
+    },
+};
 export const DEFAULT_CANVAS_SIDE_PANEL: CanvasSidePanelState = { open: true, width: 280 };
 export const DEFAULT_CANVAS_AGENT_PANEL: CanvasSidePanelState = { open: false, width: 390 };
 
@@ -26,6 +46,7 @@ export type CanvasProject = {
     updatedAt: string;
     flowId?: string;
     flowRevision?: number;
+    localOnly?: boolean;
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
     chatSessions: CanvasAssistantSession[];
@@ -62,8 +83,10 @@ export type CanvasRestoreMediaPayload = {
     }[];
 };
 
+type CanvasSaveResult = CanvasProject | null;
 type CanvasStore = {
     hydrated: boolean;
+    syncEnabled: boolean;
     projects: CanvasProject[];
     pendingRestore: CanvasRestoreMediaPayload | null;
     createProject: (title?: string, options?: { agentConfig?: CanvasAgentConfig; pendingAgentRequest?: CanvasPendingAgentRequest }) => string;
@@ -77,6 +100,8 @@ type CanvasStore = {
     ) => void;
     setPendingRestore: (payload: CanvasRestoreMediaPayload | null) => void;
     consumePendingRestore: (projectId: string) => CanvasRestoreMediaPayload | null;
+    flushProjectSave: (id: string) => Promise<CanvasSaveResult>;
+    applyAgentProject: (snapshot: CanvasProject) => CanvasProject | null;
     resetAccountState: () => void;
     loadAccountProjects: (token: string, userId: string, syncEnabled: boolean) => Promise<void>;
     syncWithRemote: (token: string, syncEnabled: boolean) => Promise<void>;
@@ -92,6 +117,9 @@ let accountCanvasSyncEnabled = false;
 let accountCanvasSyncSessionId = 0;
 const projectSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const projectRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const projectSaveQueued = new Map<string, CanvasProject>();
+const projectSaveInFlight = new Map<string, Promise<CanvasProject | null>>();
+const syncedProjects = new Map<string, CanvasProject>();
 let skipNextCanvasPersist = false;
 
 function waitForUserStoreHydration() {
@@ -110,44 +138,43 @@ function waitForUserStoreHydration() {
     });
 }
 
+async function persistLatestProject(id: string, token: string, userId: string, sessionId: number): Promise<CanvasSaveResult> {
+    const project = projectSaveQueued.get(id);
+    if (!project || !isCurrentUserSession(token, userId) || sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId)) return null;
+    projectSaveQueued.delete(id);
+    const saved = await saveCanvasProject(token, project);
+    if (!isCurrentUserSession(token, userId) || sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId)) return null;
+    syncedProjects.set(id, saved);
+    const queued = projectSaveQueued.get(id);
+    if (queued && queued.flowRevision === project.flowRevision) projectSaveQueued.set(id, { ...queued, flowId: saved.flowId, flowRevision: saved.flowRevision });
+    useCanvasStore.setState((state) => ({ projects: state.projects.map((item) => item.id !== id || (item.flowRevision ?? 0) > (saved.flowRevision ?? 0) ? item : item === project ? { ...saved, chatSessions: item.chatSessions, activeChatId: item.activeChatId } : { ...item, flowId: saved.flowId, flowRevision: saved.flowRevision }) }));
+    return saved;
+}
+
 function queueProjectSave(project: CanvasProject) {
+    if (hasGuestCanvasSession() || project.localOnly || !accountCanvasSyncEnabled) return;
     const token = useUserStore.getState().token;
     const userId = useUserStore.getState().user?.id || "";
-    const syncEnabled = accountCanvasSyncEnabled;
     const sessionId = accountCanvasSyncSessionId;
-    const previous = projectSaveTimers.get(project.id);
-    if (previous) clearTimeout(previous);
-
-    projectSaveTimers.set(
-        project.id,
-        setTimeout(() => {
-            projectSaveTimers.delete(project.id);
-            if (!token || !syncEnabled || !accountCanvasSyncEnabled || sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId) || !isCurrentUserSession(token, userId)) return;
-            void saveCanvasProject(token, project)
-                .then((savedProject) => {
-                    if (!isCurrentUserSession(token, userId) || sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId)) return;
-                    useCanvasStore.setState((state) => ({
-                        projects: state.projects.map((item) => (item.id === savedProject.id ? savedProject : item)),
-                    }));
-                })
-                .catch((error: unknown) => {
-                    if (error instanceof ApiRequestError && error.status === 409) {
-                        void refreshProjectAfterConflict(token, userId, project.id, sessionId);
-                        return;
-                    }
-                    if (sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId)) return;
-                    const retryTimer = projectRetryTimers.get(project.id);
-                    if (retryTimer) clearTimeout(retryTimer);
-                    projectRetryTimers.set(
-                        project.id,
-                        setTimeout(() => {
-                            projectRetryTimers.delete(project.id);
-                            queueProjectSave(project);
-                        }, 5000),
-                    );
-                });
-        }, 400),
-    );
+    projectSaveQueued.set(project.id, project);
+    clearTimeout(projectSaveTimers.get(project.id));
+    projectSaveTimers.set(project.id, setTimeout(() => {
+        projectSaveTimers.delete(project.id);
+        const previous = projectSaveInFlight.get(project.id) || Promise.resolve(null);
+        const next = previous.catch(() => null).then(() => persistLatestProject(project.id, token, userId, sessionId)).catch((error: unknown) => {
+            if (error instanceof ApiRequestError && error.status === 409) {
+                void refreshProjectAfterConflict(token, userId, project.id, sessionId);
+                return null;
+            }
+            if (!isCurrentUserSession(token, userId) || sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId)) return null;
+            clearTimeout(projectRetryTimers.get(project.id));
+            projectRetryTimers.set(project.id, setTimeout(() => queueProjectSave(projectSaveQueued.get(project.id) || project), 5000));
+            return null;
+        }).finally(() => {
+            if (projectSaveInFlight.get(project.id) === next) projectSaveInFlight.delete(project.id);
+        });
+        projectSaveInFlight.set(project.id, next);
+    }, 400));
 }
 
 async function refreshProjectAfterConflict(token: string, userId: string, projectId: string, sessionId: number) {
@@ -155,20 +182,24 @@ async function refreshProjectAfterConflict(token: string, userId: string, projec
     if (!remoteProjects || !isCurrentUserSession(token, userId) || sessionId !== accountCanvasSyncSessionId || !isActiveAccountSyncSession(sessionId)) return;
     const remoteProject = remoteProjects.find((item) => item.id === projectId);
     if (!remoteProject) return;
+    cancelProjectSaves([projectId]);
+    clearTimeout(projectRetryTimers.get(projectId));
+    projectRetryTimers.delete(projectId);
+    projectSaveQueued.delete(projectId);
+    syncedProjects.set(projectId, remoteProject);
     const localProject = useCanvasStore.getState().projects.find((item) => item.id === projectId);
-    if (localProject && Date.parse(localProject.updatedAt || "") > Date.parse(remoteProject.updatedAt || "")) {
-        queueProjectSave({ ...localProject, flowId: remoteProject.flowId, flowRevision: remoteProject.flowRevision });
+    if (localProject && JSON.stringify({ nodes: localProject.nodes, connections: localProject.connections }) !== JSON.stringify({ nodes: remoteProject.nodes, connections: remoteProject.connections })) {
+        const conflictCopy = { ...localProject, id: nanoid(), title: `${localProject.title}（本地冲突副本）`, localOnly: true, flowId: undefined, flowRevision: 0, chatSessions: [], activeChatId: null, updatedAt: new Date().toISOString() };
+        useCanvasStore.setState((state) => ({ projects: [...state.projects.map((item) => (item.id === projectId ? remoteProject : item)), conflictCopy] }));
         return;
     }
-    useCanvasStore.setState((state) => ({
-        projects: state.projects.map((item) => (item.id === projectId ? remoteProject : item)),
-    }));
+    useCanvasStore.setState((state) => ({ projects: state.projects.map((item) => (item.id === projectId ? remoteProject : item)) }));
 }
 
 async function reconcileCanvasProjects(token: string, remoteProjects: CanvasProject[], localProjects: CanvasProject[]) {
     const remoteById = new Map(remoteProjects.map((project) => [project.id, project]));
-    const missingProjects = localProjects.filter((project) => !remoteById.has(project.id));
-    const existingLocalProjects = localProjects.filter((project) => remoteById.has(project.id));
+    const missingProjects = localProjects.filter((project) => !project.localOnly && !remoteById.has(project.id));
+    const existingLocalProjects = localProjects.filter((project) => project.localOnly || remoteById.has(project.id));
     const projects = missingProjects.length
         ? await syncCanvasProjects(token, missingProjects)
               .then((syncedProjects) => mergeCanvasProjects(syncedProjects, existingLocalProjects))
@@ -176,7 +207,7 @@ async function reconcileCanvasProjects(token: string, remoteProjects: CanvasProj
         : mergeCanvasProjects(remoteProjects, existingLocalProjects);
 
     localProjects.forEach((project) => {
-        const remote = remoteById.get(project.id);
+        const remote = project.localOnly ? undefined : remoteById.get(project.id);
         if (remote && Date.parse(project.updatedAt || "") > Date.parse(remote.updatedAt || "")) {
             queueProjectSave({
                 ...project,
@@ -194,12 +225,16 @@ function cancelProjectSaves(ids: string[]) {
         const timer = projectSaveTimers.get(id);
         clearTimeout(timer);
         projectSaveTimers.delete(id);
+        clearTimeout(projectRetryTimers.get(id));
+        projectRetryTimers.delete(id);
+        projectSaveQueued.delete(id);
     });
 }
 
 const canvasStorage: PersistStorage<CanvasStore> = {
     getItem: async (name) => {
         await waitForUserStoreHydration();
+        if (hasGuestCanvasSession()) return guestCanvasStorage.getItem(name);
         const localValue = await localForageStorage.getItem(name);
         if (!localValue) return null;
         const parsed = JSON.parse(localValue) as StorageValue<CanvasStore>;
@@ -211,22 +246,28 @@ const canvasStorage: PersistStorage<CanvasStore> = {
             skipNextCanvasPersist = false;
             return;
         }
+        if (hasGuestCanvasSession()) {
+            void guestCanvasStorage.setItem(name, value);
+            return;
+        }
         const nextState = value.state as PersistedCanvasState;
         if (queuedPersistState && queuedPersistState.projects === nextState.projects) return;
         queuedPersistState = nextState;
-        if (saveTimer) clearTimeout(saveTimer);
+        clearTimeout(saveTimer as ReturnType<typeof setTimeout>);
         saveTimer = setTimeout(() => {
             saveTimer = null;
             void localForageStorage.setItem(name, JSON.stringify(value));
         }, 400);
     },
-    removeItem: (name) => localForageStorage.removeItem(name),
+    removeItem: (name) => hasGuestCanvasSession() ? guestCanvasStorage.removeItem(name) : localForageStorage.removeItem(name),
 };
+// Guest canvas data is intentionally isolated from account-scoped storage; it is never sent to account sync.
 
 export const useCanvasStore = create<CanvasStore>()(
     persist(
         (set, get) => ({
             hydrated: false,
+            syncEnabled: false,
             projects: [],
             pendingRestore: null,
             createProject: (title = "未命名画布", options) => {
@@ -325,21 +366,64 @@ export const useCanvasStore = create<CanvasStore>()(
                 }));
                 queueProjectSave(nextProject);
             },
+            flushProjectSave: async (id) => {
+                const project = get().projects.find((item) => item.id === id) || null;
+                if (!project || hasGuestCanvasSession() || project.localOnly || !accountCanvasSyncEnabled) { if (project) syncedProjects.set(id, project); return project; }
+                const token = useUserStore.getState().token;
+                const userId = useUserStore.getState().user?.id || "";
+                if (!token || !isCurrentUserSession(token, userId)) return project;
+                const sessionId = accountCanvasSyncSessionId;
+                clearTimeout(projectSaveTimers.get(id));
+                projectSaveTimers.delete(id);
+                clearTimeout(projectRetryTimers.get(id));
+                projectRetryTimers.delete(id);
+                projectSaveQueued.set(id, project);
+                const previous = projectSaveInFlight.get(id) || Promise.resolve(null);
+                const next = previous.catch(() => null).then(() => persistLatestProject(id, token, userId, sessionId)).catch(async (error: unknown) => {
+                    if (error instanceof ApiRequestError && error.status === 409) await refreshProjectAfterConflict(token, userId, id, sessionId);
+                    throw error;
+                }).finally(() => { if (projectSaveInFlight.get(id) === next) projectSaveInFlight.delete(id); });
+                projectSaveInFlight.set(id, next);
+                await next;
+                if (!isCurrentUserSession(token, userId) || sessionId !== accountCanvasSyncSessionId) throw new Error("账号已切换，请重新发送");
+                if (projectSaveQueued.has(id)) return get().flushProjectSave(id);
+                return get().projects.find((item) => item.id === id) || null;
+            },
+            applyAgentProject: (snapshot) => {
+                const current = get().projects.find((item) => item.id === snapshot.id);
+                if (!current) return null;
+                if ((current.flowRevision ?? 0) > (snapshot.flowRevision ?? 0)) return null;
+                const baseline = syncedProjects.get(snapshot.id);
+                const dirty = baseline && JSON.stringify([current.nodes, current.connections]) !== JSON.stringify([baseline.nodes, baseline.connections]);
+                const conflictCopy = dirty && JSON.stringify([current.nodes, current.connections]) !== JSON.stringify([snapshot.nodes, snapshot.connections]) ? { ...current, id: nanoid(), title: `${current.title}（本地冲突副本）`, localOnly: true, flowId: undefined, flowRevision: 0, chatSessions: [], activeChatId: null } : null;
+                cancelProjectSaves([snapshot.id]);
+                clearTimeout(projectRetryTimers.get(snapshot.id));
+                projectRetryTimers.delete(snapshot.id);
+                projectSaveQueued.delete(snapshot.id);
+                const effective = { ...current, nodes: snapshot.nodes, connections: snapshot.connections, flowId: snapshot.flowId, flowRevision: snapshot.flowRevision };
+                set((state) => ({ projects: [...state.projects.map((item) => item.id === snapshot.id ? effective : item), ...(conflictCopy ? [conflictCopy] : [])] }));
+                syncedProjects.set(snapshot.id, effective);
+                return effective;
+            },
             resetAccountState: () => {
                 accountCanvasSyncEnabled = false;
                 accountCanvasSyncSessionId = 0;
                 queuedPersistState = null;
                 skipNextCanvasPersist = true;
-                if (saveTimer) clearTimeout(saveTimer);
+                clearTimeout(saveTimer as ReturnType<typeof setTimeout>);
                 saveTimer = null;
                 projectSaveTimers.forEach((timer) => clearTimeout(timer));
                 projectSaveTimers.clear();
                 projectRetryTimers.forEach((timer) => clearTimeout(timer));
                 projectRetryTimers.clear();
-                set({ projects: [], hydrated: false, pendingRestore: null });
+                projectSaveQueued.clear();
+                projectSaveInFlight.clear();
+                syncedProjects.clear();
+                set({ projects: [], hydrated: false, syncEnabled: false, pendingRestore: null });
             },
             loadAccountProjects: async (token, userId, syncEnabled) => {
                 if (!isCurrentUserSession(token, userId)) return;
+                set({ syncEnabled });
                 accountCanvasSyncEnabled = syncEnabled;
                 accountCanvasSyncSessionId = syncEnabled ? getAccountSyncSessionId() : 0;
                 if (!syncEnabled) {
@@ -368,14 +452,19 @@ export const useCanvasStore = create<CanvasStore>()(
                 }
                 if (saveTimer) clearTimeout(saveTimer);
                 saveTimer = null;
-                const nextState = { projects: remoteProjects, hydrated: true };
+                const persisted = await localForageStorage.getItem(CANVAS_STORE_KEY);
+                const localCopies = persisted ? (JSON.parse(persisted) as StorageValue<CanvasStore>).state.projects.filter((project) => project.localOnly) : [];
+                if (!isCurrentUserSession(token, userId)) return;
+                remoteProjects.forEach((project) => syncedProjects.set(project.id, project));
+                const nextState = { projects: [...remoteProjects, ...localCopies], hydrated: true };
                 queuedPersistState = nextState;
                 set(nextState);
-                await localForageStorage.setItem(CANVAS_STORE_KEY, JSON.stringify({ state: { projects: remoteProjects }, version: 0 }));
+                await localForageStorage.setItem(CANVAS_STORE_KEY, JSON.stringify({ state: { projects: nextState.projects }, version: 0 }));
             },
             syncWithRemote: async (token, syncEnabled) => {
                 const userId = useUserStore.getState().user?.id || "";
                 if (!isCurrentUserSession(token, userId)) return;
+                set({ syncEnabled });
                 accountCanvasSyncEnabled = syncEnabled;
                 accountCanvasSyncSessionId = syncEnabled ? getAccountSyncSessionId() : 0;
                 if (!syncEnabled) return;
@@ -391,7 +480,8 @@ export const useCanvasStore = create<CanvasStore>()(
                 set(nextState);
                 await localForageStorage.setItem(CANVAS_STORE_KEY, JSON.stringify({ state: nextState, version: 0 }));
             },
-            setSyncEnabled: (enabled) => {
+            setSyncEnabled: (enabled: boolean) => {
+                set({ syncEnabled: enabled });
                 accountCanvasSyncEnabled = enabled;
                 accountCanvasSyncSessionId = enabled ? getAccountSyncSessionId() : 0;
             },

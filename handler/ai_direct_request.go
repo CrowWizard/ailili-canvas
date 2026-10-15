@@ -218,7 +218,7 @@ func directAIUploads(provider string, channel model.ModelChannel, kinds map[stri
 		}
 		if kinds["image"] {
 			uploads["image"] = directAIUpload{
-				URL:           service.BuildModelChannelURL(channel, apimartImageUploadPath),
+				URL:           service.BuildModelChannelURL(channel, service.MediaAPIMartImageUploadPath),
 				FileField:     "file",
 				ResponsePaths: []string{"url"},
 			}

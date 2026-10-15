@@ -21,10 +21,11 @@ Nginx :80 / :443
 需要安装：
 
 ```text
-Go 1.25+
+Go 1.27.2+
 Node.js 22+
 Bun 1.3+
 Git
+FFmpeg（含 ffprobe，用于媒体元数据、PCM 音频封装和视频拼接）
 Nginx，可选
 ```
 
@@ -435,5 +436,5 @@ sudo chown -R 你的Linux用户名:你的Linux用户名 data
 - Go API 和 Next.js 尽量只监听 `127.0.0.1`，通过 Nginx 对外提供访问。
 - 定期备份 `data/` 目录或外部数据库。
 - 不要把 `.env` 提交到 Git。
-- 本地直连模式的 AI API Key 保存在浏览器本地，不能视为服务端密钥托管。
+- 访客画布 Agent 的 BYOK 配置保存在浏览器 localforage，执行时交给服务端；本轮凭据不写入会话或 Harbor 存储。生产环境应通过 HTTPS 访问。账号 NewAPI Token 沿用加密存储。
 - Docker 静态资源路径仍属于待验证事项，本说明不对 Docker 部署作承诺。

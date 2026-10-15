@@ -223,25 +223,41 @@ export type CanvasAgentState = {
     completedTaskIds: string[];
 };
 
-export type CanvasAgentContent = string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }>;
+export type CanvasAgentBlockStatus = "running" | "waiting" | "success" | "error" | "cancelled" | "interrupted";
 
-export type CanvasAgentToolCall = {
+export type CanvasAgentBlock = {
     id: string;
-    name: string;
-    arguments: Record<string, unknown>;
+    runId: string;
+    order: number;
+    kind: "commentary" | "tool" | "plan" | "final" | "error" | "stop";
+    status: CanvasAgentBlockStatus;
+    text?: string;
+    title?: string;
+    tool?: string;
+    nodeIds?: string[];
+    taskIds?: string[];
+    details?: unknown;
+    media?: { total: number; completed: number; failed: number; pending: number };
 };
 
-export type CanvasAgentProtocolMessage =
-    | { role: "user" | "system"; content: CanvasAgentContent }
-    | { role: "assistant"; content?: string; reasoningContent?: string; responseItems?: Record<string, unknown>[]; toolCalls?: CanvasAgentToolCall[] }
-    | { role: "tool"; content: string; toolCallId: string; name: string };
+export type CanvasAgentPlanItem = {
+    id: string;
+    title: string;
+    status: "pending" | "running" | "waiting" | "completed" | "failed" | "cancelled";
+    nodeIds?: string[];
+    taskIds?: string[];
+};
 
-export type CanvasAssistantMessageStatus = "thinking" | "running" | "waiting" | "success" | "error";
+export type CanvasAssistantMessageStatus = "thinking" | CanvasAgentBlockStatus;
 
 export type CanvasAssistantMessage = {
     id: string;
     role: "user" | "assistant";
     text: string;
+    runId?: string;
+    eventId?: number;
+    blocks?: CanvasAgentBlock[];
+    plan?: CanvasAgentPlanItem[];
     skillIds?: string[];
     status?: CanvasAssistantMessageStatus;
     activity?: string;
@@ -253,11 +269,10 @@ export type CanvasAssistantSession = {
     id: string;
     title: string;
     activeSkillIds?: string[];
+    activeRunId?: string;
+    lastRunId?: string;
     messages: CanvasAssistantMessage[];
     agentState: CanvasAgentState;
-    protocolMessages: CanvasAgentProtocolMessage[];
-    /** 压缩后的可恢复上下文，不包含图片二进制内容。 */
-    contextCheckpoint?: string;
     createdAt: string;
     updatedAt: string;
 };

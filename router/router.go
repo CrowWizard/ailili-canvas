@@ -53,6 +53,32 @@ func New() *gin.Engine {
 	})
 	ai.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
 
+	agent := api.Group("/canvas/agent", middleware.OptionalAuth)
+	agent.POST("/guest", gin.WrapF(handler.CanvasAgentGuest))
+	agent.GET("/sessions", gin.WrapF(handler.CanvasAgentSessions))
+	agent.POST("/sessions", gin.WrapF(handler.CanvasAgentCreateSession))
+	agent.PATCH("/sessions/:sessionId", func(c *gin.Context) {
+		handler.CanvasAgentRenameSession(c.Writer, c.Request, c.Param("sessionId"))
+	})
+	agent.DELETE("/sessions/:sessionId", func(c *gin.Context) {
+		handler.CanvasAgentDeleteSession(c.Writer, c.Request, c.Param("sessionId"))
+	})
+	agent.POST("/sessions/:sessionId/runs", func(c *gin.Context) {
+		handler.CanvasAgentStartRun(c.Writer, c.Request, c.Param("sessionId"))
+	})
+	agent.GET("/runs/:runId", func(c *gin.Context) {
+		handler.CanvasAgentGetRun(c.Writer, c.Request, c.Param("runId"))
+	})
+	agent.GET("/runs/:runId/events", func(c *gin.Context) {
+		handler.CanvasAgentRunEvents(c.Writer, c.Request, c.Param("runId"))
+	})
+	agent.POST("/runs/:runId/cancel", func(c *gin.Context) {
+		handler.CanvasAgentCancelRun(c.Writer, c.Request, c.Param("runId"))
+	})
+	agent.POST("/runs/:runId/approval", func(c *gin.Context) {
+		handler.CanvasAgentApproveRun(c.Writer, c.Request, c.Param("runId"))
+	})
+
 	v1 := api.Group("/v1", middleware.UserAuth)
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
 	v1.GET("/agent-skills", gin.WrapF(handler.UserAgentSkills))

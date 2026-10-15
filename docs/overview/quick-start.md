@@ -10,7 +10,7 @@ description: 用最少步骤把无限画布跑起来
 ## Docker 启动
 
 ```bash
-git clone git@github.com:tigerowo/infinite-canvas.git
+git clone git@github.com:CrowWizard/ailili-canvas.git infinite-canvas
 cd infinite-canvas
 cp .env.example .env
 docker compose up -d
@@ -40,11 +40,12 @@ docker compose -f docker-compose.local.yml up -d --build
 
 ## 首次使用建议
 
-- 先打开右上角配置弹窗，填入自己的 `Base URL`、`API Key` 和模型名。
-- 如果使用后台渠道模式，再去管理后台补充系统模型与渠道配置。
+- 修改默认管理员密码并配置 PostgreSQL、Redis 和 MinIO/S3；对象存储上传地址与公开 URL 必须可由浏览器和上游 AI 访问。
+- 登录本地管理员账号，在管理后台配置私有模型渠道和全局模型，并为普通账号启用所需模型；普通账号无需配置用户级 API Key 或 NewAPI Token。
 - 如果需要提示词仓库内容，可进入 `/admin/prompts` 拉取或同步。
 
 ## 说明
 
-- 当前画布项目和“我的素材”主要保存在浏览器本地，不支持云同步。
-- 本地直连模式下，AI API Key 保存在浏览器本地，并由前端直接请求 OpenAI 兼容接口。
+- 未登录时画布项目和“我的素材”保存在浏览器本地；登录且账号同步可用时同步到账号/云端，访客数据不会自动上传或合并到账号。
+- 访客画布 Agent 可使用浏览器保存的 BYOK 配置，执行时提交服务端；登录账号使用后台私有渠道。
+- Docker 静态资源路径和本次合入后的依赖启动仍需验证，参见待测试文档。

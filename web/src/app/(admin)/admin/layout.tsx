@@ -1,6 +1,6 @@
 "use client";
 
-import { AuditOutlined, FileTextOutlined, HomeOutlined, KeyOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TeamOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
+import { AuditOutlined, FileTextOutlined, HomeOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TeamOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
 import { Button, Flex, Layout, Menu, Typography, theme } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,7 +13,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 const adminMenus = [
     { key: "/admin/users", icon: <UserOutlined />, label: "用户管理" },
-    { key: "/admin/newapi-tokens", icon: <KeyOutlined />, label: "用户 Token" },
+
     { key: "/admin/user-models", icon: <TeamOutlined />, label: "用户模型" },
     { key: "/admin/models", icon: <SlidersOutlined />, label: "模型管理" },
     { key: "/admin/credit-logs", icon: <TransactionOutlined />, label: "算力点日志" },
@@ -46,13 +46,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                   ? "/admin/credit-logs"
                   : pathname.startsWith("/admin/users")
                     ? "/admin/users"
-                    : pathname.startsWith("/admin/newapi-tokens")
-                      ? "/admin/newapi-tokens"
-                      : pathname.startsWith("/admin/user-models")
-                        ? "/admin/user-models"
-                        : pathname.startsWith("/admin/models")
-                          ? "/admin/models"
-                          : "";
+                    : pathname.startsWith("/admin/user-models")
+                      ? "/admin/user-models"
+                      : pathname.startsWith("/admin/models")
+                        ? "/admin/models"
+                        : "";
     const pageTitle = pathname.startsWith("/admin/settings")
         ? "系统设置"
         : pathname.startsWith("/admin/assets")
@@ -65,13 +63,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 ? "AI 日志"
                 : pathname.startsWith("/admin/credit-logs")
                   ? "算力点日志"
-                  : pathname.startsWith("/admin/newapi-tokens")
-                    ? "用户 Token"
-                    : pathname.startsWith("/admin/user-models")
-                      ? "用户模型"
-                      : pathname.startsWith("/admin/models")
-                        ? "模型管理"
-                        : "用户管理";
+                  : pathname.startsWith("/admin/user-models")
+                    ? "用户模型"
+                    : pathname.startsWith("/admin/models")
+                      ? "模型管理"
+                      : "用户管理";
 
     useEffect(() => {
         if (!isReady) return;

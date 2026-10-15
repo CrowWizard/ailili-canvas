@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func TestCanvasAgentPlanRejectsInvalidWholeBatch(t *testing.T) {

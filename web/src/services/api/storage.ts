@@ -19,10 +19,7 @@ export type StorageObjectInfo = {
 
 export type PresignedStorageObject = {
     uploadUrl: string;
-    method: "PUT";
-    headers?: Record<string, string>;
-    objectKey: string;
-    expiresAt: string;
+    token: string;
 };
 
 export type CompletedStorageObject = RegisteredStorageObject;
@@ -97,7 +94,7 @@ export function presignStorageObject(token: string, payload: { filename: string;
     return apiPost<PresignedStorageObject>("/api/v1/files/presign", payload, token);
 }
 
-export function completeStorageObject(token: string, payload: { objectKey: string; mimeType: string; bytes: number }) {
+export function completeStorageObject(token: string, payload: { token: string }) {
     return apiPost<CompletedStorageObject>("/api/v1/files/complete", payload, token);
 }
 

@@ -1,4 +1,12 @@
 services:
+  redis:
+    image: redis:8-alpine
+    container_name: infinite-canvas-redis-local
+    command: redis-server --appendonly yes
+    volumes:
+      - ./data/redis:/data
+    restart: unless-stopped
+
   minio:
     image: minio/minio:latest
     container_name: infinite-canvas-minio-local
@@ -18,11 +26,12 @@ services:
     depends_on:
       - minio
     entrypoint: >-
-      /bin/sh -c "until mc alias set local http://minio:9000 $${STORAGE_ACCESS_KEY:-minioadmin} $${STORAGE_SECRET_KEY:-change-this-password}; do sleep 1; done; mc mb --ignore-existing local/$${STORAGE_BUCKET:-infinite-canvas}; mc anonymous set download local/$${STORAGE_BUCKET:-infinite-canvas}"
+      /bin/sh -c "until mc alias set local http://minio:9000 $${STORAGE_ACCESS_KEY:-minioadmin} $${STORAGE_SECRET_KEY:-change-this-password}; do sleep 1; done; bucket=$${STORAGE_BUCKET:-infinite-canvas}; printf '{\\\"CORSRules\\\":[{\\\"AllowedOrigins\\\":[\\\"%s\\\"],\\\"AllowedMethods\\\":[\\\"GET\\\",\\\"PUT\\\",\\\"POST\\\",\\\"DELETE\\\",\\\"HEAD\\\"],\\\"AllowedHeaders\\\":[\\\"*\\\"],\\\"ExposeHeaders\\\":[\\\"ETag\\\"],\\\"MaxAgeSeconds\\\":3600}]}' \"$${STORAGE_CORS_ALLOWED_ORIGIN:-*}\" >/tmp/cors.json; mc mb --ignore-existing local/$$bucket; mc anonymous set download local/$$bucket; mc cors set local/$$bucket /tmp/cors.json"
     environment:
       STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-minioadmin}
       STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-change-this-password}
       STORAGE_BUCKET: ${STORAGE_BUCKET:-infinite-canvas}
+      STORAGE_CORS_ALLOWED_ORIGIN: ${STORAGE_CORS_ALLOWED_ORIGIN:-*}
     restart: "no"
 
   app:
@@ -33,8 +42,11 @@ services:
     env_file:
       - .env
     environment:
+      REDIS_URL: redis://redis:6379/0
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
+      USER_CREDENTIAL_ENCRYPTION_KEY: ${USER_CREDENTIAL_ENCRYPTION_KEY:?set a persistent 32-byte base64 key}
       STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_PRESIGN_ENDPOINT: ${STORAGE_PRESIGN_ENDPOINT:-http://10.0.11.6:9000}
       STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
       STORAGE_BUCKET: ${STORAGE_BUCKET:-infinite-canvas}
       STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-minioadmin}
@@ -42,6 +54,7 @@ services:
       STORAGE_USE_PATH_STYLE: ${STORAGE_USE_PATH_STYLE:-true}
       STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/infinite-canvas}
     depends_on:
+      - redis
       - minio
     volumes:
       - ./data:/app/data

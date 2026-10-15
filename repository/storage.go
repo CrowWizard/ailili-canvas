@@ -2,8 +2,9 @@ package repository
 
 import (
 	"strings"
+	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 	"gorm.io/gorm"
 )
 
@@ -62,4 +63,40 @@ func UpdateStorageObjectOrigin(userID, objectID, projectID, prompt, title, origi
 		updates["origin_json"] = strings.TrimSpace(originJSON)
 	}
 	return db.Model(&model.StorageObject{}).Where("id = ? AND created_by = ?", strings.TrimSpace(objectID), strings.TrimSpace(userID)).Updates(updates).Error
+}
+
+func SavePendingStorageUpload(upload model.PendingStorageUpload) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Save(&upload).Error
+}
+
+func DeletePendingStorageUpload(id string) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Delete(&model.PendingStorageUpload{}, "id = ?", id).Error
+}
+
+func CountPendingStorageUploads(userID string) (int64, error) {
+	db, err := DB()
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	err = db.Model(&model.PendingStorageUpload{}).Where("created_by = ?", userID).Count(&count).Error
+	return count, err
+}
+
+func ListExpiredPendingStorageUploads(before time.Time) ([]model.PendingStorageUpload, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	var uploads []model.PendingStorageUpload
+	err = db.Where("expires_at < ?", before.UTC().Format(time.RFC3339Nano)).Find(&uploads).Error
+	return uploads, err
 }

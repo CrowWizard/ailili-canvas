@@ -29,10 +29,7 @@ description: settings 表中 public 和 private 配置结构说明
     "allowCustomChannel": true
   },
   "auth": {
-    "allowRegister": true,
-    "linuxDo": {
-      "enabled": false
-    }
+    "allowRegister": true
   }
 }
 ```
@@ -53,7 +50,7 @@ description: settings 表中 public 和 private 配置结构说明
 | `defaultVideoModel` | string | 默认视频模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedance`、`video` 模型 |
 | `defaultTextModel` | string | 默认文本模型，从 `availableModels` 中选择；为空或失效时优先选择非图片/视频模型 |
 | `systemPrompt` | string | 系统提示词 |
-| `allowCustomChannel` | boolean | 是否允许用户在配置弹窗中切换为本地直连渠道，默认允许 |
+| `allowCustomChannel` | boolean | 保留的本地渠道偏好开关；不能绕过登录账号的后台私有渠道和模型权限 |
 
 `modelCosts` 每项字段：
 
@@ -66,14 +63,16 @@ description: settings 表中 public 和 private 配置结构说明
 
 | 模式 | 说明 |
 | --- | --- |
-| 云端渠道 | 使用后端 `/api/v1/*` 代理接口，请求会按模型名匹配 `private.value.channels` 中的可用渠道 |
-| 本地直连 | 默认可选；`allowCustomChannel` 关闭后不可选，用户在浏览器本地配置 `baseUrl`、`apiKey` 和模型列表后直接请求模型接口 |
+| 后台私有渠道 | 登录账号统一使用后端 `/api/v1/*` 代理接口；先校验该用户的模型权限，再按模型名匹配 `private.value.channels` 中的可用渠道 |
+| 访客 Agent BYOK | 浏览器 localforage 保存访客自备渠道配置，每轮提交服务端 Harbor 执行；不写入会话、事件或执行存储，不属于账号私有渠道配置 |
 
 `auth` 字段：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `allowRegister` | boolean | 是否允许用户注册，默认允许；关闭后注册入口隐藏，注册接口拒绝新用户创建 |
+
+账号使用本地用户名和密码登录；当前不提供 Linux.do 登录、用户级 NewAPI 登录、Token 管理或同步接口。
 
 
 ## private.value
@@ -118,6 +117,10 @@ description: settings 表中 public 和 private 配置结构说明
 | `remark` | string | 备注 |
 
 后端调用模型时，会从已启用、已配置 `baseUrl` 和 `apiKey`、且 `models` 包含目标模型的渠道中选择一个。
+
+登录账号的渠道选择由服务端统一处理，渠道密钥不返回普通用户浏览器。共享 AI 请求使用 Redis 用户频率限制及按文本、图片、视频、音频划分的每实例并发池；具体合入验收项见待测试文档。
+
+对象存储统一读取 `STORAGE_*` 环境变量，不从管理页面或个人设置接受 S3/WebDAV 凭据。数据库保留的存储配置结构不代表当前开放个人存储入口。
 
 `promptSync` 字段：
 

@@ -9,7 +9,7 @@ description: 画布本地存储、节点结构、媒体文件与清理机制
 
 ## 当前存储位置
 
-当前画布项目主要保存在浏览器本地：
+未登录画布和素材保存在浏览器本地；登录且账号同步可用时，以账号服务端 Flow 和 revision 协调保存，并保留浏览器本地工作状态。以下为本地存储结构，实际访问还需按账号或访客分区：
 
 - 画布项目 JSON：`localForage`，数据库名 `infinite-canvas`，storeName `app_state`，key 为 `infinite-canvas:canvas_store`。
 - 我的素材 JSON：`localForage`，数据库名 `infinite-canvas`，storeName `app_state`，key 为 `infinite-canvas:asset_store`。
@@ -24,7 +24,7 @@ description: 画布本地存储、节点结构、媒体文件与清理机制
 
 ```text
 canvas_projects.workspace_data
-  聊天会话、Agent 配置、视口、侧栏和其他 UI 状态
+  视口、侧栏、Agent 配置和展示投影等 UI 状态；服务端 Agent 会话消息以 canvas_assistant_sessions 为事实源
 
 flows.data
   nodes、connections 和 Flow 配置

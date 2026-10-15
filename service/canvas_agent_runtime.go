@@ -19,8 +19,8 @@ import (
 	"github.com/hurtener/Harbor/sdk/telemetry"
 	"github.com/hurtener/Harbor/sdk/tools"
 	"github.com/hurtener/Harbor/sdk/tools/inproc"
-	appconfig "github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/model"
+	appconfig "github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 const canvasAgentBatchTool = "canvas_actions"

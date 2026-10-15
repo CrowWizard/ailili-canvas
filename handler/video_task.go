@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
-	"github.com/tigerowo/infinite-canvas/service"
 	"io"
 	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func StartVideoTaskPoller() {
@@ -85,15 +86,19 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		Fail(w, "未登录或权限不足")
 		return
 	}
-	channel, userChannelID, err := selectAIRequestChannel(user, modelName, r.Header.Get("X-Model-Channel-ID"), r.Header.Get(userModelChannelHeader))
+	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
 		log.Printf("AI video select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
-	payload, _, _, credits, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType})
+	payload, status, _, credits, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType})
 	if err != nil {
-		FailError(w, err)
+		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+			FailWithStatus(w, status, err.Error())
+		} else {
+			FailError(w, err)
+		}
 		return
 	}
 	parsed := parseVideoTaskPayload(payload, modelName)
@@ -103,7 +108,6 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
 		Model:           modelName,
 		ChannelID:       channel.ID,
-		UserChannelID:   userChannelID,
 		ChannelName:     channel.Name,
 		Source:          readVideoTaskSource(r),
 		SourceID:        readVideoTaskSourceID(r),
@@ -176,7 +180,7 @@ func serveGeminiVideoTaskContent(w http.ResponseWriter, r *http.Request, id stri
 	if err != nil || !found {
 		return false
 	}
-	channel, err := service.NewAPIModelChannelForUserID(task.UserID, task.Model)
+	channel, err := service.PlatformModelChannel(user, task.Model)
 	if err != nil || !service.IsGeminiChannel(channel) {
 		return false
 	}
@@ -212,7 +216,11 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	if strings.HasPrefix(task.ChannelID, "agent-byok:") {
 		return service.VideoTaskPollUpdate{Status: "failed", Error: "模型凭据已从内存失效，无法继续查询已有视频任务，请补充凭据后查询，勿重复提交"}, nil
 	}
-	channel, err := service.NewAPIModelChannelForUserID(task.UserID, task.Model)
+	user, ok, err := repository.GetUserByID(task.UserID)
+	if err != nil || !ok {
+		return service.VideoTaskPollUpdate{}, errors.New("用户不存在")
+	}
+	channel, err := service.PlatformModelChannel(model.PublicUser(user), task.Model)
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}

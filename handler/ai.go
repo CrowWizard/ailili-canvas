@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/service"
 	"io"
 	"log"
 	"mime"
@@ -14,13 +12,33 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
-const userModelChannelHeader = "X-User-Model-Channel-ID"
 
-func selectAIRequestChannel(user model.AuthUser, modelName string, channelID string, userChannelID string) (model.ModelChannel, string, error) {
-	channel, err := service.NewAPIModelChannel(user, modelName)
-	return channel, "", err
+func acquireSharedAIRequest(w http.ResponseWriter, userID string, modelType model.AIModelType) (func(), bool) {
+	release, err := service.AcquireSharedAIRequest(userID, modelType)
+	if err == nil {
+		return release, true
+	}
+	if err.Error() == "请求过于频繁，请稍后再试" {
+		FailWithStatus(w, http.StatusTooManyRequests, err.Error())
+	} else {
+		FailWithStatus(w, http.StatusServiceUnavailable, err.Error())
+	}
+	return nil, false
+}
+
+func aiModelTypeForPath(path string) model.AIModelType {
+	if strings.HasPrefix(path, "/images/") {
+		return model.AIModelTypeImage
+	}
+	if strings.HasPrefix(path, "/audio/") {
+		return model.AIModelTypeAudio
+	}
+	return model.AIModelTypeText
 }
 
 func failAIChannelSelect(w http.ResponseWriter, err error, fallback string) {
@@ -96,7 +114,7 @@ func proxyAIGetRequest(w http.ResponseWriter, r *http.Request, path string) {
 		Fail(w, "必须指定模型")
 		return
 	}
-	channel, _, err := selectAIRequestChannel(user, modelName, r.Header.Get("X-Model-Channel-ID"), r.Header.Get(userModelChannelHeader))
+	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
 		log.Printf("AI proxy select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
@@ -125,22 +143,24 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		Fail(w, "未登录或权限不足")
 		return
 	}
-	channel, userChannelID, err := selectAIRequestChannel(user, modelName, r.Header.Get("X-Model-Channel-ID"), r.Header.Get(userModelChannelHeader))
+	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
 		log.Printf("AI proxy select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
-	credits := 0
-	if userChannelID == "" {
-		credits, err = service.ModelCost(modelName)
-		if err != nil {
-			log.Printf("AI proxy read model cost failed: model=%s err=%v", modelName, err)
-			Fail(w, "AI 接口请求失败")
-			return
-		}
-		credits *= readAIRequestCount(body, contentType)
+	release, ok := acquireSharedAIRequest(w, user.ID, aiModelTypeForPath(path))
+	if !ok {
+		return
 	}
+	defer release()
+	credits, err := service.ModelCost(modelName)
+	if err != nil {
+		log.Printf("AI proxy read model cost failed: model=%s err=%v", modelName, err)
+		Fail(w, "AI 接口请求失败")
+		return
+	}
+	credits *= readAIRequestCount(body, contentType)
 	upstreamPath := resolveAIProxyPath(channel, modelName, path)
 	if service.IsGeminiChannel(channel) {
 		if path == "/chat/completions" && !geminiStreamRequested(body) {

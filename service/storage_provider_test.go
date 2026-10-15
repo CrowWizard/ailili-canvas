@@ -3,13 +3,13 @@ package service
 import (
 	"testing"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func TestValidateEnabledStorageProviderTypes(t *testing.T) {
 	if err := validateEnabledStorageProviderTypes([]model.StorageProvider{
-		{Type: model.StorageProviderTypeS3, Enabled: true, PublicBaseURL: "https://media.example.com"},
-		{Type: model.StorageProviderTypeS3, Enabled: true, PublicBaseURL: "https://media.example.com"},
+		{Type: model.StorageProviderTypeS3, Enabled: true, PublicBaseURL: "https://media-a.example.com/bucket"},
+		{Type: model.StorageProviderTypeS3, Enabled: true, PublicBaseURL: "https://media-b.example.com/bucket"},
 	}); err != nil {
 		t.Fatalf("same provider type should be allowed: %v", err)
 	}

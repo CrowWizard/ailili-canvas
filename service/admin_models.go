@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 )
 
 type AdminUserModelInfo struct {
@@ -16,8 +16,7 @@ type AdminUserModelInfo struct {
 }
 
 type AdminUserModelData struct {
-	Tokens []model.PublicNewAPIToken `json:"tokens"`
-	Models []AdminUserModelInfo      `json:"models"`
+	Models []AdminUserModelInfo `json:"models"`
 }
 
 func AdminUserModelDataFor(userID string) (AdminUserModelData, error) {
@@ -25,10 +24,6 @@ func AdminUserModelDataFor(userID string) (AdminUserModelData, error) {
 		return AdminUserModelData{}, err
 	} else if !ok {
 		return AdminUserModelData{}, errors.New("用户不存在")
-	}
-	tokens, err := repository.ListUserNewAPITokens(userID)
-	if err != nil {
-		return AdminUserModelData{}, err
 	}
 	models, err := repository.ListAIModels()
 	if err != nil {
@@ -42,7 +37,7 @@ func AdminUserModelDataFor(userID string) (AdminUserModelData, error) {
 	for _, permission := range permissions {
 		permissionMap[permission.AIModelID] = permission.IsEnabled
 	}
-	result := AdminUserModelData{Tokens: tokens, Models: make([]AdminUserModelInfo, 0, len(models))}
+	result := AdminUserModelData{Models: make([]AdminUserModelInfo, 0, len(models))}
 	for _, aiModel := range models {
 		item := AdminUserModelInfo{AIModel: aiModel}
 		if enabled, ok := permissionMap[aiModel.ID]; ok {

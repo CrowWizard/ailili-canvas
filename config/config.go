@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
@@ -29,12 +30,9 @@ type Config struct {
 	VideoReferenceInputMode   string `env:"VIDEO_REFERENCE_INPUT_MODE" envDefault:"url"`
 	PublicBaseURL             string `env:"PUBLIC_BASE_URL"`
 	DatabaseDSN               string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
-	LinuxDoAuthorizeURL       string `env:"LINUX_DO_AUTHORIZE_URL" envDefault:"https://connect.linux.do/oauth2/authorize"`
-	LinuxDoTokenURL           string `env:"LINUX_DO_TOKEN_URL" envDefault:"https://connect.linux.do/oauth2/token"`
-	LinuxDoUserInfoURL        string `env:"LINUX_DO_USERINFO_URL" envDefault:"https://connect.linux.do/api/user"`
 	AILogDir                  string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
-	NewAPIBaseURL             string `env:"NEWAPI_BASE_URL"`
 	CredentialKey             string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
+	RedisURL                  string `env:"REDIS_URL" envDefault:"redis://127.0.0.1:6379/0"`
 }
 
 var Cfg Config
@@ -43,6 +41,9 @@ func Load() error {
 	_ = godotenv.Load()
 	if err := env.Parse(&Cfg); err != nil {
 		return err
+	}
+	if strings.TrimSpace(Cfg.CredentialKey) == "" {
+		return fmt.Errorf("USER_CREDENTIAL_ENCRYPTION_KEY is required")
 	}
 	if strings.TrimSpace(Cfg.JWTSecret) == "" || Cfg.JWTSecret == "infinite-canvas" {
 		secret, err := randomSecret()

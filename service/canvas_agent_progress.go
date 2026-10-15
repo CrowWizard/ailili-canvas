@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func agentRunProgress(run model.CanvasAgentRun) ([]model.CanvasAgentBlock, []model.CanvasAgentPlanItem) {

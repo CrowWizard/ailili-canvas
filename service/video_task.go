@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 	"github.com/google/uuid"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
 )
 
 const videoTaskPollInterval = 5 * time.Second

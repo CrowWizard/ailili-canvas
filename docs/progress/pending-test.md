@@ -14,12 +14,12 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 向上阅读不自动跳到底部；“回到最新”恢复跟随。检查长回复、多步骤、计划调整，以及浅色/深色主题下可读性。
 - 访客刷新前不再用空初始化状态覆盖 localforage，已经保存在本地的 data URL 图片不会在恢复时误触发云端上传。
 
-已执行隔离 PostgreSQL + 实际 Harbor 多步运行、8 个并发媒体请求（7 成功 1 失败）、第二步上游失败、停止和重启中断；实际导出网页验证了会话/媒体刷新恢复、过程与计划显示、折叠、复制、阅读位置和浅深色主题。媒体/模型上游使用受控响应，不代表供应商可用性。前端投影去重隔离与服务端计划/状态回归已通过；全量前端类型检查仍受现存其他模块错误影响。
+HEAD 合入前验证记录：已执行隔离 PostgreSQL + 实际 Harbor 多步运行、8 个并发媒体请求（7 成功 1 失败）、第二步上游失败、停止和重启中断；实际导出网页验证了会话/媒体刷新恢复、过程与计划显示、折叠、复制、阅读位置和浅深色主题。媒体/模型上游使用受控响应，不代表供应商可用性。前端投影去重隔离与服务端计划/状态回归已通过；全量前端类型检查仍受现存其他模块错误影响。这些记录不代表本次合入后的验证结果。
 
 
 ## Harbor 服务端画布 Agent
 
-- 后端嵌入 Harbor `v1.32.1`，使用 Go `1.27.2`、PostgreSQL 和现有账号模型权限；浏览器只提交请求、展示 SSE、审批及画布结果。本轮 BYOK 凭据只保留在执行所需的服务端内存，账号 NewAPI Token 沿用加密存储；会话和事件不能返回明文凭据。
+- 后端嵌入 Harbor `v1.32.1`，使用 Go `1.27.2`、PostgreSQL 和现有账号模型权限；浏览器只提交请求、展示 SSE、审批及画布结果。本轮访客 BYOK 凭据只保留在执行所需的服务端内存，登录账号使用后台私有渠道；会话、事件与 Harbor 存储不能包含明文凭据。
 - 首页首轮请求进入画布后执行一次；系统/个人 Skill、节点引用、推理开关、图片/视频尺寸与质量、媒体自动提交开关应与助手面板选择一致。
 - 登录且同步可用时，启动前等待当前画布保存并使用最新 revision；服务端节点与媒体快照更新 revision，不应反向触发旧画布自动保存。运行期间手动编辑遇到冲突时保留明确标记的本地副本，不能静默覆盖服务端或丢失编辑。
 - 会话创建、列表、重命名、删除和刷新恢复由服务端管理。文本增量持续累加，错误显示真实执行错误；断开 SSE 或刷新页面不应重新执行已提交工具。
@@ -31,7 +31,7 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 后端重启将未完成运行标为 interrupted；恢复展示和查询已经提交的任务，不能声称自动恢复尚未提交的本轮执行或 BYOK 凭据。
 - 上游以 HTTP 200 SSE 返回 `error` 时，Agent 保留原错误，AI 日志记为失败并包含脱敏后的原因；有扣费时执行原有退款流程。成功文本、工具增量和 usage 保持原样，错误后不自动重放工具。已验证真实本地代理的流内错误透传、502 失败日志、单次上游请求，以及成功流和连接中断；付费账号退款需人工验收。
 
-本次已执行：Go 全量回归、网页静态导出、账号与访客网页创建文本节点及刷新恢复、实际 store 的本地冲突副本和无云端副作用验证，以及服务端停止、审批、批次拒绝、版本冲突、隔离和媒体任务场景。图片/视频/音频上游的成功路径使用受控供应商响应，文本创作包含真实模型。前端全量 `tsc` 仍在配置、文件存储等文件报错，本次 Agent API、助手面板和画布 store 无诊断；静态导出沿用项目现有跳过类型校验的设置。
+HEAD 合入前验证记录：Go 全量回归、网页静态导出、账号与访客网页创建文本节点及刷新恢复、实际 store 的本地冲突副本和无云端副作用验证，以及服务端停止、审批、批次拒绝、版本冲突、隔离和媒体任务场景。图片/视频/音频上游的成功路径使用受控供应商响应，文本创作包含真实模型。前端全量 `tsc` 仍在配置、文件存储等文件报错，当时 Agent API、助手面板和画布 store 无诊断；静态导出沿用项目现有跳过类型校验的设置。本次合入仍需重新验证。
 
 
 
@@ -62,19 +62,21 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 ## S3/MinIO 预签名媒体直传与视频参考
 
-- 在 `.env` 配置完整的 `STORAGE_PROVIDER=s3`、`STORAGE_ENDPOINT`、`STORAGE_REGION`、`STORAGE_BUCKET`、`STORAGE_ACCESS_KEY`、`STORAGE_SECRET_KEY`、`STORAGE_USE_PATH_STYLE` 和 `STORAGE_PUBLIC_BASE_URL`；上传 Endpoint 必须可由浏览器访问，Public URL 必须是浏览器和外部 AI Provider 可访问的绝对 `http(s)` URL。
+- 在 `.env` 配置完整的 `STORAGE_PROVIDER=s3`、`STORAGE_ENDPOINT`、`STORAGE_PRESIGN_ENDPOINT`、`STORAGE_REGION`、`STORAGE_BUCKET`、`STORAGE_ACCESS_KEY`、`STORAGE_SECRET_KEY`、`STORAGE_USE_PATH_STYLE` 和 `STORAGE_PUBLIC_BASE_URL`；上传地址必须可由浏览器访问，Public URL 必须是浏览器和外部 AI Provider 可访问的绝对 `http(s)` URL。
+- `USER_CREDENTIAL_ENCRYPTION_KEY` 使用持久的 32 字节 Base64 值；确认缺失时启动失败，配置后的重启不更换主密钥，公开配置、上传响应与日志均不包含该值。
 - 验证 `STORAGE_USE_PATH_STYLE=true` 时 MinIO 的预签名 PUT 可用；关闭该选项时 S3 virtual-host-style 的预签名 PUT、HEAD 确认可用。
-- 登录用户上传图片、视频、音频及其他文件后，浏览器 Network 中的文件体应直接请求 MinIO/S3，而非携带文件体请求 `/api/v1/files`；完成接口返回的 URL 和 `storage_objects.public_url` 均应为公开直链。
+- 登录用户上传图片、视频、音频及其他文件时，验证 `/api/v1/files/presign` 返回签名地址与 token，浏览器带 `Content-Type` 直接 PUT MinIO/S3，再以 `{token}` 调用 `/api/v1/files/complete`；文件体不请求 Go `/api/v1/files`，完成响应返回公开 URL 与 `server:` 存储键，数据库保存对象相对路径。
 - 验证 MinIO/S3 CORS 允许浏览器对上传 Endpoint 发起带 `Content-Type` 的 PUT，并允许服务端 HEAD 已上传对象。
 - 未登录或 guest 用户不可申请上传；完成确认必须拒绝伪造或其他用户对象键、过期或未申请的对象键、错误 MIME、错误大小及不存在对象。
 - Access Key 和 Secret Key 只能存在于服务端环境变量，不能出现在 `/api/settings`、`/api/storage/config`、预签名/完成响应或前端网络响应中。
+- 管理后台不再配置对象存储，普通用户不能提交个人 S3/WebDAV 配置；“申请预签名地址 → 浏览器 PUT → 后端完成登记”流程不应使 Go 服务内存随文件大小增长。
 - `VIDEO_REFERENCE_INPUT_MODE=url` 时，Grok、CogVideoX、Kling 和其他支持 URL 的视频请求应使用 `storageKey` 解析出的公开 URL，不默认发送 `data:image/...`。
 - `VIDEO_REFERENCE_INPUT_MODE=data_url` 时，支持 data URL 的视频渠道应强制发送 data URL；Gemini Veo 等仅接受 Base64/inline data 的渠道也应始终发送 data URL。
 - 验证公开 URL 不可用、仅有 `blob:` URL、内网 URL 及仅支持 Base64 的渠道均会正确降级为 data URL，Agnes Video 2.5 仍会明确要求公网 URL。
 
 ## H32API 视频渠道
 
-- 管理后台渠道协议仅提供 `H32API`，不再显示或接受 `KIE`、`METASO`；H32API 默认地址为 `https://ailili.chat`，模型列表仅返回 `MiniMax-H3`。
+- 管理后台以 `H32API` 替代旧 MiniMax 专用渠道，不再显示或接受 `KIE`、`METASO`；H32API 默认地址为 `https://ailili.chat`，模型列表仅返回 `MiniMax-H3`。OpenAI、Gemini、APIMart 和 MiMo 等其他有效渠道仍应可用。
 - 使用 `MiniMax-H3` 创建视频时，确认上游请求为 `POST /v1/videos?async=true`，请求体包含 `model`、`prompt`、`content`、`resolution`、`duration` 和 `ratio`。
 - 轮询 H32API 视频任务时，确认请求为 `GET /v1/videos/{taskId}`；首尾帧和多模态参考素材仍保持互斥，公开对象存储 URL 优先作为媒体输入。
 - 原 KIE 渠道、KIE 上游文件直传、KIE Kling/Seedream 特例和相关模型不再可选或调用；APIMart 的视频与图片渠道保持可用。
@@ -112,24 +114,13 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 配置 PostgreSQL `STORAGE_DRIVER` 和 `DATABASE_DSN` 后启动服务。
 - 验证数据库自动建库、`AutoMigrate` 和 `/api/health`。
 
-## Manage 模型与 NewAPI Token 管理
+## 本地账号与后台私有模型渠道
 
-- `/admin/users` 的用户详情可查看同步 Token 元数据、全局模型和用户模型启用状态。
-- `/admin/models` 支持全局模型新增、编辑、启停、排序和删除。
-- 需要使用管理员账号验证 Token 元数据不包含明文 TokenKey，并验证用户模型权限开关对 `/api/models` 查询结果的影响。
+- 使用管理员预设或后台创建的本地账号登录；Linux.do 与 NewAPI 登录、同步和用户 Token 配置入口均不应存在。
+- `/admin/models` 支持全局模型新增、编辑、启停、排序和删除；`/admin/users` 的用户详情仅管理模型启用状态。
+- 管理员在后台配置私有渠道后，分别使用普通用户和管理员账号验证 `/api/models` 查询以及文本、图片、视频、音频请求均由后端私有渠道转发；渠道 API Key 不应返回给浏览器。
+- 验证用户模型权限开关会影响该用户 `/api/models` 的查询结果；已登录用户不能通过 URL 中的 `baseUrl`、`apiKey` 参数绕过后台渠道。
 
-## NewAPI 用户同步
-
-- 登录用户可调用 `POST /api/auth/newapi/sync` 手动刷新 NewAPI Session 和 Token 元数据。
-- 登录和同步请求应使用 NewAPI 返回的 `access_token` 调用 Token 列表及 Token Key 接口；服务端同时加密保存 access token 和 Session/Cookie，不返回浏览器。
-- Session 失效时，服务端使用加密密码自动重新登录并更新 Session；失败会记录重新认证状态。
-- 同步接口只返回用户名、Token 数量、同步时间和错误状态，不返回密码、Cookie 或 TokenKey。
-
-## 普通用户云端渠道
-
-- 登录后的普通用户与管理员统一使用后台配置的云端渠道。
-- 用户配置弹窗不再显示本地直连模式或渠道切换入口；URL 中的 `baseUrl`、`apiKey` 本地渠道参数会被忽略。
-- 需要分别使用普通用户和管理员账号验证模型列表、文本/图片/视频/音频请求均走云端渠道。
 
 - 画布助手可关闭“自动提交媒体生成”；关闭后 Agent 只创建并选中图片、视频或音频节点，不会立即发起生成任务，确认后可通过节点操作手动提交。
 
@@ -209,17 +200,17 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 ## 登录后服务端存储与生成门禁
 
-- 图片、视频、音频参考文件及生成结果必须登录后上传服务端；服务端上传失败时不得展示成功结果、写入生成历史或加入素材。
+- 登录账号的图片、视频、音频参考文件及生成结果必须上传服务端；服务端上传失败时不得展示成功结果、写入生成历史或加入素材。独立访客画布与访客 Agent 的本地媒体不表示账号云保存，不应触发匿名文件上传。
 - 画布图片任务只有在所有上游图片 URL/Base64 内容均已由服务端上传 MinIO/S3 后才标记为 `completed`，任务返回的 `url`/`image_urls` 必须是服务端存储 URL，不得包含 Base64；任一张上传失败时任务应为 `failed`。
-- 未登录访问图片/视频生成时应被拦截，并清理旧的未登录本地生成历史；登录后历史只从服务端恢复。
+- 未登录访问独立图片/视频工作台生成时应被拦截，并清理旧的未登录工作台生成历史；登录后工作台历史从服务端恢复。访客画布 Agent 的 BYOK 媒体与账号工作台历史分开处理，不得误删访客本地媒体。
 - `/api/anonymous/files` 不再注册，前端不得调用匿名文件存储接口。
 - 手动验证未登录生成、上传失败、登录后生成图片/视频/音频，以及服务端历史恢复和素材引用均符合上述规则。
 
 ## 用户切换本地数据隔离
 
-- 使用两个不同账号依次登录同一浏览器，验证画布、素材、图片/视频生成历史、工作流、文件 Blob 缓存和 S3/WebDAV 配置均按 `user.id` 分区；B 不得显示或读取 A 的本地数据。
+- 使用两个不同账号依次登录同一浏览器，验证画布、素材、图片/视频生成历史、工作流和文件 Blob 缓存均按 `user.id` 分区；B 不得显示或读取 A 的本地数据。
 - 在 A 的画布、素材、图片/视频历史加载尚未完成时切换至 B，确认 A 的异步响应不会覆盖 B 的界面或写入 B 的 localforage 分区。
-- A 登出后访问首页、图片、视频、素材、提示词、工作流、画布或 Skill 页面均应跳转登录；未登录状态不得读写业务 localforage 数据。
+- A 登出后应退出账号云端数据分区；访问未登录可用的画布与 Agent 时只加载独立访客本地数据，不可继续读写 A 的账号数据。要求登录的生成、上传、个人 Skill 与管理入口仍应拦截未登录请求。
 - A 切换到 B 后，确认 A 的画布项目不会被合并或同步到 B 的云端账号；B 仅加载自己的本地分区与云端数据。
 
 ## 视频工作台模型提交
@@ -233,11 +224,10 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 在全局默认仍为 `grok-imagine-video` 时，将画布视频节点模型改为 `MiniMax-H3` 并生成；新建视频节点的模型元数据、浏览器请求以及后端 AI 调用日志的 `/videos` 模型都必须为 `MiniMax-H3`。
 - 未指定节点模型时，画布视频节点仍使用当前用户保存的默认视频模型。
 
-## MiniMax-H3 账号代理协议
+## 视频账号代理协议
 
-- 选择 `MiniMax-H3` 时，创建和轮询必须与 Grok 一样走 `/api/v1/videos` 账号代理及当前用户绑定的 NewAPI Token，不依赖 `h32api` 或 `grok2api` 渠道。
-- `/videos` 的 MiniMax-H3 请求体必须是 JSON，包含 `model`、`prompt`、`content`、`resolution`、`duration`、`ratio`；其中 `content` 以 text 项开头，首尾帧与多模态参考必须按 `h3.yaml` 的 role 规则互斥。
-- 管理后台渠道协议不再显示或接受 `Grok2API`；Grok 模型仍通过 NewAPI 使用其模型专用请求参数。
+- 登录账号的视频创建和轮询统一由 `/api/v1/videos` 及后台私有渠道转发，不依赖任何用户级 NewAPI Token；Grok 保留模型专用参数，MiniMax-H3 使用独立 H32API 后台渠道，不恢复旧 MiniMax 专用实现。
+- 管理后台渠道协议不再显示或接受 `Grok2API`、`MiniMax`、`KIE`、`METASO`；OpenAI 兼容视频、H32API 与 APIMart 的创建、轮询和内容回填仍应按各自协议工作。
 
 ## MiniMax-H3 成品回填
 
@@ -431,7 +421,7 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 - 服务启动后应自动启动视频任务轮询器；已有 `queued`、`processing` 或 `running` 任务应被轮询并最终切换为成功或失败，前端画布节点不应永久停留在加载状态。
 
-- 回填应跳过没有任务 ID、视频 ID、远程 URL 或可用用户 Token 的旧记录；上游已失败或仍在生成的任务不得继续请求 `/content`，汇总应区分成功、失败和跳过数量。
+- 回填应跳过没有任务 ID、视频 ID、远程 URL 或可用后台私有渠道的旧记录；上游已失败或仍在生成的任务不得继续请求 `/content`，汇总应区分成功、失败和跳过数量。
 
 ## 云端素材插入画布
 
@@ -536,10 +526,8 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 - 视频设置的 `videoSizeLabel` 不得引用不存在的 `sizeOptions`；未匹配预设时直接返回规范化尺寸，线上打开视频设置不能抛出 `sizeOptions is not defined`。
 
-## 用户设置主动同步 API Key
+## 图片组全景与工具栏
 
-- 用户设置的“NewAPI Token 设置”区域提供“主动获取 API Key”按钮，点击后调用当前用户同步接口并刷新 Token 与模型列表；密钥只在服务端加密保存，不在浏览器明文显示。
-- NewAPI Token 设置与下方默认模型设置之间保留独立间距，避免两个配置区块粘连。
 - 图片组悬浮工具栏的“生成全景”应创建全景节点并连接组内每张图片作为参考；在全景节点填写提示词并生成后，现有全景任务链路应使用所有这些图片参考。
 - 已补回普通组创建条件 `canCreateGroup`，避免画布工具栏渲染时出现 `ReferenceError`。
 
@@ -623,3 +611,46 @@ description: 当前版本已实现但仍需人工验证的变更项
 ## 生图工作台刷新后恢复结果
 
 - 刷新生图工作台后，应合并本地与账号历史记录；本地已有但账号接口未返回的图片结果仍应展示，不能被空的远端列表清除。
+
+## 共享渠道运营保护
+
+- 同一用户在一分钟内超过 20 次共享渠道 AI 生成请求时，普通 AI HTTP handler 应返回 HTTP 429，且超限请求不扣除积分；多实例连接同一个 Redis 时，该限制必须共享生效。
+- Redis 无法连接时应用应启动失败；运行期间 Redis 不可用时，普通 AI HTTP handler 应返回 HTTP 503，且不扣除积分。
+- 同类共享请求达到每个应用实例的并发上限时，普通 AI HTTP handler 应返回 HTTP 503；文本、图片、视频、音频分别使用独立并发池。Harbor 运行通过自身错误事件展示同一服务错误，不要求 SSE 流改写为这些 HTTP 状态。
+- 上游请求结束（成功、失败、积分不足或退款）后，并发名额必须释放，后续请求可以继续执行。
+- 管理员配置的私有渠道 API Key 不应出现在前端响应、日志正文或错误信息中。
+
+
+## 上传保护与服务健康检查
+
+dev 合入前记录 `go test ./...`、`go build` 和前端 `pnpm build` 已通过；这些历史结果不代表本次合入后的状态。以下项目仍需在连接 PostgreSQL、Redis 与 MinIO/S3 的部署环境中人工验收。
+
+- 已登录用户连续请求 `POST /api/v1/media/references/presign` 超过 30 次/分钟，或连续请求 `POST /api/v1/media/references/complete` 超过 60 次/分钟时，应被拒绝；多实例使用同一 Redis 时额度共享。上传 handler 按现有 `FailError` 返回业务失败（普通 error 为 HTTP 200、`code: 1`、`data: null`、`msg: 操作失败`），不承诺 HTTP 429/503；客户端不能只依据 HTTP 状态认定上传成功。
+- 同一用户已获得 20 个但未完成的上传签名时，新的 presign 请求应被拒绝；完成其中一个上传后，应能继续申请签名。
+- 上传成功但未调用 complete 的对象在签名过期后，应由后台清理任务从 MinIO/S3 删除，并同时删除 `pending_storage_uploads` 记录；对象存储临时不可用时，记录必须保留以便后续重试。
+- `/api/v1/files/presign`、`/api/v1/files/complete` 与参考媒体上传应共用相应保护；完成接口拒绝篡改、跨用户、过期 token 及未完成 PUT 的对象，重复完成同一有效 token 不应创建重复对象或遗留待上传记录。
+- `GET /api/health/live` 在进程存活时返回 HTTP 200；`GET /api/health/ready` 仅在 PostgreSQL、Redis 和服务端对象存储均可用时返回 HTTP 200，否则返回 HTTP 503。
+- 任意响应都应返回 `X-Request-ID`；同一个请求 ID 应出现在后端结构化请求完成日志中，日志不得包含 JWT、密码、渠道 API Key、MinIO Secret 或上传签名 URL。
+
+## 私有渠道与 Harbor 合入验收
+
+- 使用本地普通账号和管理员账号分别执行 Harbor 文本、图片、视频、音频与任务查询；后端按模型权限和后台私有渠道选路，不读取已删除的用户 NewAPI 凭据或 Token。
+- 模型权限查询未指定模型类型时，应查询全部已启用模型，不能追加 `model_type = ''` 导致私有渠道全部返回“模型不可用”；指定类型和普通用户权限筛选仍须生效。
+- 共享 AI 限流与并发保护应覆盖 Harbor 的文本调用及自动媒体提交；超限或渠道失败不能创建虚假的成功结果，也不能泄漏密钥，结束、失败、停止及退款后应释放已获取的名额。
+- 账号禁用模型、停用渠道、缺少模型渠道、Redis 运行期故障和上游 SSE 流内错误均应给出真实错误；审批、停止、刷新恢复及已提交媒体查询仍应保持身份隔离，不能重放工具。
+- 重新启动后确认 Flow revision、历史快照、对象引用重建、上传待完成记录和 Harbor 会话均保留；过期直传清理不能删除已完成登记或仍有业务引用的媒体。
+
+## 仓库与模块迁移
+
+- 从 `github.com/CrowWizard/ailili-canvas` 获取源码后，快速开始、Docker 与非 Docker 文档中的目录和命令应可一致执行；Go module 与全部内部导入应使用 `github.com/CrowWizard/ailili-canvas`。
+- 整合后统一验证 Go 构建/回归、前端类型检查与静态导出，确认 PostgreSQL、Redis、对象存储和 Harbor 启动链路；不将分支合入前记录当作本次验证通过。
+
+## 本次合入冒烟记录
+
+- 使用隔离 PostgreSQL、KeyDB（Redis 兼容）和 MinIO 启动实际后端；健康、就绪检查和本地账号登录成功，浏览器完成登录并打开配置弹窗，旧 NewAPI Token 入口已移除。
+- 使用临时可控模型端点验证后台私有渠道、普通用户模型授权、Harbor 文本运行及事件流；Harbor 返回成功快照，共享渠道第 21 次每分钟请求返回 HTTP 429。未验证真实 AI Provider 的生成结果或多实例 Redis 行为。
+- 实际执行 MinIO 预签名 PUT、完成登记、重复完成和下载，确认跨账号及篡改 token 被拒绝、重复完成不产生新对象、下载字节一致。
+- 默认 CGO 启动曾在 Go 1.27.2 runtime 中发生 SIGSEGV；最终后端冒烟使用 `CGO_ENABLED=0`。Docker Hub 镜像拉取超时，Redis 行为以本机 KeyDB 验证，不代表 Redis 8 或完整生产部署已验收。
+- `CGO_ENABLED=0 go test ./...` 全部通过；`pnpm build` 编译并静态导出 23 个页面成功，项目配置跳过 TypeScript 类型检查，本次未单独执行类型检查。
+- `CGO_ENABLED=0 go build ./...` 在 Go 链接器 `cmd/link/internal/loader.(*Loader).resolve` 中发生 `index out of range` panic，未得到独立构建产物；同一代码已由 `go run .` 启动并完成上述冒烟。
+- `pnpm test:protocol` 指向已不存在的 `src/services/api/canvas-agent-protocol.test.ts`，因此该命令失败；未为本次合入新增替代测试或修改既有脚本。

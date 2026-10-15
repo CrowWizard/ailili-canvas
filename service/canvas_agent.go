@@ -13,8 +13,8 @@ import (
 
 	"github.com/hurtener/Harbor/sdk/assemble"
 	"github.com/hurtener/Harbor/sdk/identity"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 )
 
 const canvasAgentGuestTTL = 24 * time.Hour

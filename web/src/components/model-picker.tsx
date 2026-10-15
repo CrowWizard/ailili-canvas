@@ -27,7 +27,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
         const models = channels.flatMap((channel) => (channel.models ?? []).map((model) => ({ key: `${channel.id}::${model}`, channelId: channel.id, channelName: channel.name, protocol: channel.protocol, model })));
         const baseModels = capability === "image" ? config.imageModels : capability === "video" ? config.videoModels : capability === "audio" ? config.audioModels : capability === "text" ? config.textModels : config.models;
         const remoteModels = value && !baseModels.includes(value) ? [...baseModels, value] : baseModels;
-        const remoteOptions = remoteModels.map((model) => ({ key: model, channelId: "", channelName: "NewAPI", protocol: "openai" as const, model }));
+        const remoteOptions = remoteModels.map((model) => ({ key: model, channelId: "", channelName: "后台私有渠道", protocol: "openai" as const, model }));
         const capabilityOptions = capability ? models.filter((item) => filterModelsByCapability([item.model], capability, item.protocol || "").length > 0) : models;
         const mergedOptions = config.channelMode === "remote" ? [...remoteOptions, ...capabilityOptions] : capabilityOptions;
         const seen = new Set<string>();

@@ -17,7 +17,10 @@ cp .env.example .env
 
 - 后端端口是 `8080`
 - 前端端口是 `3000`
-- SQLite 数据库是 `data/infinite-canvas.db`
+- 当前构建使用 PostgreSQL，通过 `STORAGE_DRIVER=postgres` 和 `DATABASE_DSN` 配置
+- Redis 通过 `REDIS_URL` 配置，启动时必须可连接
+- MinIO/S3 通过 `STORAGE_*` 环境变量配置；浏览器直传地址与公开媒体地址必须可访问
+- 配置持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`，可用 `openssl rand -base64 32` 生成；不能在每次重启时更换
 
 ## 2. 启动后端
 
@@ -53,4 +56,4 @@ http://localhost:3000
 
 - 改画布、页面和交互：主要看 `web/`
 - 改接口、业务逻辑和数据库：主要看仓库根目录下的 Go 代码
-- 改文档站内容：主要看 `docs/content/docs/`
+- 改文档站内容：主要看 `docs/`

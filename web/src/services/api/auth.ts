@@ -32,15 +32,3 @@ export async function login(payload: AuthPayload) {
 export async function fetchCurrentUser(token?: string) {
     return apiGet<AuthUser>("/api/auth/me", undefined, token);
 }
-
-export type NewAPISyncStatus = {
-    newapiUsername: string;
-    tokenCount: number;
-    lastSyncAt: string;
-    reauthRequired: boolean;
-    lastError: string;
-};
-
-export function syncNewAPI(token: string) {
-    return apiPost<NewAPISyncStatus>("/api/auth/newapi/sync", {}, token);
-}

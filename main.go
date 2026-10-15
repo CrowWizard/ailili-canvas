@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/handler"
-	"github.com/tigerowo/infinite-canvas/router"
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/handler"
+	"github.com/CrowWizard/ailili-canvas/router"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func main() {
@@ -25,6 +25,9 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := config.Load(); err != nil {
+		return err
+	}
+	if err := service.InitRedis(); err != nil {
 		return err
 	}
 	if err := service.EnsureDefaultAdmin(); err != nil {
@@ -52,6 +55,9 @@ func run() error {
 		}
 	}()
 	service.StartVideoMediaBackfill()
+	service.StartPromptSyncScheduler()
+	service.StartCanvasProjectCleanupScheduler()
+	service.StartStorageUploadCleanupScheduler()
 	handler.StartVideoTaskPoller()
 	server := &http.Server{Addr: ":" + config.Cfg.Port, Handler: router.New()}
 	go func() {

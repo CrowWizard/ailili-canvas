@@ -6,7 +6,7 @@
 
 核心特征：
 
-- 前端负责画布交互、节点编排、本地数据持久化和部分 AI 直连。
+- 前端负责画布交互、节点编排、本地数据持久化和访客 BYOK 配置。
 - Go 后端负责认证、业务 API、数据库、后台 AI 渠道、任务持久化和对象存储。
 - 画布项目以完整 JSON 保存，不拆分节点表。
 - 图片、视频、音频生成任务使用独立任务表，支持刷新页面和关闭浏览器后恢复。
@@ -39,11 +39,11 @@
 |  | API 请求、认证 Token、任务轮询、数据同步                 | |
 |  +---------------+---------------------+----------------+ |
 |                  |                     |                  |
-|       本地直连 AI |                     | 同源 /api 请求   |
+|    访客 BYOK 配置 |                     | 同源 /api 请求   |
 |                  |                     |                  |
 |  +---------------v-----+      +--------v---------------+ |
-|  | OpenAI 兼容服务       |      | Next.js API Proxy       | |
-|  | 用户浏览器直接调用     |      | /api/[...path]          | |
+|  | localforage          |      | Next.js API Proxy       | |
+|  | 浏览器保存本轮配置    |      | /api/[...path]          | |
 |  +----------------------+      +------------+------------+ |
 +---------------------------------------------|--------------+
                                               |
@@ -72,8 +72,8 @@
 |      |                                                     |
 |  PostgreSQL                                                |
 |                                                            |
-|  外部依赖：OpenAI、Gemini、Grok、MiniMax、KIE、APIMart、     |
-|           MiMo、火山方舟 Agent Plan、S3/R2、WebDAV              |
+|  外部依赖：OpenAI 兼容服务、Gemini、H32API、APIMart、MiMo、 |
+|           PostgreSQL、Redis、S3/MinIO                       |
 +------------------------------------------------------------+
 ```
 
@@ -84,7 +84,7 @@ infinite-canvas/
 ├── main.go                  Go 服务启动入口
 ├── config/                  环境变量和运行配置
 ├── router/                  Gin 路由注册
-├── middleware/              登录、管理员、匿名存储鉴权
+├── middleware/              登录、管理员、请求追踪和鉴权
 ├── handler/                 HTTP 参数解析和响应封装
 ├── service/                 核心业务逻辑和第三方适配
 ├── repository/              GORM 数据访问层
@@ -111,11 +111,15 @@ infinite-canvas/
 ```text
 config.Load()
     ↓
+service.InitRedis()
+    ↓
 service.EnsureDefaultAdmin()
     ↓
 service.StartPromptSyncScheduler()
     ↓
 service.StartCanvasProjectCleanupScheduler()
+    ↓
+service.StartStorageUploadCleanupScheduler()
     ↓
 handler.StartVideoTaskPoller()
     ↓
@@ -126,11 +130,17 @@ router.New().Run()
 
 1. 加载 `.env` 和环境变量。
 2. 生成或读取 JWT Secret。
-3. 根据环境变量创建默认管理员。
-4. 启动提示词远程同步任务。
-5. 启动画布项目软删除清理任务。
-6. 启动视频任务后台轮询器。
-7. 监听 `PORT`，后端默认端口为 `8080`。
+3. 连接 Redis，用于跨实例共享的用户 AI 请求频率限制；连接失败时终止启动。
+4. 根据环境变量创建默认管理员。
+5. 启动提示词远程同步任务。
+6. 启动画布项目软删除清理任务。
+7. 启动过期浏览器直传对象清理任务。
+8. 启动视频任务后台轮询器。
+9. 监听 `PORT`，后端默认端口为 `8080`。
+
+健康检查接口：`/api/health/live` 仅确认进程存活；`/api/health/ready` 同时检查 PostgreSQL、Redis 和服务端 MinIO/S3 对象存储，依赖异常时返回 `503`。所有响应都带有 `X-Request-ID`；后端完成请求后输出包含 request ID、方法、路径、状态码和耗时的结构化日志，避免记录认证凭据、对象存储密钥和预签名 URL。
+
+过期直传对象清理任务会在启动时立即执行一次，之后每天 `04:00` 扫描 `pending_storage_uploads`：仅在成功删除 MinIO/S3 对象后删除对应记录；对象存储暂时异常时保留记录，等待下一次清理重试。
 
 ### Docker 启动
 
@@ -253,7 +263,7 @@ middleware/admin.go
 
 支持：
 
-- 用户注册和用户名密码登录。
+- 本地账号注册和用户名密码登录；不提供 Linux.do 或用户级 NewAPI 登录、Token 管理与同步。
 - JWT 会话和当前用户查询。
 - 默认管理员初始化。
 
@@ -273,16 +283,16 @@ model/setting.go
 
 系统设置分为 `public` 和 `private` 两类：
 
-- `public`：模型列表、默认模型、模型算力消耗、登录开关等前端可见配置。
-- `private`：API Key、渠道 Base URL、OAuth Secret、对象存储密钥、提示词同步配置等后端私有配置。
+- `public`：模型列表、默认模型、模型算力消耗、注册开关等前端可见配置，不包含渠道 API Key。
+- `private`：后台渠道 API Key、Base URL、提示词同步和日志等配置。对象存储通过环境变量统一配置，不接受管理页面或个人设置修改。
 
 支持的 AI 渠道协议包括：
 
 ```text
-OpenAI、Gemini、Grok2API、MiniMax、APIMart、KIE、MiMo、火山方舟 Agent Plan
+OpenAI、Gemini、H32API、APIMart、MiMo
 ```
 
-同一个模型存在多个渠道时，service 根据渠道权重选择渠道。
+登录账号先通过全局模型及 `user_ai_models` 校验权限，再从后台私有渠道选择匹配模型；同一模型存在多个可用渠道时，按渠道权重选择。用户级 NewAPI 登录凭据和 Token 不参与选路。
 
 ### 3. AI 图片、视频和音频
 
@@ -293,12 +303,8 @@ handler/ai.go
 handler/ai_direct_request.go
 handler/apimart_image.go
 handler/apimart_video.go
-handler/kie_image.go
-handler/kie_video.go
 handler/mimo_audio.go
-handler/minimax_video.go
 service/gemini.go
-service/minimax.go
 service/mimo_tts.go
 ```
 
@@ -311,14 +317,14 @@ service/mimo_tts.go
 - URL、Base64 和多图片结果解析。
 - 多模型、多渠道和算力点计费。
 
-AI 调用有两种模式：
+AI 调用按身份区分：
 
 ```text
-本地直连：浏览器 → 用户配置的 OpenAI 兼容接口
-后台渠道：浏览器 → Go API → 渠道选择 → 第三方 AI 平台
+登录账号：浏览器 → Go API → 用户模型权限 → 后台私有渠道 → 第三方 AI 平台
+访客 Agent：浏览器 localforage BYOK → Go /api/canvas/agent → Harbor → 第三方 AI 平台
 ```
 
-上述浏览器直连不适用于画布 Agent。访客 Agent 的 BYOK 配置保存在浏览器 localforage，执行时提交给服务端；凭据不写入 Agent 会话、事件或 Harbor 执行存储。
+访客 Agent 凭据只保留在本轮及已提交媒体执行所需的服务端内存中，不写入会话、事件或 Harbor 执行存储。共享后台渠道通过 `AcquireSharedAIRequest` 使用 Redis 做跨实例用户频率限制，文本、图片、视频、音频各有每实例并发池；登录账号的普通 API 和 Harbor 调用均应纳入同一保护。
 
 ### 4. 画布
 
@@ -385,19 +391,17 @@ video_tasks
 handler/storage.go
 handler/media_reference.go
 service/storage.go
-service/webdav_storage.go
 repository/storage.go
 model/storage.go
 web/src/services/file-storage.ts
 web/src/services/image-storage.ts
-web/src/services/webdav-direct-storage.ts
 ```
 
 支持：
 
 - 浏览器 IndexedDB。
 - S3 兼容对象存储（包括 MinIO）和 Cloudflare R2；当前服务端 Provider 要求配置可被浏览器及上游 AI 访问的公开基地址。
-- WebDAV。
+- 服务端环境变量统一管理 Provider，不提供个人 S3/WebDAV 配置入口。
 - 服务器数据库中的媒体索引。
 
 画布节点不直接保存大体积文件，而是保存：
@@ -410,7 +414,7 @@ naturalWidth
 naturalHeight
 ```
 
-`storageKey` 指向浏览器 Blob 或服务器对象存储。S3/MinIO Provider 必须配置公开基地址，生成的媒体使用公开直链供浏览器和上游 AI 访问；数据库中的 `storage_objects` 只保存文件索引、Provider、Object Key、URL、MIME、大小、哈希和用户信息。
+`storageKey` 指向浏览器 Blob 或服务器对象存储。S3/MinIO Provider 必须配置公开基地址；浏览器通过申请签名、直接 PUT、提交 token 完成登记上传，文件体不经过 Go 服务。`storage_objects` 保存索引，`pending_storage_uploads` 保存尚未完成登记的签名记录，`storage_object_refs` 保存项目、素材、历史和任务引用，完成上传与业务引用相互独立。
 
 ### 7. 提示词
 
@@ -473,13 +477,7 @@ AI 草拟流程：
 
 后端使用 GORM 统一访问数据库，并在启动时执行 `AutoMigrate`。
 
-支持的驱动：
-
-```text
-SQLite
-MySQL
-PostgreSQL
-```
+当前构建仅使用 PostgreSQL，Harbor 使用同一 DSN 的自身驱动表；不再依赖 SQLite 或 MySQL 驱动。
 
 ### 主要数据表
 
@@ -487,19 +485,27 @@ PostgreSQL
 users
 ├── 用户账号、角色、密码哈希、算力点
 ├── 邀请关系
-├── GitHub / Linux.do / 微信标识
+├── GitHub / 微信标识
 └── 用户状态和登录时间
 
 credit_logs              算力点变更记录
-user_configs             用户模型、存储和同步配置
+user_configs             用户模型偏好与同步配置
 settings                 public/private 系统配置
 prompts                  提示词、分类、标签和预览
 assets                   后台服务器素材库
-storage_objects          S3/R2/WebDAV 文件索引
+storage_objects          服务端 S3/MinIO 文件索引
 storage_object_refs      对象与项目、素材、历史和任务引用
+pending_storage_uploads  已签发且尚未完成登记的临时上传
+ai_models                管理员维护的全局模型
+user_ai_models           用户模型权限与各类型默认模型
 canvas_projects          项目元数据、工作区和聊天状态
 flows                    当前 Flow JSON 与 revision
 flow_versions            重要 Flow 的不可变历史快照
+canvas_assistant_sessions Agent 会话与展示消息事实源
+canvas_agent_runs         Harbor 运行的业务投影、过程块和计划
+canvas_agent_events       有序追加的 SSE 展示事件
+canvas_agent_guests       临时令牌哈希及有效期
+canvas_agent_workspaces   隔离的临时画布与 revision
 canvas_image_tasks       画布图片异步任务
 canvas_audio_tasks       画布音频异步任务
 video_tasks              视频生成运行态任务
@@ -635,13 +641,13 @@ Next.js 代理到 Go /api/settings
   ↓
 保存 Token
   ↓
-读取本地 IndexedDB
+进入当前账号的本地数据分区，隔离访客和其他账号数据
   ↓
 读取服务器画布、素材和用户配置
   ↓
-按 updatedAt 合并
+初始化以云端数据为准，禁止旧本地快照自动覆盖云端
   ↓
-本地与服务器持续同步
+画布按 Flow revision 保存；网络失败保留修改并重试，版本冲突保留本地副本
 ```
 
 ### 3. 画布生成图片
@@ -663,7 +669,7 @@ Next.js 代理到 Go /api/settings
   ↓
 解析 URL / Base64 / 多图结果
   ↓
-保存 Blob 或上传对象存储
+账号结果由服务端持久化对象存储；访客 Agent 媒体保存在独立本地工作区
   ↓
 创建图片节点/图片组节点
   ↓
@@ -718,20 +724,21 @@ Cron 定时执行
 
 ```text
 GET  /api/health
+GET  /api/health/live
+GET  /api/health/ready
 GET  /api/settings
 GET  /api/storage/config
 GET  /api/prompts
 GET  /api/assets
 GET  /api/files/:id
 GET  /api/files/:id/content
-GET  /api/media/references/:id
+
 GET  /api/proxy-image
 
 POST /api/auth/register
 POST /api/auth/login
 GET  /api/auth/me
-GET  /api/auth/linux-do/authorize
-GET  /api/auth/linux-do/callback
+
 POST /api/admin/login
 ```
 
@@ -768,6 +775,9 @@ DELETE /api/v1/video-tasks/:id
 GET  /api/v1/canvas/projects
 POST /api/v1/canvas/projects
 POST /api/v1/canvas/projects/sync
+GET  /api/v1/canvas/projects/:id/flow/versions
+GET  /api/v1/canvas/projects/:id/flow/versions/:revision
+POST /api/v1/canvas/projects/:id/flow/restore
 POST /api/v1/canvas/projects/delete
 POST /api/v1/canvas/tasks/delete
 
@@ -781,19 +791,25 @@ POST /api/v1/canvas/audio-tasks
 GET  /api/v1/canvas/audio-tasks/:id
 ```
 
+Harbor Agent 使用 `/api/canvas/agent` 下的访客令牌、会话、运行、SSE 事件、停止和审批接口；服务端会话与临时工作区按身份隔离，不复用用户级 NewAPI 会话。
+
+
 ### 用户数据、存储和工作流接口
 
 ```text
 GET  /api/v1/user-config
 POST /api/v1/user-config/model
-POST /api/v1/user-config/storage
 
 POST /api/v1/files
+POST /api/v1/files/presign
+POST /api/v1/files/complete
 POST /api/v1/files/direct
 DELETE /api/v1/files/:id
 DELETE /api/v1/files/:id/record
-POST /api/v1/media/references
-POST /api/v1/storage/measure
+POST /api/v1/media/references/presign
+POST /api/v1/media/references/complete
+GET  /api/v1/storage/usage
+POST /api/v1/storage/cleanup
 
 GET  /api/v1/user-data/image-history
 POST /api/v1/user-data/image-history
@@ -828,6 +844,9 @@ POST /api/v1/ai-logs
 GET/POST    /api/admin/users
 POST        /api/admin/users/:id/credits
 DELETE      /api/admin/users/:id
+GET/POST    /api/admin/users/:id/models
+GET/POST    /api/admin/models
+DELETE      /api/admin/models/:id
 GET/POST    /api/admin/credit-logs
 DELETE      /api/admin/credit-logs/:id
 GET/DELETE  /api/admin/ai-logs
@@ -835,7 +854,6 @@ GET/DELETE  /api/admin/ai-logs
 GET/POST    /api/admin/settings
 POST        /api/admin/settings/channel-models
 POST        /api/admin/settings/channel-test
-POST        /api/admin/storage/measure
 
 GET         /api/admin/prompt-categories
 POST        /api/admin/prompt-categories/sync
@@ -925,8 +943,8 @@ Docker 多阶段构建
 2. 生成任务单独建表，保证任务不随页面生命周期结束。
 3. 生成历史采用完整 `payload_json`，便于恢复，但不适合对历史内部字段进行复杂查询。
 4. `storageKey` 将画布节点与 Blob/对象存储解耦，避免大文件进入画布 JSON。
-5. 访客画布 Agent 将浏览器保存的 BYOK 凭据交给服务端执行，仅保留在本轮及已提交媒体执行所需的内存中；账号 NewAPI Token 沿用服务端加密存储。
-6. Seedance 参考媒体依赖 `PUBLIC_BASE_URL`，火山服务必须能够访问该地址。
+5. 访客画布 Agent 将浏览器保存的 BYOK 凭据交给服务端执行，仅保留在本轮及已提交媒体执行所需的内存中；登录账号使用后台私有渠道，不保存用户级 NewAPI Token。
+6. Seedance 参考媒体需要上游可访问的公开 URL；登录用户直传媒体由 `STORAGE_PUBLIC_BASE_URL` 生成公开链接，当前 Seedance 契约不支持参考音频。
 7. 服务器素材库目前主要保存 URL 或文本，尚不是完整的文件上传资产系统。
 8. 画布和导演台更适合桌面端，移动端触控体验仍有限。
 9. 数据库使用 GORM `AutoMigrate`，当前没有承诺历史数据库结构兼容。

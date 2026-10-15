@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func UserCanvasProjects(w http.ResponseWriter, r *http.Request) {

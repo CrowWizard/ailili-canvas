@@ -6,10 +6,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/model"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/model"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -59,6 +59,7 @@ func DB() (*gorm.DB, error) {
 			&model.AICallLog{},
 			&model.StorageObject{},
 			&model.StorageObjectRef{},
+			&model.PendingStorageUpload{},
 			&model.VideoTask{},
 			&model.VideoGenerationLog{},
 			&model.ImageGenerationLog{},
@@ -67,8 +68,6 @@ func DB() (*gorm.DB, error) {
 			&model.CanvasProject{},
 			&model.Flow{},
 			&model.FlowVersion{},
-			&model.UserNewAPICredential{},
-			&model.UserNewAPIToken{},
 			&model.AIModel{},
 			&model.UserAIModel{},
 			&model.AgentSkill{},

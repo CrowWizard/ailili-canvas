@@ -4,7 +4,7 @@ import { nanoid } from "nanoid";
 
 import { createUserScopedLocalForage } from "@/lib/user-scoped-storage";
 import { apiGet } from "@/services/api/request";
-import { canUseGlobalStorage, getProxyUrl, uploadServerStorageObject, type StorageConfig } from "@/services/image-storage";
+import { canUseGlobalStorage, getProxyUrl, loadUserStorageProvider, toProviderPayload, uploadServerStorageObject, type StorageConfig } from "@/services/image-storage";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type UploadedFile = { url: string; storageKey: string; bytes: number; mimeType: string; width?: number; height?: number; durationMs?: number };
@@ -45,7 +45,7 @@ export async function uploadRemoteMediaToServer(url: string, filename: string): 
     return uploadMediaBlobToServer(blob, filename);
 }
 
-async function uploadMediaBlobToServer(blob: Blob, filename: string): Promise<UploadedFile> {
+export async function uploadMediaBlobToServer(blob: Blob, filename: string): Promise<UploadedFile> {
     const config = await loadStorageConfig().catch(() => null);
     if (!config || !canUseGlobalStorage(config)) throw new Error("服务端对象存储未启用");
     if (!useUserStore.getState().token) throw new Error("请先登录后再同步媒体");
@@ -71,6 +71,22 @@ export function clearFileStorageCache() {
 
 export async function uploadMediaBlob(blob: Blob, filename: string): Promise<UploadedFile> {
     return uploadMediaBlobToServer(blob, filename);
+}
+
+export async function uploadReferenceMedia(blob: Blob, filename: string): Promise<UploadedFile> {
+    const token = useUserStore.getState().token;
+    if (!token) throw new Error("参考素材上传需要先登录");
+    const mimeType = blob.type || "application/octet-stream";
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+    const presignResponse = await fetch("/api/v1/media/references/presign", { method: "POST", headers, body: JSON.stringify({ filename, mimeType, bytes: blob.size }) });
+    const presignPayload = (await presignResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: { uploadUrl: string; token: string } } | null;
+    if (!presignResponse.ok || presignPayload?.code !== 0 || !presignPayload.data) throw new Error(presignPayload?.msg || "获取参考素材上传地址失败");
+    const uploadResponse = await fetch(presignPayload.data.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob });
+    if (!uploadResponse.ok) throw new Error("参考素材上传失败");
+    const completeResponse = await fetch("/api/v1/media/references/complete", { method: "POST", headers, body: JSON.stringify({ token: presignPayload.data.token }) });
+    const completePayload = (await completeResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedFile } | null;
+    if (!completeResponse.ok || completePayload?.code !== 0 || !completePayload.data) throw new Error(completePayload?.msg || "参考素材登记失败");
+    return completePayload.data;
 }
 
 export async function resolveMediaUrl(storageKey?: string, fallback = "") {

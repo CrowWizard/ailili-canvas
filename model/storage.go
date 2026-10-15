@@ -38,3 +38,12 @@ type StorageObjectRef struct {
 	RefID    string `json:"refId" gorm:"primaryKey;index:idx_storage_object_refs_user_type_id,priority:3"`
 	UserID   string `json:"userId" gorm:"primaryKey;index:idx_storage_object_refs_user_type_id,priority:1;index:idx_storage_object_refs_user_object,priority:1"`
 }
+
+// PendingStorageUpload 记录已签发但尚未完成登记的浏览器直传对象。
+type PendingStorageUpload struct {
+	ID        string `gorm:"primaryKey"`
+	ObjectKey string `gorm:"uniqueIndex;not null"`
+	CreatedBy string `gorm:"index;not null"`
+	ExpiresAt string `gorm:"index;not null"`
+	CreatedAt string `gorm:"not null"`
+}

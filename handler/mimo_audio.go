@@ -3,10 +3,11 @@ package handler
 import (
 	"encoding/base64"
 	"encoding/json"
-	"github.com/tigerowo/infinite-canvas/service"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func normalizeMiMoTTSBody(body []byte, contentType string, modelName string) ([]byte, string, error) {

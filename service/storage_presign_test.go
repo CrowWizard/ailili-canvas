@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func TestS3ObjectURLStyles(t *testing.T) {
@@ -47,21 +47,5 @@ func TestPresignS3PutObjectSignsContentType(t *testing.T) {
 		if query.Get(key) == "" {
 			t.Fatalf("missing %s", key)
 		}
-	}
-}
-
-func TestPresignedStorageObjectRequiresMatchingApplicant(t *testing.T) {
-	objectKey := "users/user-1/2026/09/08/7c1d1d36-7528-4f97-b168-4e5041370e26.png"
-	rememberPresignedStorageObject(objectKey, "user-1", "image/png", 123, time.Now().Add(time.Minute))
-	defer deletePresignedStorageObject(objectKey)
-
-	if err := verifyPresignedStorageObject(objectKey, "user-1", "image/png", 123); err != nil {
-		t.Fatalf("matching upload permit rejected: %v", err)
-	}
-	if err := verifyPresignedStorageObject(objectKey, "other-user", "image/png", 123); err == nil {
-		t.Fatal("other user accepted an upload permit")
-	}
-	if err := verifyPresignedStorageObject(objectKey, "user-1", "image/jpeg", 123); err == nil {
-		t.Fatal("different MIME type accepted an upload permit")
 	}
 }

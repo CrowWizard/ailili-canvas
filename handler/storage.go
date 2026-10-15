@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/service"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 // StorageConfig 返回公开存储配置。
@@ -126,12 +126,17 @@ func RegisterDirectFile(w http.ResponseWriter, r *http.Request) {
 
 // PresignFile 签发浏览器直传对象存储的临时 PUT 地址。
 func PresignFile(w http.ResponseWriter, r *http.Request) {
-	var request service.PresignStorageObjectInput
+	var request struct {
+		Filename string `json:"filename"`
+		MimeType string `json:"mimeType"`
+		Bytes    int64  `json:"bytes"`
+		Kind     string `json:"kind"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		Fail(w, "文件信息格式错误")
 		return
 	}
-	result, err := service.PresignStorageObjectPut(r.Context(), request)
+	result, err := service.PresignStorageUpload(r.Context(), request.Filename, request.MimeType, request.Bytes, request.Kind)
 	if err != nil {
 		FailError(w, err)
 		return
@@ -141,12 +146,14 @@ func PresignFile(w http.ResponseWriter, r *http.Request) {
 
 // CompleteFile 验证浏览器直传对象并登记存储索引。
 func CompleteFile(w http.ResponseWriter, r *http.Request) {
-	var request service.CompleteStorageObjectInput
+	var request struct {
+		Token string `json:"token"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		Fail(w, "文件信息格式错误")
 		return
 	}
-	object, err := service.CompletePresignedStorageObject(r.Context(), request)
+	object, err := service.CompletePresignedStorageUpload(r.Context(), request.Token)
 	if err != nil {
 		FailError(w, err)
 		return

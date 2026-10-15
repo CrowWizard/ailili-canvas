@@ -15,7 +15,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func agentMediaEffectiveConfig(global, metadata map[string]any, kind string) map[string]any {
@@ -67,7 +67,7 @@ func agentMediaChannel(user model.AuthUser, config map[string]any, kind string) 
 		if user.ID == "" || user.Role == model.UserRoleGuest {
 			return model.ModelChannel{}, false, errors.New("本地媒体生成需要提供自己的模型渠道 API Key")
 		}
-		channel, err := NewAPIModelChannel(user, agentMediaString(config["model"]))
+		channel, err := PlatformModelChannel(user, agentMediaString(config["model"]))
 		return channel, false, err
 	}
 	baseURL := MediaFirstNonEmpty(agentMediaString(channelConfig["baseUrl"]), agentMediaString(channelConfig["baseURL"]))

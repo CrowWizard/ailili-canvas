@@ -12,8 +12,8 @@ import (
 	"github.com/hurtener/Harbor/sdk/artifacts"
 	"github.com/hurtener/Harbor/sdk/assemble"
 	"github.com/hurtener/Harbor/sdk/identity"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 )
 
 func admitAgentLocalProject(p CanvasAgentPrincipal, s model.CanvasAssistantSession, submitted map[string]any) (map[string]any, error) {

@@ -6,8 +6,8 @@ import (
 	"log"
 	"strings"
 
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 )
 
 type videoBackfillStats struct {
@@ -160,7 +160,11 @@ func recoverCached(userID string, input RecoverVideoInput, cache *videoRecoveryC
 			cache.skipped[key] = struct{}{}
 			return RecoveredVideo{}, false, videoRecoverySuppressed
 		}
-		if _, err := NewAPIModelChannelForUserID(userID, input.Model); err != nil {
+		user, found, err := repository.GetUserByID(userID)
+		if err == nil && found {
+			_, err = PlatformModelChannel(model.PublicUser(user), input.Model)
+		}
+		if err != nil || !found {
 			cache.unavailableChannels[channelKey] = struct{}{}
 			cache.skipped[key] = struct{}{}
 			return RecoveredVideo{}, false, videoRecoverySkipped

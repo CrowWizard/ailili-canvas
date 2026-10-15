@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func TestAgentProgressFinalKeepsEarlierSteps(t *testing.T) {

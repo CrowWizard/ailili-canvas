@@ -2,7 +2,7 @@ package repository
 
 import (
 	"errors"
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 	"gorm.io/gorm"
 )
 

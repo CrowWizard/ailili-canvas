@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -22,9 +24,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 	"gorm.io/gorm"
 )
 
@@ -37,6 +39,20 @@ type UploadedStorageObject struct {
 	MimeType   string `json:"mimeType"`
 }
 
+type PresignedStorageUpload struct {
+	UploadURL string `json:"uploadUrl"`
+	Token     string `json:"token"`
+}
+
+type storageUploadToken struct {
+	ID        string `json:"id"`
+	Key       string `json:"key"`
+	UserID    string `json:"userId"`
+	MimeType  string `json:"mimeType"`
+	Bytes     int64  `json:"bytes"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
 type DirectStorageObjectInput struct {
 	Provider  StorageObjectProviderInput `json:"provider"`
 	ObjectKey string                     `json:"objectKey"`
@@ -44,26 +60,6 @@ type DirectStorageObjectInput struct {
 	Bytes     int64                      `json:"bytes"`
 }
 
-type PresignStorageObjectInput struct {
-	Filename string `json:"filename"`
-	MimeType string `json:"mimeType"`
-	Bytes    int64  `json:"bytes"`
-	Kind     string `json:"kind"`
-}
-
-type PresignedStorageObject struct {
-	UploadURL string            `json:"uploadUrl"`
-	Method    string            `json:"method"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	ObjectKey string            `json:"objectKey"`
-	ExpiresAt string            `json:"expiresAt"`
-}
-
-type CompleteStorageObjectInput struct {
-	ObjectKey string `json:"objectKey"`
-	MimeType  string `json:"mimeType"`
-	Bytes     int64  `json:"bytes"`
-}
 
 // DownloadedStorageObject 下载存储对象结果。
 type DownloadedStorageObject struct {
@@ -102,19 +98,11 @@ const (
 	storageFileMaxBytes    = 80 << 20
 )
 
-type presignedStorageObject struct {
-	UserID    string
-	MimeType  string
-	Bytes     int64
-	ExpiresAt time.Time
-}
 
 var (
 	storageCapacityCron     *cron.Cron
 	storageCapacityOnce     sync.Once
 	storageCapacityMu       sync.Mutex
-	presignedStorageMu      sync.Mutex
-	presignedStorageObjects = map[string]presignedStorageObject{}
 	serverStorageHTTPClient = &http.Client{Timeout: 5 * time.Minute}
 )
 
@@ -185,81 +173,115 @@ func SaveCurrentUserStorageProvider(ctx context.Context, incoming UserStoragePro
 	return UserConfigPayload{}, errors.New("不允许用户配置对象存储")
 }
 
-// PresignStorageObjectPut 签发当前用户对象的临时 PUT 权限。
-func PresignStorageObjectPut(ctx context.Context, input PresignStorageObjectInput) (PresignedStorageObject, error) {
+
+// UploadStorageObject 上传对象到存储。
+func UploadStorageObject(ctx context.Context, filename string, contentType string, data []byte) (UploadedStorageObject, error) {
+	return UploadStorageObjectWithProvider(ctx, filename, contentType, data, nil)
+}
+
+// PresignStorageUpload 签发浏览器直传 MinIO/S3 的短期地址。
+func PresignStorageUpload(ctx context.Context, filename, contentType string, bytes int64, kind string) (PresignedStorageUpload, error) {
 	user, err := authenticatedStorageUser(ctx)
 	if err != nil {
-		return PresignedStorageObject{}, err
+		return PresignedStorageUpload{}, err
 	}
-	_, contentType, err := normalizePresignedUpload(input.Filename, input.MimeType, input.Bytes, input.Kind)
+	_, contentType, err = normalizePresignedUpload(filename, contentType, bytes, kind)
 	if err != nil {
-		return PresignedStorageObject{}, err
+		return PresignedStorageUpload{}, err
+	}
+	if err := allowStorageUpload(ctx, user.ID, "presign", 30); err != nil {
+		return PresignedStorageUpload{}, err
+	}
+	pending, err := repository.CountPendingStorageUploads(user.ID)
+	if err != nil {
+		return PresignedStorageUpload{}, err
+	}
+	if pending >= 20 {
+		return PresignedStorageUpload{}, errors.New("未完成上传过多，请完成或稍后重试")
 	}
 	provider := serverStorageProvider()
 	if !storageProviderConfigured(provider) {
-		return PresignedStorageObject{}, errors.New("服务端对象存储未启用")
+		return PresignedStorageUpload{}, errors.New("服务端对象存储未启用")
 	}
-	objectKey := storageObjectKey(user.ID, contentType)
-	expiresAt := time.Now().Add(presignedUploadExpires).UTC()
 	presignProvider := provider
 	if endpoint := strings.TrimSpace(config.Cfg.StoragePresignEndpoint); endpoint != "" {
 		presignProvider.Endpoint = strings.TrimRight(endpoint, "/")
 	}
-	uploadURL, err := presignS3PutObject(presignProvider, objectKey, contentType, expiresAt)
+	id := uuid.NewString()
+	key := storageObjectKey(user.ID, contentType)
+	expiresAt := time.Now().Add(presignedUploadExpires).UTC()
+	uploadURL, err := presignS3PutObject(presignProvider, key, contentType, expiresAt)
 	if err != nil {
-		return PresignedStorageObject{}, err
+		return PresignedStorageUpload{}, err
 	}
-	rememberPresignedStorageObject(objectKey, user.ID, contentType, input.Bytes, expiresAt)
-	return PresignedStorageObject{UploadURL: uploadURL, Method: http.MethodPut, Headers: map[string]string{"Content-Type": contentType}, ObjectKey: objectKey, ExpiresAt: expiresAt.Format(time.RFC3339)}, nil
+	if err := repository.SavePendingStorageUpload(model.PendingStorageUpload{ID: id, ObjectKey: key, CreatedBy: user.ID, ExpiresAt: expiresAt.Format(time.RFC3339Nano), CreatedAt: now()}); err != nil {
+		return PresignedStorageUpload{}, err
+	}
+	payload, _ := json.Marshal(storageUploadToken{ID: id, Key: key, UserID: user.ID, MimeType: contentType, Bytes: bytes, ExpiresAt: expiresAt.Unix()})
+	signature := hmacSHA256([]byte(config.Cfg.JWTSecret), payload)
+	return PresignedStorageUpload{UploadURL: uploadURL, Token: base64.RawURLEncoding.EncodeToString(payload) + "." + hex.EncodeToString(signature)}, nil
 }
 
-// CompletePresignedStorageObject verifies and records a directly uploaded object.
-func CompletePresignedStorageObject(ctx context.Context, input CompleteStorageObjectInput) (UploadedStorageObject, error) {
+// CompletePresignedStorageUpload 校验浏览器直传对象并登记元数据。
+func CompletePresignedStorageUpload(ctx context.Context, token string) (UploadedStorageObject, error) {
 	user, err := authenticatedStorageUser(ctx)
 	if err != nil {
 		return UploadedStorageObject{}, err
 	}
-	if err := validateStorageObjectKey(user.ID, input.ObjectKey); err != nil {
+	if err := allowStorageUpload(ctx, user.ID, "complete", 60); err != nil {
 		return UploadedStorageObject{}, err
 	}
-	_, contentType, err := normalizePresignedUpload("upload"+path.Ext(input.ObjectKey), input.MimeType, input.Bytes, "")
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return UploadedStorageObject{}, errors.New("上传凭据无效")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return UploadedStorageObject{}, err
+		return UploadedStorageObject{}, errors.New("上传凭据无效")
 	}
-	if err := verifyPresignedStorageObject(input.ObjectKey, user.ID, contentType, input.Bytes); err != nil {
-		return UploadedStorageObject{}, err
+	signature, err := hex.DecodeString(parts[1])
+	if err != nil || !hmac.Equal(hmacSHA256([]byte(config.Cfg.JWTSecret), payload), signature) {
+		return UploadedStorageObject{}, errors.New("上传凭据无效")
+	}
+	var input storageUploadToken
+	if json.Unmarshal(payload, &input) != nil || input.UserID != user.ID || input.ExpiresAt < time.Now().Unix() {
+		return UploadedStorageObject{}, errors.New("上传凭据已失效")
+	}
+	if object, err := repository.GetStorageObject(input.ID); err == nil {
+		_ = repository.DeletePendingStorageUpload(input.ID)
+		url := publicStorageObjectURL(object)
+		if url == "" {
+			url = "/api/files/" + object.ID + "/content"
+		}
+		return UploadedStorageObject{ID: object.ID, URL: url, StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType}, nil
 	}
 	provider := serverStorageProvider()
 	if !storageProviderConfigured(provider) {
 		return UploadedStorageObject{}, errors.New("服务端对象存储未启用")
 	}
-	actualType, actualBytes, err := headS3Object(provider, input.ObjectKey)
+	actualType, actualBytes, err := headS3Object(provider, input.Key)
 	if err != nil {
 		return UploadedStorageObject{}, err
 	}
-	_, actualType, err = normalizePresignedUpload("upload"+path.Ext(input.ObjectKey), actualType, actualBytes, "")
+	_, actualType, err = normalizePresignedUpload("upload"+path.Ext(input.Key), actualType, actualBytes, "")
 	if err != nil {
 		return UploadedStorageObject{}, fmt.Errorf("对象元数据无效: %w", err)
 	}
-	if actualType != contentType || actualBytes != input.Bytes {
+	if actualType != input.MimeType || actualBytes != input.Bytes {
 		return UploadedStorageObject{}, errors.New("对象 MIME 类型或大小与上传申请不一致")
 	}
-	objectID := uuid.NewString()
-	object := model.StorageObject{ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.ObjectKey, PublicURL: relativeStorageObjectURL(input.ObjectKey), MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
+	object := model.StorageObject{ID: input.ID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.Key, PublicURL: relativeStorageObjectURL(input.Key), MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
 	if _, err := repository.SaveStorageObject(object); err != nil {
 		return UploadedStorageObject{}, err
 	}
-	deletePresignedStorageObject(input.ObjectKey)
+	if err := repository.DeletePendingStorageUpload(input.ID); err != nil {
+		return UploadedStorageObject{}, err
+	}
 	url := publicStorageObjectURL(object)
 	if url == "" {
-		url = "/api/files/" + objectID + "/content"
+		url = "/api/files/" + object.ID + "/content"
 	}
-	return UploadedStorageObject{ID: objectID, URL: url, StorageKey: "server:" + objectID, Bytes: actualBytes, MimeType: actualType}, nil
-}
-
-// UploadStorageObject 上传对象到存储。
-func UploadStorageObject(ctx context.Context, filename string, contentType string, data []byte) (UploadedStorageObject, error) {
-	return UploadStorageObjectWithProvider(ctx, filename, contentType, data, nil)
+	return UploadedStorageObject{ID: object.ID, URL: url, StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType}, nil
 }
 
 // UploadStorageObjectWithProvider 上传对象到服务端统一配置的存储。
@@ -824,6 +846,7 @@ func signingKey(secret string, dateStamp string, region string) []byte {
 	return hmacSHA256(kService, []byte("aws4_request"))
 }
 
+
 func hmacSHA256(key []byte, data []byte) []byte {
 	mac := hmac.New(sha256.New, key)
 	mac.Write(data)
@@ -929,36 +952,6 @@ func authenticatedStorageUser(ctx context.Context) (model.AuthUser, error) {
 	}
 	return user, nil
 }
-func rememberPresignedStorageObject(objectKey, userID, mimeType string, bytes int64, expiresAt time.Time) {
-	presignedStorageMu.Lock()
-	defer presignedStorageMu.Unlock()
-	for key, object := range presignedStorageObjects {
-		if !object.ExpiresAt.After(time.Now()) {
-			delete(presignedStorageObjects, key)
-		}
-	}
-	presignedStorageObjects[objectKey] = presignedStorageObject{UserID: userID, MimeType: mimeType, Bytes: bytes, ExpiresAt: expiresAt}
-}
-
-func verifyPresignedStorageObject(objectKey, userID, mimeType string, bytes int64) error {
-	presignedStorageMu.Lock()
-	defer presignedStorageMu.Unlock()
-	object, ok := presignedStorageObjects[objectKey]
-	if !ok || !object.ExpiresAt.After(time.Now()) {
-		delete(presignedStorageObjects, objectKey)
-		return errors.New("上传许可不存在或已过期")
-	}
-	if object.UserID != userID || object.MimeType != mimeType || object.Bytes != bytes {
-		return errors.New("上传对象与申请信息不一致")
-	}
-	return nil
-}
-
-func deletePresignedStorageObject(objectKey string) {
-	presignedStorageMu.Lock()
-	defer presignedStorageMu.Unlock()
-	delete(presignedStorageObjects, objectKey)
-}
 
 func normalizePresignedUpload(filename, rawMimeType string, bytes int64, kind string) (string, string, error) {
 	filename = strings.TrimSpace(filename)
@@ -1003,21 +996,6 @@ func storageObjectKey(userID, contentType string) string {
 	return path.Join("users", userID, time.Now().UTC().Format("2006/01/02"), uuid.NewString()+extensionForContentType(contentType))
 }
 
-func validateStorageObjectKey(userID, objectKey string) error {
-	prefix := path.Join("users", userID) + "/"
-	if !strings.HasPrefix(objectKey, prefix) {
-		return errors.New("对象路径无权访问")
-	}
-	parts := strings.Split(strings.TrimPrefix(objectKey, prefix), "/")
-	if len(parts) != 4 || len(parts[0]) != 4 || len(parts[1]) != 2 || len(parts[2]) != 2 {
-		return errors.New("对象路径无效")
-	}
-	name := parts[3]
-	if _, err := uuid.Parse(strings.TrimSuffix(name, path.Ext(name))); err != nil || path.Ext(name) == "" {
-		return errors.New("对象路径无效")
-	}
-	return nil
-}
 
 func normalizeUserStorageProvider(input StorageObjectProviderInput, ctx context.Context) model.StorageProvider {
 	owner := "anonymous"

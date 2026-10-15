@@ -3,21 +3,29 @@ package router
 import (
 	"net/http"
 
+	"github.com/CrowWizard/ailili-canvas/handler"
+	"github.com/CrowWizard/ailili-canvas/middleware"
+	"github.com/CrowWizard/ailili-canvas/service"
 	"github.com/gin-gonic/gin"
-	"github.com/tigerowo/infinite-canvas/handler"
-	"github.com/tigerowo/infinite-canvas/middleware"
 )
 
 func New() *gin.Engine {
 	router := gin.Default()
+	router.Use(middleware.RequestIDLogger())
 	router.RedirectTrailingSlash = false
 	_ = router.SetTrustedProxies(nil)
 	api := router.Group("/api")
-	api.GET("/health", func(c *gin.Context) {
-		c.String(http.StatusOK, "ok")
+	api.GET("/health", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	api.GET("/health/live", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	api.GET("/health/ready", func(c *gin.Context) {
+		if err := service.CheckReadiness(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	})
 	api.POST("/auth/login", gin.WrapF(handler.Login))
-	api.POST("/auth/newapi/sync", middleware.UserAuth, gin.WrapF(handler.SyncNewAPI))
+
 	api.GET("/models", middleware.UserAuth, gin.WrapF(handler.ListModels))
 	api.GET("/auth/me", middleware.OptionalAuth, gin.WrapF(handler.CurrentUser))
 	api.GET("/settings", gin.WrapF(handler.Settings))
@@ -26,12 +34,7 @@ func New() *gin.Engine {
 		handler.AgentSkillFile(c.Writer, c.Request, c.Param("id"))
 	})
 	api.GET("/storage/config", gin.WrapF(handler.StorageConfig))
-	api.GET("/media/references/:id", func(c *gin.Context) {
-		handler.ReferenceMedia(c.Writer, c.Request, c.Param("id"))
-	})
-	api.HEAD("/media/references/:id", func(c *gin.Context) {
-		handler.ReferenceMedia(c.Writer, c.Request, c.Param("id"))
-	})
+
 	api.GET("/files/:id", func(c *gin.Context) {
 		handler.FileInfo(c.Writer, c.Request, c.Param("id"))
 	})
@@ -116,7 +119,9 @@ func New() *gin.Engine {
 	v1.DELETE("/video-tasks/:id", func(c *gin.Context) {
 		handler.DeleteUserVideoTask(c.Writer, c.Request, c.Param("id"))
 	})
-	v1.POST("/media/references", gin.WrapF(handler.UploadReferenceMedia))
+	v1.POST("/media/references/presign", gin.WrapF(handler.PresignReferenceMedia))
+	v1.POST("/media/references/complete", gin.WrapF(handler.CompleteReferenceMedia))
+
 	v1.GET("/videos/:id", func(c *gin.Context) {
 		handler.AIVideo(c.Writer, c.Request, c.Param("id"))
 	})
@@ -130,10 +135,10 @@ func New() *gin.Engine {
 		handler.DeleteUserWorkflow(c.Writer, c.Request, c.Param("id"))
 	})
 
-	v1.POST("/files", gin.WrapF(handler.UploadFile))
-	v1.POST("/files/direct", gin.WrapF(handler.RegisterDirectFile))
 	v1.POST("/files/presign", gin.WrapF(handler.PresignFile))
 	v1.POST("/files/complete", gin.WrapF(handler.CompleteFile))
+	v1.POST("/files", gin.WrapF(handler.UploadFile))
+	v1.POST("/files/direct", gin.WrapF(handler.RegisterDirectFile))
 	v1.DELETE("/files/:id", func(c *gin.Context) {
 		handler.DeleteFile(c.Writer, c.Request, c.Param("id"))
 	})
@@ -143,8 +148,7 @@ func New() *gin.Engine {
 	v1.GET("/storage/usage", gin.WrapF(handler.UserStorageUsage))
 	v1.POST("/storage/cleanup", gin.WrapF(handler.CleanupUserStorageOrphans))
 	v1.GET("/user-config", gin.WrapF(handler.UserConfig))
-	v1.GET("/user-config/newapi-tokens", gin.WrapF(handler.UserNewAPITokens))
-	v1.POST("/user-config/model-token", gin.WrapF(handler.BindUserAIModelToken))
+
 	v1.POST("/user-config/model", gin.WrapF(handler.SaveUserModelConfig))
 
 	v1.GET("/canvas/projects", gin.WrapF(handler.UserCanvasProjects))

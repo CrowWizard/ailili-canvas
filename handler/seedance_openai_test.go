@@ -3,7 +3,7 @@ package handler
 import (
 	"testing"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func TestResolveAIProxyPathSeedanceUsesOpenAIVideoPaths(t *testing.T) {

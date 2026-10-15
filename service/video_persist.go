@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/config"
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/repository"
+	"github.com/CrowWizard/ailili-canvas/config"
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/repository"
 )
 
 type RecoverVideoInput struct {
@@ -173,7 +173,14 @@ func recoverVideoFromUpstream(userID string, input RecoverVideoInput) (Recovered
 	if len(ids) == 0 {
 		return RecoveredVideo{}, errors.New("视频缺少任务 ID，无法从上游补回")
 	}
-	channel, err := NewAPIModelChannelForUserID(userID, input.Model)
+	user, found, err := repository.GetUserByID(userID)
+	if err != nil {
+		return RecoveredVideo{}, err
+	}
+	if !found {
+		return RecoveredVideo{}, errors.New("用户不存在")
+	}
+	channel, err := PlatformModelChannel(model.PublicUser(user), input.Model)
 	if err != nil {
 		return RecoveredVideo{}, err
 	}

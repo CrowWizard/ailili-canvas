@@ -1,11 +1,12 @@
 package handler
 
 import (
-	"github.com/tigerowo/infinite-canvas/model"
-	"github.com/tigerowo/infinite-canvas/service"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/service"
 )
 
 func isAPIMartChannel(channel model.ModelChannel, unused1 string) bool {

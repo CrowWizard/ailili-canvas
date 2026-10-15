@@ -33,6 +33,9 @@ description: 当前后端主要数据表与字段说明
 - `user_configs`
 - `storage_objects`
 - `storage_object_refs`
+- `pending_storage_uploads`
+- `ai_models`
+- `user_ai_models`
 - `agent_skills`
 - `agent_skill_files`
 - `canvas_assistant_sessions`
@@ -40,7 +43,6 @@ description: 当前后端主要数据表与字段说明
 - `canvas_agent_events`
 - `canvas_agent_guests`
 - `canvas_agent_workspaces`
-- NewAPI / AI model 相关表
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
 
@@ -90,6 +92,22 @@ description: 当前后端主要数据表与字段说明
 | `created_at` | string | 创建时间 |
 
 唯一约束：`(flow_id, revision)`。
+
+### pending_storage_uploads
+
+浏览器已获得 MinIO/S3 直传签名、但尚未调用完成登记接口的临时上传记录。过期后，后台任务会先删除对应对象，成功后再删除记录，避免产生无数据库引用的孤儿对象；删除对象失败时保留记录以便后续重试。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 直传对象 ID，主键 |
+| `object_key` | string | MinIO/S3 Object Key，唯一索引 |
+| `created_by` | string | 请求签名的用户 ID，索引 |
+| `expires_at` | string | 上传完成有效期，索引 |
+| `created_at` | string | 记录创建时间 |
+
+### ai_models / user_ai_models
+
+管理员维护全局 AI 模型；`user_ai_models` 记录普通用户对模型的启用权限与各类型默认模型选择。
 
 ### agent_skills
 
@@ -147,7 +165,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 ### users
 
-系统用户表。用户基础信息、角色、算力点余额和第三方登录标识放在该表中。
+系统用户表。用户基础信息、角色和算力点余额放在该表中。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -163,48 +181,49 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `aff_count` | number | 已邀请用户数量，冗余统计字段 |
 | `inviter_id` | string | 邀请人用户 ID |
 | `github_id` | string | GitHub 用户 ID |
-| `linux_do_id` | string | Linux.do 用户 ID |
 | `wechat_id` | string | 微信用户 ID |
 | `status` | string | 用户状态：`active`、`ban` |
 | `last_login_at` | string | 最近登录时间 |
-| `extra` | json | 扩展信息，第三方资料按平台命名空间保存，如 `linuxDo` |
+| `extra` | json | 扩展信息 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
 
 ### user_configs
 
-用户级配置和同步数据表。每个用户一行，模型配置、用户存储配置及其他同步数据继续保存在原有 text 字段中。
+用户级模型偏好和同步数据表，每个用户一行。生成参数使用 JSONB，渠道选择使用独立字段；登录账号实际调用仍由服务端模型权限和后台私有渠道决定。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `user_id` | string | 用户 ID，主键 |
-| `model_config` | text | 模型与偏好配置 JSON；S3/R2 和 WebDAV 的自动同步开关分别为 `syncStorageConfig`、`syncWebDAVStorageConfig` |
-| `storage_provider` | text | 用户存储配置 JSON，内部结构为 `{ "s3": {...}, "webdav": {...} }`，两类配置可保留但不能同时启用 |
+| `model_config` | text | 旧配置读取字段；新生成参数不再写入此字段 |
+| `generation_options` | jsonb | 生成参数和画布偏好配置 |
+| `active_channel_id` / `image_channel_id` / `video_channel_id` / `text_channel_id` / `audio_channel_id` | text | 保存的渠道选择标识，不包含后台渠道 API Key |
+| `storage_provider` | text | 保留的旧用户存储配置列；当前不允许用户提交个人对象存储配置 |
 | `image_history` | text | 用户图片历史同步数据 |
 | `asset_data` | text | 用户素材同步数据 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
 
-`storage_provider.s3` 保存 Endpoint、Region、Bucket、Access Key、Secret、公开域名和路径前缀；`storage_provider.webdav` 保存 WebDAV 地址、远程目录、用户名和密码/应用密码。自动同步开关不重复写入 Provider；后端下载和删除旧媒体时仍会读取已保存但已停用的 Provider。
+四类默认模型由 `user_ai_models` 的类型默认标记管理。对象存储当前统一读取服务端环境变量，不从用户配置启用个人 S3/WebDAV，也不保存用户级 NewAPI 登录凭据或 Token。
 
 ### storage_objects
 
-S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表或生成记录。
+服务端 S3/MinIO 媒体文件索引表，不保存画布、素材列表或生成记录；对象的业务引用单独保存在 `storage_object_refs`。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | string | 文件 ID，前端存储 key 使用 `server:<id>` |
-| `provider_id` | string | 创建文件时使用的 S3/R2 或 WebDAV Provider ID |
-| `bucket` | string | S3/R2 Bucket；WebDAV 为空 |
+| `provider_id` | string | 创建文件时使用的服务端 Provider ID，当前为 `server-s3` |
+| `bucket` | string | S3/MinIO Bucket |
 | `object_key` | string | Provider 内相对对象路径，唯一索引 |
-| `public_url` | string | S3/MinIO 对象相对路径；接口响应时按 `STORAGE_PUBLIC_BASE_URL` 组装公开直链，WebDAV 为空并通过 `/api/files/:id/content` 读取 |
+| `public_url` | string | 对象相对路径；接口响应时按 `STORAGE_PUBLIC_BASE_URL` 组装公开直链 |
 
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
 | `width` | number | 预留字段，当前上传链路未写入，默认 `0` |
 | `height` | number | 预留字段，当前上传链路未写入，默认 `0` |
 | `sha256` | string | 文件内容摘要 |
-| `direct` | boolean | 是否由登录用户的浏览器直接上传至 WebDAV |
+| `direct` | boolean | 是否由登录用户浏览器预签名直传 |
 | `created_by` | string | 创建用户 ID |
 | `source_project_id` | string | 最近一次出现在画布中的项目 ID，删除节点后仍保留，供可清理文件还原 |
 | `source_title` | string | 来源画布标题 |
@@ -405,7 +424,7 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `updated_at` | string | 更新时间 |
 
 `public.value` 常放前端展示和可公开读取的配置，例如模型列表、登录开关等。  
-`private.value` 常放渠道密钥、登录密钥、后台内部开关等。
+`private.value` 常放后台模型渠道密钥、提示词同步与日志配置。对象存储读取环境变量，不通过管理页面修改。
 
 当前系统设置接口会按后端结构体序列化和反序列化已知字段；数据库 JSON 中额外存在的旧字段会被忽略。
 
@@ -427,7 +446,7 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `defaultVideoModel` | string | 默认视频模型 |
 | `defaultTextModel` | string | 默认文本模型 |
 | `systemPrompt` | string | 系统提示词 |
-| `allowCustomChannel` | bool | 是否允许用户自定义渠道，默认允许，关闭后前端只提供走后端渠道的模式 |
+| `allowCustomChannel` | bool | 保留的本地渠道偏好开关；不能绕过登录账号的后台私有渠道和模型权限 |
 
 `modelCosts` 每项字段：
 
@@ -436,11 +455,6 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `model` | string | 模型名称 |
 | `credits` | number | 每次后端模型接口调用前预扣的算力点，未配置默认不扣除 |
 
-`auth.linuxDo` 为历史兼容字段，当前版本不再提供 Linux.do 登录入口：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `enabled` | bool | 历史字段，当前不生效 |
 
 `private.value` 当前字段：
 
@@ -448,13 +462,14 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | --- | --- | --- |
 | `channels` | object[] | 模型渠道配置列表 |
 | `promptSync` | object | GitHub 远程提示词定时同步配置 |
-| `auth` | object | 私有登录配置 |
+| `aiLog` | object | AI 调用日志上报与清理配置 |
+| `storage` | object | 保留的存储配置结构；当前对象存储实际使用环境变量配置 |
 
 `channels` 每项字段：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `protocol` | string | 协议，支持 OpenAI、Gemini、Grok2API、MiniMax、APIMart、KIE、MiMo |
+| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo；不恢复 KIE、Grok2API 或旧 MiniMax 专用协议 |
 | `name` | string | 渠道名称 |
 | `baseUrl` | string | 渠道接口地址 |
 | `apiKey` | string | 渠道密钥 |
@@ -470,12 +485,6 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `enabled` | bool | 是否开启定时同步，默认开启 |
 | `cron` | string | Cron 表达式，默认每天 0 点 |
 
-`auth.linuxDo` 为历史兼容字段，当前版本不再提供 Linux.do 登录入口：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `clientId` | string | 历史字段，当前不生效 |
-| `clientSecret` | string | 历史字段，当前不生效 |
 
 后端请求模型时，先按模型名筛选启用且包含该模型的渠道，再按 `weight` 加权随机选择一个渠道。
 
@@ -504,11 +513,9 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `ai_refund` | 后端模型接口调用失败返还 |
 
 
-## NewAPI 与模型权限
+## 模型权限
 
-- `user_newapi_credentials` 按用户保存 NewAPI 登录凭据：密码、Session/Cookie 和 access token 均以服务端可逆加密密文保存，禁止通过 API 或日志暴露。
-- `user_new_api_tokens` 保存用户同步的 NewAPI Token 元数据；Token 仅以加密密文保存，管理接口不返回明文。
-- `user_new_api_tokens.model_list` 为 PostgreSQL `jsonb` 数组，保存该 Token 从 NewAPI `/models` 获取的可用模型 ID。调用时按 `user_id`、启用状态和数组中的精确 `model_id` 匹配，默认 Token 优先。
-- `ai_models` 保存全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON。
+- `ai_models` 保存管理员配置的全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON。
 - `user_ai_models` 保存用户与全局模型的关联及用户启用状态，`user_id` 与 `ai_model_id` 组成唯一约束；不冗余保存模型 ID 字符串。
-- 当前 Token 数量较少，模型列表在 Go 中匹配，暂不增加 `model_list` 的 GIN 索引。若未来改用 PostgreSQL JSONB containment 查询，再评估增加 GIN 索引。`AutoMigrate` 会自动新增该 `jsonb` 字段。
+- 模型请求由后端从私有渠道中选择匹配模型，渠道 API Key 不会返回给浏览器。
+- 用户级 NewAPI 登录凭据和 Token 表不再属于当前模型；启动不再创建 `user_newapi_credentials` 或 `user_new_api_tokens`，模型权限与后台私有渠道分开管理。

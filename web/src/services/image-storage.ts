@@ -222,12 +222,12 @@ export async function uploadServerStorageObject(blob: Blob, filename: string, ki
     const presigned = await presignStorageObject(token, { filename, mimeType, bytes: blob.size, kind });
     let response: Response;
     try {
-        response = await fetch(presigned.uploadUrl, { method: presigned.method, headers: presigned.headers, body: blob });
+        response = await fetch(presigned.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob });
     } catch (error) {
         throw new Error(error instanceof Error ? `对象存储直传失败：${error.message}` : "对象存储直传失败");
     }
     if (!response.ok) throw new Error(`对象存储直传失败：${response.status}`);
-    return completeStorageObject(token, { objectKey: presigned.objectKey, mimeType, bytes: blob.size });
+    return completeStorageObject(token, { token: presigned.token });
 }
 
 function imageExtension(mimeType: string) {

@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tigerowo/infinite-canvas/model"
+	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 func resolveAgentTextChannel(exec *AgentExecution) (model.ModelChannel, error) {
@@ -34,7 +34,7 @@ func resolveAgentTextChannel(exec *AgentExecution) (model.ModelChannel, error) {
 		if exec.User.ID == "" {
 			return model.ModelChannel{}, errors.New("本地访客执行需要本轮 BYOK 凭据")
 		}
-		return NewAPIModelChannel(exec.User, name)
+		return PlatformModelChannel(exec.User, name)
 	}
 	ch := model.ModelChannel{ID: "byok", Name: "BYOK", Protocol: "openai", BaseURL: agentString(exec.Config["baseUrl"]), APIKey: agentString(exec.Config["apiKey"]), Enabled: true, Timeout: 600}
 	id := agentString(exec.Config["textChannelId"])
@@ -103,10 +103,9 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 	key := hex.EncodeToString(keyBytes)
 	var promptFallback atomic.Bool
 	client := SafeProxyHTTPClient()
-	if ch.ID == "newapi" {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.Proxy = nil
-		client = &http.Client{Transport: transport, Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	shared := ch.ID != "byok"
+	if shared {
+		client = HTTPClientForChannel(ch)
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		supplied := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -141,6 +140,18 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		if named := agentString(input["model"]); named != "" && named != modelName {
 			http.Error(w, "model not authorized", http.StatusForbidden)
 			return
+		}
+		if shared {
+			release, err := AcquireSharedAIRequest(exec.User.ID, model.AIModelTypeText)
+			if err != nil {
+				status := http.StatusServiceUnavailable
+				if err.Error() == "请求过于频繁，请稍后再试" {
+					status = http.StatusTooManyRequests
+				}
+				http.Error(w, err.Error(), status)
+				return
+			}
+			defer release()
 		}
 		restrictCanvasAgentToolDeclarations(input)
 		if IsGeminiChannel(ch) {
@@ -205,7 +216,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				}
 			}
 		}
-		if ch.ID == "newapi" {
+		if shared {
 			credits, e = ModelCost(modelName)
 			if e != nil {
 				http.Error(w, "model accounting unavailable", http.StatusServiceUnavailable)
@@ -250,7 +261,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				charged = false
 				refunded = false
 				started = time.Now()
-				if ch.ID == "newapi" && credits > 0 {
+				if shared && credits > 0 {
 					if e = ConsumeUserCredits(exec.User.ID, modelName, credits, endpoint); e != nil {
 						return
 					}
@@ -303,7 +314,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				charged = false
 				refunded = false
 				started = time.Now()
-				if ch.ID == "newapi" && credits > 0 {
+				if shared && credits > 0 {
 					if e = ConsumeUserCredits(exec.User.ID, modelName, credits, endpoint); e != nil {
 						return
 					}

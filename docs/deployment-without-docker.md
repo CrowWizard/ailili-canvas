@@ -12,6 +12,7 @@ Nginx :80 / :443
         └── /api/* → Go API :8080
                          ↓
                    PostgreSQL
+                   Redis / MinIO(S3)
 ```
 
 生产环境由 Nginx 直接托管静态前端 `web/out`，并将 `/api/` 转发到监听 `8080` 的 Go API。
@@ -26,6 +27,7 @@ Node.js 22+
 Bun 1.3+
 Git
 FFmpeg（含 ffprobe，用于媒体元数据、PCM 音频封装和视频拼接）
+PostgreSQL、Redis 和 MinIO/S3（可使用外部服务）
 Nginx，可选
 ```
 
@@ -44,7 +46,7 @@ git --version
 
 ```bash
 sudo mkdir -p /opt
-git clone https://github.com/tigerowo/infinite-canvas.git /opt/infinite-canvas
+git clone https://github.com/CrowWizard/ailili-canvas.git /opt/infinite-canvas
 sudo chown -R "$USER":"$USER" /opt/infinite-canvas
 cd /opt/infinite-canvas
 ```
@@ -82,10 +84,39 @@ JWT_SECRET=infinite-canvas
 
 当前版本为 PostgreSQL 专用构建，需要先准备 PostgreSQL 数据库，并在 `.env` 中配置连接信息：
 
+使用 PostgreSQL 管理员账号执行项目提供的初始化脚本。密码通过 `psql` 变量传入，不会写入脚本：
+
+```bash
+psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+  -v db_password='请替换为强密码' \
+  -f scripts/init-postgres.sql
+```
+
+该脚本创建 `infinite_canvas` 登录角色和同名数据库；数据表由应用首次启动时的 GORM `AutoMigrate` 创建。
+
 ```env
 STORAGE_DRIVER=postgres
 DATABASE_DSN=host=127.0.0.1 user=infinite_canvas password=你的密码 dbname=infinite_canvas port=5432 sslmode=disable
 ```
+
+还需配置 Redis 和对象存储。示例假设 MinIO 运行在本机；生产部署需换成实际可访问地址和密钥：
+
+```env
+REDIS_URL=redis://127.0.0.1:6379/0
+STORAGE_PROVIDER=s3
+STORAGE_ENDPOINT=http://127.0.0.1:9000
+STORAGE_PRESIGN_ENDPOINT=https://storage.example.com
+STORAGE_REGION=us-east-1
+STORAGE_BUCKET=infinite-canvas
+STORAGE_ACCESS_KEY=请替换
+STORAGE_SECRET_KEY=请替换
+STORAGE_USE_PATH_STYLE=true
+STORAGE_PUBLIC_BASE_URL=https://storage.example.com/infinite-canvas
+```
+
+`STORAGE_ENDPOINT` 供后端访问，`STORAGE_PRESIGN_ENDPOINT` 供浏览器 PUT，`STORAGE_PUBLIC_BASE_URL` 供浏览器和上游 AI 读取。配置 Bucket CORS 允许页面来源的 PUT 及 `Content-Type`，公开链接必须可读取媒体。对象存储统一由环境变量管理，不在后台或个人设置填写。
+
+当前启动还要求持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`。使用 `openssl rand -base64 32` 生成并写入 `.env`，后续重启保持同一值；此密钥只供服务端使用，不得返回浏览器或记录到日志，不能把它当作用户 NewAPI Token 配置。
 
 ## 五、启动后端
 
@@ -108,14 +139,11 @@ http://127.0.0.1:8080
 健康检查：
 
 ```bash
-curl http://127.0.0.1:8080/api/health
+curl http://127.0.0.1:8080/api/health/live
+curl http://127.0.0.1:8080/api/health/ready
 ```
 
-正常返回：
-
-```text
-ok
-```
+live 在进程存活时返回 HTTP 200；ready 同时检查 PostgreSQL、Redis 和对象存储，依赖不可用时返回 HTTP 503。Redis 无法连接会阻止应用启动，仅确认 live 成功不代表可以承接生成和上传请求。
 
 ### 编译运行
 
@@ -416,10 +444,10 @@ sudo chown -R 你的Linux用户名:你的Linux用户名 data
 - API Key 是否有效。
 - 模型名称是否正确。
 - 服务器是否能访问第三方 AI 服务。
-- `PUBLIC_BASE_URL` 是否为上游服务可以访问的公网地址。
+- `STORAGE_PRESIGN_ENDPOINT` 是否可由浏览器访问，`STORAGE_PUBLIC_BASE_URL` 是否为上游服务可以访问的公网地址。
 - 参考媒体是否能被火山等上游服务访问。
 
-### Cookie 或匿名文件存储异常
+### 登录或访客 Agent 会话异常
 
 检查：
 
@@ -436,5 +464,5 @@ sudo chown -R 你的Linux用户名:你的Linux用户名 data
 - Go API 和 Next.js 尽量只监听 `127.0.0.1`，通过 Nginx 对外提供访问。
 - 定期备份 `data/` 目录或外部数据库。
 - 不要把 `.env` 提交到 Git。
-- 访客画布 Agent 的 BYOK 配置保存在浏览器 localforage，执行时交给服务端；本轮凭据不写入会话或 Harbor 存储。生产环境应通过 HTTPS 访问。账号 NewAPI Token 沿用加密存储。
+- 访客画布 Agent 的 BYOK 配置保存在浏览器 localforage，执行时交给服务端；本轮凭据不写入会话或 Harbor 存储。生产环境应通过 HTTPS 访问。登录账号统一使用后台私有渠道，不配置或同步用户级 NewAPI Token。
 - Docker 静态资源路径仍属于待验证事项，本说明不对 Docker 部署作承诺。

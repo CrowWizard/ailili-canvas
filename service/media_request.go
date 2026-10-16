@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 // CanvasMediaRequest is an already-authorized request. BYOK credentials are kept

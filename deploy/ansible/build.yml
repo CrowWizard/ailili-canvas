@@ -1,0 +1,70 @@
+---
+- name: 在控制机构建 Linux 部署产物
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars_files:
+    - defaults.yml
+  environment:
+    GOOS: linux
+    GOARCH: "{{ canvas_arch }}"
+    CGO_ENABLED: "0"
+  tasks:
+    - name: 检查目标架构
+      ansible.builtin.assert:
+        that: canvas_arch in ['amd64', 'arm64']
+      tags: [always]
+
+    - name: 创建产物目录
+      ansible.builtin.file:
+        path: "{{ canvas_artifact_dir }}"
+        state: directory
+        mode: "0755"
+      tags: [always]
+
+    - name: 编译 Go API
+      ansible.builtin.command:
+        argv: [go, build, -o, "{{ canvas_artifact_dir | realpath }}/canvas", .]
+        chdir: "{{ canvas_repo_dir }}"
+      tags: [app]
+
+    - name: 安装前端锁定依赖
+      ansible.builtin.command:
+        argv: [bun, install, --frozen-lockfile]
+        chdir: "{{ canvas_repo_dir }}/web"
+      tags: [app]
+
+    - name: 导出静态前端
+      ansible.builtin.command:
+        argv: [bun, run, build]
+        chdir: "{{ canvas_repo_dir }}/web"
+      tags: [app]
+
+    - name: 打包静态前端
+      ansible.builtin.command:
+        argv: [tar, -czf, "{{ canvas_artifact_dir | realpath }}/web.tar.gz", -C, "{{ canvas_repo_dir }}/web/out", .]
+      tags: [app]
+
+    - name: 下载固定版本对象存储源码
+      ansible.builtin.command:
+        argv: [go, mod, download, -json, "github.com/minio/{{ item.name }}@{{ item.version }}"]
+        chdir: /tmp
+      environment:
+        GOWORK: "off"
+      loop:
+        - { name: minio, version: "{{ canvas_minio_version }}" }
+        - { name: mc, version: "{{ canvas_mc_version }}" }
+      register: canvas_minio_sources
+      tags: [minio]
+
+    - name: 编译 MinIO 和客户端
+      ansible.builtin.command:
+        argv: [go, build, -o, "{{ canvas_artifact_dir | realpath }}/{{ item.item.name }}", .]
+        chdir: "{{ (item.stdout | from_json).Dir }}"
+      environment:
+        GOWORK: "off"
+      loop: "{{ canvas_minio_sources.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      tags: [minio]

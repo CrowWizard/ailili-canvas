@@ -1,0 +1,78 @@
+{% if canvas_tls_active %}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ canvas_domain }} {{ canvas_storage_domain }};
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+{% endif %}
+server {
+{% if canvas_tls_active %}
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate {{ canvas_certificate_dir }}/fullchain.pem;
+    ssl_certificate_key {{ canvas_certificate_dir }}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+{% else %}
+    listen 80;
+    listen [::]:80;
+{% endif %}
+    server_name {{ canvas_domain }};
+    root {{ canvas_root }}/current/web;
+    index index.html;
+    client_max_body_size 100m;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+    }
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+    location / {
+        try_files $uri $uri.html $uri/ =404;
+    }
+}
+server {
+{% if canvas_tls_active %}
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate {{ canvas_certificate_dir }}/fullchain.pem;
+    ssl_certificate_key {{ canvas_certificate_dir }}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+{% else %}
+    listen 80;
+    listen [::]:80;
+{% endif %}
+    server_name {{ canvas_storage_domain }};
+    client_max_body_size 0;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:9000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+}

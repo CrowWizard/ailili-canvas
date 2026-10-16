@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/service"
 )
 
 func normalizeMiMoTTSBody(body []byte, contentType string, modelName string) ([]byte, string, error) {

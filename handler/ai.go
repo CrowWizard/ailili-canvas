@@ -13,10 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/service"
 )
-
 
 func acquireSharedAIRequest(w http.ResponseWriter, userID string, modelType model.AIModelType) (func(), bool) {
 	release, err := service.AcquireSharedAIRequest(userID, modelType)
@@ -143,12 +142,18 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		Fail(w, "未登录或权限不足")
 		return
 	}
-	channel, err := service.PlatformModelChannel(user, modelName)
+	aiModel, err := service.ValidatePlatformModel(user, modelName)
+	var channel model.ModelChannel
+	if err == nil {
+		channel, err = service.SelectModelChannel(aiModel.ModelID)
+	}
 	if err != nil {
 		log.Printf("AI proxy select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
+	textStream := isStreamingTextAIRequest(aiModel.ModelType, path, body, contentType)
+	clientStream := aiStreamRequested(body)
 	release, ok := acquireSharedAIRequest(w, user.ID, aiModelTypeForPath(path))
 	if !ok {
 		return
@@ -163,7 +168,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	credits *= readAIRequestCount(body, contentType)
 	upstreamPath := resolveAIProxyPath(channel, modelName, path)
 	if service.IsGeminiChannel(channel) {
-		if path == "/chat/completions" && !geminiStreamRequested(body) {
+		if path == "/chat/completions" && !clientStream {
 			upstreamPath = service.GeminiModelActionPath(modelName, "generateContent")
 		}
 		body, err = service.StripGeminiModelField(body, contentType)
@@ -195,7 +200,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 	}
-	request, err := http.NewRequest(http.MethodPost, service.BuildModelChannelURL(channel, upstreamPath), bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, service.BuildModelChannelURL(channel, upstreamPath), bytes.NewReader(body))
 	if err != nil {
 		log.Printf("AI proxy build request failed: url=%s err=%v", service.BuildModelChannelURL(channel, upstreamPath), err)
 		Fail(w, "AI 接口请求失败")
@@ -204,6 +209,13 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	service.SetModelChannelAuthHeader(request, channel)
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
+	}
+	if textStream {
+		if err := service.PrepareStreamingTextRequest(request, channel, upstreamPath); err != nil {
+			log.Printf("AI proxy prepare text stream failed: model=%s err=%v", modelName, err)
+			Fail(w, "AI 接口请求失败")
+			return
+		}
 	}
 	log.Printf("AI proxy request started: endpoint=%s model=%s channel=%s url=%s", path, modelName, channel.Name, request.URL.String())
 	if credits > 0 {
@@ -222,6 +234,8 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
 		Credits:         credits,
 		RequestBody:     summarizeAIRequest(body, contentType),
+		TextStream:      textStream,
+		ClientStream:    clientStream,
 	}, func() {
 		if credits > 0 {
 			if err := service.RefundUserCredits(user.ID, modelName, credits, upstreamPath); err != nil {
@@ -231,7 +245,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	})
 }
 
-func geminiStreamRequested(body []byte) bool {
+func aiStreamRequested(body []byte) bool {
 	var payload struct {
 		Stream *bool `json:"stream"`
 	}
@@ -248,6 +262,8 @@ type aiLogContext struct {
 	UserDisplayName string
 	Credits         int
 	RequestBody     string
+	TextStream      bool
+	ClientStream    bool
 }
 
 func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.ModelChannel, logContext aiLogContext, onFailure func()) {
@@ -271,6 +287,10 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 		}
 		saveAIProxyLog(logContext, response.StatusCode, string(payload), strings.TrimSpace(string(payload)))
 		Fail(w, readUpstreamAIErrorMessage(payload, response.StatusCode))
+		return
+	}
+	if logContext.TextStream {
+		copyAITextResponse(w, response, channel, logContext, onFailure)
 		return
 	}
 

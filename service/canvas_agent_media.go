@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 )
 
 var agentManagedMediaTasks sync.Map

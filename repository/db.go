@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/CrowWizard/ailili-canvas/config"
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/config"
+	"github.com/CrowWizard/canvas/model"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/driver/postgres"

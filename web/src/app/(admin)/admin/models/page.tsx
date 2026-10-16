@@ -42,7 +42,7 @@ export default function AdminModelsPage() {
             return;
         }
         try {
-            await saveAdminModel(token, values);
+            await saveAdminModel(token, { ...values, id: editing?.id });
             message.success("模型已保存");
             setEditing(null);
             await load();
@@ -52,7 +52,7 @@ export default function AdminModelsPage() {
     };
 
     const columns: ProColumns<AdminAIModel>[] = [
-        { title: "模型 ID", dataIndex: "modelId", copyable: true },
+        { title: "模型 ID（调用名称）", dataIndex: "modelId", copyable: true },
         { title: "显示名称", dataIndex: "displayName" },
         { title: "类型", dataIndex: "modelType", render: (_, item) => <Tag>{item.modelType}</Tag> },
         { title: "Provider", dataIndex: "provider" },
@@ -118,6 +118,7 @@ export default function AdminModelsPage() {
                         icon={<PlusOutlined />}
                         onClick={() => {
                             setEditing(emptyModel);
+                            form.resetFields();
                             form.setFieldsValue(emptyModel);
                         }}
                     >
@@ -127,8 +128,8 @@ export default function AdminModelsPage() {
             />
             <Modal title={editing?.id ? "编辑模型" : "新增模型"} open={!!editing} onCancel={() => setEditing(null)} onOk={() => void save()} okText="保存" cancelText="取消" destroyOnClose>
                 <Form form={form} layout="vertical">
-                    <Form.Item name="modelId" label="模型 ID" rules={[{ required: true, message: "请输入模型 ID" }]}>
-                        <Input disabled={!!editing?.id} />
+                    <Form.Item name="modelId" label="模型 ID（调用名称）" extra="上游请求使用的模型名称，必须唯一；不是数据库主键，需与渠道可用模型一致。" rules={[{ required: true, message: "请输入模型 ID" }]}>
+                        <Input />
                     </Form.Item>
                     <Form.Item name="displayName" label="显示名称">
                         <Input />

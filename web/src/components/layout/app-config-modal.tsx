@@ -1,6 +1,6 @@
 "use client";
 
-import { App, Button, Form, Input, Modal, Select, Switch } from "antd";
+import { App, Button, Form, Input, Modal, Select } from "antd";
 import { useEffect, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
@@ -15,6 +15,7 @@ import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoic
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
+import { fetchModelDirectory } from "@/services/api/models";
 
 type ModelGroup = {
     capability: ModelCapability;
@@ -35,36 +36,46 @@ const modelGroups: ModelGroup[] = [
 export function AppConfigModal() {
     const { message } = App.useApp();
     const [savingConfig, setSavingConfig] = useState(false);
+    const [loadingConfig, setLoadingConfig] = useState(false);
     const config = useConfigStore((state) => state.config);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isConfigOpen = useConfigStore((state) => state.isConfigOpen);
     const shouldPromptContinue = useConfigStore((state) => state.shouldPromptContinue);
     const setConfigDialogOpen = useConfigStore((state) => state.setConfigDialogOpen);
     const clearPromptContinue = useConfigStore((state) => state.clearPromptContinue);
-    const publicSettings = useConfigStore((state) => state.publicSettings);
+    const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
+    const isModelDirectoryReady = useConfigStore((state) => state.isModelDirectoryReady);
     const token = useUserStore((state) => state.token);
     const effectiveConfig = useEffectiveConfig();
-    const modelChannel = publicSettings?.modelChannel;
     const modelConfig = effectiveConfig;
-    const glmTts = isGlmTtsModel(config.audioModel);
-    const grokTts = isGrokTtsConfig({ ...modelConfig, model: config.audioModel, audioModel: config.audioModel }, config.audioModel);
-    const geminiTts = isGeminiTtsModel(config.audioModel) && isGeminiConfig({ ...modelConfig, model: config.audioModel, audioModel: config.audioModel }, config.audioModel);
+    const glmTts = isGlmTtsModel(modelConfig.audioModel);
+    const grokTts = isGrokTtsConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
+    const geminiTts = isGeminiTtsModel(modelConfig.audioModel) && isGeminiConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
 
     useEffect(() => {
         if (!isConfigOpen || !token) return;
         let canceled = false;
-        void fetchUserConfig(token)
-            .then((payload) => {
+        setLoadingConfig(true);
+        void Promise.all([fetchUserConfig(token), fetchModelDirectory(token)])
+            .then(([payload, directory]) => {
                 if (canceled) return;
                 if (payload.modelConfig) {
-                    Object.entries(payload.modelConfig).forEach(([key, value]) => updateConfig(key as keyof AiConfig, value as never));
+                    Object.entries(payload.modelConfig)
+                        .filter(([key]) => !["baseUrl", "apiKey", "models", "imageModels", "videoModels", "textModels", "audioModels", "localChannels", "publicChannels"].includes(key))
+                        .forEach(([key, value]) => updateConfig(key as keyof AiConfig, value as never));
                 }
+                setModelDirectory(directory);
             })
-            .catch(() => {});
+            .catch((error) => {
+                if (!canceled) message.error(error instanceof Error ? "读取配置失败：" + error.message : "读取配置失败");
+            })
+            .finally(() => {
+                if (!canceled) setLoadingConfig(false);
+            });
         return () => {
             canceled = true;
         };
-    }, [isConfigOpen, token, updateConfig]);
+    }, [isConfigOpen, token, updateConfig, setModelDirectory, message]);
 
 
     const finishConfig = async () => {
@@ -73,9 +84,15 @@ export function AppConfigModal() {
         setSavingConfig(true);
         try {
             if (token) {
-                const { baseUrl: _baseUrl, apiKey: _apiKey, ...cloudConfig } = config;
-                await syncUserModelConfig(token, { ...cloudConfig, channelMode: "remote" });
+                const {
+                    baseUrl: _baseUrl, apiKey: _apiKey, publicChannels: _publicChannels,
+                    models: _models, textModels: _textModels, imageModels: _imageModels, videoModels: _videoModels, audioModels: _audioModels,
+                    ...cloudConfig
+                } = modelConfig;
+                await syncUserModelConfig(token, cloudConfig);
             }
+            for (const group of modelGroups) updateConfig(group.modelKey, modelConfig[group.modelKey]);
+            updateConfig("model", modelConfig.model);
             clearImageStorageCache();
             clearFileStorageCache();
             setConfigDialogOpen(false);
@@ -104,17 +121,13 @@ export function AppConfigModal() {
                 onCancel={() => setConfigDialogOpen(false)}
                 styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingRight: 18 } }}
                 footer={
-                    <Button type="primary" loading={savingConfig} onClick={() => void finishConfig()}>
+                    <Button type="primary" loading={savingConfig || loadingConfig} disabled={Boolean(token && !isModelDirectoryReady)} onClick={() => void finishConfig()}>
                         完成
                     </Button>
                 }
             >
                 <div className="pt-1">
                     <Form layout="vertical" requiredMark={false}>
-                        <div className="mb-5 rounded-lg border border-stone-200 p-3 text-sm text-stone-500 dark:border-stone-800">
-                            <div className="font-medium text-stone-900 dark:text-stone-100">后台私有渠道</div>
-                            <div className="mt-1">请求由管理员配置的私有渠道转发，当前可用 {modelChannel?.availableModels.length || 0} 个模型。</div>
-                        </div>
                         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                             {modelGroups.map((group) => (
                                 <Form.Item key={group.modelKey} label={group.defaultLabel} className="mb-4">
@@ -147,18 +160,18 @@ export function AppConfigModal() {
                                 <Form.Item label="默认 Gemini 音色" className="mb-4">
                                     <Select showSearch optionFilterProp="label" value={normalizeGeminiTtsVoice(config.geminiTtsVoice)} options={geminiTtsVoiceOptions} onChange={(value) => updateConfig("geminiTtsVoice", value)} />
                                 </Form.Item>
-                            ) : isMimoPresetTtsModel(config.audioModel) ? (
+                            ) : isMimoPresetTtsModel(modelConfig.audioModel) ? (
                                 <Form.Item label="默认 MiMo 音色" className="mb-4">
                                     <Select value={config.mimoTtsVoice} options={[...mimoTtsVoiceOptions]} onChange={(value) => updateConfig("mimoTtsVoice", value)} />
                                 </Form.Item>
-                            ) : isMimoVoiceDesignModel(config.audioModel) ? (
+                            ) : isMimoVoiceDesignModel(modelConfig.audioModel) ? (
                                 <Form.Item label="默认音色描述" className="mb-4">
                                     <Input value={config.mimoVoiceDesignPrompt} placeholder="例如：年轻女性，声音清亮自然，有亲和力。" onChange={(event) => updateConfig("mimoVoiceDesignPrompt", event.target.value)} />
                                 </Form.Item>
-                            ) : isMimoTtsModel(config.audioModel) ? null : (
+                            ) : isMimoTtsModel(modelConfig.audioModel) ? null : (
                                 <Form.Item label="默认音频声音" className="mb-4">
                                     {grokTts ? (
-                                        <GrokTtsVoiceSelect config={modelConfig} model={config.audioModel} value={config.grokTtsVoice} enabled={isConfigOpen} onChange={(value) => updateConfig("grokTtsVoice", value)} />
+                                        <GrokTtsVoiceSelect config={modelConfig} model={modelConfig.audioModel} value={config.grokTtsVoice} enabled={isConfigOpen} onChange={(value) => updateConfig("grokTtsVoice", value)} />
                                     ) : (
                                         <Select
                                             value={glmTts ? normalizeGlmTtsVoice(config.glmTtsVoice) : config.audioVoice}
@@ -176,13 +189,13 @@ export function AppConfigModal() {
                             {!geminiTts ? (
                                 <Form.Item label="默认音频格式" className="mb-4">
                                     <Select
-                                        value={isMimoTtsModel(config.audioModel) ? config.mimoTtsFormat : glmTts ? normalizeGlmTtsFormat(config.glmTtsFormat) : grokTts ? normalizeGrokTtsFormat(config.grokTtsFormat) : config.audioFormat}
-                                        options={isMimoTtsModel(config.audioModel) ? [...mimoTtsFormatOptions] : glmTts ? glmTtsFormatOptions : grokTts ? grokTtsFormatOptions : audioFormatOptions}
-                                        onChange={(value) => (isMimoTtsModel(config.audioModel) ? updateConfig("mimoTtsFormat", value) : updateConfig(glmTts ? "glmTtsFormat" : grokTts ? "grokTtsFormat" : "audioFormat", value))}
+                                        value={isMimoTtsModel(modelConfig.audioModel) ? config.mimoTtsFormat : glmTts ? normalizeGlmTtsFormat(config.glmTtsFormat) : grokTts ? normalizeGrokTtsFormat(config.grokTtsFormat) : config.audioFormat}
+                                        options={isMimoTtsModel(modelConfig.audioModel) ? [...mimoTtsFormatOptions] : glmTts ? glmTtsFormatOptions : grokTts ? grokTtsFormatOptions : audioFormatOptions}
+                                        onChange={(value) => (isMimoTtsModel(modelConfig.audioModel) ? updateConfig("mimoTtsFormat", value) : updateConfig(glmTts ? "glmTtsFormat" : grokTts ? "grokTtsFormat" : "audioFormat", value))}
                                     />
                                 </Form.Item>
                             ) : null}
-                            {!geminiTts && !isMimoTtsModel(config.audioModel) ? (
+                            {!geminiTts && !isMimoTtsModel(modelConfig.audioModel) ? (
                                 <Form.Item label="默认音频语速" className="mb-4">
                                     <Input
                                         type="number"
@@ -201,17 +214,7 @@ export function AppConfigModal() {
                                 </Form.Item>
                             ) : null}
                         </div>
-                        <div className="mb-4 grid gap-3 md:grid-cols-3">
-                            <FeatureSwitch title="流式传输" description="开启后请求中追加 stream，支持读取中间图片事件并避免长时间无数据。" checked={Boolean(config.streamImages)} onChange={(checked) => updateConfig("streamImages", checked ? "1" : "")} />
-                            <FeatureSwitch
-                                title="返回 Base64 图片数据"
-                                description="默认请求返回 URL；开启后 Image API 请求改为 response_format: b64_json。"
-                                checked={Boolean(config.responseFormatB64Json)}
-                                onChange={(checked) => updateConfig("responseFormatB64Json", checked ? "1" : "")}
-                            />
-                            <FeatureSwitch title="Codex CLI 兼容模式" description="开启后减少不兼容参数，并追加防提示词改写前缀。" checked={Boolean(config.codexCli)} onChange={(checked) => updateConfig("codexCli", checked ? "1" : "")} />
-                        </div>
-                        {(!isMimoTtsModel(config.audioModel) || isMimoPresetTtsModel(config.audioModel) || isMimoVoiceCloneModel(config.audioModel)) && !glmTts && !grokTts ? (
+                        {(!isMimoTtsModel(modelConfig.audioModel) || isMimoPresetTtsModel(modelConfig.audioModel) || isMimoVoiceCloneModel(modelConfig.audioModel)) && !glmTts && !grokTts ? (
                             <Form.Item label="默认音频指令" className="mb-4">
                                 <Input.TextArea rows={2} value={config.audioInstructions} placeholder="例如：自然、温暖、适合旁白。" onChange={(event) => updateConfig("audioInstructions", event.target.value)} />
                             </Form.Item>
@@ -223,17 +226,6 @@ export function AppConfigModal() {
     );
 }
 
-function FeatureSwitch({ title, description, checked, onChange }: { title: string; description: string; checked: boolean; onChange: (checked: boolean) => void }) {
-    return (
-        <div className="rounded-lg border border-stone-200 px-3 py-2 dark:border-stone-800">
-            <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-medium">{title}</div>
-                <Switch checked={checked} onChange={onChange} />
-            </div>
-            <div className="mt-1 text-xs leading-5 text-stone-500">{description}</div>
-        </div>
-    );
-}
 
 function normalizeImageCount(value: string) {
     return String(Math.max(1, Math.min(15, Math.floor(Math.abs(Number(value)) || 3))));

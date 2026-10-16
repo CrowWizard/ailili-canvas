@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/service"
 )
 
 func normalizeAPIMartImageBody(body []byte, contentType string, modelName string, channel model.ModelChannel) ([]byte, string, error) {

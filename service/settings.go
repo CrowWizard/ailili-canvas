@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 )
 
 var adminModelHTTPClient = &http.Client{Timeout: 30 * time.Second}
@@ -254,7 +254,6 @@ func keepPrivateAPIKeys(settings *model.Settings, saved model.Settings) {
 		}
 	}
 }
-
 
 func findSavedChannel(channel model.ModelChannel, saved []model.ModelChannel, index int) (model.ModelChannel, bool) {
 	for _, item := range saved {
@@ -540,6 +539,7 @@ func testAdminChannelModel(channel model.ModelChannel, modelName string) (string
 	if IsGeminiChannel(channel) {
 		return testGeminiChannelModel(channel, modelName)
 	}
+	textStream := adminChannelModelUsesTextStreaming(modelName)
 	body, _ := json.Marshal(map[string]any{
 		"model": modelName,
 		"messages": []map[string]string{{
@@ -553,14 +553,28 @@ func testAdminChannelModel(channel model.ModelChannel, modelName string) (string
 	}
 	request.Header.Set("Authorization", "Bearer "+channel.APIKey)
 	request.Header.Set("Content-Type", "application/json")
+	if textStream {
+		if err := PrepareStreamingTextRequest(request, channel, "/chat/completions"); err != nil {
+			return "", err
+		}
+	}
 	response, err := adminModelHTTPClient.Do(request)
 	if err != nil {
 		return "", safeMessageError{message: "测试失败：上游接口无响应或网络不可达"}
 	}
 	defer response.Body.Close()
-	responseBody, _ := io.ReadAll(response.Body)
+	var responseBody []byte
 	if response.StatusCode >= http.StatusBadRequest {
+		responseBody, _ = io.ReadAll(response.Body)
 		return "", readAdminChannelError(responseBody, response.StatusCode, "测试失败")
+	}
+	if textStream {
+		responseBody, err = ReadStreamingTextResponse(response, channel, "/chat/completions")
+	} else {
+		responseBody, _ = io.ReadAll(response.Body)
+	}
+	if err != nil {
+		return "", err
 	}
 	var payload struct {
 		Choices []struct {
@@ -574,6 +588,20 @@ func testAdminChannelModel(channel model.ModelChannel, modelName string) (string
 		return payload.Choices[0].Message.Content, nil
 	}
 	return "ok", nil
+}
+
+func adminChannelModelUsesTextStreaming(modelName string) bool {
+	aiModel, exists, err := repository.GetAIModelByModelID(strings.TrimSpace(modelName))
+	if err != nil || !exists {
+		// Channel tests also support models that have not been registered globally.
+		return true
+	}
+	switch aiModel.ModelType {
+	case model.AIModelTypeImage, model.AIModelTypeVideo, model.AIModelTypeAudio:
+		return false
+	default:
+		return true
+	}
 }
 
 func fetchGeminiAdminChannelModels(channel model.ModelChannel) ([]string, error) {
@@ -641,22 +669,38 @@ func testGeminiChannelModel(channel model.ModelChannel, modelName string) (strin
 	if strings.HasPrefix(lowerModel, "veo-") || strings.Contains(lowerModel, "image") || strings.Contains(lowerModel, "tts") {
 		return "模型列表与渠道配置有效；图片、视频和语音模型未执行付费生成测试。", nil
 	}
+	textStream := adminChannelModelUsesTextStreaming(modelName)
 	body := GeminiTextRequestBody(modelName, "hi")
 	body, _ = StripGeminiModelField(body, "application/json")
-	request, err := http.NewRequest(http.MethodPost, BuildGeminiChannelURL(channel, GeminiModelActionPath(modelName, "generateContent")), strings.NewReader(string(body)))
+	upstreamPath := GeminiModelActionPath(modelName, "generateContent")
+	request, err := http.NewRequest(http.MethodPost, BuildGeminiChannelURL(channel, upstreamPath), strings.NewReader(string(body)))
 	if err != nil {
 		return "", err
 	}
 	SetModelChannelAuthHeader(request, channel)
 	request.Header.Set("Content-Type", "application/json")
+	if textStream {
+		if err := PrepareStreamingTextRequest(request, channel, upstreamPath); err != nil {
+			return "", err
+		}
+	}
 	response, err := adminModelHTTPClient.Do(request)
 	if err != nil {
 		return "", safeMessageError{message: "测试失败：上游接口无响应或网络不可达"}
 	}
 	defer response.Body.Close()
-	responseBody, _ := io.ReadAll(response.Body)
+	var responseBody []byte
 	if response.StatusCode >= http.StatusBadRequest {
+		responseBody, _ = io.ReadAll(response.Body)
 		return "", readAdminChannelError(responseBody, response.StatusCode, "测试失败")
+	}
+	if textStream {
+		responseBody, err = ReadStreamingTextResponse(response, channel, upstreamPath)
+	} else {
+		responseBody, _ = io.ReadAll(response.Body)
+	}
+	if err != nil {
+		return "", err
 	}
 	if text := GeminiResponseText(responseBody); text != "" {
 		return text, nil

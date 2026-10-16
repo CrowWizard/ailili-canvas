@@ -292,7 +292,7 @@ model/setting.go
 OpenAI、Gemini、H32API、APIMart、MiMo
 ```
 
-登录账号先通过全局模型及 `user_ai_models` 校验权限，再从后台私有渠道选择匹配模型；同一模型存在多个可用渠道时，按渠道权重选择。用户级 NewAPI 登录凭据和 Token 不参与选路。
+所有已登录账号（包括新注册用户和管理员）均可直接查询及使用全局已启用模型，无需逐用户授权或预先创建 `user_ai_models` 记录。后端校验模型全局启用状态后，按模型 ID 从后台私有渠道选择匹配渠道；同一模型存在多个可用渠道时，按渠道权重选择。`user_ai_models` 仅保存文本、图片、视频、音频四类个人默认模型偏好，不参与权限或渠道选路；保存默认模型时只允许选择全局启用且类型匹配的模型。用户级 NewAPI 登录凭据和 Token 不参与选路，计费、限流及账号登录和禁用规则保持不变。
 
 ### 3. AI 图片、视频和音频
 
@@ -320,7 +320,7 @@ service/mimo_tts.go
 AI 调用按身份区分：
 
 ```text
-登录账号：浏览器 → Go API → 用户模型权限 → 后台私有渠道 → 第三方 AI 平台
+登录账号：浏览器 → Go API → 全局模型启用校验 → 后台私有渠道 → 第三方 AI 平台
 访客 Agent：浏览器 localforage BYOK → Go /api/canvas/agent → Harbor → 第三方 AI 平台
 ```
 
@@ -497,7 +497,7 @@ storage_objects          服务端 S3/MinIO 文件索引
 storage_object_refs      对象与项目、素材、历史和任务引用
 pending_storage_uploads  已签发且尚未完成登记的临时上传
 ai_models                管理员维护的全局模型
-user_ai_models           用户模型权限与各类型默认模型
+user_ai_models           用户个人四类默认模型偏好（非权限）
 canvas_projects          项目元数据、工作区和聊天状态
 flows                    当前 Flow JSON 与 revision
 flow_versions            重要 Flow 的不可变历史快照
@@ -844,7 +844,6 @@ POST /api/v1/ai-logs
 GET/POST    /api/admin/users
 POST        /api/admin/users/:id/credits
 DELETE      /api/admin/users/:id
-GET/POST    /api/admin/users/:id/models
 GET/POST    /api/admin/models
 DELETE      /api/admin/models/:id
 GET/POST    /api/admin/credit-logs

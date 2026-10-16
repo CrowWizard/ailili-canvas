@@ -1,0 +1,15 @@
+---
+# inventory.ini 使用 canvas 主机组；SSH 密码从控制机 WSAPP_PASSWORD 读取。
+# 默认复用 PG16:5433、Redis DB0、/opt/silo/mcli 的 myminio 别名。
+canvas_db_port: 5433
+canvas_redis_url: redis://127.0.0.1:6379/0
+canvas_minio_access_key: infinite-canvas
+canvas_nginx_port: 82
+
+# 以下四项分别执行 openssl rand -hex 32，生成后固定保存。
+canvas_admin_password: ""
+canvas_db_password: ""
+canvas_minio_secret_key: ""
+canvas_jwt_secret: ""
+# openssl rand -base64 32 | tr -d '=\n'
+canvas_credential_key: ""

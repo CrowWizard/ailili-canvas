@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
 )
 

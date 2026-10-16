@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 type response struct {

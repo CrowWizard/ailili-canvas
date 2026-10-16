@@ -3,7 +3,7 @@ package handler
 import (
 	"testing"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func TestResolveAIProxyPathSeedanceUsesOpenAIVideoPaths(t *testing.T) {

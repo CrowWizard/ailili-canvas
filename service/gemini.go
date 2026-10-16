@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 const ModelChannelProtocolGemini = "gemini"

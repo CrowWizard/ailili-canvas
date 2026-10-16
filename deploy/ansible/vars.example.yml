@@ -1,0 +1,18 @@
+---
+canvas_domain: canvas.example.com
+canvas_storage_domain: storage.example.com
+canvas_acme_email: admin@example.com
+canvas_tls: true
+canvas_manage_firewall: true
+
+# 以下五项分别用 openssl rand -hex 32 生成，不要复用。
+canvas_admin_password: ""
+canvas_db_password: ""
+canvas_redis_password: ""
+canvas_minio_root_password: ""
+canvas_minio_secret_key: ""
+
+# openssl rand -hex 32；更新后已有登录会话失效。
+canvas_jwt_secret: ""
+# openssl rand -base64 32 | tr -d '=\n'；持久保存，不随部署更换。
+canvas_credential_key: ""

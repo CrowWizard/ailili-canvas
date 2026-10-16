@@ -1,13 +1,15 @@
 package service
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func TestFetchAdminChannelModelsParsesOpenAIModels(t *testing.T) {
@@ -78,5 +80,92 @@ func TestBuildModelChannelURLZhipuV4(t *testing.T) {
 		if got != tt.want {
 			t.Fatalf("BuildModelChannelURL(%q, %q) = %q, want %q", tt.baseURL, tt.path, got, tt.want)
 		}
+	}
+}
+
+func TestAdminChannelTextTestStreamsOpenAI(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if payload["stream"] != true {
+			t.Errorf("stream = %#v, want true", payload["stream"])
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	text, err := testAdminChannelModel(model.ModelChannel{BaseURL: server.URL, APIKey: "key"}, "unregistered-text-model")
+	if err != nil || text != "hello" {
+		t.Fatalf("testAdminChannelModel = %q, %v", text, err)
+	}
+}
+
+func TestAdminChannelTextTestStreamsGemini(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/models/unregistered-text-model:streamGenerateContent" || r.URL.Query().Get("alt") != "sse" {
+			t.Errorf("unexpected Gemini URL: %s", r.URL)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if _, exists := payload["stream"]; exists {
+			t.Error("Gemini request contains unsupported stream field")
+		}
+		if r.Header.Get("x-goog-api-key") != "key" {
+			t.Error("Gemini auth header was lost")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hello\"}]},\"finishReason\":\"STOP\"}]}\n\n")
+	}))
+	defer server.Close()
+	text, err := testAdminChannelModel(model.ModelChannel{BaseURL: server.URL, APIKey: "key", Protocol: "gemini"}, "unregistered-text-model")
+	if err != nil || text != "hello" {
+		t.Fatalf("testAdminChannelModel = %q, %v", text, err)
+	}
+}
+
+func TestAdminChannelTextTestRejectsTruncatedStreams(t *testing.T) {
+	for _, protocol := range []string{"openai", "gemini"} {
+		t.Run(protocol, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if protocol == "gemini" {
+					_, _ = io.WriteString(w, "data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"text\":\"partial\"}]}}]}\n\n")
+				} else {
+					_, _ = io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n")
+				}
+			}))
+			defer server.Close()
+			if text, err := testAdminChannelModel(model.ModelChannel{BaseURL: server.URL, Protocol: protocol}, "unregistered-text-model"); err == nil {
+				t.Fatalf("truncated %s stream succeeded: %q", protocol, text)
+			}
+		})
+	}
+}
+
+func TestAdminChannelSpeechTestDoesNotForceStreaming(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/audio/speech" {
+			t.Errorf("unexpected speech path: %s", r.URL.Path)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if _, exists := payload["stream"]; exists {
+			t.Error("speech request unexpectedly forced streaming")
+		}
+		w.Header().Set("Content-Type", "audio/wav")
+		_, _ = io.WriteString(w, "RIFF-audio")
+	}))
+	defer server.Close()
+	if text, err := testAdminChannelModel(model.ModelChannel{BaseURL: server.URL}, "glm-tts"); err != nil || text != "ok" {
+		t.Fatalf("speech test = %q, %v", text, err)
 	}
 }

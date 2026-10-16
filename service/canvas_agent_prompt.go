@@ -3,10 +3,8 @@ package service
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
-	"strings"
 )
 
 type agentPromptJSONError struct{ Content string }
@@ -18,65 +16,20 @@ func (e *agentPromptJSONError) Error() string {
 // Prompt-only models stream their JSON envelope. Progress reaches the adapter as it arrives;
 // action bytes are retained until the complete batch can be validated.
 func collectAgentPromptStream(w http.ResponseWriter, body io.Reader, responses bool) ([]byte, error) {
-	text := strings.Builder{}
-	reasoning := strings.Builder{}
-	completed := false
-	usage := any(nil)
-	if e := readAgentSSE(body, func(raw []byte) error {
-		if string(raw) == "[DONE]" {
-			completed = true
-			return nil
-		}
-		var p map[string]any
-		if json.Unmarshal(raw, &p) != nil {
-			return errors.New("invalid prompt stream")
-		}
-		if responses {
-			switch p["type"] {
-			case "response.output_text.delta":
-				text.WriteString(agentRawText(p["delta"]))
-			case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
-				reasoning.WriteString(agentRawText(p["delta"]))
-			case "response.completed":
-				completed = true
-				r, _ := p["response"].(map[string]any)
-				usage = agentResponsesUsage(r["usage"])
-			case "response.failed", "response.incomplete", "error":
-				return errors.New("prompt model stream failed")
-			}
-		} else {
-			if p["error"] != nil {
-				return errors.New("prompt model stream failed")
-			}
-			choices, _ := p["choices"].([]any)
-			for _, choice := range choices {
-				c, _ := choice.(map[string]any)
-				delta, _ := c["delta"].(map[string]any)
-				text.WriteString(agentRawText(delta["content"]))
-				reasoning.WriteString(agentRawText(delta["reasoning_content"]))
-				if c["finish_reason"] != nil {
-					completed = true
-				}
-			}
-			if u := p["usage"]; u != nil {
-				usage = u
-			}
-		}
-		// A heartbeat keeps the actual upstream stream alive without projecting unvalidated JSON as answer text.
-		if _, e := io.WriteString(w, ": provider-progress\n\n"); e != nil {
-			return e
+	protocol := "chat"
+	if responses {
+		protocol = "responses"
+	}
+	return readStreamingTextBody(body, protocol, func() error {
+		// Do not expose unvalidated action JSON as assistant text.
+		if _, err := io.WriteString(w, ": provider-progress\n\n"); err != nil {
+			return err
 		}
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
 		return nil
-	}); e != nil {
-		return nil, e
-	}
-	if !completed {
-		return nil, errors.New("prompt stream interrupted")
-	}
-	return json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": text.String(), "reasoning_content": reasoning.String()}}}, "usage": usage})
+	})
 }
 func writeAgentPromptResponse(w http.ResponseWriter, body io.Reader, mode agentProtocolConversion) error {
 	if mode.stream {
@@ -85,7 +38,6 @@ func writeAgentPromptResponse(w http.ResponseWriter, body io.Reader, mode agentP
 		if e != nil {
 			return e
 		}
-		mode.responses = false
 		return writeAgentConvertedResponse(w, bytes.NewReader(raw), mode)
 	}
 	return writeAgentConvertedResponse(w, body, mode)

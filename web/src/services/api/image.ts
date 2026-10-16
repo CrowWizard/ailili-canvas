@@ -94,7 +94,6 @@ type ImageRequestParams = {
     quality: string;
     size?: string;
     timeoutSeconds: number;
-    streamPartialImages: number;
 };
 
 const QUALITY_BASE: Record<string, number> = {
@@ -111,7 +110,6 @@ const QUALITY_ALIASES: Record<string, string> = {
 };
 const IMAGE_MIME = "image/png";
 const IMAGE_REQUEST_TIMEOUT_SECONDS = 600;
-const PROMPT_REWRITE_GUARD_PREFIX = "Use the following text as the complete prompt. Do not rewrite it:";
 
 function normalizeQuality(quality: string) {
     const value = quality.trim().toLowerCase();
@@ -170,7 +168,6 @@ function createImageRequestParams(config: AiConfig): ImageRequestParams {
         quality,
         size: resolveRequestSize(quality, config.size),
         timeoutSeconds: IMAGE_REQUEST_TIMEOUT_SECONDS,
-        streamPartialImages: normalizeBoundedInteger(config.streamPartialImages, 1, 0, 3),
     };
 }
 
@@ -223,17 +220,13 @@ function applyImageGenerationParams(body: Record<string, unknown>, config: AiCon
     }
 
     if (params.size) body.size = params.size;
-    if (params.quality && !config.codexCli) body.quality = params.quality;
+    if (params.quality) body.quality = params.quality;
 }
 
 function applyImageGenerationOptions(body: Record<string, unknown>, config: AiConfig, params: ImageRequestParams) {
     if (isZhipuImageModel(config.model)) return;
     if (params.n > 1) body.n = params.n;
-    body.response_format = config.responseFormatB64Json ? "b64_json" : "url";
-    if (config.streamImages) {
-        body.stream = true;
-        body.partial_images = params.streamPartialImages;
-    }
+    body.response_format = "url";
 }
 
 function assertImageReferencesSupported(model: string, references: ReferenceImage[]) {
@@ -453,62 +446,6 @@ async function readJsonServerSentEvents(response: Response, onEvent: (event: Rec
     return events;
 }
 
-function isEventStreamResponse(response: Response) {
-    return response.headers.get("Content-Type")?.toLowerCase().includes("text/event-stream") ?? false;
-}
-
-async function parseImagesStreamResponse(response: Response, mime: string): Promise<GeneratedImage[]> {
-    const imageItems = new Map<string, Record<string, unknown>>();
-    let resultPayload: ImageApiResponse | null = null;
-    const events = await readJsonServerSentEvents(response, (event) => {
-        const object = typeof event.object === "string" ? event.object : "";
-        if (object === "image.generation.result" || object === "image.edit.result") {
-            resultPayload = event as ImageApiResponse;
-        }
-        if (resolveImageDataUrl(event, mime)) {
-            const imageIndex = typeof event.image_index === "number" || typeof event.image_index === "string" ? String(event.image_index) : `event-${imageItems.size}`;
-            imageItems.set(imageIndex, event);
-        }
-    });
-    if (resultPayload) return parseImagePayload(resultPayload, mime);
-    if (imageItems.size) return parseImagePayload({ data: Array.from(imageItems.values()) }, mime);
-    throw new ImageRequestError("流式接口未返回最终图片数据", events);
-}
-
-async function parseResponsesStreamResponse(response: Response, mime: string): Promise<GeneratedImage[]> {
-    let completedPayload: ResponsesApiResponse | null = null;
-    const output: Record<string, unknown>[] = [];
-    const partialImages: string[] = [];
-    const events = await readJsonServerSentEvents(response, (event) => {
-        if (event.type === "response.image_generation_call.partial_image") {
-            const b64 = getStringRecordValue(event, "partial_image_b64");
-            if (b64) partialImages.push(b64);
-            return;
-        }
-        const responsePayload = event.response;
-        if (responsePayload && typeof responsePayload === "object" && !Array.isArray(responsePayload)) {
-            completedPayload = responsePayload as ResponsesApiResponse;
-        }
-        const item = event.item;
-        if (item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).type === "image_generation_call") {
-            output.push(item as Record<string, unknown>);
-        }
-    });
-    try {
-        return parseResponsesPayload(completedPayload || { output }, mime);
-    } catch (error) {
-        if (!partialImages.length) {
-            throw new ImageRequestError(error instanceof Error ? error.message : "Responses API 没有返回图片", {
-                completedPayload,
-                output,
-                events,
-            });
-        }
-        const lastPartialImage = partialImages[partialImages.length - 1];
-        return [{ id: nanoid(), dataUrl: normalizeBase64Image(lastPartialImage, mime) }];
-    }
-}
-
 function parseStreamChunk(chunk: string, onDelta: (value: string) => void) {
     let deltaText = "";
     for (const eventBlock of chunk.split("\n\n")) {
@@ -526,10 +463,6 @@ function parseStreamChunk(chunk: string, onDelta: (value: string) => void) {
 function withSystemPrompt(config: AiConfig, prompt: string) {
     const systemPrompt = (config.systemPrompts.image || config.systemPrompt).trim();
     return systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-}
-
-function withPromptGuard(config: AiConfig, prompt: string) {
-    return config.codexCli ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${prompt}` : prompt;
 }
 
 function usesAccountProxy(_config: AiConfig) {
@@ -633,14 +566,6 @@ function summarizeFormData(formData: FormData) {
     return { fields, files };
 }
 
-function summarizeGeneratedImages(images: GeneratedImage[], source: string) {
-    return stringifyLogPayload({
-        source,
-        imageCount: images.length,
-        images: images.map((image) => ({ id: image.id, dataUrl: image.dataUrl.startsWith("data:image/") ? `[redacted image len=${image.dataUrl.length}]` : image.dataUrl })),
-    });
-}
-
 function withSystemMessage(config: AiConfig, messages: ChatCompletionMessage[]) {
     const systemPrompt = (config.systemPrompts.text || config.systemPrompt).trim();
     return systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...messages] : messages;
@@ -655,7 +580,7 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
     if (isAgnesImageModel(config.model)) {
         const body: Record<string, unknown> = {
             model: config.model,
-            prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+            prompt: withSystemPrompt(config, prompt),
         };
         applyAgnesImageSize(body, config, params);
 
@@ -676,10 +601,6 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
                     ),
                 ),
             async (response) => {
-                if (config.streamImages && isEventStreamResponse(response)) {
-                    const images = await parseImagesStreamResponse(response, mime);
-                    return { images, responseBody: summarizeGeneratedImages(images, "event-stream") };
-                }
                 const payload = (await response.json()) as ImageApiResponse;
                 const images = parseImagePayload(payload, mime);
                 return { images, responseBody: stringifyLogPayload(payload) };
@@ -689,7 +610,7 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
 
     const body: Record<string, unknown> = {
         model: config.model,
-        prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+        prompt: withSystemPrompt(config, prompt),
     };
     applyImageGenerationParams(body, config, params);
     applyImageGenerationOptions(body, config, params);
@@ -717,10 +638,6 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
                 ),
             ),
         async (response) => {
-            if (config.streamImages && isEventStreamResponse(response)) {
-                const images = await parseImagesStreamResponse(response, mime);
-                return { images, responseBody: summarizeGeneratedImages(images, "event-stream") };
-            }
             const payload = (await response.json()) as ImageApiResponse;
             return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
         },
@@ -730,16 +647,12 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
 async function createGrokImageEditBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams) {
     const body: Record<string, unknown> = {
         model: config.model,
-        prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+        prompt: withSystemPrompt(config, prompt),
         images: await Promise.all(references.map(async (image) => ({ url: await imageToDataUrl(image) }))),
     };
     if (params.n > 1) body.n = params.n;
     applyImageGenerationParams(body, config, params, "edit");
-    body.response_format = config.responseFormatB64Json ? "b64_json" : "url";
-    if (config.streamImages) {
-        body.stream = true;
-        body.partial_images = params.streamPartialImages;
-    }
+    body.response_format = "url";
     return body;
 }
 
@@ -763,10 +676,6 @@ async function requestGrokImageEditSingle(config: AiConfig, prompt: string, refe
                 ),
             ),
         async (response) => {
-            if (config.streamImages && isEventStreamResponse(response)) {
-                const images = await parseImagesStreamResponse(response, mime);
-                return { images, responseBody: summarizeGeneratedImages(images, "event-stream") };
-            }
             const payload = (await response.json()) as ImageApiResponse;
             return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
         },
@@ -780,15 +689,11 @@ async function requestImageEditSingle(config: AiConfig, prompt: string, referenc
     const mime = IMAGE_MIME;
     const formData = new FormData();
     formData.set("model", config.model);
-    formData.set("prompt", withPromptGuard(config, withSystemPrompt(config, prompt)));
+    formData.set("prompt", withSystemPrompt(config, prompt));
     if (params.n > 1) formData.set("n", String(params.n));
     if (params.size) formData.set("size", params.size);
-    if (params.quality && !config.codexCli) formData.set("quality", params.quality);
-    formData.set("response_format", config.responseFormatB64Json ? "b64_json" : "url");
-    if (config.streamImages) {
-        formData.set("stream", "true");
-        formData.set("partial_images", String(params.streamPartialImages));
-    }
+    if (params.quality) formData.set("quality", params.quality);
+    formData.set("response_format", "url");
     const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image) })));
     files.forEach((file) => formData.append("image", file));
 
@@ -815,35 +720,29 @@ async function requestImageEditSingle(config: AiConfig, prompt: string, referenc
                 ),
             ),
         async (response) => {
-            if (config.streamImages && isEventStreamResponse(response)) {
-                const images = await parseImagesStreamResponse(response, mime);
-                return { images, responseBody: summarizeGeneratedImages(images, "event-stream") };
-            }
             const payload = (await response.json()) as ImageApiResponse;
             return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
         },
     );
 }
 
-function createResponsesImageTool(config: AiConfig, params: ImageRequestParams, isEdit: boolean) {
+function createResponsesImageTool(params: ImageRequestParams, isEdit: boolean) {
     const tool: Record<string, unknown> = {
         type: "image_generation",
         action: isEdit ? "edit" : "generate",
         size: params.size || "auto",
     };
-    if (params.quality && !config.codexCli) tool.quality = params.quality;
-    if (config.streamImages) tool.partial_images = params.streamPartialImages;
+    if (params.quality) tool.quality = params.quality;
     return tool;
 }
 
-function createResponsesInput(config: AiConfig, prompt: string, inputImageDataUrls: string[]) {
-    const text = config.codexCli ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${prompt}` : prompt;
-    if (!inputImageDataUrls.length) return text;
+function createResponsesInput(prompt: string, inputImageDataUrls: string[]) {
+    if (!inputImageDataUrls.length) return prompt;
     return [
         {
             role: "user",
             content: [
-                { type: "input_text", text },
+                { type: "input_text", text: prompt },
                 ...inputImageDataUrls.map((dataUrl) => ({
                     type: "input_image",
                     image_url: dataUrl,
@@ -859,7 +758,7 @@ function createChatImageBody(config: AiConfig, prompt: string, inputImageDataUrl
         ...(image.aspectRatio ? { aspect_ratio: image.aspectRatio } : {}),
         ...(image.imageSize ? { image_size: image.imageSize } : {}),
     };
-    const text = withPromptGuard(config, withSystemPrompt(config, prompt));
+    const text = withSystemPrompt(config, prompt);
     return {
         model: config.model,
         messages: [
@@ -878,11 +777,10 @@ async function requestResponsesSingle(config: AiConfig, prompt: string, inputIma
     const mime = IMAGE_MIME;
     const body: Record<string, unknown> = {
         model: config.model,
-        input: createResponsesInput(config, withSystemPrompt(config, prompt), inputImageDataUrls),
-        tools: [createResponsesImageTool(config, params, inputImageDataUrls.length > 0)],
+        input: createResponsesInput(withSystemPrompt(config, prompt), inputImageDataUrls),
+        tools: [createResponsesImageTool(params, inputImageDataUrls.length > 0)],
         tool_choice: "required",
     };
-    if (config.streamImages) body.stream = true;
 
     return requestAndParseImages(
         config,
@@ -901,10 +799,6 @@ async function requestResponsesSingle(config: AiConfig, prompt: string, inputIma
                 ),
             ),
         async (response) => {
-            if (config.streamImages && isEventStreamResponse(response)) {
-                const images = await parseResponsesStreamResponse(response, mime);
-                return { images, responseBody: summarizeGeneratedImages(images, "event-stream") };
-            }
             const payload = (await response.json()) as ResponsesApiResponse;
             return { images: parseResponsesPayload(payload, mime), responseBody: stringifyLogPayload(payload) };
         },
@@ -963,7 +857,7 @@ async function requestImages(config: AiConfig & { seedIndex?: number; seedCount?
     assertImageReferencesSupported(config.model, references);
     const params = createImageRequestParams(config);
     const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image))) : [];
-    const useConcurrentSingleRequests = isGeminiConfig(config) || config.apiMode === "responses" || config.apiMode === "chat" || config.codexCli || config.streamImages || isZhipuImageModel(config.model);
+    const useConcurrentSingleRequests = isGeminiConfig(config) || config.apiMode === "responses" || config.apiMode === "chat" || isZhipuImageModel(config.model);
     if (params.n > 1 && useConcurrentSingleRequests) {
         const results = await Promise.allSettled(Array.from({ length: params.n }, () => requestImages({ ...config, count: "1" }, prompt, references)));
         const images = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
@@ -1074,7 +968,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         );
         const body: Record<string, unknown> = {
             model: config.model,
-            prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+            prompt: withSystemPrompt(config, prompt),
             extra_body: { image: imageUrls },
         };
         applyAgnesImageSize(body, config, params);
@@ -1096,11 +990,10 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image))) : [];
         const body: Record<string, unknown> = {
             model: config.model,
-            input: createResponsesInput(config, withSystemPrompt(config, prompt), inputImageDataUrls),
-            tools: [createResponsesImageTool(config, params, inputImageDataUrls.length > 0)],
+            input: createResponsesInput(withSystemPrompt(config, prompt), inputImageDataUrls),
+            tools: [createResponsesImageTool(params, inputImageDataUrls.length > 0)],
             tool_choice: "required",
         };
-        if (config.streamImages) body.stream = true;
         return {
             method: "POST",
             headers: jsonHeaders,
@@ -1125,14 +1018,10 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         formData.set("_canvas_prompt", meta.prompt);
         if (meta.channelId) formData.set("_canvas_channel_id", meta.channelId);
         formData.set("model", config.model);
-        formData.set("prompt", withPromptGuard(config, withSystemPrompt(config, prompt)));
+        formData.set("prompt", withSystemPrompt(config, prompt));
         if (params.n > 1) formData.set("n", String(params.n));
-        if (params.quality && !config.codexCli) formData.set("quality", params.quality);
-        formData.set("response_format", config.responseFormatB64Json ? "b64_json" : "url");
-        if (config.streamImages) {
-            formData.set("stream", "true");
-            formData.set("partial_images", String(params.streamPartialImages));
-        }
+        if (params.quality) formData.set("quality", params.quality);
+        formData.set("response_format", "url");
         if (params.size) formData.set("size", params.size);
         const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image) })));
         files.forEach((file) => formData.append("image", file));
@@ -1141,7 +1030,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
     if (isAgnesImageModel(config.model)) {
         const body: Record<string, unknown> = {
             model: config.model,
-            prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+            prompt: withSystemPrompt(config, prompt),
         };
         applyAgnesImageSize(body, config, params);
         return {
@@ -1152,7 +1041,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
     }
     const body: Record<string, unknown> = {
         model: config.model,
-        prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+        prompt: withSystemPrompt(config, prompt),
     };
     applyImageGenerationParams(body, config, params);
     applyImageGenerationOptions(body, config, params);
@@ -1387,7 +1276,7 @@ async function requestGeminiImageSingle(config: AiConfig, prompt: string, refere
 
 async function createGeminiImageBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams) {
     const image = geminiImageSettings(config.model, config.quality, config.size, params.size);
-    const parts: Array<Record<string, unknown>> = [{ text: withPromptGuard(config, prompt) }];
+    const parts: Array<Record<string, unknown>> = [{ text: prompt }];
     const dataUrls = await Promise.all(references.map(imageToDataUrl));
     parts.push(...dataUrls.map(dataUrlToGeminiInlineData));
     const systemPrompt = (config.systemPrompts.image || config.systemPrompt).trim();
@@ -1624,7 +1513,7 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
 
     const body: Record<string, unknown> = {
         model: config.model,
-        prompt: withPromptGuard(config, withSystemPrompt(config, prompt)),
+        prompt: withSystemPrompt(config, prompt),
         extra_body: {
             image: imageUrls, // 👈 核心对齐：官方文档参考图参数 extra_body.image 数组
         },
@@ -1648,10 +1537,6 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
                 ),
             ),
         async (response) => {
-            if (config.streamImages && isEventStreamResponse(response)) {
-                const images = await parseImagesStreamResponse(response, mime);
-                return { images, responseBody: summarizeGeneratedImages(images, "event-stream") };
-            }
             const payload = (await response.json()) as ImageApiResponse;
             const images = parseImagePayload(payload, mime);
             return { images, responseBody: stringifyLogPayload(payload) };

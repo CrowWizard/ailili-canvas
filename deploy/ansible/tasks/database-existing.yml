@@ -1,0 +1,54 @@
+---
+- name: 在现有 PostgreSQL 实例中配置独立应用数据库
+  become: true
+  become_user: postgres
+  block:
+    - name: 创建无超级用户和建库权限的应用登录角色
+      community.postgresql.postgresql_user:
+        login_port: '{{ canvas_db_port }}'
+        name: '{{ canvas_db_user }}'
+        password: '{{ canvas_db_password }}'
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEDB,NOCREATEROLE,NOREPLICATION,NOBYPASSRLS
+        state: present
+      no_log: true
+      diff: false
+
+    - name: 创建由应用角色拥有的独立数据库
+      community.postgresql.postgresql_db:
+        login_port: '{{ canvas_db_port }}'
+        name: '{{ canvas_db_name }}'
+        owner: '{{ canvas_db_user }}'
+        state: present
+
+    - name: 授予应用角色公共模式使用和迁移权限
+      community.postgresql.postgresql_privs:
+        login_port: '{{ canvas_db_port }}'
+        login_db: '{{ canvas_db_name }}'
+        type: schema
+        objs: public
+        privs: USAGE,CREATE
+        roles: '{{ canvas_db_user }}'
+        state: present
+
+    - name: 使用应用密码通过本机 TCP 验证角色和数据库
+      community.postgresql.postgresql_query:
+        login_port: '{{ canvas_db_port }}'
+        login_host: 127.0.0.1
+        login_db: '{{ canvas_db_name }}'
+        login_user: '{{ canvas_db_user }}'
+        login_password: '{{ canvas_db_password }}'
+        query: SELECT current_user AS role_name, current_database() AS database_name
+      register: canvas_existing_db_login
+      changed_when: false
+      no_log: true
+      diff: false
+
+    - name: 确认应用连接使用预期的独立角色和数据库
+      ansible.builtin.assert:
+        that:
+          - canvas_existing_db_login.query_result | length == 1
+          - canvas_existing_db_login.query_result[0].role_name == canvas_db_user
+          - canvas_existing_db_login.query_result[0].database_name == canvas_db_name
+        fail_msg: 应用数据库 TCP 连接未返回预期的角色和数据库。
+      no_log: true
+      diff: false

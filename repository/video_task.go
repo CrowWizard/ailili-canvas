@@ -1,6 +1,6 @@
 package repository
 
-import "github.com/CrowWizard/ailili-canvas/model"
+import "github.com/CrowWizard/canvas/model"
 
 func SaveVideoTask(task model.VideoTask) (model.VideoTask, error) {
 	db, err := DB()

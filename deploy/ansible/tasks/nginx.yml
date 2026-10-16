@@ -1,0 +1,77 @@
+---
+- name: 创建 ACME 验证目录
+  ansible.builtin.file:
+    path: /var/lib/letsencrypt/.well-known/acme-challenge
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: 查询现有站点证书
+  ansible.builtin.stat:
+    path: "{{ canvas_certificate_dir }}/fullchain.pem"
+  register: canvas_certificate
+
+- name: 确定首次启动的站点协议
+  ansible.builtin.set_fact:
+    canvas_tls_active: "{{ canvas_tls and canvas_certificate.stat.exists }}"
+
+- name: 配置可用于 ACME 验证的站点
+  ansible.builtin.include_tasks: nginx-config.yml
+
+- name: 申请并配置 HTTPS
+  when: canvas_tls | bool
+  block:
+    - name: 创建证书续期钩子目录
+      ansible.builtin.file:
+        path: /etc/letsencrypt/renewal-hooks/deploy
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: 续期成功后检查并重载 Nginx
+      ansible.builtin.copy:
+        dest: /etc/letsencrypt/renewal-hooks/deploy/infinite-canvas-nginx
+        content: |
+          #!/bin/sh
+          set -eu
+          /usr/sbin/nginx -t
+          /bin/systemctl reload nginx
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: 申请或保留两个域名的有效证书
+      ansible.builtin.command:
+        argv:
+          - certbot
+          - certonly
+          - --webroot
+          - --webroot-path
+          - /var/lib/letsencrypt
+          - --cert-name
+          - infinite-canvas
+          - --domain
+          - "{{ canvas_domain }}"
+          - --domain
+          - "{{ canvas_storage_domain }}"
+          - --email
+          - "{{ canvas_acme_email }}"
+          - --agree-tos
+          - --non-interactive
+          - --keep-until-expiring
+          - --expand
+
+    - name: 启用 HTTPS 模板
+      ansible.builtin.set_fact:
+        canvas_tls_active: true
+
+    - name: 应用 HTTPS 站点
+      ansible.builtin.include_tasks: nginx-config.yml
+
+    - name: 启用自动证书续期
+      ansible.builtin.systemd_service:
+        name: certbot.timer
+        enabled: true
+        state: started

@@ -2,6 +2,114 @@
 
 本文说明如何在 Linux 服务器上直接部署无限画布项目，不使用 Docker。
 
+## Ansible 复用已有服务部署
+
+已有 PostgreSQL 16、Redis、Silo 和 Nginx 的共享主机使用 `deploy/ansible/existing.yml`，不要执行面向新服务器的 `site.yml`。
+
+此入口按当前共享环境固定为 PostgreSQL `5433`、Redis DB `0`、Silo `/opt/silo/mcli` 的 `myminio` 别名，以及 Nginx `82`。不会重装或重启 PostgreSQL、Redis、Silo，不改变 Redis 密码，也不覆盖已有 Nginx 站点。
+
+### 初始化与配置
+
+1. 清除 PostgreSQL 14 服务端、客户端及指向它们的两个旧元包，保留 PostgreSQL 16；先模拟 APT 操作，拒绝新版本安装或其他软件包删除，不执行 autoremove。仅在旧数据目录不存在时清理残留目录、日志和失败单元缓存；若出现旧数据则停止，要求先人工确认。
+2. 在现有 `5433` 实例创建 `infinite_canvas` 角色和同名数据库，角色拥有该库但不是超级用户；表由应用首次启动创建。
+3. 保留 Redis 原有配置，应用使用 `redis://127.0.0.1:6379/0`。
+4. 通过已有 `myminio` 别名创建 `infinite-canvas` Bucket、独立应用账户和 Bucket 范围权限，只公开对象读取，不开放匿名列目录或写入。
+5. 安装 FFmpeg、ffprobe 及 Ansible 数据库管理依赖，发布到 `/opt/infinite-canvas` 并启用 `infinite-canvas-api.service`。
+6. Nginx `82` 提供页面、`/api/` 和 `/infinite-canvas/` 对象代理。对象代理保留 URI 和包含端口的 Host，使预签名 PUT 和公开媒体链接与页面同源，不需要修改共享 Silo 的 CORS。
+7. 仅添加本应用的 IPv4/IPv6 规则：允许 `82`，拒绝非回环接口访问 `8080`；通过 `infinite-canvas-firewall.service` 开机恢复，不启用 UFW、不清空现有规则、不改变其他端口策略。
+
+控制机准备 Ansible Core 2.19 和 `requirements.yml` 中的集合，将主机填入已忽略的 `inventory.ini`，再复制 `existing.vars.example.yml` 为 `existing.vars.yml`。其中四个密码/密钥分别使用 `openssl rand -hex 32`，凭据加密密钥使用 `openssl rand -base64 32 | tr -d '=\n'`；生成一次并固定保存，然后用 Ansible Vault 加密。
+
+```bash
+cd deploy/ansible
+source ~/.bashrc
+# WSAPP_PASSWORD 只供 SSH 认证，不写入清单或应用配置。
+ansible-playbook -i inventory.ini existing.yml --vault-password-file deployment.vault-pass
+```
+
+实际部署的 `existing.vars.yml`、`deployment.vault-pass` 和 `inventory.ini` 均为本机私密文件，不提交 Git；Vault 密码文件与加密变量都应限制为 `0600`。查看管理员密码可用 `ansible-vault view existing.vars.yml --vault-password-file deployment.vault-pass`，对应字段为 `canvas_admin_password`。后续修改已创建管理员的密码应通过正式管理接口完成，并同步加密变量；只修改环境变量不会重置数据库里的密码。
+
+此入口复用 `build.yml` 生成的 `.deploy-artifacts/linux-<架构>/canvas` 和 `web.tar.gz`。本次部署使用现有 Linux 二进制和 `web/out` 打包产物，没有在目标机编译。固定配置按 `defaults.yml`、`existing-defaults.yml`、私密 `existing.vars.yml` 顺序覆盖。
+
+支持分步执行 `--tags postgres14`、`dependencies`、`database`、`redis`、`storage`、`firewall`、`application`、`nginx` 和 `verify`。验收任务从控制机检查公网就绪状态和 `8080` 隔离，实际用 FFmpeg 生成 PNG，经应用申请预签名、上传、登记和匿名下载，核对 SHA-256 后删除验收对象；还检查匿名列桶和写入均被拒绝。
+
+访问地址为 `http://<主机IP>:82`。该入口是 HTTP，不申请证书；正式公网使用仍建议配置 HTTPS。真实 AI 生成需要另外配置后台私有渠道和启用模型。服务和端口规则设置了开机自启，但部署不会为了验证而重启共享服务器。
+
+## Ansible 全量单机部署
+
+`deploy/ansible/` 提供 Ubuntu 22.04+ / Debian 12+ 专用单机部署，支持 Linux amd64、arm64。它安装 PostgreSQL、Redis、MinIO、FFmpeg、Nginx，分发 Go API 和静态前端，创建 systemd 服务、配置对象存储，并可自动申请和续期 HTTPS 证书。目标机只需 Python 3、SSH 和 sudo 权限，不安装 Go、Node.js 或 Docker。
+
+### 部署前提
+
+- 使用一台专用服务器，准备两个不同域名，例如 `canvas.example.com` 和 `storage.example.com`，DNS 指向该服务器。启用 HTTPS 时，两个域名的所有 A/AAAA 记录都必须正确，且公网可以访问 80、443 端口。
+- 控制机安装 Python 3.11+、Ansible Core 2.19、Git、Go（版本见根目录 `go.mod`）、Node.js 22+、Bun 1.3+ 和 tar。控制机需要访问 GitHub、Go 模块源和前端依赖源；目标机需要访问系统软件源和证书服务。
+- MinIO 社区版已[停止维护并转为源码分发](https://github.com/minio/minio#source-only-distribution)，旧下载站点可能不可用。本配置从固定源码版本构建 MinIO 和 mc，不使用旧二进制下载地址。固定版本并不意味着仍有安全维护；生产使用需自行评估维护及 AGPL 许可要求。
+- 默认启用 UFW：允许清单里的 SSH 端口和 80/443，拒绝外部访问 5432/6379/8080/9000/9001，默认拒绝其他未允许的入站连接。不清空已有 UFW 规则；有其他业务的机器不要直接套用。云安全组仍需单独配置。
+
+### 准备清单和固定密钥
+
+在项目根目录执行：
+
+```bash
+python3 -m venv .venv-ansible
+. .venv-ansible/bin/activate
+pip install 'ansible-core>=2.19,<2.20'
+cd deploy/ansible
+ansible-galaxy collection install -r requirements.yml
+cp inventory.example.ini inventory.ini
+cp vars.example.yml vars.yml
+```
+
+编辑 `inventory.ini` 的 IP、SSH 用户和实际 SSH 端口；编辑 `vars.yml` 的两个域名、证书邮箱和七项密钥。管理员密码、数据库密码、Redis 密码、MinIO 管理密码、MinIO 应用密钥、JWT 密钥分别执行一次 `openssl rand -hex 32`，填入六个独立的 64 位十六进制值；凭据加密密钥执行 `openssl rand -base64 32 | tr -d '=\n'`，填入 43 位无填充 Base64 值。
+
+```bash
+ansible-vault encrypt vars.yml
+```
+
+密钥由操作者生成并持久保存，不会在部署时重新生成。`vars.yml`、实际主机清单和构建产物已被 Git 忽略；Vault 密码不要提交到仓库。后续修改变量用 `ansible-vault edit vars.yml`。修改已创建管理员的配置密码不等于重置数据库里的管理员密码。
+
+### 构建并部署
+
+```bash
+# 在 deploy/ansible/ 下执行。默认构建 linux-amd64。
+ansible-playbook build.yml
+ansible-playbook -i inventory.ini site.yml --ask-vault-pass --ask-become-pass
+```
+
+ARM64 目标机两条命令都追加 `-e canvas_arch=arm64`。构建产物位于根目录 `.deploy-artifacts/linux-<架构>/`，包括 `canvas`、`web.tar.gz`、`minio` 和 `mc`。构建任务可用 `--tags app` 或 `--tags minio` 单独运行；运行构建会更新本地 `web/out`，请勿把它当作线上正在使用的静态目录。
+
+首次 HTTPS 部署先启动 HTTP 验证站点，再由 Certbot 获取覆盖两个域名的证书，最后启用 HTTPS 和续期定时器。内网试用时可以在 `vars.yml` 设置 `canvas_tls: false`；此时站点和公开媒体地址都使用 HTTP，不应传输生产凭据。配置不自动修改 DNS，也不覆盖其他站点配置。
+
+默认目录及服务：
+
+| 项目 | 位置 / 名称 |
+| --- | --- |
+| 应用配置 | `/opt/infinite-canvas/.env`，root 与运行组可读 |
+| 应用版本 | `/opt/infinite-canvas/releases/<内容摘要>/`，`current` 指向当前版本 |
+| 应用日志 | `/var/lib/infinite-canvas/app/logs/ai-calls` |
+| 对象存储数据 | `/var/lib/infinite-canvas/minio` |
+| PostgreSQL / Redis 数据 | 发行版默认持久化目录 |
+| API / MinIO 服务 | `infinite-canvas-api` / `infinite-canvas-minio` |
+| 基础服务 | `postgresql`、`redis-server`、`nginx` |
+
+更新代码后重新构建、执行 `site.yml`。API 二进制和静态前端按内容摘要放入新目录，再切换软链接，不覆盖运行中的二进制；数据库、对象存储和固定密钥不随发布清空，也不自动删除旧版本。配置会重新施加对象存储用户和策略、检查证书，因此重复运行不保证 `changed=0`，但不应无条件重启应用。
+
+### 安全边界和验收
+
+- MinIO API 和控制台只监听本机，控制台不经 Nginx 暴露；临时管理可使用 SSH 隧道。应用使用独立的 Bucket 用户，不使用 MinIO 管理账号。
+- 对象策略只公开 `GetObject`，不公开 Bucket 列表；持有媒体 URL 的人可读取对应媒体。这是当前外部 AI 拉取媒体所需的访问模型，不是私有素材访问控制。
+- CORS 仅允许画布域名，通过 MinIO 服务端配置处理；存储代理保留原始 Host，避免破坏预签名 PUT。
+- Go API 本身仍监听 `:8080`。默认 UFW 阻止外部访问；如果设置 `canvas_manage_firewall: false`，必须自行配置等效防火墙或安全组。
+- 部署末尾检查依赖就绪状态。还需人工验证登录、画布保存、浏览器跨域上传、媒体公开读取、Agent 流式响应和真实 AI 生成；首次登录后配置后台私有模型渠道及启用模型。
+- 更新前备份 PostgreSQL、Redis、MinIO 数据及加密变量。单机部署不是高可用，也不会自动执行数据备份或数据库降级回滚。
+
+```bash
+curl -f https://canvas.example.com/api/health/ready
+sudo journalctl -u infinite-canvas-api -u infinite-canvas-minio -f
+sudo certbot renew --dry-run
+```
+
+
 ## 一、部署架构
 
 ```text
@@ -116,7 +224,7 @@ STORAGE_PUBLIC_BASE_URL=https://storage.example.com/infinite-canvas
 
 `STORAGE_ENDPOINT` 供后端访问，`STORAGE_PRESIGN_ENDPOINT` 供浏览器 PUT，`STORAGE_PUBLIC_BASE_URL` 供浏览器和上游 AI 读取。配置 Bucket CORS 允许页面来源的 PUT 及 `Content-Type`，公开链接必须可读取媒体。对象存储统一由环境变量管理，不在后台或个人设置填写。
 
-当前启动还要求持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`。使用 `openssl rand -base64 32` 生成并写入 `.env`，后续重启保持同一值；此密钥只供服务端使用，不得返回浏览器或记录到日志，不能把它当作用户 NewAPI Token 配置。
+当前启动还要求持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`。使用 `openssl rand -base64 32 | tr -d '=\n'` 生成无填充 Base64 并写入 `.env`，后续重启保持同一值；此密钥只供服务端使用，不得返回浏览器或记录到日志，不能把它当作用户 NewAPI Token 配置。
 
 ## 五、启动后端
 
@@ -152,13 +260,13 @@ live 在进程存活时返回 HTTP 200；ready 同时检查 PostgreSQL、Redis �
 ```bash
 cd /opt/infinite-canvas
 go mod download
-go build -o infinite-canvas-server .
+go build
 mkdir -p bin
-cp infinite-canvas-server bin/
-./bin/infinite-canvas-server
+cp canvas bin/
+./bin/canvas
 ```
 
-运行时建议使用项目根目录作为工作目录，以便正确读取 `.env` 和 `data/`。
+根目录 `go build` 默认生成 `canvas`。运行时建议使用项目根目录作为工作目录，以便正确读取 `.env` 和 `data/`；更新源码后须停止旧进程并启动新程序，旧的 `infinite-canvas` 或 `ailili-canvas` 文件不会自动更新。
 
 ## 六、启动前端
 
@@ -242,7 +350,7 @@ After=network.target
 Type=simple
 User=你的Linux用户名
 WorkingDirectory=/opt/infinite-canvas
-ExecStart=/opt/infinite-canvas/bin/infinite-canvas-server
+ExecStart=/opt/infinite-canvas/bin/canvas
 Restart=always
 RestartSec=5
 
@@ -375,8 +483,8 @@ proxy_set_header X-Forwarded-Proto $scheme;
 cd /opt/infinite-canvas
 git pull
 go mod download
-go build -o infinite-canvas-server .
-cp infinite-canvas-server bin/
+go build
+cp canvas bin/
 
 cd web
 bun install --frozen-lockfile

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
 )
 
@@ -37,18 +37,4 @@ func SaveUserConfig(config model.UserConfig) (model.UserConfig, error) {
 
 	config.UpdatedAt = userConfigTimestamp()
 	return config, db.Save(&config).Error
-}
-
-func GetUserDefaultTextModelID(userID string) (string, bool, error) {
-	db, err := DB()
-	if err != nil {
-		return "", false, err
-	}
-	var modelID string
-	err = db.Model(&model.UserAIModel{}).
-		Select("ai_models.model_id").
-		Joins("JOIN ai_models ON ai_models.id = user_ai_models.ai_model_id").
-		Where("user_ai_models.user_id = ? AND user_ai_models.is_enabled = ? AND user_ai_models.is_default_text = ?", userID, true, true).
-		Limit(1).Scan(&modelID).Error
-	return modelID, modelID != "", err
 }

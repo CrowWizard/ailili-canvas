@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 const (
@@ -327,6 +327,7 @@ var canvasAgentActionTitles = map[string]string{
 	"get_canvas_summary": "读取画布概览", "get_selected_nodes": "读取选中节点", "get_node": "读取节点",
 	"get_upstream_nodes": "读取上游节点", "get_downstream_nodes": "读取下游节点", "get_connected_nodes": "读取关联节点",
 	"read_skill": "读取技能", "read_skill_file": "读取技能文件", "get_generation_config": "读取生成配置",
+	"read_result":         "读取执行结果",
 	"get_generation_task": "查询媒体任务", "get_media_task_status": "查询媒体任务状态", "set_agent_state": "更新创作阶段",
 	"update_plan": "更新执行计划", "create_primary_script_node": "创建主剧本", "create_text_node": "创建文本节点",
 	"update_text_node": "更新文本节点", "update_node": "更新节点", "delete_node": "删除节点",
@@ -419,6 +420,8 @@ func agentActionBlock(action AgentAction, result AgentToolResult, err error) mod
 		block.Details = "已读取所选技能"
 	case "read_skill_file":
 		block.Details = "已读取所选技能文件"
+	case "read_result":
+		block.Details = "已读取执行结果片段"
 	case "get_generation_config":
 		block.Details = "已读取生成配置（不展示凭据）"
 	case "set_agent_state":

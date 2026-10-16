@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/CrowWizard/canvas/model"
 	jsonrepair "github.com/RealAlexandreAI/json-repair"
 	"github.com/google/uuid"
-	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 type agentProtocolConversion struct {
@@ -22,9 +22,11 @@ type agentProtocolConversion struct {
 func prepareAgentProtocolRequest(input map[string]any, ch model.ModelChannel, cfg map[string]any) ([]byte, string, agentProtocolConversion, error) {
 	mode := agentProtocolConversion{responses: ch.Protocol == "responses" || ch.TextAPIMode == "responses"}
 	mode.stream, _ = input["stream"].(bool)
-	for _, key := range []string{"toolCalling", "agentToolCalling", "nativeToolCalling"} {
-		if value, ok := cfg[key].(bool); ok && !value {
-			mode.promptTools = true
+	if tools, _ := input["tools"].([]any); len(tools) > 0 {
+		for _, key := range []string{"toolCalling", "agentToolCalling", "nativeToolCalling"} {
+			if value, ok := cfg[key].(bool); ok && !value {
+				mode.promptTools = true
+			}
 		}
 	}
 	if mode.promptTools {
@@ -117,6 +119,21 @@ func prepareAgentProtocolRequest(input map[string]any, ch model.ModelChannel, cf
 		if v, ok := input["reasoning_effort"]; ok {
 			out["reasoning"] = map[string]any{"effort": v}
 		}
+		if format, ok := input["response_format"].(map[string]any); ok {
+			converted := format
+			if format["type"] == "json_schema" {
+				schema, ok := format["json_schema"].(map[string]any)
+				if !ok {
+					return nil, "", mode, errors.New("invalid structured response format")
+				}
+				converted = make(map[string]any, len(schema)+1)
+				for key, value := range schema {
+					converted[key] = value
+				}
+				converted["type"] = "json_schema"
+			}
+			out["text"] = map[string]any{"format": converted}
+		}
 		input = out
 		endpoint = "/responses"
 	}
@@ -141,6 +158,7 @@ func writeAgentConvertedResponse(w http.ResponseWriter, body io.Reader, mode age
 	message := map[string]any{"role": "assistant", "content": ""}
 	usage := payload["usage"]
 	if mode.responses {
+		usage = agentResponsesUsage(usage)
 		text := strings.Builder{}
 		calls := []any{}
 		outputs, _ := payload["output"].([]any)
@@ -150,7 +168,7 @@ func writeAgentConvertedResponse(w http.ResponseWriter, body io.Reader, mode age
 			case "function_call":
 				callID := agentString(o["call_id"])
 				if callID == "" {
-					callID = uuid.NewString()
+					return errors.New("Responses function call missing ID")
 				}
 				calls = append(calls, map[string]any{"id": callID, "type": "function", "function": map[string]any{"name": o["name"], "arguments": o["arguments"]}})
 			case "message":

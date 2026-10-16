@@ -4,18 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/service"
 )
-
-func AdminUserModels(w http.ResponseWriter, r *http.Request, userID string) {
-	data, err := service.AdminUserModelDataFor(userID)
-	if err != nil {
-		FailError(w, err)
-		return
-	}
-	OK(w, data)
-}
 
 func AdminModels(w http.ResponseWriter, r *http.Request) {
 	models, err := service.AdminAIModels()
@@ -46,21 +37,4 @@ func AdminDeleteModel(w http.ResponseWriter, r *http.Request, modelID string) {
 		return
 	}
 	OK(w, true)
-}
-
-func AdminSaveUserModel(w http.ResponseWriter, r *http.Request, userID string) {
-	var input struct {
-		AIModelID string `json:"aiModelId"`
-		Enabled   bool   `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		FailWithStatus(w, http.StatusBadRequest, "请求参数无效")
-		return
-	}
-	permission, err := service.SaveAdminUserAIModelPermission(userID, input.AIModelID, input.Enabled)
-	if err != nil {
-		FailError(w, err)
-		return
-	}
-	OK(w, permission)
 }

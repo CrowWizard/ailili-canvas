@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/service"
 )
 
 const (

@@ -1,0 +1,174 @@
+---
+- name: 确认现有 PostgreSQL 16 可接受连接
+  ansible.builtin.command:
+    argv:
+      - /usr/lib/postgresql/16/bin/pg_isready
+      - -h
+      - 127.0.0.1
+      - -p
+      - '5433'
+  changed_when: false
+
+- name: 检查 PostgreSQL 14 数据目录是否仍然缺失
+  ansible.builtin.stat:
+    path: /var/lib/postgresql/14/main
+    follow: false
+  register: canvas_pg14_data
+
+- name: 拒绝删除意外出现的 PostgreSQL 14 数据
+  ansible.builtin.assert:
+    that:
+      - not canvas_pg14_data.stat.exists
+    fail_msg: /var/lib/postgresql/14/main 已出现；停止清理，避免删除未经确认的新数据。
+
+- name: 读取 PostgreSQL 16 软件包状态
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: 确认 PostgreSQL 16 服务端和客户端均已安装
+  ansible.builtin.assert:
+    that:
+      - "'postgresql-16' in ansible_facts.packages"
+      - "'postgresql-client-16' in ansible_facts.packages"
+    fail_msg: 必须保留已经安装的 PostgreSQL 16 服务端和客户端。
+
+- name: 读取自动安装的软件包列表
+  ansible.builtin.command:
+    argv: [apt-mark, showauto]
+  register: canvas_pg_auto_packages
+  changed_when: false
+
+- name: 将 PostgreSQL 16 软件包标记为手动安装
+  ansible.builtin.command:
+    argv: [apt-mark, manual, '{{ item }}']
+  loop:
+    - postgresql-16
+    - postgresql-client-16
+  when: item in canvas_pg_auto_packages.stdout_lines
+  changed_when: true
+
+- name: 读取 PostgreSQL 14 及旧元软件包的安装和残留配置状态
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - '-f=${db:Status-Status}'
+      - '{{ item }}'
+  loop:
+    - postgresql
+    - postgresql-client
+    - postgresql-14
+    - postgresql-client-14
+  register: canvas_pg14_package_status
+  changed_when: false
+  failed_when: canvas_pg14_package_status.rc not in [0, 1]
+
+- name: 判断是否仍需清除旧软件包或残留配置
+  ansible.builtin.set_fact:
+    canvas_pg14_purge_required: >-
+      {{ canvas_pg14_package_status.results
+         | selectattr('rc', 'equalto', 0)
+         | rejectattr('stdout', 'equalto', 'not-installed')
+         | list | length > 0 }}
+
+- name: 安全清除 PostgreSQL 14 和指向旧版本的元软件包
+  when: canvas_pg14_purge_required | bool
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    LC_ALL: C
+  block:
+    - name: 模拟同时清除四个旧软件包且不自动清理或升级
+      ansible.builtin.command:
+        argv:
+          - apt-get
+          - --simulate
+          - --no-auto-remove
+          - --no-upgrade
+          - purge
+          - postgresql
+          - postgresql-client
+          - postgresql-14
+          - postgresql-client-14
+      register: canvas_pg14_purge_plan
+      changed_when: false
+
+    - name: 拒绝安装新版本或删除白名单以外的软件包
+      ansible.builtin.assert:
+        that:
+          - "canvas_pg14_purge_plan.stdout is not regex('(?m)^Inst\\s')"
+          - >-
+            (canvas_pg14_purge_plan.stdout
+             | regex_findall('(?m)^(?:Remv|Purg)\s+(\S+)')
+             | map('regex_replace', ':.*$', '')
+             | difference(['postgresql', 'postgresql-client', 'postgresql-14', 'postgresql-client-14'])
+             | length) == 0
+        fail_msg: APT 模拟包含安装或非白名单删除操作；未执行软件包清理。
+
+    - name: 同时彻底清除四个旧软件包且不自动清理或升级
+      ansible.builtin.apt:
+        name: [postgresql, postgresql-client, postgresql-14, postgresql-client-14]
+        state: absent
+        purge: true
+        autoremove: false
+        force_apt_get: true
+        policy_rc_d: 101
+
+- name: 再次检查 PostgreSQL 14 数据目录以保护意外出现的数据
+  ansible.builtin.stat:
+    path: /var/lib/postgresql/14/main
+    follow: false
+  register: canvas_pg14_data_after_purge
+
+- name: 确认清理残留目录前仍没有 PostgreSQL 14 数据
+  ansible.builtin.assert:
+    that:
+      - not canvas_pg14_data_after_purge.stat.exists
+    fail_msg: PostgreSQL 14 数据目录已出现；停止删除版本目录。
+
+- name: 删除 PostgreSQL 14 专属配置和残留版本目录
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: absent
+  loop:
+    - /etc/postgresql/14
+    - /var/lib/postgresql/14
+    - /usr/lib/postgresql/14
+    - /usr/share/postgresql/14
+
+- name: 仅查找 PostgreSQL 日志目录内的版本 14 日志
+  ansible.builtin.find:
+    paths: /var/log/postgresql
+    patterns: 'postgresql-14-*.log*'
+    file_type: any
+    recurse: false
+    follow: false
+  register: canvas_pg14_logs
+
+- name: 删除 PostgreSQL 14 日志且不影响其他版本
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: absent
+  loop: '{{ canvas_pg14_logs.files }}'
+  loop_control:
+    label: '{{ item.path }}'
+
+- name: 查询 PostgreSQL 14 失败单元缓存
+  ansible.builtin.command:
+    argv: [systemctl, --failed, --plain, --no-pager, --no-legend]
+  register: canvas_pg_failed_units
+  changed_when: false
+
+- name: 仅清除 PostgreSQL 14 的失败状态
+  ansible.builtin.command:
+    argv: [systemctl, reset-failed, postgresql@14-main.service]
+  when: "'postgresql@14-main.service' in canvas_pg_failed_units.stdout"
+
+- name: 确认清理后 PostgreSQL 16 仍可接受连接
+  ansible.builtin.command:
+    argv:
+      - /usr/lib/postgresql/16/bin/pg_isready
+      - -h
+      - 127.0.0.1
+      - -p
+      - '5433'
+  changed_when: false

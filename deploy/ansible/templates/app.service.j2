@@ -1,0 +1,27 @@
+[Unit]
+Description=Infinite Canvas API
+Wants=network-online.target postgresql.service redis-server.service {{ canvas_minio_service }}
+After=network-online.target postgresql.service redis-server.service {{ canvas_minio_service }}
+{% if canvas_api_firewall_service %}
+Requires={{ canvas_api_firewall_service }}
+After={{ canvas_api_firewall_service }}
+{% endif %}
+
+[Service]
+Type=simple
+User=infinite-canvas
+Group=infinite-canvas
+WorkingDirectory={{ canvas_root }}
+ExecStart={{ canvas_root }}/current/canvas
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=75
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={{ canvas_data_dir }}/app
+
+[Install]
+WantedBy=multi-user.target

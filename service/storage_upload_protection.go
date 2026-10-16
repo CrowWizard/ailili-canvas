@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/repository"
 )
 
 const storageUploadCleanupCron = "0 4 * * *"

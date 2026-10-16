@@ -36,7 +36,7 @@ type WorkflowVariable = {
     placeholder?: string;
 };
 
-export type WorkflowGenerationConfig = Pick<AiConfig, "model" | "imageModel" | "imageChannelId" | "quality" | "size" | "count" | "apiMode" | "timeout" | "streamImages" | "streamPartialImages" | "responseFormatB64Json" | "codexCli"> & {
+export type WorkflowGenerationConfig = Pick<AiConfig, "model" | "imageModel" | "imageChannelId" | "quality" | "size" | "count" | "apiMode" | "timeout"> & {
     systemPrompt: string;
     promptTemplate: string;
     negativePrompt: string;
@@ -1443,7 +1443,6 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
                     <Tag className="m-0 text-[10px]">{task.config.size || "auto"}</Tag>
                     <Tag className="m-0 text-[10px]">{task.config.quality || "auto"}</Tag>
                     <Tag className="m-0 text-[10px]">{task.count} 张</Tag>
-                    {task.apiMode !== "chat" && task.config.streamImages ? <Tag className="m-0 text-[10px]">流式 {task.config.streamPartialImages || "1"}</Tag> : null}
                 </div>
                 {Object.keys(task.inputs).length ? (
                     <div className="flex flex-wrap gap-1">
@@ -1691,9 +1690,6 @@ function WorkflowEditorModal({
                         quickCount={6}
                     />
                     <div className="space-y-2 rounded-md bg-stone-100 p-3 text-sm dark:bg-stone-950">
-                        <ToggleRow label="流式传输" checked={Boolean(workflow.config.streamImages)} onChange={(checked) => patchConfig({ streamImages: checked ? "1" : "" })} />
-                        <ToggleRow label="返回 Base64" checked={Boolean(workflow.config.responseFormatB64Json)} onChange={(checked) => patchConfig({ responseFormatB64Json: checked ? "1" : "" })} />
-                        <ToggleRow label="Codex CLI 兼容" checked={Boolean(workflow.config.codexCli)} onChange={(checked) => patchConfig({ codexCli: checked ? "1" : "" })} />
                         <Space.Compact className="w-full">
                             <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-stone-300 bg-stone-50 px-3 text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">超时(秒)</span>
                             <Input value={workflow.config.timeout} onChange={(event) => patchConfig({ timeout: event.target.value })} />
@@ -1863,10 +1859,6 @@ function createWorkflowConfig(config: AiConfig): WorkflowGenerationConfig {
         count: config.count || "1",
         apiMode: config.apiMode || "images",
         timeout: config.timeout || "600",
-        streamImages: config.streamImages || "",
-        streamPartialImages: config.streamPartialImages || "1",
-        responseFormatB64Json: config.responseFormatB64Json || "",
-        codexCli: config.codexCli || "",
         systemPrompt: config.systemPrompts.workflow || config.systemPrompt || "",
         promptTemplate: "",
         negativePrompt: "",

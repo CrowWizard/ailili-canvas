@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 )
 
 func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftRequest) (WorkflowAgentDraftResponse, error) {
@@ -66,7 +66,8 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 		requestLogBody = "[redacted Gemini workflow request]"
 	}
 
-	httpRequest, err := http.NewRequest(
+	httpRequest, err := http.NewRequestWithContext(
+		ctx,
 		http.MethodPost,
 		BuildModelChannelURL(channel, upstreamPath),
 		bytes.NewReader(body),
@@ -77,6 +78,10 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 	}
 	SetModelChannelAuthHeader(httpRequest, channel)
 	httpRequest.Header.Set("Content-Type", "application/json")
+	if err := PrepareStreamingTextRequest(httpRequest, channel, upstreamPath); err != nil {
+		refundCredits()
+		return WorkflowAgentDraftResponse{}, err
+	}
 
 	client := &http.Client{Timeout: time.Duration(maxInt(channel.Timeout, 600)) * time.Second}
 	response, err := client.Do(httpRequest)
@@ -100,8 +105,14 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 	}
 	defer response.Body.Close()
 
-	responseBody, _ := io.ReadAll(response.Body)
+	var responseBody []byte
 	if response.StatusCode >= http.StatusBadRequest {
+		responseBody, _ = io.ReadAll(response.Body)
+		err = readChannelError(string(responseBody), "工作流 Agent 请求失败")
+	} else {
+		responseBody, err = ReadStreamingTextResponse(response, channel, upstreamPath)
+	}
+	if err != nil {
 		refundCredits()
 		SaveAICallLog(AICallLogInput{
 			UserID:          user.ID,
@@ -116,9 +127,9 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 			Credits:         credits,
 			RequestBody:     requestLogBody,
 			ResponseBody:    string(responseBody),
-			Error:           string(responseBody),
+			Error:           err.Error(),
 		})
-		return WorkflowAgentDraftResponse{}, readChannelError(string(responseBody), "工作流 Agent 请求失败")
+		return WorkflowAgentDraftResponse{}, err
 	}
 
 	content := extractChatMessage(string(responseBody))
@@ -339,5 +350,3 @@ func maxInt(a, b int) int {
 	}
 	return b
 }
-
-

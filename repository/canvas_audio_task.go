@@ -1,6 +1,6 @@
 package repository
 
-import "github.com/CrowWizard/ailili-canvas/model"
+import "github.com/CrowWizard/canvas/model"
 
 func SaveCanvasAudioTask(task model.CanvasAudioTask) (model.CanvasAudioTask, error) {
 	db, err := DB()

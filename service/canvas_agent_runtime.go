@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	appconfig "github.com/CrowWizard/canvas/config"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/hurtener/Harbor/sdk/artifacts"
 	"github.com/hurtener/Harbor/sdk/assemble"
 	"github.com/hurtener/Harbor/sdk/config"
 	_ "github.com/hurtener/Harbor/sdk/drivers/prod"
@@ -19,8 +22,6 @@ import (
 	"github.com/hurtener/Harbor/sdk/telemetry"
 	"github.com/hurtener/Harbor/sdk/tools"
 	"github.com/hurtener/Harbor/sdk/tools/inproc"
-	appconfig "github.com/CrowWizard/ailili-canvas/config"
-	"github.com/CrowWizard/ailili-canvas/model"
 )
 
 const canvasAgentBatchTool = "canvas_actions"
@@ -130,6 +131,7 @@ func canvasHarborConfig(exec *AgentExecution, ch model.ModelChannel, proxyURL, p
 	cfg.Planner.ParallelToolCalls = &parallel
 	cfg.Planner.ExtraGuidance = skillPrompt + "\n所有画布操作必须通过 canvas_actions 一次传递 actions 数组；单批最多 12 个动作。get_generation_task/get_media_task_status 查询真实任务，set_agent_state 更新创作状态。不要声称未执行的操作已完成。动作参数 schema：" + agentJSON(CanvasAgentToolDefinitions())
 	cfg.Planner.ExtraGuidance += "\n复杂创作先通过 update_plan 提交简短任务清单，执行期间更新并解释调整；简单问答不必建计划。计划项 ID 必须稳定。生成媒体动作使用 planItemId 关联任务，提交不代表生成成功；最终答复区分已完成和仍在生成的内容。"
+	cfg.Planner.ExtraGuidance += "\n历史摘要中的 artifactId 指向完整执行证据，必要时通过 read_result 分页读取；只读当前会话的引用，不把短预览当作完整结果。"
 	cfg.Tools.Entries = []config.ToolEntryConfig{{Name: canvasAgentApprovalTool, LoadingMode: "deferred", Approval: &config.ToolApprovalConfig{Policy: "deny-all", Reason: "删除画布节点需要用户确认"}}}
 	cfg.Tools.BuiltIn = nil
 	if e := cfg.ValidateCore(); e != nil {
@@ -206,6 +208,11 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		_ = stack.Close(closeCtx)
 	}()
 	stack.Executor = canvasAgentExecutor{delegate: stack.Executor}
+	stack.Compression = newCanvasAgentCompression(stack, cfg)
+	scope := artifacts.ArtifactScope{TenantID: r.identity.TenantID, UserID: r.identity.UserID, SessionID: r.identity.SessionID, TaskID: r.run.ID}
+	exec.ReadResult = func(ctx context.Context, id string, offset int) (AgentToolResult, error) {
+		return readCanvasAgentResult(ctx, stack.Artifacts, scope, id, offset)
+	}
 	r.mu.Lock()
 	r.stack = stack
 	_ = r.publishLocked("snapshot", nil)

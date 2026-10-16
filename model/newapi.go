@@ -28,7 +28,6 @@ type UserAIModel struct {
 	ID             string `json:"id" gorm:"primaryKey"`
 	UserID         string `json:"userId" gorm:"uniqueIndex:idx_user_ai_model;not null"`
 	AIModelID      string `json:"aiModelId" gorm:"uniqueIndex:idx_user_ai_model;not null"`
-	IsEnabled      bool   `json:"enabled"`
 	IsDefaultText  bool   `json:"isDefaultText"`
 	IsDefaultImage bool   `json:"isDefaultImage"`
 	IsDefaultVideo bool   `json:"isDefaultVideo"`

@@ -1,0 +1,79 @@
+---
+- name: 复用已有服务部署无限画布
+  hosts: canvas
+  become: true
+  vars_files:
+    - defaults.yml
+    - existing-defaults.yml
+    - existing.vars.yml
+  vars:
+    ansible_password: "{{ lookup('ansible.builtin.env', 'WSAPP_PASSWORD') }}"
+    ansible_ssh_password_mechanism: ssh_askpass
+  pre_tasks:
+    - name: 检查已有服务部署前提
+      ansible.builtin.import_tasks: tasks/existing-preflight.yml
+      tags: [always]
+  tasks:
+    - name: 清理 PostgreSQL 14
+      ansible.builtin.import_tasks: tasks/postgres14-cleanup.yml
+      tags: [postgres14]
+
+    - name: 安装运行及数据库管理依赖
+      ansible.builtin.apt:
+        name: [acl, ca-certificates, ffmpeg, iptables, nginx, python3-psycopg2]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        policy_rc_d: 101
+      tags: [dependencies]
+
+    - name: 初始化独立数据库
+      ansible.builtin.import_tasks: tasks/database-existing.yml
+      tags: [database]
+
+    - name: 确认已有 Redis 可连接
+      ansible.builtin.command: redis-cli -h 127.0.0.1 -p 6379 -n 0 PING
+      register: canvas_redis_ping
+      changed_when: false
+      failed_when: canvas_redis_ping.stdout | trim != 'PONG'
+      tags: [redis]
+
+    - name: 初始化已有 Silo 中的独立资源
+      ansible.builtin.import_tasks: tasks/silo-existing.yml
+      tags: [storage]
+
+    - name: 创建应用安装目录
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ canvas_root }}"
+        - "{{ canvas_root }}/bin"
+        - "{{ canvas_data_dir }}"
+      tags: [application, firewall]
+
+    - name: 配置应用专用端口规则
+      ansible.builtin.import_tasks: tasks/api-firewall.yml
+      tags: [firewall]
+
+    - name: 发布 API 和静态前端
+      ansible.builtin.import_tasks: tasks/app.yml
+      tags: [application]
+
+    - name: 配置独立 Nginx 端口
+      ansible.builtin.import_tasks: tasks/nginx-config.yml
+      tags: [nginx]
+
+    - name: 验证发布结果
+      ansible.builtin.import_tasks: tasks/existing-verify.yml
+      tags: [verify]
+  handlers:
+    - name: Restart API
+      ansible.builtin.systemd_service:
+        name: infinite-canvas-api
+        state: restarted
+        enabled: true
+        daemon_reload: true

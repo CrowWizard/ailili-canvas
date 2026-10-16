@@ -9,10 +9,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"github.com/CrowWizard/ailili-canvas/config"
-	"github.com/CrowWizard/ailili-canvas/handler"
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/config"
+	"github.com/CrowWizard/canvas/handler"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/service"
 )
 
 const (

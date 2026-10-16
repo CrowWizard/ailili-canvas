@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func TestS3ObjectURLStyles(t *testing.T) {

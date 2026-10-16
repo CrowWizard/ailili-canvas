@@ -355,12 +355,6 @@ export type AdminAIModel = {
     updatedAt: string;
 };
 
-export type AdminUserModelInfo = AdminAIModel & { userEnabled?: boolean };
-
-export type AdminUserModelData = {
-    models: AdminUserModelInfo[];
-};
-
 export async function fetchAdminModels(token: string) {
     return apiGet<AdminAIModel[]>("/api/admin/models", undefined, token);
 }
@@ -371,14 +365,6 @@ export async function saveAdminModel(token: string, model: Partial<AdminAIModel>
 
 export async function deleteAdminModel(token: string, id: string) {
     return apiDelete<boolean>(`/api/admin/models/${encodeURIComponent(id)}`, token);
-}
-
-export async function fetchAdminUserModels(token: string, userId: string) {
-    return apiGet<AdminUserModelData>(`/api/admin/users/${encodeURIComponent(userId)}/models`, undefined, token);
-}
-
-export async function saveAdminUserModel(token: string, userId: string, aiModelId: string, enabled: boolean) {
-    return apiPost(`/api/admin/users/${encodeURIComponent(userId)}/models`, { aiModelId, enabled }, token);
 }
 
 export type AdminAgentSkillFile = {

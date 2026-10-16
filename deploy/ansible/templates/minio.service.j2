@@ -1,0 +1,22 @@
+[Unit]
+Description=Infinite Canvas MinIO
+After=network.target
+
+[Service]
+Type=simple
+User=infinite-canvas-minio
+Group=infinite-canvas-minio
+WorkingDirectory={{ canvas_data_dir }}/minio
+EnvironmentFile=/etc/infinite-canvas-minio.env
+ExecStart="{{ canvas_root }}/bin/minio" server --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 "{{ canvas_data_dir }}/minio"
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={{ canvas_data_dir }}/minio
+
+[Install]
+WantedBy=multi-user.target

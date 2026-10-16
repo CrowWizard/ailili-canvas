@@ -29,7 +29,7 @@ export async function fetchUserConfig(token: string) {
     return apiGet<UserConfigPayload>("/api/v1/user-config", undefined, token);
 }
 
-export async function syncUserModelConfig(token: string, config: AiConfig) {
+export async function syncUserModelConfig(token: string, config: Partial<AiConfig>) {
     return apiPost<UserConfigPayload>("/api/v1/user-config/model", { config }, token);
 }
 

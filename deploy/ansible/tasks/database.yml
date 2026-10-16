@@ -1,0 +1,92 @@
+---
+- name: 启用并启动 PostgreSQL
+  ansible.builtin.systemd_service:
+    name: postgresql
+    enabled: true
+    state: started
+
+- name: 限制 PostgreSQL 仅监听本机
+  community.postgresql.postgresql_set:
+    name: listen_addresses
+    value: '127.0.0.1'
+  become: true
+  become_user: postgres
+  register: canvas_postgresql_listen_addresses
+
+- name: 应用 PostgreSQL 监听地址
+  ansible.builtin.systemd_service:
+    name: postgresql
+    state: restarted
+  when: canvas_postgresql_listen_addresses is changed
+
+- name: 配置应用数据库及权限
+  become: true
+  become_user: postgres
+  block:
+    - name: 创建非特权应用角色
+      community.postgresql.postgresql_user:
+        name: '{{ canvas_db_user }}'
+        password: '{{ canvas_db_password }}'
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEDB,NOCREATEROLE,NOREPLICATION,NOBYPASSRLS
+        state: present
+      no_log: true
+      diff: false
+
+    - name: 创建应用拥有的数据库
+      community.postgresql.postgresql_db:
+        name: '{{ canvas_db_name }}'
+        owner: '{{ canvas_db_user }}'
+        state: present
+
+    - name: 授予应用公共模式迁移权限
+      community.postgresql.postgresql_privs:
+        login_db: '{{ canvas_db_name }}'
+        type: schema
+        objs: public
+        privs: USAGE,CREATE
+        roles: '{{ canvas_db_user }}'
+        state: present
+
+- name: 确认应用数据库密码可用于本机连接
+  community.postgresql.postgresql_query:
+    login_host: 127.0.0.1
+    port: 5432
+    login_db: '{{ canvas_db_name }}'
+    login_user: '{{ canvas_db_user }}'
+    login_password: '{{ canvas_db_password }}'
+    query: SELECT 1
+  changed_when: false
+  no_log: true
+  diff: false
+
+- name: 配置 Redis 本机监听及持久化
+  ansible.builtin.lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: '^\s*#?\s*{{ item.option }}\s+'
+    line: '{{ item.option }} {{ item.value }}'
+  loop:
+    - option: bind
+      value: 127.0.0.1
+    - option: protected-mode
+      value: 'yes'
+    - option: appendonly
+      value: 'yes'
+  notify: Restart Redis
+
+- name: 配置 Redis 访问密码
+  ansible.builtin.lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: '^\s*#?\s*requirepass\s+'
+    line: 'requirepass {{ canvas_redis_password }}'
+  no_log: true
+  diff: false
+  notify: Restart Redis
+
+- name: 启用并启动 Redis
+  ansible.builtin.systemd_service:
+    name: redis-server
+    enabled: true
+    state: started
+
+- name: 立即应用数据库服务配置
+  ansible.builtin.meta: flush_handlers

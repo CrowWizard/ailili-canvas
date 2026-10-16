@@ -1,0 +1,99 @@
+---
+- name: 创建应用运行组
+  ansible.builtin.group:
+    name: infinite-canvas
+    system: true
+
+- name: 创建应用运行用户
+  ansible.builtin.user:
+    name: infinite-canvas
+    group: infinite-canvas
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: 创建应用版本目录
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ canvas_root }}/releases"
+    - "{{ canvas_root }}/releases/{{ canvas_release_id }}"
+    - "{{ canvas_root }}/releases/{{ canvas_release_id }}/web"
+
+- name: 创建应用持久化目录
+  ansible.builtin.file:
+    path: "{{ canvas_data_dir }}/app"
+    state: directory
+    owner: infinite-canvas
+    group: infinite-canvas
+    mode: "0700"
+
+- name: 安装版本化 API 二进制
+  ansible.builtin.copy:
+    src: "{{ canvas_artifact_dir }}/canvas"
+    dest: "{{ canvas_root }}/releases/{{ canvas_release_id }}/canvas"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart API
+
+- name: 解压版本化静态站点
+  ansible.builtin.unarchive:
+    src: "{{ canvas_artifact_dir }}/web.tar.gz"
+    dest: "{{ canvas_root }}/releases/{{ canvas_release_id }}/web"
+    owner: root
+    group: root
+    mode: "u=rwX,go=rX"
+
+- name: 写入应用环境配置
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: "{{ canvas_root }}/.env"
+    owner: root
+    group: infinite-canvas
+    mode: "0640"
+  no_log: true
+  diff: false
+  notify: Restart API
+
+- name: 安装 API 系统服务
+  ansible.builtin.template:
+    src: app.service.j2
+    dest: /etc/systemd/system/infinite-canvas-api.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart API
+
+- name: 切换当前应用版本
+  ansible.builtin.file:
+    path: "{{ canvas_root }}/current"
+    src: "{{ canvas_root }}/releases/{{ canvas_release_id }}"
+    state: link
+    owner: root
+    group: root
+  notify: Restart API
+
+- name: 应用服务配置变更
+  ansible.builtin.meta: flush_handlers
+
+- name: 启用并启动 API
+  ansible.builtin.systemd_service:
+    name: infinite-canvas-api
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: 等待 API 及基础依赖就绪
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/api/health/ready
+    status_code: 200
+    return_content: true
+  register: canvas_ready
+  until: canvas_ready.status == 200 and canvas_ready.json.status | default('') == 'ready'
+  retries: 30
+  delay: 2

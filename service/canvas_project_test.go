@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func TestSplitCanvasProjectSeparatesWorkspaceAndFlow(t *testing.T) {

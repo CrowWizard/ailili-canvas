@@ -3,7 +3,7 @@ package handler
 import (
 	"net/http"
 
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/service"
 )
 
 func Prompts(w http.ResponseWriter, r *http.Request) {

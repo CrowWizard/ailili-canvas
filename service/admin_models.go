@@ -6,47 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 )
-
-type AdminUserModelInfo struct {
-	model.AIModel
-	UserEnabled *bool `json:"userEnabled"`
-}
-
-type AdminUserModelData struct {
-	Models []AdminUserModelInfo `json:"models"`
-}
-
-func AdminUserModelDataFor(userID string) (AdminUserModelData, error) {
-	if _, ok, err := repository.GetUserByID(userID); err != nil {
-		return AdminUserModelData{}, err
-	} else if !ok {
-		return AdminUserModelData{}, errors.New("用户不存在")
-	}
-	models, err := repository.ListAIModels()
-	if err != nil {
-		return AdminUserModelData{}, err
-	}
-	permissions, err := repository.ListUserAIModelPermissions(userID)
-	if err != nil {
-		return AdminUserModelData{}, err
-	}
-	permissionMap := make(map[string]bool, len(permissions))
-	for _, permission := range permissions {
-		permissionMap[permission.AIModelID] = permission.IsEnabled
-	}
-	result := AdminUserModelData{Models: make([]AdminUserModelInfo, 0, len(models))}
-	for _, aiModel := range models {
-		item := AdminUserModelInfo{AIModel: aiModel}
-		if enabled, ok := permissionMap[aiModel.ID]; ok {
-			item.UserEnabled = &enabled
-		}
-		result.Models = append(result.Models, item)
-	}
-	return result, nil
-}
 
 func AdminAIModels() ([]model.AIModel, error) {
 	return repository.ListAIModels()
@@ -71,12 +33,33 @@ func SaveAdminAIModel(input model.AIModel) (model.AIModel, error) {
 	if err := json.Unmarshal([]byte(input.Capabilities), &capabilities); err != nil {
 		return input, errors.New("Capabilities 必须是有效 JSON")
 	}
+	storedModelID := ""
+	if input.ID != "" {
+		stored, exists, err := repository.GetAIModel(input.ID)
+		if err != nil {
+			return input, err
+		}
+		if !exists {
+			return input, safeMessageError{message: "模型不存在"}
+		}
+		storedModelID = stored.ModelID
+		input.CreatedAt = stored.CreatedAt
+	}
+	if input.ID == "" || input.ModelID != storedModelID {
+		stored, exists, err := repository.GetAIModelByModelID(input.ModelID)
+		if err != nil {
+			return input, err
+		}
+		if exists && stored.ID != input.ID {
+			return input, safeMessageError{message: "模型 ID 已存在"}
+		}
+	}
+	current := time.Now().UTC().Format(time.RFC3339Nano)
 	if input.ID == "" {
 		input.ID = newID("ai_model")
-		now := time.Now().UTC().Format(time.RFC3339Nano)
-		input.CreatedAt = now
+		input.CreatedAt = current
 	}
-	input.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	input.UpdatedAt = current
 	return repository.SaveAIModel(input)
 }
 
@@ -91,19 +74,4 @@ func DeleteAdminAIModel(id string) error {
 		return errors.New("模型不存在")
 	}
 	return repository.DeleteAIModel(id)
-}
-
-func SaveAdminUserAIModelPermission(userID string, aiModelID string, enabled bool) (model.UserAIModel, error) {
-	if _, ok, err := repository.GetUserByID(userID); err != nil {
-		return model.UserAIModel{}, err
-	} else if !ok {
-		return model.UserAIModel{}, errors.New("用户不存在")
-	}
-	if _, ok, err := repository.GetAIModel(aiModelID); err != nil {
-		return model.UserAIModel{}, err
-	} else if !ok {
-		return model.UserAIModel{}, errors.New("模型不存在")
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return repository.SaveUserAIModelPermission(model.UserAIModel{ID: newID("user_model"), UserID: userID, AIModelID: aiModelID, IsEnabled: enabled, CreatedAt: now, UpdatedAt: now})
 }

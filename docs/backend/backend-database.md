@@ -107,7 +107,9 @@ description: 当前后端主要数据表与字段说明
 
 ### ai_models / user_ai_models
 
-管理员维护全局 AI 模型；`user_ai_models` 记录普通用户对模型的启用权限与各类型默认模型选择。
+管理员维护全局 AI 模型，所有已登录账号直接使用其中已启用的模型，无需逐用户授权。现有 `user_ai_models` 表仅保存文本、图片、视频、音频四类个人默认模型选择，不保存 `is_enabled` 或授权状态；新注册用户没有该表记录也能查询和使用全局已启用模型。
+
+`ai_models.id` 是服务端生成的数据库主键，编辑时保持不变；`model_id` 对应 API 的 `modelId`，是发送给上游的调用名称，具有数据库唯一索引且不能为空。后台编辑允许修改 `modelId`，保存时仍按原 `id` 更新并保留创建时间；重复名称会被拒绝。个人默认模型通过 `ai_model_id` 关联主键，修改调用名称不改变该关联。后台渠道的可用模型名称需与新的 `modelId` 一致。
 
 ### agent_skills
 
@@ -190,7 +192,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 ### user_configs
 
-用户级模型偏好和同步数据表，每个用户一行。生成参数使用 JSONB，渠道选择使用独立字段；登录账号实际调用仍由服务端模型权限和后台私有渠道决定。
+用户级模型偏好和同步数据表，每个用户一行。生成参数使用 JSONB，渠道选择使用独立字段；登录账号实际调用由全局模型启用状态和后台私有渠道决定，个人偏好不构成权限。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -204,7 +206,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
 
-四类默认模型由 `user_ai_models` 的类型默认标记管理。对象存储当前统一读取服务端环境变量，不从用户配置启用个人 S3/WebDAV，也不保存用户级 NewAPI 登录凭据或 Token。
+四类默认模型由 `user_ai_models` 的类型默认标记管理；保存时仅允许全局启用且类型匹配的模型，无需预先创建用户模型关联记录。对象存储当前统一读取服务端环境变量，不从用户配置启用个人 S3/WebDAV，也不保存用户级 NewAPI 登录凭据或 Token。
 
 ### storage_objects
 
@@ -446,7 +448,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `defaultVideoModel` | string | 默认视频模型 |
 | `defaultTextModel` | string | 默认文本模型 |
 | `systemPrompt` | string | 系统提示词 |
-| `allowCustomChannel` | bool | 保留的本地渠道偏好开关；不能绕过登录账号的后台私有渠道和模型权限 |
+| `allowCustomChannel` | bool | 保留的本地渠道偏好开关；不能绕过登录账号的全局模型启用校验和后台私有渠道 |
 
 `modelCosts` 每项字段：
 
@@ -513,9 +515,10 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `ai_refund` | 后端模型接口调用失败返还 |
 
 
-## 模型权限
+## 全局模型与个人默认偏好
 
-- `ai_models` 保存管理员配置的全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON。
-- `user_ai_models` 保存用户与全局模型的关联及用户启用状态，`user_id` 与 `ai_model_id` 组成唯一约束；不冗余保存模型 ID 字符串。
-- 模型请求由后端从私有渠道中选择匹配模型，渠道 API Key 不会返回给浏览器。
-- 用户级 NewAPI 登录凭据和 Token 表不再属于当前模型；启动不再创建 `user_newapi_credentials` 或 `user_new_api_tokens`，模型权限与后台私有渠道分开管理。
+- `ai_models` 保存管理员配置的全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON；全局启用或禁用对新注册用户、现有用户和管理员一致生效。
+- `user_ai_models` 仅保存个人四类默认模型偏好，不保存 `is_enabled` 或权限状态；`user_id` 与 `ai_model_id` 组成唯一约束，不冗余保存模型 ID 字符串。它不是模型可用目录，没有记录不会阻止使用全局已启用模型。
+- 保存个人默认模型时可直接建立所需偏好记录，无需预先授权；默认模型必须全局启用且类型匹配，同一用户每种类型最多一个默认值，不同类型互不影响。读取个人配置时从这些默认标记恢复四类偏好；默认偏好不能让已全局禁用的模型继续可用。
+- 模型请求由后端按模型 ID 从私有渠道中选择匹配模型，用户默认偏好不参与权限判断；渠道 API Key 不会返回给浏览器。计费、限流及账号登录和禁用规则保持不变。
+- 用户级 NewAPI 登录凭据和 Token 表不再属于当前模型；启动不再创建 `user_newapi_credentials` 或 `user_new_api_tokens`，个人默认偏好与后台私有渠道分开管理。

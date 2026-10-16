@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 	"github.com/google/uuid"
 )
 

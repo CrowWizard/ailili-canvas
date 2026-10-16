@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/studio-b12/gowebdav"
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func newWebDAVClient(provider model.StorageProvider) (*gowebdav.Client, error) {

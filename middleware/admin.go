@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/handler"
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/handler"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/service"
 	"github.com/gin-gonic/gin"
 )
 

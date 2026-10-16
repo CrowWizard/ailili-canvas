@@ -1,0 +1,51 @@
+---
+- name: 检查系统和部署拓扑
+  ansible.builtin.assert:
+    that:
+      - groups['canvas'] | length == 1
+      - (ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version is version('22.04', '>=')) or (ansible_facts.distribution == 'Debian' and ansible_facts.distribution_major_version | int >= 12)
+      - canvas_arch == {'x86_64':'amd64', 'aarch64':'arm64'}.get(ansible_facts.architecture, '')
+      - canvas_domain is match('^[a-zA-Z0-9][a-zA-Z0-9.-]+[a-zA-Z0-9]$')
+      - canvas_storage_domain is match('^[a-zA-Z0-9][a-zA-Z0-9.-]+[a-zA-Z0-9]$')
+      - canvas_domain != canvas_storage_domain
+      - not canvas_tls or canvas_acme_email | default('') | length > 0
+      - canvas_ssh_port | int > 0 and canvas_ssh_port | int <= 65535
+      - canvas_ssh_port | int not in [80, 443, 5432, 6379, 8080, 9000, 9001]
+      - canvas_minio_root_user is match('^[a-zA-Z0-9][a-zA-Z0-9-]{2,63}$')
+      - canvas_minio_access_key is match('^[a-zA-Z0-9][a-zA-Z0-9-]{2,63}$')
+    fail_msg: 需要一台 Ubuntu 22.04+/Debian 12+ 主机、匹配架构的产物、两个不同域名及正确的 SSH 端口。
+
+- name: 检查固定密钥格式
+  ansible.builtin.assert:
+    that:
+      - canvas_admin_password is match('^[a-fA-F0-9]{64}$')
+      - canvas_db_password is match('^[a-fA-F0-9]{64}$')
+      - canvas_redis_password is match('^[a-fA-F0-9]{64}$')
+      - canvas_minio_root_password is match('^[a-fA-F0-9]{64}$')
+      - canvas_minio_secret_key is match('^[a-fA-F0-9]{64}$')
+      - canvas_jwt_secret is match('^[a-fA-F0-9]{64}$')
+      - canvas_credential_key is match('^[A-Za-z0-9+/]{43}$')
+      - (canvas_credential_key ~ '=') | b64decode(encoding='latin-1') | length == 32
+    fail_msg: 请按 vars.example.yml 生成六个独立的 64 位十六进制密钥，以及一个 32 字节无填充 Base64 密钥。
+  no_log: true
+
+- name: 检查控制机上的部署产物
+  ansible.builtin.stat:
+    path: "{{ canvas_artifact_dir }}/{{ item }}"
+    checksum_algorithm: sha256
+  loop: [canvas, web.tar.gz, minio, mc]
+  delegate_to: localhost
+  become: false
+  register: canvas_local_artifacts
+
+- name: 确认产物已构建
+  ansible.builtin.assert:
+    that: item.stat.isreg | default(false)
+    fail_msg: "找不到 {{ item.item }}，请先执行 build.yml。"
+  loop: "{{ canvas_local_artifacts.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: 确定不可变应用版本目录
+  ansible.builtin.set_fact:
+    canvas_release_id: "{{ (canvas_local_artifacts.results[0].stat.checksum ~ canvas_local_artifacts.results[1].stat.checksum) | hash('sha256') }}"

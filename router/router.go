@@ -3,9 +3,9 @@ package router
 import (
 	"net/http"
 
-	"github.com/CrowWizard/ailili-canvas/handler"
-	"github.com/CrowWizard/ailili-canvas/middleware"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/handler"
+	"github.com/CrowWizard/canvas/middleware"
+	"github.com/CrowWizard/canvas/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,6 +25,7 @@ func New() *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	})
 	api.POST("/auth/login", gin.WrapF(handler.Login))
+	api.POST("/auth/register", gin.WrapF(handler.Register))
 
 	api.GET("/models", middleware.UserAuth, gin.WrapF(handler.ListModels))
 	api.GET("/auth/me", middleware.OptionalAuth, gin.WrapF(handler.CurrentUser))
@@ -193,12 +194,6 @@ func New() *gin.Engine {
 	})
 	admin.DELETE("/users/:id", func(c *gin.Context) {
 		handler.AdminDeleteUser(c.Writer, c.Request, c.Param("id"))
-	})
-	admin.GET("/users/:id/models", func(c *gin.Context) {
-		handler.AdminUserModels(c.Writer, c.Request, c.Param("id"))
-	})
-	admin.POST("/users/:id/models", func(c *gin.Context) {
-		handler.AdminSaveUserModel(c.Writer, c.Request, c.Param("id"))
 	})
 	admin.GET("/models", gin.WrapF(handler.AdminModels))
 	admin.POST("/models", gin.WrapF(handler.AdminSaveModel))

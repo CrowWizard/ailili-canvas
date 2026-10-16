@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 	"gorm.io/datatypes"
 )
 
@@ -229,7 +229,7 @@ func mergeUserDefaultModels(userID string, raw json.RawMessage) json.RawMessage 
 }
 
 func syncUserDefaultModels(userID string, raw json.RawMessage) error {
-	var values map[string]string
+	var values map[string]any
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return nil
 	}
@@ -242,7 +242,8 @@ func syncUserDefaultModels(userID string, raw json.RawMessage) error {
 		{"videoModel", model.AIModelTypeVideo},
 		{"audioModel", model.AIModelTypeAudio},
 	} {
-		modelID := strings.TrimSpace(values[item.key])
+		value, _ := values[item.key].(string)
+		modelID := strings.TrimSpace(value)
 		if modelID == "" {
 			continue
 		}
@@ -250,10 +251,18 @@ func syncUserDefaultModels(userID string, raw json.RawMessage) error {
 		if err != nil {
 			return err
 		}
-		if exists && aiModel.ModelType == item.modelType {
-			if err := repository.SetUserAIModelDefault(userID, aiModel.ID, item.modelType); err != nil {
-				return err
-			}
+		if !exists || !aiModel.Enabled || aiModel.ModelType != item.modelType {
+			return safeMessageError{message: "默认模型不可用或类型不匹配"}
+		}
+		current := now()
+		preference := model.UserAIModel{
+			ID: newID("user_model"), UserID: userID, AIModelID: aiModel.ID,
+			IsDefaultText: item.modelType == model.AIModelTypeText, IsDefaultImage: item.modelType == model.AIModelTypeImage,
+			IsDefaultVideo: item.modelType == model.AIModelTypeVideo, IsDefaultAudio: item.modelType == model.AIModelTypeAudio,
+			CreatedAt: current, UpdatedAt: current,
+		}
+		if err := repository.SetUserAIModelDefault(preference, item.modelType); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -25,6 +25,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const publicSettings = useConfigStore((state) => state.publicSettings);
     const channelMode = useConfigStore((state) => state.config.channelMode);
     const updateConfig = useConfigStore((state) => state.updateConfig);
+    const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const isLoginPage = pathname === "/login" || pathname === "/admin/login";
     const adminRemoteTokenRef = useRef("");
@@ -51,19 +52,10 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         void fetchModelDirectory(token)
             .then((directory) => {
                 if (!isCurrentUserSession(token, userId)) return;
-                const textModels = directory.text.map((item) => item.modelId);
-                const imageModels = directory.image.map((item) => item.modelId);
-                const videoModels = directory.video.map((item) => item.modelId);
-                const audioModels = directory.audio.map((item) => item.modelId);
-                updateConfig("models", [...textModels, ...imageModels, ...videoModels, ...audioModels]);
-                updateConfig("textModels", textModels);
-                updateConfig("imageModels", imageModels);
-                updateConfig("videoModels", videoModels);
-                updateConfig("audioModels", audioModels);
-                syncSelectedModels({ textModels, imageModels, videoModels, audioModels });
+                setModelDirectory(directory);
             })
             .catch(() => {});
-    }, [channelMode, token, updateConfig, user?.id]);
+    }, [channelMode, token, updateConfig, setModelDirectory, user?.id]);
 
     useEffect(() => {
         if (!token || !user?.id) return;
@@ -77,20 +69,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
                     Object.entries(payload.modelConfig)
                         .filter(([key]) => !["baseUrl", "apiKey", "models", "imageModels", "videoModels", "textModels", "audioModels", "localChannels", "publicChannels"].includes(key))
                         .forEach(([key, value]) => updateConfig(key as keyof AiConfig, value as never));
-                    const modelConfig = payload.modelConfig as Partial<AiConfig>;
-                    const modelLists = {
-                        models: Array.isArray(modelConfig.models) ? modelConfig.models : undefined,
-                        imageModels: Array.isArray(modelConfig.imageModels) ? modelConfig.imageModels : undefined,
-                        videoModels: Array.isArray(modelConfig.videoModels) ? modelConfig.videoModels : undefined,
-                        textModels: Array.isArray(modelConfig.textModels) ? modelConfig.textModels : undefined,
-                        audioModels: Array.isArray(modelConfig.audioModels) ? modelConfig.audioModels : undefined,
-                    };
-                    Object.entries(modelLists).forEach(([key, value]) => {
-                        if (value) updateConfig(key as keyof AiConfig, value as never);
-                    });
-                    syncSelectedModels(modelLists);
-                } else {
-                    syncSelectedModels();
                 }
                 updateConfig("syncStorageConfig", syncS3);
                 updateConfig("syncWebDAVStorageConfig", syncWebDAV);
@@ -130,22 +108,4 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
 
     return <>{children}</>;
 
-    function syncSelectedModels(next?: Partial<Record<"textModels" | "imageModels" | "videoModels" | "audioModels", string[]>>) {
-        const config = useConfigStore.getState().config;
-        const models = {
-            textModels: next?.textModels || config.textModels,
-            imageModels: next?.imageModels || config.imageModels,
-            videoModels: next?.videoModels || config.videoModels,
-            audioModels: next?.audioModels || config.audioModels,
-        };
-        const selections: Array<[keyof AiConfig, string, string[]]> = [
-            ["textModel", config.textModel, models.textModels],
-            ["imageModel", config.imageModel, models.imageModels],
-            ["videoModel", config.videoModel, models.videoModels],
-            ["audioModel", config.audioModel, models.audioModels],
-        ];
-        selections.forEach(([key, current, available]) => {
-            if (!current && available.length) updateConfig(key, available[0] as never);
-        });
-    }
 }

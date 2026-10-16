@@ -8,8 +8,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 )
 
 const maxCanvasAgentActions = 12
@@ -17,6 +17,7 @@ const maxCanvasAgentActions = 12
 var canvasAgentActionNames = []string{
 	"get_canvas_summary", "get_selected_nodes", "get_node", "get_upstream_nodes", "get_downstream_nodes", "get_connected_nodes",
 	"read_skill", "read_skill_file", "get_generation_config", "get_generation_task", "set_agent_state", "update_plan",
+	"read_result",
 	"create_primary_script_node", "create_text_node", "update_text_node", "update_node", "delete_node", "create_connection", "delete_connection",
 	"create_group", "arrange_nodes", "generate_image", "edit_image", "generate_video", "generate_audio", "get_media_task_status",
 }
@@ -25,6 +26,7 @@ var canvasAgentActionFields = map[string]map[string]bool{
 	"get_canvas_summary": {}, "get_selected_nodes": {}, "get_generation_config": {},
 	"get_node": {"nodeId": true}, "get_upstream_nodes": {"nodeId": true}, "get_downstream_nodes": {"nodeId": true}, "get_connected_nodes": {"nodeId": true},
 	"read_skill": {"skillId": true}, "read_skill_file": {"skillId": true, "path": true},
+	"read_result":         {"artifactId": true, "offset": true},
 	"get_generation_task": {"nodeId": true}, "get_media_task_status": {"nodeId": true},
 	"set_agent_state":            {"phase": true, "brief": true, "targetDurationSeconds": true, "approvedPlan": true, "approvedNodeIds": true, "referenceNodeIds": true},
 	"update_plan":                {"plan": true, "explanation": true},
@@ -46,6 +48,7 @@ func CanvasAgentToolDefinitions() []map[string]any {
 	required := map[string][]string{
 		"get_node": {"nodeId"}, "get_upstream_nodes": {"nodeId"}, "get_downstream_nodes": {"nodeId"}, "get_connected_nodes": {"nodeId"},
 		"read_skill": {"skillId"}, "read_skill_file": {"skillId", "path"}, "get_generation_task": {"nodeId"}, "get_media_task_status": {"nodeId"},
+		"read_result":     {"artifactId"},
 		"set_agent_state": {"phase"}, "create_primary_script_node": {"title", "content", "projectTitle"}, "create_text_node": {"title", "content"},
 		"update_plan":      {"plan"},
 		"update_text_node": {"nodeId"}, "update_node": {"nodeId", "title"}, "delete_node": {"nodeId"}, "create_connection": {"fromNodeId", "toNodeId"},
@@ -72,6 +75,9 @@ func CanvasAgentToolDefinitions() []map[string]any {
 			if canvasAgentActionFields[name][field] {
 				props[field] = map[string]any{"type": "boolean"}
 			}
+		}
+		if name == "read_result" {
+			props["offset"] = map[string]any{"type": "integer", "minimum": 0}
 		}
 		if name == "update_plan" {
 			props["plan"] = canvasAgentPlanSchema()
@@ -120,6 +126,16 @@ func ExecuteAgentActions(ctx context.Context, exec *AgentExecution, actions []Ag
 func executeCanvasAgentAction(ctx context.Context, exec *AgentExecution, action AgentAction) (AgentToolResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if action.Name == "read_result" {
+		if exec.ReadResult == nil {
+			return nil, errors.New("read_result: execution result reader is unavailable")
+		}
+		offset := 0
+		if value, exists := action.Arguments["offset"]; exists {
+			offset, _ = canvasAgentResultOffset(value)
+		}
+		return exec.ReadResult(ctx, stringArg(action.Arguments, "artifactId"), offset)
 	}
 	if action.Name == "get_generation_task" || action.Name == "get_media_task_status" {
 		exec.Mu.Lock()
@@ -207,6 +223,8 @@ func normalizeCanvasAgentActions(actions []AgentAction) ([]AgentAction, error) {
 			required["skillId"] = true
 		case "read_skill_file":
 			required["skillId"], required["path"] = true, true
+		case "read_result":
+			required["artifactId"] = true
 		case "set_agent_state":
 			required["phase"] = true
 		case "update_plan":
@@ -270,6 +288,11 @@ func normalizeCanvasAgentActions(actions []AgentAction) ([]AgentAction, error) {
 				return nil, errors.New("invalid_args: 无效的 Agent 创作阶段")
 			}
 		}
+		if value, exists := args["offset"]; exists {
+			if _, valid := canvasAgentResultOffset(value); !valid {
+				return nil, errors.New("invalid_args: offset 必须是非负整数")
+			}
+		}
 		if value, ok := args["count"]; ok && !validInteger(value, 1, 15) {
 			return nil, errors.New("invalid_args: count 必须是 1 到 15 的整数")
 		}
@@ -305,7 +328,7 @@ func isCanvasAgentMediaAction(name string) bool {
 
 func hasCanvasAgentStringField(key string) bool {
 	switch key {
-	case "nodeId", "fromNodeId", "toNodeId", "connectionId", "skillId", "path", "title", "content", "projectTitle", "prompt", "size", "voice", "instructions", "brief", "approvedPlan", "planItemId":
+	case "nodeId", "fromNodeId", "toNodeId", "connectionId", "skillId", "path", "artifactId", "title", "content", "projectTitle", "prompt", "size", "voice", "instructions", "brief", "approvedPlan", "planItemId":
 		return true
 	default:
 		return false

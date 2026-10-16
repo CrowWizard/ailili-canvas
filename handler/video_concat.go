@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/service"
 )
 
 func ConcatUserVideos(w http.ResponseWriter, r *http.Request) {

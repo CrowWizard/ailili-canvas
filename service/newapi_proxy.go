@@ -4,24 +4,34 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/model"
-	"github.com/CrowWizard/ailili-canvas/repository"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 )
 
 // PlatformModelChannel returns a shared, server-side model channel configured by an administrator.
 func PlatformModelChannel(user model.AuthUser, modelName string) (model.ModelChannel, error) {
-	modelName = strings.TrimSpace(modelName)
-	if modelName == "" {
-		return model.ModelChannel{}, errors.New("缺少模型名称")
-	}
-	models, err := repository.ListUserAIModels(user.ID, user.Role, "")
+	aiModel, err := ValidatePlatformModel(user, modelName)
 	if err != nil {
 		return model.ModelChannel{}, err
 	}
-	for _, item := range models {
-		if item.ModelID == modelName {
-			return SelectModelChannel(modelName)
-		}
+	return SelectModelChannel(aiModel.ModelID)
+}
+
+// ValidatePlatformModel returns an enabled global model available to a signed-in user.
+func ValidatePlatformModel(user model.AuthUser, modelName string) (model.AIModel, error) {
+	if user.ID == "" || user.Role == model.UserRoleGuest {
+		return model.AIModel{}, errors.New("请先登录")
 	}
-	return model.ModelChannel{}, errors.New("模型不可用")
+	modelName = strings.TrimSpace(modelName)
+	if modelName == "" {
+		return model.AIModel{}, errors.New("缺少模型名称")
+	}
+	aiModel, exists, err := repository.GetAIModelByModelID(modelName)
+	if err != nil {
+		return model.AIModel{}, err
+	}
+	if !exists || !aiModel.Enabled {
+		return model.AIModel{}, errors.New("模型不可用")
+	}
+	return aiModel, nil
 }

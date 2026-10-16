@@ -15,7 +15,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func agentMediaEffectiveConfig(global, metadata map[string]any, kind string) map[string]any {
@@ -120,9 +120,6 @@ func (job agentMediaJob) buildRequest(ctx context.Context, node map[string]any) 
 	fullPrompt := prompt
 	if systemPrompt != "" {
 		fullPrompt = systemPrompt + "\n\n" + prompt
-	}
-	if agentMediaBool(config["codexCli"]) {
-		fullPrompt = "Use the following text as the complete prompt. Do not rewrite it:\n" + fullPrompt
 	}
 	input := CanvasMediaRequest{User: job.exec.User, Channel: job.channel, BYOK: job.byok, Model: agentMediaString(config["model"]), ContentType: "application/json"}
 	var payload map[string]any
@@ -331,14 +328,8 @@ func (job agentMediaJob) imageRequest(ctx context.Context, prompt, rawPrompt, sy
 		for _, value := range dataURLs {
 			content = append(content, map[string]any{"type": "input_image", "image_url": value})
 		}
-		tool := map[string]any{"type": "image_generation", "action": map[bool]string{true: "edit", false: "generate"}[len(images) > 0], "size": MediaFirstNonEmpty(size, "auto")}
-		if !agentMediaBool(config["codexCli"]) {
-			tool["quality"] = quality
-		}
-		if agentMediaBool(config["streamImages"]) {
-			tool["partial_images"] = max(0, min(3, agentMediaInt(config["streamPartialImages"])))
-		}
-		return "/responses", map[string]any{"model": modelName, "input": []any{map[string]any{"role": "user", "content": content}}, "tools": []any{tool}, "tool_choice": "required", "stream": agentMediaBool(config["streamImages"])}, nil, "application/json", nil
+		tool := map[string]any{"type": "image_generation", "action": map[bool]string{true: "edit", false: "generate"}[len(images) > 0], "size": MediaFirstNonEmpty(size, "auto"), "quality": quality}
+		return "/responses", map[string]any{"model": modelName, "input": []any{map[string]any{"role": "user", "content": content}}, "tools": []any{tool}, "tool_choice": "required"}, nil, "application/json", nil
 	}
 	payload := map[string]any{"model": modelName, "prompt": prompt}
 	if strings.HasPrefix(name, "grok-imagine-image") {
@@ -381,16 +372,10 @@ func (job agentMediaJob) imageRequest(ctx context.Context, prompt, rawPrompt, sy
 				}
 			}
 		}
-		if !agentMediaBool(config["codexCli"]) {
-			payload["quality"] = quality
-		}
+		payload["quality"] = quality
 	}
 	if !zhipu {
-		payload["response_format"] = map[bool]string{true: "b64_json", false: "url"}[agentMediaBool(config["responseFormatB64Json"])]
-		if agentMediaBool(config["streamImages"]) {
-			payload["stream"] = true
-			payload["partial_images"] = max(0, min(3, agentMediaInt(config["streamPartialImages"])))
-		}
+		payload["response_format"] = "url"
 	}
 	if len(images) > 0 && !strings.HasPrefix(name, "grok-imagine-image") {
 		files := []agentMediaFormFile{}

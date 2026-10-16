@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 type AgentAction struct {
@@ -35,6 +35,7 @@ type AgentExecution struct {
 	Emit            func(string, any)
 	Approve         func(context.Context, AgentAction) error
 	Progress        func(stage string, action AgentAction, result AgentToolResult, err error)
+	ReadResult      func(context.Context, string, int) (AgentToolResult, error)
 }
 
 type AgentRunRequest struct {

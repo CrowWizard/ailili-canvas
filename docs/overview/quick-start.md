@@ -41,7 +41,7 @@ docker compose -f docker-compose.local.yml up -d --build
 ## 首次使用建议
 
 - 修改默认管理员密码并配置 PostgreSQL、Redis 和 MinIO/S3；对象存储上传地址与公开 URL 必须可由浏览器和上游 AI 访问。
-- 登录本地管理员账号，在管理后台配置私有模型渠道和全局模型，并为普通账号启用所需模型；普通账号无需配置用户级 API Key 或 NewAPI Token。
+- 登录本地管理员账号，在管理后台配置私有模型渠道，并在 `/admin/models` 启用所需全局模型；所有已登录账号（包括新注册用户）即可直接查询和使用，无需逐用户授权、预先创建个人默认模型记录或配置用户级 API Key / NewAPI Token。个人设置可选择全局启用且类型匹配的四类默认模型。
 - 如果需要提示词仓库内容，可进入 `/admin/prompts` 拉取或同步。
 
 ## 说明

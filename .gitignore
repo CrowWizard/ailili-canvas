@@ -11,6 +11,14 @@ data/
 .idea
 
 /infinite-canvas
+/canvas
 /web/out1.tar.gz
 /.autohand/settings.local.json
 /.autohand/memory/
+
+/.deploy-artifacts/
+/.venv-ansible/
+/deploy/ansible/inventory.ini
+/deploy/ansible/vars.yml
+/deploy/ansible/existing.vars.yml
+/deploy/ansible/*.vault-pass

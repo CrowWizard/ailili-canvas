@@ -30,6 +30,8 @@ cp .env.example .env
 go run .
 ```
 
+如需编译后运行，在根目录执行 `go build`，再执行 `./canvas`。默认产物名为 `canvas`，不要继续启动旧的 `infinite-canvas` 或 `ailili-canvas` 文件；更新源码后须重启运行中的后端。
+
 后端会读取根目录 `.env`，并监听：
 
 ```text

@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func TestValidateEnabledStorageProviderTypes(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/service"
 )
 
 func canvasAgentPrincipal(w http.ResponseWriter, r *http.Request) (service.CanvasAgentPrincipal, bool) {

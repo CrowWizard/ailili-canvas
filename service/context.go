@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 type userContextKey struct{}

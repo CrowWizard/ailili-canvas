@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,7 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
+	"github.com/cenkalti/backoff/v5"
 )
 
 func resolveAgentTextChannel(exec *AgentExecution) (model.ModelChannel, error) {
@@ -164,6 +166,9 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		endpoint := strings.TrimPrefix(path, "/v1")
 		upstreamURL := ""
 		conversion := agentProtocolConversion{}
+		if IsGeminiChannel(ch) {
+			conversion.stream = strings.HasSuffix(path, ":streamGenerateContent")
+		}
 		if !IsGeminiChannel(ch) {
 			effective := exec.Config
 			if promptFallback.Load() {
@@ -201,6 +206,10 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		}
 		SetModelChannelAuthHeader(upstream, ch)
 		upstream.Header.Set("Content-Type", "application/json")
+		if e = PrepareStreamingTextRequest(upstream, ch, endpoint); e != nil {
+			http.Error(w, "invalid streaming inference request", http.StatusBadGateway)
+			return
+		}
 		started := time.Now()
 		credits := 0
 		charged := false
@@ -230,7 +239,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				charged = true
 			}
 		}
-		resp, e := client.Do(upstream)
+		resp, e := doAgentInferenceRequest(client, upstream)
 		if e != nil {
 			refund()
 			logResult(http.StatusBadGateway, "inference transport failed")
@@ -274,7 +283,11 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				}
 				SetModelChannelAuthHeader(upstream, ch)
 				upstream.Header.Set("Content-Type", "application/json")
-				resp, e = client.Do(upstream)
+				if e = PrepareStreamingTextRequest(upstream, ch, endpoint); e != nil {
+					refund()
+					return
+				}
+				resp, e = doAgentInferenceRequest(client, upstream)
 				if e != nil {
 					refund()
 					logResult(http.StatusBadGateway, "prompt fallback transport failed")
@@ -293,7 +306,15 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		}
 		if conversion.promptTools {
 			for attempt := range 2 {
-				e = writeAgentPromptResponse(w, resp.Body, conversion)
+				if !conversion.stream {
+					var raw []byte
+					raw, e = ReadStreamingTextResponse(resp, ch, endpoint)
+					if e == nil {
+						e = writeAgentPromptResponse(w, bytes.NewReader(raw), conversion)
+					}
+				} else {
+					e = writeAgentPromptResponse(w, resp.Body, conversion)
+				}
 				_ = resp.Body.Close()
 				if e == nil {
 					logResult(resp.StatusCode, "")
@@ -303,6 +324,9 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				if attempt > 0 || !errors.As(e, &invalid) {
 					refund()
 					logResult(http.StatusBadGateway, "provider protocol conversion failed")
+					if !conversion.stream {
+						http.Error(w, "provider protocol conversion failed", http.StatusBadGateway)
+					}
 					return
 				}
 				refund()
@@ -327,7 +351,11 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				}
 				SetModelChannelAuthHeader(upstream, ch)
 				upstream.Header.Set("Content-Type", "application/json")
-				resp, e = client.Do(upstream)
+				if e = PrepareStreamingTextRequest(upstream, ch, endpoint); e != nil {
+					refund()
+					return
+				}
+				resp, e = doAgentInferenceRequest(client, upstream)
 				if e != nil {
 					refund()
 					logResult(http.StatusBadGateway, "correction transport failed")
@@ -342,6 +370,22 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			}
 			return
 		}
+		if !conversion.stream {
+			raw, readErr := ReadStreamingTextResponse(resp, ch, endpoint)
+			if readErr != nil {
+				refund()
+				logResult(http.StatusBadGateway, safeAgentRuntimeError(readErr, exec.Config, ch))
+				message := "provider inference response incomplete"
+				var termination *textResponseTerminationError
+				if errors.As(readErr, &termination) {
+					message += ": " + termination.Error()
+				}
+				http.Error(w, message, http.StatusBadGateway)
+				return
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			resp.Header.Set("Content-Type", "application/json")
+		}
 		if conversion.responses {
 			if e := writeAgentConvertedResponse(w, resp.Body, conversion); e != nil {
 				refund()
@@ -354,7 +398,14 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 		w.Header().Set("Cache-Control", "no-cache")
 		w.WriteHeader(resp.StatusCode)
-		copyErr := copyAgentProviderBody(w, resp.Body)
+		var copyErr error
+		if conversion.stream {
+			streamResponse := *resp
+			streamResponse.Body = io.NopCloser(io.TeeReader(resp.Body, agentFlushingWriter{w}))
+			_, copyErr = ReadStreamingTextResponse(&streamResponse, ch, endpoint)
+		} else {
+			copyErr = copyAgentProviderBody(w, resp.Body)
+		}
 		if copyErr != nil {
 			refund()
 			logResult(http.StatusBadGateway, safeAgentRuntimeError(copyErr, exec.Config, ch))
@@ -364,6 +415,37 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 	})}
 	go func() { _ = server.Serve(ln) }()
 	return &canvasAgentProviderProxy{URL: "http://" + ln.Addr().String(), Key: key, server: server, listener: ln}, nil
+}
+
+// Retry only rejected inference requests, before any response is delivered to Harbor.
+// Tool execution, media submission, transport errors and started streams are never replayed.
+func doAgentInferenceRequest(client *http.Client, request *http.Request) (*http.Response, error) {
+	const maxAttempts = 3
+	ctx := request.Context()
+	delay := &backoff.ExponentialBackOff{InitialInterval: time.Second, Multiplier: 2, MaxInterval: 2 * time.Second}
+	attempts := 0
+	return backoff.Retry(ctx, func() (*http.Response, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, backoff.Permanent(err)
+		}
+		if attempts > 0 {
+			body, err := request.GetBody()
+			if err != nil {
+				return nil, backoff.Permanent(err)
+			}
+			request.Body = body
+		}
+		attempts++
+		response, err := client.Do(request)
+		if err != nil {
+			return nil, backoff.Permanent(err)
+		}
+		if attempts < maxAttempts && (response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusGatewayTimeout) && request.GetBody != nil {
+			response.Body.Close()
+			return nil, fmt.Errorf("inference temporarily unavailable: HTTP %d", response.StatusCode)
+		}
+		return response, nil
+	}, backoff.WithBackOff(delay), backoff.WithMaxTries(maxAttempts), backoff.WithMaxElapsedTime(0))
 }
 func agentNativeToolsUnsupported(raw []byte) bool {
 	text := strings.ToLower(string(raw))

@@ -8,6 +8,7 @@ import { localForageStorage } from "@/lib/localforage-storage";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { apiGet } from "@/services/api/request";
 import type { AdminPublicSettings } from "@/services/api/admin";
+import type { ModelDirectory } from "@/services/api/models";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type ModelChannel = {
@@ -72,10 +73,6 @@ export type AiConfig = {
     canvasImageCount: string;
     timeout: string;
     apiMode: string;
-    streamImages: string;
-    streamPartialImages: string;
-    responseFormatB64Json: string;
-    codexCli: string;
     systemPrompts: {
         image: string;
         video: string;
@@ -145,10 +142,6 @@ export const defaultConfig: AiConfig = {
     canvasImageCount: "1",
     timeout: "600",
     apiMode: "images",
-    streamImages: "",
-    streamPartialImages: "1",
-    responseFormatB64Json: "",
-    codexCli: "",
     systemPrompts: {
         image: "",
         video: "",
@@ -170,6 +163,8 @@ type ConfigStore = {
     config: AiConfig;
     publicSettings: AdminPublicSettings | null;
     isPublicSettingsLoading: boolean;
+    isModelDirectoryReady: boolean;
+    setModelDirectory: (directory: ModelDirectory) => void;
     isConfigOpen: boolean;
     shouldPromptContinue: boolean;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
@@ -182,22 +177,22 @@ type ConfigStore = {
     hydrateAccountConfig: (token: string, userId: string) => Promise<void>;
 };
 
-function resolveEffectiveConfig(config: AiConfig, modelChannel: AdminPublicSettings["modelChannel"] | null) {
+function resolveEffectiveConfig(config: AiConfig, modelChannel: AdminPublicSettings["modelChannel"] | null, directoryReady: boolean) {
     const channelMode = "remote" as const;
-    if (!modelChannel) {
+    if (!modelChannel && !directoryReady) {
         return { ...config, channelMode, publicChannels: [] };
     }
     const mergeModels = (configured: string[], remote: string[]) => Array.from(new Set([...configured, ...remote]));
-    const models = mergeModels(config.models, modelChannel.availableModels || []);
-    const textModels = mergeModels(config.textModels, filterChannelModelsByCapability(modelChannel.channels || [], "text", modelChannel.availableModels || []));
-    const imageModels = mergeModels(config.imageModels, filterChannelModelsByCapability(modelChannel.channels || [], "image", modelChannel.availableModels || []));
-    const videoModels = mergeModels(config.videoModels, filterChannelModelsByCapability(modelChannel.channels || [], "video", modelChannel.availableModels || []));
-    const audioModels = mergeModels(config.audioModels, filterChannelModelsByCapability(modelChannel.channels || [], "audio", modelChannel.availableModels || []));
-    const fallbackTextModel = validDefault(modelChannel.defaultTextModel, textModels) || preferredModel(textModels, isTextModelName) || textModels[0] || "";
-    const fallbackModel = validDefault(modelChannel.defaultModel, textModels) || fallbackTextModel;
-    const fallbackImageModel = validDefault(modelChannel.defaultImageModel, imageModels) || preferredModel(imageModels, isImageModelName);
-    const fallbackVideoModel = validDefault(modelChannel.defaultVideoModel, videoModels) || preferredModel(videoModels, isVideoModelName);
-    const fallbackAudioModel = preferredModel(audioModels, isAudioModelName);
+    const models = directoryReady ? config.models : mergeModels(config.models, modelChannel?.availableModels || []);
+    const textModels = directoryReady ? config.textModels : mergeModels(config.textModels, filterChannelModelsByCapability(modelChannel?.channels || [], "text", modelChannel?.availableModels || []));
+    const imageModels = directoryReady ? config.imageModels : mergeModels(config.imageModels, filterChannelModelsByCapability(modelChannel?.channels || [], "image", modelChannel?.availableModels || []));
+    const videoModels = directoryReady ? config.videoModels : mergeModels(config.videoModels, filterChannelModelsByCapability(modelChannel?.channels || [], "video", modelChannel?.availableModels || []));
+    const audioModels = directoryReady ? config.audioModels : mergeModels(config.audioModels, filterChannelModelsByCapability(modelChannel?.channels || [], "audio", modelChannel?.availableModels || []));
+    const fallbackTextModel = validDefault(modelChannel?.defaultTextModel || "", textModels) || preferredModel(textModels, isTextModelName) || textModels[0] || "";
+    const fallbackModel = validDefault(modelChannel?.defaultModel || "", textModels) || fallbackTextModel;
+    const fallbackImageModel = validDefault(modelChannel?.defaultImageModel || "", imageModels) || preferredModel(imageModels, isImageModelName) || imageModels[0] || "";
+    const fallbackVideoModel = validDefault(modelChannel?.defaultVideoModel || "", videoModels) || preferredModel(videoModels, isVideoModelName) || videoModels[0] || "";
+    const fallbackAudioModel = preferredModel(audioModels, isAudioModelName) || audioModels[0] || "";
     return {
         ...config,
         channelMode,
@@ -207,12 +202,12 @@ function resolveEffectiveConfig(config: AiConfig, modelChannel: AdminPublicSetti
         textModels,
         audioModels,
         model: textModels.includes(config.model) ? config.model : fallbackModel,
-        imageModel: config.imageModel || fallbackImageModel,
-        videoModel: config.videoModel || fallbackVideoModel,
+        imageModel: imageModels.includes(config.imageModel) ? config.imageModel : fallbackImageModel,
+        videoModel: videoModels.includes(config.videoModel) ? config.videoModel : fallbackVideoModel,
         textModel: textModels.includes(config.textModel) ? config.textModel : fallbackTextModel || fallbackModel,
         audioModel: audioModels.includes(config.audioModel) ? config.audioModel : fallbackAudioModel,
-        systemPrompt: modelChannel.systemPrompt,
-        publicChannels: modelChannel.channels || [],
+        systemPrompt: modelChannel?.systemPrompt ?? config.systemPrompt,
+        publicChannels: modelChannel?.channels || [],
     };
 }
 
@@ -385,6 +380,16 @@ export const useConfigStore = create<ConfigStore>()(
             config: defaultConfig,
             publicSettings: null,
             isPublicSettingsLoading: false,
+            isModelDirectoryReady: false,
+            setModelDirectory: (directory) => set((state) => {
+                const textModels = directory.text.map((item) => item.modelId);
+                const imageModels = directory.image.map((item) => item.modelId);
+                const videoModels = directory.video.map((item) => item.modelId);
+                const audioModels = directory.audio.map((item) => item.modelId);
+                const config = { ...state.config, models: [...textModels, ...imageModels, ...videoModels, ...audioModels], textModels, imageModels, videoModels, audioModels };
+                const effective = resolveEffectiveConfig(config, state.publicSettings?.modelChannel || null, true);
+                return { isModelDirectoryReady: true, config: { ...config, model: effective.model, imageModel: effective.imageModel, videoModel: effective.videoModel, textModel: effective.textModel, audioModel: effective.audioModel } };
+            }),
             isConfigOpen: false,
             shouldPromptContinue: false,
             updateConfig: (key, value) =>
@@ -407,7 +412,7 @@ export const useConfigStore = create<ConfigStore>()(
             openConfigDialog: (shouldPromptContinue = false) => set({ isConfigOpen: true, shouldPromptContinue }),
             resetAccountConfig: () => {
                 skipNextConfigPersist = true;
-                set({ config: defaultConfig });
+                set({ config: defaultConfig, isModelDirectoryReady: false });
             },
             hydrateAccountConfig: async (token, userId) => {
                 if (!isCurrentUserSession(token, userId)) return;
@@ -438,11 +443,11 @@ export const useConfigStore = create<ConfigStore>()(
                 const config = { ...defaultConfig, ...persistedConfig };
                 const publicChannels = Array.isArray(config.publicChannels) ? config.publicChannels.filter((channel) => channel && typeof channel === "object") : [];
                 const publicModels = normalizeModelList(publicChannels.flatMap((channel) => channel.models || []));
-                const models = publicModels.length ? publicModels : normalizeModelList(config.models);
-                const imageModels = publicChannels.length ? filterChannelModelsByCapability(publicChannels, "image") : normalizeModelList(config.imageModels);
-                const videoModels = publicChannels.length ? filterChannelModelsByCapability(publicChannels, "video") : normalizeModelList(config.videoModels);
-                const textModels = publicChannels.length ? filterChannelModelsByCapability(publicChannels, "text") : normalizeModelList(config.textModels);
-                const audioModels = publicChannels.length ? filterChannelModelsByCapability(publicChannels, "audio") : normalizeModelList(config.audioModels);
+                const models = current.isModelDirectoryReady ? current.config.models : publicModels.length ? publicModels : normalizeModelList(config.models);
+                const imageModels = current.isModelDirectoryReady ? current.config.imageModels : publicChannels.length ? filterChannelModelsByCapability(publicChannels, "image") : normalizeModelList(config.imageModels);
+                const videoModels = current.isModelDirectoryReady ? current.config.videoModels : publicChannels.length ? filterChannelModelsByCapability(publicChannels, "video") : normalizeModelList(config.videoModels);
+                const textModels = current.isModelDirectoryReady ? current.config.textModels : publicChannels.length ? filterChannelModelsByCapability(publicChannels, "text") : normalizeModelList(config.textModels);
+                const audioModels = current.isModelDirectoryReady ? current.config.audioModels : publicChannels.length ? filterChannelModelsByCapability(publicChannels, "audio") : normalizeModelList(config.audioModels);
                 return {
                     ...current,
                     config: {
@@ -512,7 +517,8 @@ function normalizeModelList(models: unknown) {
 export function useEffectiveConfig() {
     const config = useConfigStore((state) => state.config);
     const modelChannel = useConfigStore((state) => state.publicSettings?.modelChannel || null);
-    return useMemo(() => resolveEffectiveConfig(config, modelChannel), [config, modelChannel]);
+    const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
+    return useMemo(() => resolveEffectiveConfig(config, modelChannel, directoryReady), [config, modelChannel, directoryReady]);
 }
 
 export function buildApiUrl(baseUrl: string, path: string) {

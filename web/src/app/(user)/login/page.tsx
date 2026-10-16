@@ -3,14 +3,16 @@
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { App, Button, Form, Input } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { fetchCurrentUser } from "@/services/api/auth";
+import { useConfigStore } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
 type LoginFormValues = {
     username: string;
     password: string;
+    confirmPassword?: string;
 };
 
 // 仅放行站内相对路径，拦截开放重定向。浏览器会忽略 URL 中的 Tab/换行/回车，并把
@@ -36,9 +38,13 @@ function LoginContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const login = useUserStore((state) => state.login);
+    const register = useUserStore((state) => state.register);
     const setSession = useUserStore((state) => state.setSession);
     const isLoading = useUserStore((state) => state.isLoading);
     const redirect = safeRedirect(searchParams.get("redirect"));
+    const allowRegister = useConfigStore((state) => state.publicSettings?.auth.allowRegister === true);
+    const [registering, setRegistering] = useState(false);
+    const isRegistering = registering && allowRegister;
 
     useEffect(() => {
         const token = searchParams.get("token");
@@ -55,12 +61,12 @@ function LoginContent() {
 
     const submit = async (values: LoginFormValues) => {
         try {
-            const user = await login({ username: values.username, password: values.password });
-            message.success("登录成功");
+            const user = await (isRegistering ? register : login)({ username: values.username, password: values.password });
+            message.success(isRegistering ? "注册成功" : "登录成功");
             router.replace(user.role === "admin" ? redirect : "/");
             router.refresh();
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "登录失败");
+            message.error(error instanceof Error ? error.message : isRegistering ? "注册失败" : "登录失败");
         }
     };
 
@@ -76,21 +82,41 @@ function LoginContent() {
                         }}
                         aria-label="无限画布"
                     />
-                    <h1 className="text-3xl font-semibold tracking-normal text-stone-950 dark:text-stone-100">账号登录</h1>
-                    <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">使用本地账号登录。</p>
+                    <h1 className="text-3xl font-semibold tracking-normal text-stone-950 dark:text-stone-100">{isRegistering ? "注册账号" : "账号登录"}</h1>
+                    <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">{isRegistering ? "创建本地账号，注册后自动登录。" : "使用本地账号登录。"}</p>
                 </div>
 
-                <Form<LoginFormValues> layout="vertical" size="large" requiredMark={false} onFinish={submit}>
+                <Form<LoginFormValues> key={isRegistering ? "register" : "login"} layout="vertical" size="large" requiredMark={false} onFinish={submit}>
                     <Form.Item name="username" label={<span className="font-medium text-stone-800 dark:text-stone-200">用户名</span>} rules={[{ required: true, message: "请输入用户名" }]}>
                         <Input prefix={<UserOutlined />} autoComplete="username" />
                     </Form.Item>
                     <Form.Item name="password" label={<span className="font-medium text-stone-800 dark:text-stone-200">密码</span>} rules={[{ required: true, message: "请输入密码" }]}>
-                        <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
+                        <Input.Password prefix={<LockOutlined />} autoComplete={isRegistering ? "new-password" : "current-password"} />
                     </Form.Item>
+                    {isRegistering ? (
+                        <Form.Item
+                            name="confirmPassword"
+                            label={<span className="font-medium text-stone-800 dark:text-stone-200">确认密码</span>}
+                            dependencies={["password"]}
+                            rules={[
+                                { required: true, message: "请再次输入密码" },
+                                ({ getFieldValue }) => ({
+                                    validator: (_, value) => !value || getFieldValue("password") === value ? Promise.resolve() : Promise.reject(new Error("两次输入的密码不一致")),
+                                }),
+                            ]}
+                        >
+                            <Input.Password prefix={<LockOutlined />} autoComplete="new-password" />
+                        </Form.Item>
+                    ) : null}
                     <Button block type="primary" htmlType="submit" loading={isLoading}>
-                        登录
+                        {isRegistering ? "注册并登录" : "登录"}
                     </Button>
                 </Form>
+                {allowRegister ? (
+                    <Button type="link" block disabled={isLoading} onClick={() => setRegistering(!isRegistering)} className="mt-3">
+                        {isRegistering ? "已有账号？返回登录" : "没有账号？立即注册"}
+                    </Button>
+                ) : null}
             </section>
         </main>
     );

@@ -43,14 +43,14 @@ description: settings 表中 public 和 private 配置结构说明
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `availableModels` | string[] | 系统可用模型；保存设置时会自动合并所有已启用私有渠道的模型 |
+| `availableModels` | string[] | 公开渠道模型列表；保存设置时会自动合并所有已启用私有渠道的模型，不替代 `ai_models` 的全局启用校验 |
 | `modelCosts` | object[] | 模型算力点配置，后端模型接口调用前按模型预扣，上游失败时返还；未配置默认不扣除 |
 | `defaultModel` | string | 默认模型，从 `availableModels` 中选择；为空或失效时优先选择文本模型 |
 | `defaultImageModel` | string | 默认图片模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedream`、`image`、`gpt-image` 模型 |
 | `defaultVideoModel` | string | 默认视频模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedance`、`video` 模型 |
 | `defaultTextModel` | string | 默认文本模型，从 `availableModels` 中选择；为空或失效时优先选择非图片/视频模型 |
 | `systemPrompt` | string | 系统提示词 |
-| `allowCustomChannel` | boolean | 保留的本地渠道偏好开关；不能绕过登录账号的后台私有渠道和模型权限 |
+| `allowCustomChannel` | boolean | 保留的本地渠道偏好开关；不能绕过登录账号的全局模型启用校验和后台私有渠道 |
 
 `modelCosts` 每项字段：
 
@@ -63,8 +63,14 @@ description: settings 表中 public 和 private 配置结构说明
 
 | 模式 | 说明 |
 | --- | --- |
-| 后台私有渠道 | 登录账号统一使用后端 `/api/v1/*` 代理接口；先校验该用户的模型权限，再按模型名匹配 `private.value.channels` 中的可用渠道 |
+| 后台私有渠道 | 所有已登录账号统一使用后端 `/api/v1/*` 代理接口；校验模型全局启用状态后，按模型 ID 匹配 `private.value.channels` 中的可用渠道，不进行逐用户模型授权 |
 | 访客 Agent BYOK | 浏览器 localforage 保存访客自备渠道配置，每轮提交服务端 Harbor 执行；不写入会话、事件或执行存储，不属于账号私有渠道配置 |
+
+登录账号的可用模型由后台 `/admin/models` 维护的全局启用状态统一决定，对新注册用户、现有用户和管理员一致生效。新用户无需预先创建 `user_ai_models` 记录即可查询和使用模型；用户管理不提供逐用户模型授权入口。账号登录和禁用、计费及限流规则不变。
+
+个人设置仍可选择文本、图片、视频、音频四类默认模型，`user_ai_models` 仅保存这些默认偏好，不保存 `is_enabled` 或权限。保存时仅允许全局启用且类型匹配的模型，无需预先授权；默认偏好不会改变模型可用范围或后台私有渠道选路。
+
+配置弹窗以 `/api/models` 返回的全局已启用目录为可选项和校验依据，目录加载完成后再允许提交。显示和保存使用同一份生效配置：失效的旧默认值不再提交，无可用音频模型时音频默认值为空，不要求管理员额外添加音频模型才能保存其他偏好。用户配置不保存或恢复全局派生模型列表和公开渠道目录；旧目录缓存不能覆盖当前后台目录，后端模型有效性校验保持不变。
 
 `auth` 字段：
 

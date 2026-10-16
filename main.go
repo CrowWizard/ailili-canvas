@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/CrowWizard/ailili-canvas/config"
-	"github.com/CrowWizard/ailili-canvas/handler"
-	"github.com/CrowWizard/ailili-canvas/router"
-	"github.com/CrowWizard/ailili-canvas/service"
+	"github.com/CrowWizard/canvas/config"
+	"github.com/CrowWizard/canvas/handler"
+	"github.com/CrowWizard/canvas/router"
+	"github.com/CrowWizard/canvas/service"
 )
 
 func main() {

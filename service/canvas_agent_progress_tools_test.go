@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 )
 
 func TestCanvasAgentPlanRejectsInvalidWholeBatch(t *testing.T) {
@@ -232,5 +232,22 @@ func TestCanvasAgentPlanRetainsMediaRefsAndRejectsPrematureCompletion(t *testing
 	plan[0].NodeIDs[0], plan[0].TaskIDs[0] = "modified-node", "modified-task"
 	if exec.Plan[0].NodeIDs[0] != "image" || exec.Plan[0].TaskIDs[0] != "job" {
 		t.Fatal("result plan references share mutable execution state")
+	}
+}
+
+func TestCanvasAgentResultReadProgressOmitsRecoveredContent(t *testing.T) {
+	action := AgentAction{Name: "read_result", Arguments: map[string]any{"artifactId": "private-artifact"}}
+	for _, failure := range []error{nil, errors.New("private full exchange raw-provider-error")} {
+		block := agentActionBlock(action, AgentToolResult{"ok": true, "artifactId": "private-artifact", "text": "private full exchange", "nextOffset": 4096}, failure)
+		encoded, err := json.Marshal(block)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if block.Title != "读取执行结果" || strings.Contains(string(encoded), "private-artifact") || strings.Contains(string(encoded), "private full exchange") || strings.Contains(string(encoded), "raw-provider-error") {
+			t.Fatalf("result read exposed private content: %s", encoded)
+		}
+		if failure == nil && (block.Status != "success" || block.Details != "已读取执行结果片段" || block.Text != "") {
+			t.Fatalf("unexpected result read progress: %#v", block)
+		}
 	}
 }

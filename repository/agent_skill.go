@@ -2,7 +2,7 @@ package repository
 
 import (
 	"errors"
-	"github.com/CrowWizard/ailili-canvas/model"
+	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
 )
 

@@ -18,9 +18,11 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 	w.Header().Set("Cache-Control", "no-cache")
 	id := "chatcmpl_" + uuid.NewString()
 	calls := map[int]int{}
-	argsSeen := map[int]bool{}
+	arguments := map[int]*strings.Builder{}
 	toolCount := 0
 	completed := false
+	state := newTextStreamState("responses")
+	limited := &io.LimitedReader{R: body, N: textResponseLimit + 1}
 	emit := func(delta map[string]any, finish any, usage any) error {
 		chunk := map[string]any{"id": id, "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}}
 		if usage != nil {
@@ -36,7 +38,10 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 		}
 		return e
 	}
-	e := readAgentSSE(body, func(data []byte) error {
+	e := readAgentSSE(limited, func(data []byte) error {
+		if err := state.accept(data); err != nil {
+			return err
+		}
 		if string(data) == "[DONE]" {
 			return nil
 		}
@@ -54,13 +59,18 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 			item, _ := ev["item"].(map[string]any)
 			if item["type"] == "function_call" {
 				index := agentNumber(ev["output_index"])
+				if _, exists := calls[index]; exists {
+					return errors.New("Responses function call declared twice")
+				}
+				arguments[index] = &strings.Builder{}
+				arguments[index].WriteString(agentRawText(item["arguments"]))
 				calls[index] = toolCount
 				toolCount++
 				callID := agentString(item["call_id"])
 				if callID == "" {
 					return errors.New("Responses function call missing ID")
 				}
-				return emit(map[string]any{"tool_calls": []any{map[string]any{"index": calls[index], "id": callID, "type": "function", "function": map[string]any{"name": item["name"], "arguments": ""}}}}, nil, nil)
+				return emit(map[string]any{"tool_calls": []any{map[string]any{"index": calls[index], "id": callID, "type": "function", "function": map[string]any{"name": item["name"], "arguments": agentRawText(item["arguments"])}}}}, nil, nil)
 			}
 		case "response.function_call_arguments.delta":
 			index := agentNumber(ev["output_index"])
@@ -68,7 +78,7 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 			if !ok {
 				return errors.New("Responses function args arrived without declaration")
 			}
-			argsSeen[index] = true
+			arguments[index].WriteString(agentRawText(ev["delta"]))
 			return emit(map[string]any{"tool_calls": []any{map[string]any{"index": mapped, "function": map[string]any{"arguments": ev["delta"]}}}}, nil, nil)
 		case "response.function_call_arguments.done":
 			index := agentNumber(ev["output_index"])
@@ -76,10 +86,19 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 			if !ok {
 				return errors.New("Responses function result missing declaration")
 			}
-			if !argsSeen[index] {
-				return emit(map[string]any{"tool_calls": []any{map[string]any{"index": mapped, "function": map[string]any{"arguments": ev["arguments"]}}}}, nil, nil)
+			full := agentRawText(ev["arguments"])
+			seen := arguments[index].String()
+			if !strings.HasPrefix(full, seen) {
+				return errors.New("Responses function arguments changed after streaming")
+			}
+			if suffix := strings.TrimPrefix(full, seen); suffix != "" {
+				arguments[index].WriteString(suffix)
+				return emit(map[string]any{"tool_calls": []any{map[string]any{"index": mapped, "function": map[string]any{"arguments": suffix}}}}, nil, nil)
 			}
 		case "response.completed":
+			if _, err := state.finish(); err != nil {
+				return err
+			}
 			response, _ := ev["response"].(map[string]any)
 			status := agentString(response["status"])
 			if status != "" && status != "completed" {
@@ -96,8 +115,14 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 		}
 		return nil
 	})
+	if limited.N <= 0 {
+		return errors.New("provider response exceeds limit")
+	}
 	if e != nil {
 		return e
+	}
+	if _, err := state.finish(); err != nil {
+		return err
 	}
 	if !completed {
 		return errors.New("Responses stream ended before completion")
@@ -126,7 +151,13 @@ func readAgentSSE(body io.Reader, handle func([]byte) error) error {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 4096), 16*1024*1024)
 	data := strings.Builder{}
+	event := ""
 	flush := func() error {
+		kind := event
+		event = ""
+		if kind == "error" {
+			return errors.New("provider reported SSE error")
+		}
 		if data.Len() == 0 {
 			return nil
 		}
@@ -142,6 +173,9 @@ func readAgentSSE(body io.Reader, handle func([]byte) error) error {
 			}
 			continue
 		}
+		if strings.HasPrefix(line, "event:") {
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		}
 		if strings.HasPrefix(line, "data:") {
 			value := strings.TrimPrefix(line, "data:")
 			value = strings.TrimPrefix(value, " ")
@@ -152,5 +186,8 @@ func readAgentSSE(body io.Reader, handle func([]byte) error) error {
 	if e := scanner.Err(); e != nil {
 		return e
 	}
-	return flush()
+	if data.Len() != 0 || event != "" {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }

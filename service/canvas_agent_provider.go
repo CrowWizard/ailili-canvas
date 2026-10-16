@@ -210,12 +210,14 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			http.Error(w, "invalid streaming inference request", http.StatusBadGateway)
 			return
 		}
+		inferenceLog := newCanvasAgentInferenceLog(exec, ch)
+		inferenceLog.Start(upstream)
 		started := time.Now()
 		credits := 0
 		charged := false
 		refunded := false
 		logResult := func(status int, errorText string) {
-			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: credits, Error: errorText})
+			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: credits, Error: errorText})
 		}
 		refund := func() {
 			if charged && !refunded {
@@ -240,6 +242,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			}
 		}
 		resp, e := doAgentInferenceRequest(client, upstream)
+		inferenceLog.Capture(resp)
 		if e != nil {
 			refund()
 			logResult(http.StatusBadGateway, "inference transport failed")
@@ -247,8 +250,10 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			return
 		}
 		defer resp.Body.Close()
+		rejectionBodyRead := false
 		if (resp.StatusCode == 400 || resp.StatusCode == 422) && !conversion.promptTools && !IsGeminiChannel(ch) {
 			rejectedBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+			rejectionBodyRead = true
 			_ = resp.Body.Close()
 			if readErr == nil && agentNativeToolsUnsupported(rejectedBody) {
 				refund()
@@ -287,18 +292,22 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 					refund()
 					return
 				}
+				inferenceLog.Start(upstream)
+				rejectionBodyRead = false
 				resp, e = doAgentInferenceRequest(client, upstream)
+				inferenceLog.Capture(resp)
 				if e != nil {
 					refund()
 					logResult(http.StatusBadGateway, "prompt fallback transport failed")
 					return
 				}
 				defer resp.Body.Close()
-			} else {
-				resp.Body = io.NopCloser(bytes.NewReader(rejectedBody))
 			}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if !rejectionBodyRead {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+			}
 			refund()
 			logResult(resp.StatusCode, "provider rejected inference")
 			http.Error(w, "provider rejected inference", resp.StatusCode)
@@ -355,13 +364,16 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 					refund()
 					return
 				}
+				inferenceLog.Start(upstream)
 				resp, e = doAgentInferenceRequest(client, upstream)
+				inferenceLog.Capture(resp)
 				if e != nil {
 					refund()
 					logResult(http.StatusBadGateway, "correction transport failed")
 					return
 				}
 				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 					_ = resp.Body.Close()
 					refund()
 					logResult(resp.StatusCode, "provider rejected correction")

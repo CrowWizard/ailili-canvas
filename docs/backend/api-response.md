@@ -49,6 +49,10 @@ description: 业务接口统一响应结构与前端处理约定
 
 摘要维护默认以 8192 tokens 为输出目标，并按模型安全窗口的三分之一、profile 默认上限与本轮显式上限收窄；输入预算同时扣除该输出预留。维护请求对已声明推理档位的 profile 使用 `low`，其他 profile 显式省略推理控制，不继承主规划的高推理配置。结构化摘要限制列表与字符串长度，并合并旧事实而非持续追加；上游仍返回 `max_output_tokens` 时不能提交部分摘要或重放画布工具。
 
+Agent 的实际出站请求和原始响应写入既有 AI 调用日志：默认路径为 `data/logs/ai-calls/ai-calls-YYYY-MM-DD.log`，可由 `AI_LOG_DIR` 修改。`requestBody` 先记录 `canvas_agent_request parameters`（run/session、模型、真实 stream、各协议输出上限、推理及格式参数，缺省为 null），随后 `body` 为实际请求正文；`responseBody` 先记录 `canvas_agent_response`（上游 HTTP 状态、received、内容类型、bytesRead、truncated、eof/readError），随后为响应正文或 SSE 事件。日志条目的 `status` 仍是本地处理结果，可与上游状态不同。
+
+两类正文各限制 64 KiB，超长保留头尾并显示截断标记；凭据与媒体数据脱敏，普通提示词和摘要内容保留，不记录鉴权头。原生工具回退与纠错分别记录各自的实际请求/响应；日志不预读或延迟等待完整响应后才转发，不改变推理和重试行为。
+
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
 | POST | `/guest` | 创建有效期内的临时本地工作区令牌 |

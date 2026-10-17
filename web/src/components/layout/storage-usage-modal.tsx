@@ -154,9 +154,10 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
         title: projects.find((item) => item.id === project.id)?.title || project.id,
     }));
 
-    const restoreFile = (file: StorageFileItem) => {
+    const restoreFile = async (file: StorageFileItem) => {
+        try {
         const existing = file.projectId ? projects.find((item) => item.id === file.projectId) : undefined;
-        const projectId = existing?.id || createProject(file.projectTitle ? `还原：${file.projectTitle}` : "还原的媒体");
+        const projectId = existing?.id || await createProject(file.projectTitle ? `还原：${file.projectTitle}` : "还原的媒体");
         setPendingRestore({
             projectId,
             storageKey: `server:${file.id}`,
@@ -172,6 +173,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
         });
         onClose();
         router.push(`/canvas?id=${encodeURIComponent(projectId)}`);
+        } catch (error) { message.error(getErrorMessage(error, "还原媒体失败")); }
     };
 
     return (

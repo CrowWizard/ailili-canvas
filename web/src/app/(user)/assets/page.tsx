@@ -106,13 +106,13 @@ export default function AssetsPage() {
         if (!file) return;
         try {
             const importedAssets = await readAssetPackage(file);
-            importedAssets.forEach((asset) => {
+            for (const asset of importedAssets) {
                 const payload = { ...asset } as Record<string, unknown>;
                 delete payload.id;
                 delete payload.createdAt;
                 delete payload.updatedAt;
-                addAsset(payload as Parameters<typeof addAsset>[0]);
-            });
+                await addAsset(payload as Parameters<typeof addAsset>[0]);
+            }
             message.success(`已导入 ${importedAssets.length} 个素材`);
         } catch {
             message.error("导入失败，请选择有效的素材压缩包");
@@ -121,11 +121,13 @@ export default function AssetsPage() {
         }
     };
 
-    const confirmDelete = () => {
+    const confirmDelete = async () => {
         if (!deletingAsset) return;
-        removeAsset(deletingAsset.id);
-        message.success("素材已删除");
-        setDeletingAsset(null);
+        try {
+            await removeAsset(deletingAsset.id);
+            message.success("素材已删除");
+            setDeletingAsset(null);
+        } catch (error) { message.error(getErrorMessage(error, "删除素材失败")); }
     };
 
     return (

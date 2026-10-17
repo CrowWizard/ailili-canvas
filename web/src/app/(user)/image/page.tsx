@@ -31,7 +31,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Segmented, Tag, Typography } from "antd";
 import { saveAs } from "file-saver";
 
-import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
+import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { ImageSettingsPanel, imageFormatLabel, imageQualityLabel, imageSizeLabel, imageSizeOptions } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
@@ -46,6 +46,7 @@ import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, deleteCanvasImageTask, listCanvasImageTasks, requestEdit, requestGeneration, type CanvasImageTask } from "@/services/api/image";
 import { deleteImageGenerationLogs, fetchImageGenerationLogs, saveImageGenerationLogs } from "@/services/api/generation-logs";
+import { fetchUserImageHistory, syncUserImageHistory } from "@/services/api/user-config";
 import { deleteStoredImages, imageToDataUrl, resolveImageSource, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -127,8 +128,6 @@ const WORKBENCH_LAYOUT_KEY = "infinite-canvas:image-workbench-layout";
 const RESULT_VIEW_MODE_KEY = "infinite-canvas:image-result-view-mode";
 const IMAGE_TASK_POLL_INTERVAL_MS = 10000;
 const WORKFLOW_BUTTON_POSITION_KEY = "infinite-canvas:workflow-button-position";
-const logStore = createUserScopedLocalForage("image_generation_logs");
-const categoryStore = createUserScopedLocalForage("image_generation_categories");
 export default function ImagePage() {
     const { message, modal } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -161,10 +160,10 @@ export default function ImagePage() {
     const [workflowButtonPosition, setWorkflowButtonPosition] = useState({ x: 0, y: 0 });
     const workflowButtonRef = useRef<HTMLButtonElement>(null);
     const workflowButtonDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
-    const accountHistorySyncEnabledRef = useRef(false);
     const saveLogChainRef = useRef<Promise<void>>(Promise.resolve());
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
+    const categoriesRef = useRef<GenerationCategory[]>([]);
     const openedQueryIdRef = useRef("");
     const effectiveConfigRef = useRef(effectiveConfig);
 
@@ -189,7 +188,6 @@ export default function ImagePage() {
     };
 
     useEffect(() => {
-        void refreshCategories();
         try {
             const storedLayout = window.localStorage?.getItem(WORKBENCH_LAYOUT_KEY);
             if (storedLayout === "side" || storedLayout === "bottom") setWorkbenchLayoutState(storedLayout);
@@ -215,9 +213,6 @@ export default function ImagePage() {
         logsRef.current = logs;
     }, [logs]);
 
-    useEffect(() => {
-        accountHistorySyncEnabledRef.current = Boolean(token && userId);
-    }, [token, userId]);
 
     useEffect(() => {
         effectiveConfigRef.current = effectiveConfig;
@@ -229,13 +224,15 @@ export default function ImagePage() {
 
     useEffect(() => {
         if (!isUserReady) return;
-        if (!token || !userId) {
-            logsRef.current = [];
-            setLogs([]);
-            setCategories([]);
-            setResults([]);
-            return;
-        }
+        logsRef.current = [];
+        categoriesRef.current = [];
+        setLogs([]);
+        setCategories([]);
+        setResults([]);
+        setReferences([]);
+        setSelectedLogIds([]);
+        setPreviewLog(null);
+        if (!token || !userId) return;
         void loadAccountImageHistory(token, userId).then((items) => {
             if (isCurrentUserSession(token, userId)) void syncBackendImageTasks(items || logsRef.current, token, userId);
         });
@@ -366,17 +363,14 @@ export default function ImagePage() {
 
     const removeReference = async (id: string) => {
         const reference = references.find((item) => item.id === id);
-        setReferences((value) => value.filter((ref) => ref.id !== id));
-        if (!reference || !shouldDeleteReferenceFile(reference, logs, results)) {
+        try {
+            assertHistorySession();
+            if (reference?.storageKey && shouldDeleteReferenceFile(reference, logs, results)) await deleteStoredImages([reference.storageKey]);
+            if (!isCurrentUserSession(token, userId)) return;
+            setReferences((value) => value.filter((ref) => ref.id !== id));
             message.success("已从工作台移除参考图");
-            return;
-        }
-        if (reference?.storageKey) {
-            try {
-                await deleteStoredImages([reference.storageKey]);
-            } catch (error) {
-                message.error(getErrorMessage(error, "参考图文件删除失败"));
-            }
+        } catch (error) {
+            message.error(getErrorMessage(error, "参考图文件删除失败"));
         }
     };
 
@@ -446,28 +440,40 @@ export default function ImagePage() {
         setNow(Date.now());
 
         const settled = await Promise.allSettled(pendingLogs.map((log, index) => createPersistentImageTask(log, snapshot, index, taskCount)));
-        const createdCount = settled.filter((item) => item.status === "fulfilled").length;
+        if (!isCurrentUserSession(token, userId)) return;
+        const createdCount = settled.filter((item) => item.status === "fulfilled" && item.value).length;
+        const failedCount = settled.filter((item) => item.status === "rejected").length;
         if (createdCount) message.success(`已创建 ${createdCount} 个图片任务`);
-        if (createdCount < pendingLogs.length) message.warning(`${pendingLogs.length - createdCount} 个图片任务创建失败`);
+        if (failedCount) message.warning(`${failedCount} 个图片任务创建失败`);
     };
 
     const createPersistentImageTask = async (pendingLog: GenerationLog, snapshot: RequestSnapshot, index: number, taskCount: number) => {
+        let task: CanvasImageTask;
         try {
-            const task = await createCanvasImageTask({ ...snapshot.requestConfig, seedIndex: index, seedCount: taskCount, count: "1" } as AiConfig & { seedIndex?: number; seedCount?: number }, snapshot.text, snapshot.references, {
+            task = await createCanvasImageTask({ ...snapshot.requestConfig, seedIndex: index, seedCount: taskCount, count: "1" } as AiConfig & { seedIndex?: number; seedCount?: number }, snapshot.text, snapshot.references, {
                 source: "image-workbench",
                 sourceId: pendingLog.id,
                 clientTaskId: imageLogTaskId(pendingLog),
             });
-            const nextLog = { ...pendingLog, task, lastPolledAt: Date.now() };
-            await saveLog(nextLog);
-            setResults((value) => updateResultByLogId(value, pendingLog.id, { taskLogId: nextLog.id, task, progress: task.progress, lastPolledAt: nextLog.lastPolledAt }));
-            return nextLog;
         } catch (error) {
             const nextLog = { ...pendingLog, status: "失败" as const, durationMs: Date.now() - pendingLog.createdAt, failCount: 1, errors: [errorMessage(error)], errorDetails: [errorDetail(error)], lastPolledAt: Date.now() };
-            await saveLog(nextLog);
-            setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
+            try {
+                await saveLog(nextLog);
+                setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
+            } catch (saveError) {
+                if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(saveError, "生成记录保存失败"));
+            }
             throw error;
         }
+        const nextLog = { ...pendingLog, task, lastPolledAt: Date.now() };
+        try {
+            await saveLog(nextLog);
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(`图片任务已提交，记录保存失败：${getErrorMessage(error, "请稍后刷新历史记录，不要重复生成")}`);
+            return null;
+        }
+        setResults((value) => updateResultByLogId(value, pendingLog.id, { taskLogId: nextLog.id, task, progress: task.progress, lastPolledAt: nextLog.lastPolledAt }));
+        return nextLog;
     };
     const submitGenerationBatch = async (snapshot: RequestSnapshot) => {
         if (usesBackendImageTasks(snapshot.requestConfig)) {
@@ -483,68 +489,43 @@ export default function ImagePage() {
 
         const tasks = taskIds.map(async (id, index) => {
             const taskStartedAt = performance.now();
+            let image: GeneratedImage | undefined;
+            let generationError: unknown;
             try {
-                const image = await runGenerationTask(id, {
-                    ...snapshot,
-                    requestConfig: {
-                        ...snapshot.requestConfig,
-                        seedIndex: index,
-                        seedCount: taskCount,
-                    } as any,
-                });
-
-                if (!image) {
-                    throw new Error("接口没有返回图片");
+                const requestConfig = { ...snapshot.requestConfig, seedIndex: index, seedCount: taskCount };
+                const generated = snapshot.references.length ? await requestEdit(requestConfig, snapshot.text, snapshot.references) : await requestGeneration(requestConfig, snapshot.text);
+                assertHistorySession();
+                if (!generated[0]) throw new Error("接口没有返回图片");
+                image = { ...generated[0], durationMs: performance.now() - taskStartedAt, width: 0, height: 0, bytes: 0 };
+            } catch (error) {
+                generationError = error;
+            }
+            try {
+                if (image) {
+                    const stored = await uploadRemoteImageToServer(image.dataUrl, `generated-image-${image.id}.png`);
+                    assertHistorySession();
+                    image = { ...image, dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
                 }
-
-                const durableImage = image;
-
-                // 更新结果状态
-                setResults((value) => updateResult(value, id, { image: durableImage }));
-
-                // 立即保存单张成功日志
-                await saveLog(
-                    buildLog({
-                        prompt: snapshot.text,
-                        model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
-                        config: { ...snapshot.displayConfig, count: "1" },
-                        references: snapshot.references,
-                        durationMs: performance.now() - taskStartedAt,
-                        successCount: 1,
-                        failCount: 0,
-                        status: "成功",
-                        images: [durableImage],
-                        errors: [],
-                        errorDetails: [],
-                        categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
-                    }),
-                );
-                message.success("图片已生成");
-            } catch (err) {
-                const errMsg = errorMessage(err);
-                const errDetail = errorDetail(err);
-
-                // 立即保存单张失败日志
-                await saveLog(
-                    buildLog({
-                        prompt: snapshot.text,
-                        model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
-                        config: { ...snapshot.displayConfig, count: "1" },
-                        references: snapshot.references,
-                        durationMs: performance.now() - taskStartedAt,
-                        successCount: 0,
-                        failCount: 1,
-                        status: "失败",
-                        images: [],
-                        errors: [errMsg],
-                        errorDetails: [errDetail],
-                        categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
-                    }),
-                );
-                message.error(getErrorMessage(errMsg, "生成失败"));
+                await saveLog(buildLog({
+                    prompt: snapshot.text,
+                    model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
+                    config: { ...snapshot.displayConfig, count: "1" },
+                    references: snapshot.references,
+                    durationMs: performance.now() - taskStartedAt,
+                    successCount: image ? 1 : 0,
+                    failCount: image ? 0 : 1,
+                    status: image ? "成功" : "失败",
+                    images: image ? [image] : [],
+                    errors: image ? [] : [errorMessage(generationError)],
+                    errorDetails: image ? [] : [errorDetail(generationError)],
+                    categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
+                }));
+                if (image) message.success("图片已生成");
+                else message.error(getErrorMessage(generationError, "生成失败"));
+            } catch (error) {
+                if (isCurrentUserSession(token, userId)) message.error(`${image ? "图片已生成，但" : ""}生成记录保存失败：${getErrorMessage(error, "请勿重复提交生成")}`);
             } finally {
-                // 任务完成，从进行中状态移除
-                setResults((value) => value.filter((item) => item.id !== id));
+                if (isCurrentUserSession(token, userId)) setResults((value) => value.filter((item) => item.id !== id));
             }
         });
 
@@ -579,65 +560,60 @@ export default function ImagePage() {
     };
 
     const saveResultToAssets = async (image: GeneratedImage, index: number) => {
-        const stored = image.storageKey
-            ? {
-                  url: await resolveImageSource(image.storageKey, image.dataUrl),
-                  storageKey: image.storageKey,
-                  width: image.width,
-                  height: image.height,
-                  bytes: image.bytes,
-                  mimeType: image.mimeType || "image/png",
-              }
-            : await uploadImage(await imageToDataUrl(image));
-        addAsset({
-            kind: "image",
-            title: `生成结果 ${index + 1}`,
-            coverUrl: stored.url,
-            tags: [],
-            source: "生图工作台",
-            data: { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType },
-            metadata: { source: "image-page", prompt },
-        });
-        message.success("已加入我的素材");
+        try {
+            assertHistorySession();
+            const stored = image.storageKey
+                ? { url: await resolveImageSource(image.storageKey, image.dataUrl), storageKey: image.storageKey, width: image.width, height: image.height, bytes: image.bytes, mimeType: image.mimeType || "image/png" }
+                : await uploadImage(await imageToDataUrl(image));
+            if (!isCurrentUserSession(token, userId)) return;
+            await addAsset({ kind: "image", title: `生成结果 ${index + 1}`, coverUrl: stored.url, tags: [], source: "生图工作台", data: { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType }, metadata: { source: "image-page", prompt } });
+            if (isCurrentUserSession(token, userId)) message.success("已加入我的素材");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "加入我的素材失败"));
+        }
     };
 
     const syncImage = async (image: GeneratedImage, index: number) => {
-        if (image.storageKey?.startsWith("server:") || syncingImageIds.includes(image.id)) return null;
+        if (!isCurrentUserSession(token, userId) || image.storageKey?.startsWith("server:") || syncingImageIds.includes(image.id)) return null;
         setSyncingImageIds((ids) => Array.from(new Set([...ids, image.id])));
         const hideLoading = message.loading("正在同步图片到云端存储...", 0);
         try {
             const uploaded = await uploadRemoteImageToServer(image.dataUrl, "image-" + (index + 1) + "." + imageExtension(image.mimeType || image.dataUrl));
-            message.success("图片已同步到云端存储");
+            assertHistorySession();
             return { ...image, dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width || image.width, height: uploaded.height || image.height, bytes: uploaded.bytes || image.bytes, mimeType: uploaded.mimeType || image.mimeType };
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : "";
-            if (errorMessage.includes("服务端对象存储未启用") || errorMessage.includes("用户对象存储配置不完整")) {
-                message.error("未添加云存储");
-            } else {
-                message.error(getErrorMessage(errorMessage, "图片同步失败"));
-            }
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "图片同步失败"));
             return null;
         } finally {
             hideLoading();
-            setSyncingImageIds((ids) => ids.filter((id) => id !== image.id));
+            if (isCurrentUserSession(token, userId)) setSyncingImageIds((ids) => ids.filter((id) => id !== image.id));
         }
     };
 
     const syncResultImage = async (resultId: string, image: GeneratedImage, index: number) => {
         const synced = await syncImage(image, index);
-        if (!synced) return;
-        setResults((value) => updateResult(value, resultId, { image: synced }));
+        if (!synced || !isCurrentUserSession(token, userId)) return;
+        try {
+            const log = logsRef.current.find((item) => item.images.some((entry) => entry.id === image.id));
+            if (log) await saveLog({ ...log, images: log.images.map((item) => item.id === image.id ? synced : item) }, true);
+            assertHistorySession();
+            setResults((value) => updateResult(value, resultId, { image: synced }));
+            message.success("图片已同步到云端存储");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "图片记录保存失败"));
+        }
     };
 
     const syncLogImage = async (log: GenerationLog, image: GeneratedImage, index: number) => {
         const synced = await syncImage(image, index);
-        if (!synced) return;
-        const nextLog = { ...log, images: log.images.map((item) => (item.id === image.id ? synced : item)) };
-        await logStore.setItem(log.id, serializeLog(nextLog));
-        const nextLogs = logs.map((item) => (item.id === log.id ? nextLog : item));
-        setLogs(nextLogs);
-        await persistImageHistory(nextLogs, categories);
-        if (previewLog?.id === log.id) setPreviewLog(nextLog);
+        if (!synced || !isCurrentUserSession(token, userId)) return;
+        try {
+            await saveLog({ ...log, images: log.images.map((item) => item.id === image.id ? synced : item) }, true);
+            if (previewLog?.id === log.id) setPreviewLog(logsRef.current.find((item) => item.id === log.id) || null);
+            message.success("图片已同步到云端存储");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "图片记录保存失败"));
+        }
     };
 
     const insertPickedAsset = async (payload: InsertAssetPayload) => {
@@ -687,139 +663,138 @@ export default function ImagePage() {
     };
 
     const deleteBackendImageTasks = async (items: GenerationLog[]) => {
-        if (!token) return;
+        assertHistorySession();
         const tasks = Array.from(
             new Map(
                 items.flatMap((item) => {
                     const taskId = item.task?.parent_task_id || item.task?.id;
-                    return item.task && taskId ? [[taskId, { ...item.task, id: taskId }] as const] : [];
+                    return item.task && taskId && !isClientImageTaskId(taskId) ? [[taskId, { task: { ...item.task, id: taskId }, config: { ...imageTaskConfig(), ...item.config } }] as const] : [];
                 }),
             ).values(),
         );
-        await Promise.all(tasks.map((task) => deleteCanvasImageTask(imageTaskConfig(), task).catch(() => undefined)));
+        await Promise.all(tasks.map(({ config, task }) => deleteCanvasImageTask(config, task)));
     };
 
     const deleteAccountImageLogs = async (items: GenerationLog[]) => {
-        if (!token) return;
+        assertHistorySession();
         const ids = Array.from(new Set(items.flatMap((item) => [item.id, item.task?.id].filter((id): id is string => Boolean(id)))));
         if (!ids.length) return;
-        await deleteImageGenerationLogs(token, ids).catch(() => undefined);
+        await deleteImageGenerationLogs(token, ids);
     };
 
-    const deleteSelectedLogs = () => {
-        const deletedLogs = logs.filter((log) => selectedLogIds.includes(log.id));
-        const nextLogs = logs.filter((log) => !selectedLogIds.includes(log.id));
-        const imageKeys = disposableLogStorageKeys(deletedLogs, nextLogs);
-        void Promise.all([deleteBackendImageTasks(deletedLogs), deleteAccountImageLogs(deletedLogs), deleteStoredImages(imageKeys), ...deletedLogs.map((log) => logStore.removeItem(log.id))]).then(async () => {
-            setLogs(nextLogs);
-            setReferences((value) => value.filter((item) => !item.storageKey || !imageKeys.includes(item.storageKey)));
-            await persistImageHistory(nextLogs, categories);
-            await refreshLogs();
-        });
-        if (previewLog && selectedLogIds.includes(previewLog.id)) {
-            setPreviewLog(null);
-            setResults((value) => value.filter((item) => item.status === "pending"));
+    const deleteSelectedLogs = async () => {
+        try {
+            await deleteHistoryLogs(selectedLogIds);
+            setSelectedLogIds([]);
+            setDeleteConfirmOpen(false);
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "删除生成记录失败"));
         }
-        setSelectedLogIds([]);
-        setDeleteConfirmOpen(false);
     };
 
-    const deleteLog = (log: GenerationLog) => {
-        modal.confirm({
-            title: "删除生成结果",
-            content: "确定删除这条生成结果吗？",
-            okText: "删除",
-            cancelText: "取消",
-            okButtonProps: { danger: true },
+    const deleteLog = async (log: GenerationLog) => {
+        await modal.confirm({
+            title: "删除生成结果", content: "确定删除这条生成结果吗？", okText: "删除", cancelText: "取消", okButtonProps: { danger: true },
             onOk: async () => {
-                const nextLogs = logs.filter((item) => item.id !== log.id);
-                const imageKeys = disposableLogStorageKeys([log], nextLogs);
-                await Promise.all([deleteBackendImageTasks([log]), deleteAccountImageLogs([log]), deleteStoredImages(imageKeys), logStore.removeItem(log.id)]);
-                setLogs(nextLogs);
-                setReferences((value) => value.filter((item) => !item.storageKey || !imageKeys.includes(item.storageKey)));
-                await persistImageHistory(nextLogs, categories);
-                setSelectedLogIds((value) => value.filter((id) => id !== log.id));
-                if (previewLog?.id === log.id) setPreviewLog(null);
-                await refreshLogs();
+                try {
+                    await deleteHistoryLogs([log.id]);
+                } catch (error) {
+                    if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "删除生成记录失败"));
+                    throw error;
+                }
             },
         });
     };
 
-    const saveLog = async (log: GenerationLog) => {
-        if (!token) throw new Error("请先登录后再保存生成记录");
-        const persistedLog = log;
-        const prevChain = saveLogChainRef.current;
-        const nextChain = (async () => {
-            try {
-                await prevChain;
-            } catch {
-                // Ignore previous errors so the chain doesn't break permanently
-            }
-            const storedLogs = await readStoredLogs();
-            const keys = new Set(imageLogIdentityKeys(log));
-            const duplicateLogs = storedLogs.filter((item) => item.id !== log.id && imageLogIdentityKeys(item).some((key) => keys.has(key)));
-            const nextLogs = dedupeGenerationLogs([persistedLog, ...storedLogs.filter((item) => item.id !== log.id)]);
-            setLogs(nextLogs);
-            await Promise.all(duplicateLogs.map((item) => logStore.removeItem(item.id)));
-            await logStore.setItem(log.id, serializeLog(persistedLog));
-            await persistImageHistory(nextLogs, categories);
-        })();
-        saveLogChainRef.current = nextChain;
-        await nextChain;
+    const assertHistorySession = () => {
+        if (!isCurrentUserSession(token, userId)) throw new Error("登录状态已变化，请重新打开生成记录");
     };
-    const refreshLogs = async () => {
-        if (!token || !userId) return [];
-        const nextLogs = await readStoredLogs();
-        if (isCurrentUserSession(token, userId)) setLogs(nextLogs);
-        return nextLogs;
+
+    const serializeHistoryMutation = <T,>(operation: () => Promise<T>): Promise<T> => {
+        const result = saveLogChainRef.current.then(async () => {
+            assertHistorySession();
+            return operation();
+        });
+        saveLogChainRef.current = result.then(() => undefined, () => undefined);
+        return result;
     };
-    const refreshCategories = async () => {
-        if (!token || !userId) return;
-        const nextCategories = await readStoredCategories();
-        if (isCurrentUserSession(token, userId)) setCategories(nextCategories);
+
+    const commitImageHistory = async (nextLogs: GenerationLog[], nextCategories = categoriesRef.current) => {
+        assertHistorySession();
+        const cache = getUserLocalForage("image_generation_logs", userId);
+        const categoryCache = getUserLocalForage("image_generation_categories", userId);
+        const keepIds = new Set(nextLogs.map((log) => log.id));
+        const keys = await cache.keys();
+        await Promise.all([...nextLogs.map((log) => cache.setItem(log.id, serializeLog(log))), ...keys.filter((key) => !keepIds.has(key)).map((key) => cache.removeItem(key)), categoryCache.setItem(CATEGORY_STORE_KEY, nextCategories)]);
+        assertHistorySession();
+        logsRef.current = nextLogs;
+        categoriesRef.current = nextCategories;
+        setLogs(nextLogs);
+        setCategories(nextCategories);
     };
+
+    const deleteHistoryLogs = (ids: string[]) => serializeHistoryMutation(async () => {
+        const deletedLogs = logsRef.current.filter((log) => ids.includes(log.id));
+        const nextLogs = logsRef.current.filter((log) => !ids.includes(log.id));
+        const imageKeys = disposableLogStorageKeys(deletedLogs, nextLogs);
+        await deleteBackendImageTasks(deletedLogs);
+        assertHistorySession();
+        await deleteAccountImageLogs(deletedLogs);
+        assertHistorySession();
+        await deleteStoredImages(imageKeys);
+        assertHistorySession();
+        await commitImageHistory(nextLogs);
+        setReferences((value) => value.filter((item) => !item.storageKey || !imageKeys.includes(item.storageKey)));
+        setResults((value) => value.filter((item) => !ids.includes(item.id) && !ids.includes(item.taskLogId || "")));
+        setSelectedLogIds((value) => value.filter((id) => !ids.includes(id)));
+        if (previewLog && ids.includes(previewLog.id)) setPreviewLog(null);
+    });
+
+    const saveLog = (log: GenerationLog, existingOnly = false, parentId = log.id) => serializeHistoryMutation(async () => {
+        const current = logsRef.current.find((item) => item.id === log.id);
+        if (existingOnly && !logsRef.current.some((item) => item.id === parentId)) throw new Error("生成记录已删除");
+        const nextLog = { ...log, categoryIds: current?.categoryIds || log.categoryIds };
+        const saved = await saveImageGenerationLogs(token, [serializeLog(nextLog)]);
+        assertHistorySession();
+        const savedLog = saved.find((item) => item.id === log.id);
+        if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
+        const committed = await normalizeLog(savedLog);
+        assertHistorySession();
+        await commitImageHistory(dedupeGenerationLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]));
+    });
 
     const loadAccountImageHistory = async (currentToken: string, currentUserId: string) => {
         try {
-            const [storedCategories, localLogs, remoteLogs] = await Promise.all([readStoredCategories(), readStoredLogs(), fetchImageGenerationLogs<GenerationLog>(currentToken)]);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            const mergedLogs = await mergeGenerationLogs(remoteLogs, localLogs);
-            const categorized = withWorkflowLogCategories(mergedLogs, storedCategories);
-            await replaceStoredImageHistory(categorized.logs, categorized.categories);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            setCategories(categorized.categories);
-            setLogs(categorized.logs);
-            return categorized.logs;
-        } catch {
+            return await serializeHistoryMutation(async () => {
+                const [remoteHistory, remoteLogs] = await Promise.all([fetchUserImageHistory<{ categories?: GenerationCategory[] }>(currentToken), fetchImageGenerationLogs<GenerationLog>(currentToken)]);
+                assertHistorySession();
+                const nextLogs = dedupeGenerationLogs(await Promise.all(remoteLogs.map(normalizeLog)));
+                const nextCategories = remoteHistory?.categories || [];
+                assertHistorySession();
+                await commitImageHistory(nextLogs, nextCategories);
+                return nextLogs;
+            });
+        } catch (error) {
+            if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取生成记录失败"));
             return undefined;
         }
     };
 
-    const persistImageHistory = async (nextLogs: GenerationLog[], _nextCategories: GenerationCategory[]) => {
-        if (!token || !userId || !accountHistorySyncEnabledRef.current) return;
-        await saveImageGenerationLogs(token, nextLogs.map(serializeLog)).catch(() => {
-            if (isCurrentUserSession(token, userId)) accountHistorySyncEnabledRef.current = false;
-        });
-    };
 
     const syncBackendImageTasks = async (baseLogs?: GenerationLog[], currentToken = token, currentUserId = userId) => {
-        const currentConfig = imageTaskConfig();
-        if (!currentToken || !currentUserId || !isCurrentUserSession(currentToken, currentUserId)) return baseLogs || [];
+        if (!isCurrentUserSession(currentToken, currentUserId)) return [];
         try {
-            const tasks = await listCanvasImageTasks(currentConfig, ["image-workbench", "workflow"]);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return baseLogs || [];
-            const recoverableTasks = tasks.filter(isRecoverableImageTask);
-            if (!recoverableTasks.length) return baseLogs || logsRef.current;
-            const currentLogs = baseLogs || (await readStoredLogs());
-            const mergedLogs = mergeBackendImageTasks(currentLogs, recoverableTasks, currentConfig);
-            const taskIds = new Set(recoverableTasks.flatMap(imageTaskIdentityKeys));
-            const recoveredLogs = mergedLogs.filter((log) => imageLogIdentityKeys(log).some((key) => taskIds.has(key)));
-            await Promise.all(recoveredLogs.map((log) => logStore.setItem(log.id, serializeLog(log))));
-            if (!isCurrentUserSession(currentToken, currentUserId)) return baseLogs || [];
-            setLogs(mergedLogs);
-            setResults((value) => mergePendingLogResults(value, recoveredLogs));
-            return mergedLogs;
-        } catch {
+            return await serializeHistoryMutation(async () => {
+                const currentConfig = imageTaskConfig();
+                const tasks = await listCanvasImageTasks(currentConfig, ["image-workbench", "workflow"]);
+                assertHistorySession();
+                const mergedLogs = mergeBackendImageTasks(logsRef.current, tasks.filter(isRecoverableImageTask), currentConfig);
+                await commitImageHistory(mergedLogs);
+                setResults((value) => mergePendingLogResults(value, mergedLogs));
+                return mergedLogs;
+            });
+        } catch (error) {
+            if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取图片任务失败"));
             return baseLogs || logsRef.current;
         }
     };
@@ -829,26 +804,27 @@ export default function ImagePage() {
         if (!ids.length) return;
         pendingLogs.forEach((log) => pollingLogIdsRef.current.add(log.id));
         try {
-            const tasks = await batchCanvasImageTaskStatus(imageTaskConfig(), ids);
+            const tasks = await batchCanvasImageTaskStatus({ ...imageTaskConfig(), ...pendingLogs[0].config }, ids);
+            assertHistorySession();
             const taskById = new Map(tasks.map((task) => [task.id, task]));
             await Promise.all(
                 pendingLogs.map(async (log) => {
                     const task = taskById.get(imageLogTaskId(log));
                     if (!task) {
                         const nextLog = { ...log, status: "失败" as const, durationMs: Date.now() - log.createdAt, failCount: 1, errors: ["图片任务不存在或未创建成功"], errorDetails: ["后端没有找到对应的图片任务"], lastPolledAt: Date.now() };
-                        await saveLog(nextLog);
+                        await saveLog(nextLog, true);
                         setResults((value) => updateResultByLogId(value, log.id, { status: "failed", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
                         return;
                     }
                     if ((task.image_urls?.length || 0) > 1) {
                         const nextLogs = imageLogsFromTask(log, task);
-                        await Promise.all(nextLogs.map(saveLog));
+                        await Promise.all(nextLogs.map((item) => saveLog(item, true, log.id)));
                         setResults((value) => value.filter((item) => !imageResultMatchesLog(item, nextLogs[0])));
                         return;
                     }
 
                     const nextLog = imageLogFromTask(log, task);
-                    await saveLog(nextLog);
+                    await saveLog(nextLog, true);
                     if (nextLog.status === "生成中") {
                         setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress, durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
                     } else {
@@ -856,6 +832,8 @@ export default function ImagePage() {
                     }
                 }),
             );
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "更新图片生成记录失败"));
         } finally {
             pendingLogs.forEach((log) => pollingLogIdsRef.current.delete(log.id));
         }
@@ -863,67 +841,102 @@ export default function ImagePage() {
 
     const createCategory = async (name: string) => {
         const trimmedName = name.trim();
-        if (!trimmedName) {
-            message.error("请输入分类名称");
+        if (!trimmedName) { message.error("请输入分类名称"); return null; }
+        try {
+            return await serializeHistoryMutation(async () => {
+                const remote = await fetchUserImageHistory<{ categories?: GenerationCategory[] }>(token);
+                assertHistorySession();
+                const currentCategories = remote?.categories || [];
+                const existing = currentCategories.find((item) => item.name === trimmedName);
+                if (existing) {
+                    await commitImageHistory(logsRef.current, currentCategories);
+                    return existing;
+                }
+                const nextCategory = { id: nanoid(), name: trimmedName, createdAt: Date.now() };
+                const nextCategories = [...currentCategories, nextCategory];
+                await syncUserImageHistory(token, { logs: [], categories: nextCategories });
+                assertHistorySession();
+                await commitImageHistory(logsRef.current, nextCategories);
+                return nextCategory;
+            });
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "创建分类失败"));
             return null;
         }
-        const existing = categories.find((item) => item.name === trimmedName);
-        if (existing) return existing;
-        const nextCategory = { id: nanoid(), name: trimmedName, createdAt: Date.now() };
-        const nextCategories = [...categories, nextCategory];
-        setCategories(nextCategories);
-        await categoryStore.setItem(CATEGORY_STORE_KEY, nextCategories);
-        await persistImageHistory(logs, nextCategories);
-        return nextCategory;
     };
 
     const renameCategory = async (category: GenerationCategory, name: string) => {
         const trimmedName = name.trim();
-        if (!trimmedName) {
-            message.error("请输入分类名称");
-            return;
+        if (!trimmedName) { message.error("请输入分类名称"); return false; }
+        try {
+            await serializeHistoryMutation(async () => {
+                const remote = await fetchUserImageHistory<{ categories?: GenerationCategory[] }>(token);
+                assertHistorySession();
+                const currentCategories = remote?.categories || [];
+                if (!currentCategories.some((item) => item.id === category.id)) throw new Error("分类已删除");
+                const nextCategories = currentCategories.map((item) => item.id === category.id ? { ...item, name: trimmedName } : item);
+                await syncUserImageHistory(token, { logs: [], categories: nextCategories });
+                assertHistorySession();
+                await commitImageHistory(logsRef.current, nextCategories);
+            });
+            message.success("已重命名分类");
+            return true;
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "重命名分类失败"));
+            return false;
         }
-        const nextCategories = categories.map((item) => (item.id === category.id ? { ...item, name: trimmedName } : item));
-        setCategories(nextCategories);
-        await categoryStore.setItem(CATEGORY_STORE_KEY, nextCategories);
-        await persistImageHistory(logs, nextCategories);
-        message.success("已重命名分类");
     };
 
-    const deleteCategory = (category: GenerationCategory) => {
-        modal.confirm({
+    const deleteCategory = async (category: GenerationCategory) => {
+        await modal.confirm({
             title: "删除分类",
             content: `确定删除分类「${category.name}」吗？分类内的生成结果会移至未分类。`,
             okText: "删除",
             cancelText: "取消",
             okButtonProps: { danger: true },
             onOk: async () => {
-                const nextCategories = categories.filter((item) => item.id !== category.id);
-                const nextLogs = logs.map((log) => ({ ...log, categoryIds: log.categoryIds.filter((id) => id !== category.id) }));
-                setCategories(nextCategories);
-                setLogs(nextLogs);
-                await categoryStore.setItem(CATEGORY_STORE_KEY, nextCategories);
-                await Promise.all(nextLogs.map((log) => logStore.setItem(log.id, serializeLog(log))));
-                await persistImageHistory(nextLogs, nextCategories);
-                message.success("已删除分类");
+                try {
+                    await serializeHistoryMutation(async () => {
+                        const [remote, remoteLogs] = await Promise.all([fetchUserImageHistory<{ categories?: GenerationCategory[] }>(token), fetchImageGenerationLogs<GenerationLog>(token)]);
+                        assertHistorySession();
+                        const currentLogs = await Promise.all(remoteLogs.map(normalizeLog));
+                        assertHistorySession();
+                        const nextCategories = (remote?.categories || []).filter((item) => item.id !== category.id);
+                        const nextLogs = currentLogs.map((log) => ({ ...log, categoryIds: log.categoryIds.filter((id) => id !== category.id) }));
+                        const changedLogs = nextLogs.filter((log, index) => log.categoryIds.length !== currentLogs[index].categoryIds.length);
+                        if (changedLogs.length) await saveImageGenerationLogs(token, changedLogs.map(serializeLog));
+                        assertHistorySession();
+                        await syncUserImageHistory(token, { logs: [], categories: nextCategories });
+                        assertHistorySession();
+                        await commitImageHistory(nextLogs, nextCategories);
+                    });
+                    message.success("已删除分类");
+                } catch (error) {
+                    if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "删除分类失败"));
+                    throw error;
+                }
             },
         });
     };
 
-    const updateLogCategories = async (log: GenerationLog, categoryIds: string[]) => {
-        const nextLog = { ...log, categoryIds };
-        const nextLogs = logs.map((item) => (item.id === log.id ? nextLog : item));
-        setLogs(nextLogs);
-        await logStore.setItem(log.id, serializeLog(nextLog));
-        await persistImageHistory(nextLogs, categories);
-        await refreshLogs();
-        message.success(categoryIds.length ? "已更新分类" : "已移至未分类");
+    const updateLogCategories = async (log: GenerationLog, categoryIds: string[] | ((ids: string[]) => string[])) => {
+        try {
+            await serializeHistoryMutation(async () => {
+                const current = logsRef.current.find((item) => item.id === log.id);
+                if (!current) throw new Error("生成记录已删除");
+                const nextLog = { ...current, categoryIds: typeof categoryIds === "function" ? categoryIds(current.categoryIds) : categoryIds };
+                await saveImageGenerationLogs(token, [serializeLog(nextLog)]);
+                assertHistorySession();
+                await commitImageHistory(logsRef.current.map((item) => item.id === log.id ? nextLog : item));
+            });
+            message.success("已更新分类");
+            return true;
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "更新分类失败"));
+            return false;
+        }
     };
 
-    const toggleLogCategory = async (log: GenerationLog, categoryId: string) => {
-        const nextCategoryIds = log.categoryIds.includes(categoryId) ? log.categoryIds.filter((id) => id !== categoryId) : [...log.categoryIds, categoryId];
-        await updateLogCategories(log, nextCategoryIds);
-    };
 
     const previewGenerationLog = async (log: GenerationLog) => {
         setPreviewLog(log);
@@ -988,21 +1001,6 @@ export default function ImagePage() {
         };
     };
 
-    const runGenerationTask = async (resultId: string, snapshot: RequestSnapshot) => {
-        const itemStartedAt = performance.now();
-        try {
-            const result = snapshot.references.length ? await requestEdit(snapshot.requestConfig, snapshot.text, snapshot.references) : await requestGeneration(snapshot.requestConfig, snapshot.text);
-            const image = result[0];
-            if (!image) throw new Error("接口没有返回图片");
-            const stored = await uploadRemoteImageToServer(image.dataUrl, `generated-image-${image.id}.png`);
-            const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs: performance.now() - itemStartedAt, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
-            setResults((value) => updateResult(value, resultId, { status: "success", image: nextImage, durationMs: nextImage.durationMs }));
-            return nextImage;
-        } catch (error) {
-            setResults((value) => updateResult(value, resultId, { status: "failed", error: errorMessage(error), errorDetail: errorDetail(error), durationMs: performance.now() - itemStartedAt }));
-            throw error;
-        }
-    };
 
     const retryResult = (result: GenerationResult) => {
         const retryChannelId = imageTaskChannelId(result.task);
@@ -1051,46 +1049,11 @@ export default function ImagePage() {
     };
 
     const handleWorkflowTaskSuccess = (task: WorkflowExternalTaskSuccess) => {
-        setResults((value) => {
-            const next = [...value];
-            task.images.forEach((image, index) => {
-                const resultId = createWorkflowResultId(task.taskId, index);
-                const existingIndex = next.findIndex((item) => item.id === resultId);
-                const nextImage: GeneratedImage = {
-                    id: image.id,
-                    dataUrl: image.imageUrl,
-                    storageKey: image.storageKey,
-                    durationMs: image.durationMs || task.durationMs,
-                    width: image.width,
-                    height: image.height,
-                    bytes: image.bytes,
-                    mimeType: image.mimeType,
-                };
-                if (existingIndex >= 0) {
-                    next[existingIndex] = { ...next[existingIndex], status: "success", image: nextImage, durationMs: task.durationMs };
-                } else {
-                    next.unshift({
-                        id: resultId,
-                        status: "success",
-                        createdAt: task.endedAt,
-                        prompt: image.prompt,
-                        model: effectiveConfig.imageModel || effectiveConfig.model,
-                        config: buildGenerationLogConfig(effectiveConfig),
-                        references: [],
-                        image: nextImage,
-                        durationMs: task.durationMs,
-                        workflowId: image.workflowId,
-                        workflowName: image.workflowName,
-                        workflowTaskId: task.taskId,
-                    });
-                }
-            });
-            return next;
-        });
+        if (!isCurrentUserSession(token, userId)) return;
         setResultViewMode("all");
         setActiveResultCategoryId(null);
-        void Promise.all([refreshLogs(), refreshCategories()]).then(() => {
-            setResults((value) => value.filter((item) => item.workflowTaskId !== task.taskId));
+        void loadAccountImageHistory(token, userId).then((items) => {
+            if (items && isCurrentUserSession(token, userId)) setResults((value) => value.filter((item) => item.workflowTaskId !== task.taskId));
         });
     };
 
@@ -1152,10 +1115,10 @@ export default function ImagePage() {
                             onResultViewModeChange={setResultViewMode}
                             onActiveCategoryChange={setActiveResultCategoryId}
                             onCreateCategory={createCategory}
-                            onRenameCategory={(category, name) => void renameCategory(category, name)}
+                            onRenameCategory={renameCategory}
                             onDeleteCategory={deleteCategory}
-                            onToggleLogCategory={(log, categoryId) => void toggleLogCategory(log, categoryId)}
-                            onClearLogCategories={(log) => void updateLogCategories(log, [])}
+                            onToggleLogCategory={(log, categoryId) => updateLogCategories(log, (ids) => ids.includes(categoryId) ? ids.filter((id) => id !== categoryId) : [...ids, categoryId])}
+                            onClearLogCategories={(log) => updateLogCategories(log, [])}
                             onDeleteSelected={() => setDeleteConfirmOpen(true)}
                             onDeleteLog={deleteLog}
                             onPreviewLog={(log) => void previewGenerationLog(log)}
@@ -1188,10 +1151,10 @@ export default function ImagePage() {
                             onResultViewModeChange={setResultViewMode}
                             onActiveCategoryChange={setActiveResultCategoryId}
                             onCreateCategory={createCategory}
-                            onRenameCategory={(category, name) => void renameCategory(category, name)}
+                            onRenameCategory={renameCategory}
                             onDeleteCategory={deleteCategory}
-                            onToggleLogCategory={(log, categoryId) => void toggleLogCategory(log, categoryId)}
-                            onClearLogCategories={(log) => void updateLogCategories(log, [])}
+                            onToggleLogCategory={(log, categoryId) => updateLogCategories(log, (ids) => ids.includes(categoryId) ? ids.filter((id) => id !== categoryId) : [...ids, categoryId])}
+                            onClearLogCategories={(log) => updateLogCategories(log, [])}
                             onDeleteSelected={() => setDeleteConfirmOpen(true)}
                             onDeleteLog={deleteLog}
                             onPreviewLog={(log) => void previewGenerationLog(log)}
@@ -1262,15 +1225,7 @@ export default function ImagePage() {
                     onWorkflowTaskStarted={handleWorkflowTaskStarted}
                     onWorkflowTaskSuccess={handleWorkflowTaskSuccess}
                     onWorkflowTaskFailure={handleWorkflowTaskFailure}
-                    onGenerationLogSaved={() => {
-                        void (async () => {
-                            const nextCategories = await readStoredCategories();
-                            const nextLogs = await readStoredLogs();
-                            setCategories(nextCategories);
-                            setLogs(nextLogs);
-                            await persistImageHistory(nextLogs, nextCategories);
-                        })();
-                    }}
+                    onGenerationLogSaved={() => { void loadAccountImageHistory(token, userId); }}
                 />
             </Drawer>
             <input
@@ -1636,10 +1591,10 @@ function ResultsPanel({
     onResultViewModeChange: (mode: ResultViewMode) => void;
     onActiveCategoryChange: (id: string | null) => void;
     onCreateCategory: (name: string) => Promise<GenerationCategory | null>;
-    onRenameCategory: (category: GenerationCategory, name: string) => void;
+    onRenameCategory: (category: GenerationCategory, name: string) => Promise<boolean>;
     onDeleteCategory: (category: GenerationCategory) => void;
-    onToggleLogCategory: (log: GenerationLog, categoryId: string) => void;
-    onClearLogCategories: (log: GenerationLog) => void;
+    onToggleLogCategory: (log: GenerationLog, categoryId: string) => Promise<boolean>;
+    onClearLogCategories: (log: GenerationLog) => Promise<boolean>;
     onDeleteSelected: () => void;
     onDeleteLog: (log: GenerationLog) => void;
     onPreviewLog: (log: GenerationLog) => void;
@@ -1800,23 +1755,28 @@ function CategoryCard({
 }: {
     category: GenerationCategory;
     logs: GenerationLog[];
-    onRename: (category: GenerationCategory, name: string) => void;
+    onRename: (category: GenerationCategory, name: string) => Promise<boolean>;
     onDelete: (category: GenerationCategory) => void;
     onOpen: () => void;
 }) {
     const [editing, setEditing] = useState(false);
     const [name, setName] = useState(category.name);
+    const renamingRef = useRef(false);
     const images = logs.flatMap((log) => log.images).slice(0, 6);
 
     useEffect(() => {
         setName(category.name);
     }, [category.name]);
 
-    const saveName = () => {
+    const saveName = async () => {
         const value = name.trim();
-        if (!value) return;
-        onRename(category, value);
-        setEditing(false);
+        if (!value || renamingRef.current) return;
+        renamingRef.current = true;
+        try {
+            if (await onRename(category, value)) setEditing(false);
+        } finally {
+            renamingRef.current = false;
+        }
     };
 
     return (
@@ -2069,8 +2029,8 @@ function HistoryLogCard({
     active: boolean;
     onSelectedChange: (checked: boolean) => void;
     onDelete: () => void;
-    onToggleCategory: (categoryId: string) => void;
-    onClearCategories: () => void;
+    onToggleCategory: (categoryId: string) => Promise<boolean>;
+    onClearCategories: () => Promise<boolean>;
     onCreateCategory: (name: string) => Promise<GenerationCategory | null>;
     onPreview: () => void;
     onRetry: () => void;
@@ -2091,9 +2051,8 @@ function HistoryLogCard({
     const logCategories = categories.filter((category) => log.categoryIds.includes(category.id));
     const createCategory = async () => {
         const category = await onCreateCategory(categoryName);
-        if (!category) return;
+        if (!category || !await onToggleCategory(category.id)) return;
         setCategoryName("");
-        onToggleCategory(category.id);
         setCategoryOpen(false);
     };
     const closeThen = (action: () => void) => {
@@ -2202,7 +2161,7 @@ function HistoryLogCard({
                             <div className="max-h-44 space-y-1 overflow-y-auto">
                                 {categories.map((category) => (
                                     <label key={category.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-stone-100 dark:hover:bg-stone-900">
-                                        <Checkbox checked={log.categoryIds.includes(category.id)} onChange={() => closeThen(() => onToggleCategory(category.id))} />
+                                        <Checkbox checked={log.categoryIds.includes(category.id)} onChange={async () => { if (await onToggleCategory(category.id)) setCategoryOpen(false); }} />
                                         <span className="truncate">{category.name}</span>
                                     </label>
                                 ))}
@@ -2212,7 +2171,7 @@ function HistoryLogCard({
                                 <Input size="small" value={categoryName} placeholder="新分类" onChange={(event) => setCategoryName(event.target.value)} onPressEnter={() => void createCategory()} />
                                 <Button size="small" icon={<Plus className="size-3.5" />} onClick={() => void createCategory()} />
                             </div>
-                            <Button size="small" type="link" className="!mt-1 !h-auto !p-0 text-xs" onClick={() => closeThen(onClearCategories)}>
+                            <Button size="small" type="link" className="!mt-1 !h-auto !p-0 text-xs" onClick={async () => { if (await onClearCategories()) setCategoryOpen(false); }}>
                                 移至未分类
                             </Button>
                         </div>
@@ -2579,108 +2538,19 @@ function errorDetail(error: unknown) {
     }
 }
 
-async function readStoredLogs() {
-    if (typeof window === "undefined") return [];
-    try {
-        const values: GenerationLog[] = [];
-        await logStore.iterate<GenerationLog, void>((value) => {
-            values.push(value);
-        });
-        const logs = await Promise.all(values.map(normalizeLog));
-        return dedupeGenerationLogs(logs);
-    } catch {
-        return [];
-    }
-}
 
-async function readStoredCategories() {
-    if (typeof window === "undefined") return [];
-    try {
-        const value = await categoryStore.getItem<GenerationCategory[]>(CATEGORY_STORE_KEY);
-        return Array.isArray(value) ? value.filter((item) => item.id && item.name).sort((a, b) => a.createdAt - b.createdAt) : [];
-    } catch {
-        return [];
-    }
-}
 
-async function replaceStoredImageHistory(logs: GenerationLog[], categories: GenerationCategory[]) {
-    if (typeof window === "undefined") return;
-    await logStore.clear();
-    await Promise.all(logs.map((log) => logStore.setItem(log.id, serializeLog(log))));
-    await categoryStore.setItem(CATEGORY_STORE_KEY, categories);
-}
 
-function withWorkflowLogCategories(logs: GenerationLog[], categories: GenerationCategory[]) {
-    const byName = new Map(categories.map((category) => [category.name, category]));
-    const byId = new Map(categories.map((category) => [category.id, category]));
-    let nextCategories = categories;
-    let categoriesChanged = false;
-    let logsChanged = false;
-    const ensureCategory = (name: string, preferredId?: string) => {
-        const trimmed = name.trim();
-        if (!trimmed) return null;
-        const existing = byName.get(trimmed);
-        if (existing) return existing;
-        const id = preferredId && !byId.has(preferredId) ? preferredId : nanoid();
-        const category = { id, name: trimmed, createdAt: Date.now() };
-        if (!categoriesChanged) nextCategories = [...categories];
-        categoriesChanged = true;
-        nextCategories.push(category);
-        byName.set(trimmed, category);
-        byId.set(id, category);
-        return category;
-    };
-    const nextLogs = logs.map((log) => {
-        const workflowName = log.workflowName?.trim();
-        if (!workflowName) return log;
-        const missingCategoryId = log.categoryIds.find((id) => !byId.has(id));
-        const category = ensureCategory(workflowName, missingCategoryId);
-        if (!category || log.categoryIds.includes(category.id)) return log;
-        logsChanged = true;
-        return { ...log, categoryIds: [...log.categoryIds, category.id] };
-    });
-    return { logs: logsChanged ? nextLogs : logs, categories: categoriesChanged ? nextCategories : categories };
-}
 
-function hasInlineImageData(log: Partial<GenerationLog>) {
-    return [...(log.images || []), ...(log.references || [])].some((item) => item.dataUrl?.startsWith("data:image/"));
-}
 
 function isClientImageTaskId(value?: string) {
     return typeof value === "string" && value.startsWith("client_image_task_");
 }
 
-function isLocalOnlyImageLog(log: GenerationLog) {
-    if (isClientImageTaskId(log.task?.id) && !log.task?.source && !log.task?.source_id) return true;
-    if (log.config.channelMode === "remote" || log.task) return false;
-    return log.status !== "成功" || log.images.length > 0;
-}
 
-function shouldSyncImageLog(log: GenerationLog) {
-    return !isLocalOnlyImageLog(log);
-}
 
-function shouldPreserveLocalImageLogDuringRemoteMerge(log: GenerationLog, remoteKeys: Set<string>) {
-    if (!isLocalOnlyImageLog(log) && !(log.status === "生成中" && !log.images.length && !log.task)) return false;
-    const keys = imageLogIdentityKeys(log);
-    return !keys.length || !keys.some((key) => remoteKeys.has(key));
-}
 
-async function mergeGenerationLogs(remoteLogs: GenerationLog[], localLogs: GenerationLog[]) {
-    const normalizedRemote = await Promise.all(remoteLogs.map(normalizeLog));
-    const normalizedLocal = await Promise.all(localLogs.map(normalizeLog));
-    const remoteKeys = new Set(normalizedRemote.flatMap(imageLogIdentityKeys));
-    const preservedLocal = normalizedLocal.filter((log) => shouldPreserveLocalImageLogDuringRemoteMerge(log, remoteKeys));
-    return dedupeGenerationLogs([...normalizedRemote, ...preservedLocal]);
-}
 
-function mergeGenerationCategories(remoteCategories: GenerationCategory[], localCategories: GenerationCategory[]) {
-    const byId = new Map<string, GenerationCategory>();
-    [...remoteCategories, ...localCategories].forEach((category) => {
-        if (category.id && category.name) byId.set(category.id, category);
-    });
-    return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
-}
 
 async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog> {
     const references = await Promise.all(

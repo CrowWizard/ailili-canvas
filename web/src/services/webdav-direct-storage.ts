@@ -52,13 +52,11 @@ export function createDirectWebDAVObjectKey(provider: UserWebDAVStorageProvider,
 }
 
 export async function persistDirectWebDAV(provider: UserWebDAVStorageProvider, blob: Blob, filename: string) {
-    const { token, user } = useUserStore.getState();
-    const objectKey = createDirectWebDAVObjectKey(provider, filename, token && user ? user.id : "anonymous");
+    const token = useUserStore.getState().requireLogin();
+    const user = useUserStore.getState().user!;
+    const objectKey = createDirectWebDAVObjectKey(provider, filename, user.id);
     try {
         await uploadDirectWebDAV(provider, objectKey, blob);
-        if (!token) {
-            return { url: "", storageKey: directWebDAVStorageKey(objectKey), bytes: blob.size, mimeType: blob.type || "application/octet-stream" };
-        }
         try {
             const { registerDirectStorageObject } = await import("@/services/api/storage");
             return await registerDirectStorageObject(token, { provider, objectKey, mimeType: blob.type || "application/octet-stream", bytes: blob.size });

@@ -10,8 +10,9 @@ import { localForageStorage } from "@/lib/localforage-storage";
 import { cleanupUnusedImages, resolveImageSource, uploadImage } from "@/services/image-storage";
 import { cleanupUnusedMedia, resolveMediaSource } from "@/services/file-storage";
 import { fetchUserAssetData, syncUserAssetData } from "@/services/api/user-config";
-import { getAccountSyncSessionId, isActiveAccountSyncSession } from "@/services/account-sync-session";
 import { stableStorageMedia, storageMediaId } from "@/lib/storage-media";
+import { useUserStore } from "@/stores/use-user-store";
+import { StaleSessionError } from "@/lib/auth-required";
 
 export type AssetKind = "text" | "image" | "video" | "audio";
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
@@ -35,27 +36,34 @@ type AssetBase<T extends AssetKind> = {
 
 type AssetStore = {
     assets: Asset[];
-    addAsset: (asset: Omit<Asset, "id" | "createdAt" | "updatedAt">) => string;
-    updateAsset: (id: string, patch: Partial<Omit<Asset, "id" | "createdAt">>) => void;
-    removeAsset: (id: string) => void;
+    addAsset: (asset: Omit<Asset, "id" | "createdAt" | "updatedAt">) => Promise<string>;
+    updateAsset: (id: string, patch: Partial<Omit<Asset, "id" | "createdAt">>) => Promise<void>;
+    removeAsset: (id: string) => Promise<void>;
     hydrateAccountAssets: (token: string, userId: string, syncEnabled?: boolean) => Promise<void>;
-    syncAccountAssets: (token: string) => Promise<void>;
     resetAccountState: () => void;
-    stopAccountAssetSync: () => void;
     cleanupImages: (extra?: unknown) => void;
 };
 
 const ASSET_STORE_KEY = "infinite-canvas:asset_store";
-let activeAssetSyncToken = "";
-let accountAssetSyncEnabled = false;
-let accountAssetSyncSessionId = 0;
-let isHydratingAccountAssets = false;
 const imageLogStore = createUserScopedLocalForage("image_generation_logs");
 const videoLogStore = createUserScopedLocalForage("video_generation_logs");
-let syncTimer: number | null = null;
+let assetWrite: Promise<void> = Promise.resolve();
 let skipNextAssetPersist = false;
 
 type AssetSnapshot = { assets: Asset[] };
+
+function commitAssets(build: (assets: Asset[]) => Asset[]) {
+    const token = useUserStore.getState().requireLogin();
+    const { user, sessionVersion } = useUserStore.getState();
+    const operation = assetWrite.then(async () => {
+        if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+        const saved = await syncUserAssetData<AssetSnapshot>(token, { assets: stableStorageMedia(build(useAssetStore.getState().assets)) });
+        if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+        useAssetStore.setState({ assets: saved.assets });
+    });
+    assetWrite = operation.catch(() => {});
+    return operation;
+}
 
 const assetStorage: PersistStorage<AssetStore> = {
     getItem: async (name) => {
@@ -95,24 +103,19 @@ export const useAssetStore = create<AssetStore>()(
     persist(
         (set, get) => ({
             assets: [],
-            addAsset: (asset) => {
-                asset = stableStorageMedia(asset);
+            addAsset: async (asset) => {
                 const now = new Date().toISOString();
                 const id = nanoid();
-                set((state) => ({ assets: [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...state.assets] }));
-                scheduleAssetSync(get);
+                await commitAssets((assets) => [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...assets]);
                 return id;
             },
-            updateAsset: (id, patch) =>
-                set((state) => {
-                    const assets = state.assets.map((asset) => (asset.id === id ? stableStorageMedia({ ...asset, ...patch, updatedAt: new Date().toISOString() } as Asset) : asset));
-                    window.setTimeout(() => scheduleAssetSync(get), 0);
-                    return { assets };
-                }),
-            removeAsset: (id) =>
-                set((state) => {
-                    const deletedAsset = state.assets.find((asset) => asset.id === id);
-                    const assets = state.assets.filter((asset) => asset.id !== id);
+            updateAsset: async (id, patch) => {
+                await commitAssets((assets) => assets.map((asset) => asset.id === id ? { ...asset, ...patch, updatedAt: new Date().toISOString() } as Asset : asset));
+            },
+            removeAsset: async (id) => {
+                const deletedAsset = get().assets.find((asset) => asset.id === id);
+                await commitAssets((assets) => assets.filter((asset) => asset.id !== id));
+                const assets = get().assets;
 
                     if (deletedAsset && deletedAsset.kind !== "text" && deletedAsset.data.storageKey) {
                         const key = deletedAsset.data.storageKey;
@@ -180,53 +183,16 @@ export const useAssetStore = create<AssetStore>()(
                             }
                         }, 0);
                     }
-
-                    window.setTimeout(() => scheduleAssetSync(get), 0);
-                    return { assets };
-                }),
-            hydrateAccountAssets: async (token, userId, syncEnabled = false) => {
-                if (!isCurrentUserSession(token, userId)) return;
-                activeAssetSyncToken = token;
-                accountAssetSyncEnabled = syncEnabled;
-                accountAssetSyncSessionId = syncEnabled ? getAccountSyncSessionId() : 0;
-                isHydratingAccountAssets = true;
-                try {
-                    if (!syncEnabled) {
-                        await useAssetStore.persist.rehydrate();
-                        skipNextAssetPersist = false;
-                    }
-                    if (!isCurrentUserSession(token, userId)) return;
-                    const remote = await fetchUserAssetData<AssetSnapshot>(token);
-                    if (!isCurrentUserSession(token, userId)) return;
-                    const remoteAssets = Array.isArray(remote?.assets) ? remote.assets : [];
-                    if (syncEnabled) {
-                        set({ assets: remoteAssets });
-                    } else if (!get().assets.length && remoteAssets.length) {
-                        set({ assets: remoteAssets });
-                    }
-                } finally {
-                    if (isCurrentUserSession(token, userId)) isHydratingAccountAssets = false;
-                }
             },
-            syncAccountAssets: async (token) => {
-                const sessionId = accountAssetSyncSessionId;
-                if (!token || !accountAssetSyncEnabled || activeAssetSyncToken !== token || !isActiveAccountSyncSession(sessionId)) return;
-                await syncUserAssetData(token, { assets: get().assets });
+            hydrateAccountAssets: async (token, userId) => {
+                if (!isCurrentUserSession(token, userId)) return;
+                const remote = await fetchUserAssetData<AssetSnapshot>(token);
+                if (isCurrentUserSession(token, userId)) set({ assets: Array.isArray(remote?.assets) ? remote.assets : [] });
             },
             resetAccountState: () => {
-                activeAssetSyncToken = "";
-                accountAssetSyncEnabled = false;
-                accountAssetSyncSessionId = 0;
-                isHydratingAccountAssets = false;
-                if (syncTimer) window.clearTimeout(syncTimer);
-                syncTimer = null;
+                assetWrite = Promise.resolve();
                 skipNextAssetPersist = true;
                 set({ assets: [] });
-            },
-            stopAccountAssetSync: () => {
-                activeAssetSyncToken = "";
-                if (syncTimer) window.clearTimeout(syncTimer);
-                syncTimer = null;
             },
             cleanupImages: (extra) => {
                 window.setTimeout(async () => {
@@ -271,37 +237,10 @@ export const useAssetStore = create<AssetStore>()(
         {
             name: ASSET_STORE_KEY,
             storage: assetStorage,
+            skipHydration: true,
             partialize: (state) => ({ assets: state.assets }) as StorageValue<AssetStore>["state"],
         },
     ),
 );
 
-function scheduleAssetSync(get: () => AssetStore) {
-    if (isHydratingAccountAssets || !activeAssetSyncToken || !accountAssetSyncEnabled || !isActiveAccountSyncSession(accountAssetSyncSessionId) || typeof window === "undefined") return;
-    if (syncTimer) window.clearTimeout(syncTimer);
-    syncTimer = window.setTimeout(() => {
-        const sessionId = accountAssetSyncSessionId;
-        void get()
-            .syncAccountAssets(activeAssetSyncToken)
-            .catch(() => {
-                if (sessionId !== accountAssetSyncSessionId || !isActiveAccountSyncSession(sessionId)) return;
-                syncTimer = window.setTimeout(() => {
-                    syncTimer = null;
-                    void get()
-                        .syncAccountAssets(activeAssetSyncToken)
-                        .catch(() => {});
-                }, 5000);
-            });
-    }, 600);
-}
 
-export function mergeAssets(remoteAssets: Asset[], localAssets: Asset[]) {
-    const records = new Map<string, Asset>();
-    [...localAssets, ...remoteAssets].forEach((asset) => {
-        const previous = records.get(asset.id);
-        if (!previous || Date.parse(asset.updatedAt || "") >= Date.parse(previous.updatedAt || "")) {
-            records.set(asset.id, asset);
-        }
-    });
-    return Array.from(records.values()).sort((a, b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""));
-}

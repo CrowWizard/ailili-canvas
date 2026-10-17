@@ -1,6 +1,5 @@
 "use client";
 import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
-import axios from "axios";
 import { getErrorMessage } from "@/lib/error-message";
 
 import {
@@ -34,7 +33,7 @@ import { App, Button, Checkbox, Empty, Input, Modal, Switch, Tag, Typography } f
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
 
-import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
+import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { ModelPicker } from "@/components/model-picker";
@@ -151,7 +150,6 @@ type WorkbenchLayout = "side" | "bottom";
 type AssetPickerTarget = "general" | "image" | "video" | "audio" | "firstFrame" | "lastFrame" | "element";
 
 const WORKBENCH_LAYOUT_KEY = "infinite-canvas:video-workbench-layout";
-const logStore = createUserScopedLocalForage("video_generation_logs");
 export default function VideoPage() {
     const { message } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -222,6 +220,7 @@ export default function VideoPage() {
     const [syncingVideoIds, setSyncingVideoIds] = useState<string[]>([]);
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
+    const saveLogChainRef = useRef<Promise<void>>(Promise.resolve());
     const openedQueryIdRef = useRef("");
     const effectiveConfigRef = useRef(videoConfig);
 
@@ -271,15 +270,18 @@ export default function VideoPage() {
 
     useEffect(() => {
         if (!isUserReady) return;
-        if (!token || !userId) {
-            logsRef.current = [];
-            setLogs([]);
-            setResults([]);
-            return;
-        }
-        void refreshLogs().then((items) => {
-            if (isCurrentUserSession(token, userId)) void syncBackendVideoTasks(items, token, userId);
-        });
+        logsRef.current = [];
+        setLogs([]);
+        setResults([]);
+        setReferences([]);
+        setFirstFrame(null);
+        setLastFrame(null);
+        setVideoReferences([]);
+        setAudioReferences([]);
+        setSelectedLogIds([]);
+        setPreviewLog(null);
+        setRunning(false);
+        if (!token || !userId) return;
         try {
             const storedLayout = window.localStorage?.getItem(WORKBENCH_LAYOUT_KEY);
             if (storedLayout === "side" || storedLayout === "bottom") setWorkbenchLayoutState(storedLayout);
@@ -608,45 +610,46 @@ export default function VideoPage() {
 
     const removeReference = async (id: string) => {
         const reference = references.find((item) => item.id === id);
-        setReferences((value) => value.filter((ref) => ref.id !== id));
-        if (!reference?.storageKey || referenceUsedByGeneration(reference, logs, results)) return;
         try {
-            await deleteStoredImages([reference.storageKey]);
+            assertHistorySession();
+            if (reference?.storageKey && !referenceUsedByGeneration(reference, logs, results)) await deleteStoredImages([reference.storageKey]);
+            if (isCurrentUserSession(token, userId)) setReferences((value) => value.filter((ref) => ref.id !== id));
         } catch (error) {
-            message.error(getErrorMessage(error, "参考图文件删除失败"));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "参考图文件删除失败"));
         }
     };
 
     const removeFrameReference = async (slot: "first" | "last") => {
         const reference = slot === "first" ? firstFrame : lastFrame;
-        slot === "first" ? setFirstFrame(null) : setLastFrame(null);
-        if (!reference?.storageKey || referenceUsedByGeneration(reference, logs, results)) return;
         try {
-            await deleteStoredImages([reference.storageKey]);
+            assertHistorySession();
+            if (reference?.storageKey && !referenceUsedByGeneration(reference, logs, results)) await deleteStoredImages([reference.storageKey]);
+            if (!isCurrentUserSession(token, userId)) return;
+            slot === "first" ? setFirstFrame((current) => current?.id === reference?.id ? null : current) : setLastFrame((current) => current?.id === reference?.id ? null : current);
         } catch (error) {
-            message.error(getErrorMessage(error, "首尾帧文件删除失败"));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "首尾帧文件删除失败"));
         }
     };
 
     const removeVideoReference = async (id: string) => {
         const reference = videoReferences.find((item) => item.id === id);
-        setVideoReferences((value) => value.filter((ref) => ref.id !== id));
-        if (!reference?.storageKey || mediaReferenceUsedByGeneration(reference.storageKey, logs, results)) return;
         try {
-            await deleteStoredMedia([reference.storageKey]);
+            assertHistorySession();
+            if (reference?.storageKey && !mediaReferenceUsedByGeneration(reference.storageKey, logs, results)) await deleteStoredMedia([reference.storageKey]);
+            if (isCurrentUserSession(token, userId)) setVideoReferences((value) => value.filter((ref) => ref.id !== id));
         } catch (error) {
-            message.error(getErrorMessage(error, "参考视频文件删除失败"));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "参考视频文件删除失败"));
         }
     };
 
     const removeAudioReference = async (id: string) => {
         const reference = audioReferences.find((item) => item.id === id);
-        setAudioReferences((value) => value.filter((ref) => ref.id !== id));
-        if (!reference?.storageKey || mediaReferenceUsedByGeneration(reference.storageKey, logs, results)) return;
         try {
-            await deleteStoredMedia([reference.storageKey]);
+            assertHistorySession();
+            if (reference?.storageKey && !mediaReferenceUsedByGeneration(reference.storageKey, logs, results)) await deleteStoredMedia([reference.storageKey]);
+            if (isCurrentUserSession(token, userId)) setAudioReferences((value) => value.filter((ref) => ref.id !== id));
         } catch (error) {
-            message.error(getErrorMessage(error, "参考音频文件删除失败"));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "参考音频文件删除失败"));
         }
     };
 
@@ -781,19 +784,17 @@ export default function VideoPage() {
                 lastPolledAt: Date.now(),
             });
         });
-        setLogs((value) => sortVideoLogs([...pendingLogs, ...value]));
         setResults((value) => sortVideoResults([...pendingLogs.map((log) => createResultFromLog(log, "pending")), ...value]));
         try {
             const settled = await Promise.allSettled(pendingLogs.map((log) => runVideoTask(log, snapshot)));
-            const nextLogs = settled.map((item) => (item.status === "fulfilled" ? item.value : null)).filter((item): item is NonNullable<typeof item> => Boolean(item));
-            const storedLogs = await readStoredLogs();
-            setLogs(storedLogs);
+            if (!isCurrentUserSession(token, userId)) return;
+            const nextLogs = settled.map((item) => item.status === "fulfilled" ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
             const createdCount = nextLogs.filter((item) => item.status === "生成中").length;
             const failedCount = nextLogs.filter((item) => item.status === "失败").length;
-            createdCount ? message.success(`已创建 ${createdCount} 个视频任务`) : message.error("视频任务创建失败");
+            if (createdCount) message.success(`已创建 ${createdCount} 个视频任务`);
             if (failedCount) message.warning(`${failedCount} 个视频任务创建失败`);
         } finally {
-            setRunning(false);
+            if (isCurrentUserSession(token, userId)) setRunning(false);
         }
     };
 
@@ -811,28 +812,33 @@ export default function VideoPage() {
             taskCount: number;
         },
     ) => {
+        let created: { task: VideoResponse };
         try {
-            const created = await createVideoGenerationTask(
-                snapshot.config,
-                snapshot.text,
+            created = await createVideoGenerationTask(snapshot.config, snapshot.text,
                 { references: snapshot.references, firstFrame: snapshot.firstFrame, lastFrame: snapshot.lastFrame, videoReferences: snapshot.videoReferences, audioReferences: snapshot.audioReferences },
-                (progress) => {
-                    setResults((value) => updateResultByLogId(value, pendingLog.id, { progress }));
-                },
-                { clientTaskId: pendingLog.task?.id, source: "video-workbench" },
-            );
-            const nextLog = { ...pendingLog, task: created.task, lastPolledAt: Date.now() };
-            await saveGenerationLog(nextLog);
-            setResults((value) => updateResultByLogId(value, pendingLog.id, { progress: created.task.progress, task: created.task, taskLogId: nextLog.id, lastPolledAt: nextLog.lastPolledAt }));
-            return nextLog;
+                (progress) => { if (isCurrentUserSession(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress })); },
+                { clientTaskId: pendingLog.task?.id, source: "video-workbench" });
         } catch (error) {
             const durationMs = Date.now() - pendingLog.createdAt;
             const nextLog = { ...pendingLog, status: "失败" as const, durationMs, lastPolledAt: Date.now(), error: errorMessage(error), errorDetail: errorDetail(error) };
-            await saveGenerationLog(nextLog);
-            await persistVideoLog(nextLog);
-            setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", taskLogId: nextLog.id, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs }));
-            return nextLog;
+            try {
+                await saveGenerationLog(nextLog);
+                setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", taskLogId: nextLog.id, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs }));
+                return nextLog;
+            } catch (saveError) {
+                if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(saveError, "生成记录保存失败"));
+                throw saveError;
+            }
         }
+        const nextLog = { ...pendingLog, task: created.task, lastPolledAt: Date.now() };
+        try {
+            await saveGenerationLog(nextLog);
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(`视频任务已提交，记录保存失败：${getErrorMessage(error, "请刷新历史记录，不要重复生成")}`);
+            throw error;
+        }
+        setResults((value) => updateResultByLogId(value, pendingLog.id, { progress: created.task.progress, task: created.task, taskLogId: nextLog.id, lastPolledAt: nextLog.lastPolledAt }));
+        return nextLog;
     };
 
     const retryResult = (result: GenerationResult) => {
@@ -903,7 +909,7 @@ export default function VideoPage() {
         const hideLoading = message.loading("正在同步视频到云端存储...", 0);
         try {
             const uploaded = await uploadRemoteMediaToServer(video.url, `video-${index + 1}.mp4`);
-            message.success("视频已同步到云端存储");
+            assertHistorySession();
             return {
                 ...video,
                 url: uploaded.url,
@@ -925,32 +931,38 @@ export default function VideoPage() {
 
     const syncResultVideo = async (resultId: string, video: GeneratedVideo, index: number) => {
         const synced = await syncVideo(video, index);
-        if (!synced) return;
-        setResults((value) => updateResult(value, resultId, { video: synced }));
+        if (!synced || !isCurrentUserSession(token, userId)) return;
+        try {
+            const log = logsRef.current.find((item) => item.video?.id === video.id);
+            if (log) await saveGenerationLog({ ...log, video: synced }, true);
+            assertHistorySession();
+            setResults((value) => updateResult(value, resultId, { video: synced }));
+            message.success("视频已同步到云端存储");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "视频记录保存失败"));
+        }
     };
 
     const syncLogVideo = async (log: GenerationLog, video: GeneratedVideo, index: number) => {
         const synced = await syncVideo(video, index);
-        if (!synced) return;
-        const nextLog = { ...log, video: synced };
-        await logStore.setItem(log.id, serializeLog(nextLog));
-        const nextLogs = logs.map((item) => (item.id === log.id ? nextLog : item));
-        setLogs(nextLogs);
-        await persistVideoLog(nextLog);
-        if (previewLog?.id === log.id) setPreviewLog(nextLog);
+        if (!synced || !isCurrentUserSession(token, userId)) return;
+        try {
+            await saveGenerationLog({ ...log, video: synced }, true);
+            if (previewLog?.id === log.id) setPreviewLog(logsRef.current.find((item) => item.id === log.id) || null);
+            message.success("视频已同步到云端存储");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "视频记录保存失败"));
+        }
     };
 
-    const saveResultToAssets = (video: GeneratedVideo) => {
-        addAsset({
-            kind: "video",
-            title: "生成视频",
-            coverUrl: "",
-            tags: [],
-            source: "视频创作台",
-            data: { url: video.url, storageKey: video.storageKey, width: video.width, height: video.height, bytes: video.bytes, mimeType: video.mimeType },
-            metadata: { source: "video-page", prompt },
-        });
-        message.success("已加入我的素材");
+    const saveResultToAssets = async (video: GeneratedVideo) => {
+        try {
+            assertHistorySession();
+            await addAsset({ kind: "video", title: "生成视频", coverUrl: "", tags: [], source: "视频创作台", data: { url: video.url, storageKey: video.storageKey, width: video.width, height: video.height, bytes: video.bytes, mimeType: video.mimeType }, metadata: { source: "video-page", prompt } });
+            if (isCurrentUserSession(token, userId)) message.success("已加入我的素材");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "加入我的素材失败"));
+        }
     };
 
     const insertPickedAsset = async (payload: InsertAssetPayload) => {
@@ -1050,178 +1062,145 @@ export default function VideoPage() {
         setPreviewLog(null);
     };
 
-    const deleteSelectedLogs = () => {
-        const selectedLogs = logs.filter((log) => selectedLogIds.includes(log.id));
-        const deleteKeys = new Set(selectedLogs.flatMap(videoLogDeleteKeys));
-        const deletedLogs = logs.filter((log) => selectedLogIds.includes(log.id) || videoLogDeleteKeys(log).some((key) => deleteKeys.has(key)));
-        const nextLogs = logs.filter((log) => !deletedLogs.some((deleted) => deleted.id === log.id));
-        const keys = disposableLogStorageKeys(
-            deletedLogs,
-            nextLogs,
-            [firstFrame, lastFrame, ...references].filter((item): item is ReferenceImage => Boolean(item)),
-            [...videoReferences, ...audioReferences],
-            results,
-        );
-        setLogs(nextLogs);
-        logsRef.current = nextLogs;
-        setResults((value) => value.filter((item) => !selectedLogIds.includes(item.id) && !selectedLogIds.includes(item.taskLogId || "") && !videoResultIdentityKeys(item).some((key) => deleteKeys.has(key))));
-        void Promise.all([deleteBackendVideoTasks(deletedLogs), deleteAccountVideoLogs(deletedLogs), deleteStoredMedia(keys.media), deleteStoredImages(keys.images), ...deletedLogs.map((log) => logStore.removeItem(log.id))]).catch(() => undefined);
-        if (previewLog && deletedLogs.some((log) => log.id === previewLog.id)) {
-            setPreviewLog(null);
-            setResults([]);
+    const deleteSelectedLogs = async () => {
+        try {
+            await serializeHistoryMutation(async () => {
+                const selectedLogs = logsRef.current.filter((log) => selectedLogIds.includes(log.id));
+                const deleteKeys = new Set(selectedLogs.flatMap(videoLogDeleteKeys));
+                const deletedLogs = logsRef.current.filter((log) => selectedLogIds.includes(log.id) || videoLogDeleteKeys(log).some((key) => deleteKeys.has(key)));
+                const nextLogs = logsRef.current.filter((log) => !deletedLogs.some((deleted) => deleted.id === log.id));
+                const keys = disposableLogStorageKeys(deletedLogs, nextLogs, [firstFrame, lastFrame, ...references].filter((item): item is ReferenceImage => Boolean(item)), [...videoReferences, ...audioReferences], results);
+                await deleteBackendVideoTasks(deletedLogs);
+                assertHistorySession();
+                await deleteAccountVideoLogs(deletedLogs);
+                assertHistorySession();
+                await Promise.all([deleteStoredMedia(keys.media), deleteStoredImages(keys.images)]);
+                assertHistorySession();
+                await commitVideoHistory(nextLogs);
+                setResults((value) => value.filter((item) => !selectedLogIds.includes(item.id) && !selectedLogIds.includes(item.taskLogId || "") && !videoResultIdentityKeys(item).some((key) => deleteKeys.has(key))));
+                if (previewLog && deletedLogs.some((log) => log.id === previewLog.id)) setPreviewLog(null);
+                setSelectedLogIds([]);
+                setDeleteConfirmOpen(false);
+            });
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "删除视频生成记录失败"));
         }
-        setSelectedLogIds([]);
-        setDeleteConfirmOpen(false);
     };
 
     const deleteBackendVideoTasks = async (items: GenerationLog[]) => {
-        const config = effectiveConfigRef.current;
-        if (!token || !usesBackendVideoTasks(config)) return;
-        await Promise.all(items.filter((item) => item.task && !isLocalClientVideoTask(item.task)).map((item) => deleteVideoGenerationTask(config, item.task).catch(() => undefined)));
+        assertHistorySession();
+        await Promise.all(items.filter((item) => item.task && !isLocalClientVideoTask(item.task)).map((item) => deleteVideoGenerationTask(buildResumeVideoConfig(effectiveConfigRef.current, item), item.task)));
     };
 
     const deleteAccountVideoLogs = async (items: GenerationLog[]) => {
-        if (!token) return;
+        assertHistorySession();
         const ids = Array.from(new Set(items.flatMap(videoLogDeleteKeys)));
         if (!ids.length) return;
-        await deleteVideoGenerationLogs(token, ids).catch(() => undefined);
+        await deleteVideoGenerationLogs(token, ids);
     };
 
-    const refreshLogs = async () => {
-        if (!token || !userId) return [];
-        const nextLogs = await readStoredLogs();
-        if (isCurrentUserSession(token, userId)) setLogs(nextLogs);
-        return nextLogs;
-    };
 
     const syncBackendVideoTasks = async (baseLogs?: GenerationLog[], currentToken = token, currentUserId = userId) => {
         const config = effectiveConfigRef.current;
-        if (!currentToken || !currentUserId || !isCurrentUserSession(currentToken, currentUserId) || !usesBackendVideoTasks(config)) return baseLogs || [];
+        if (!isCurrentUserSession(currentToken, currentUserId) || !usesBackendVideoTasks(config)) return baseLogs || [];
         try {
-            const tasks = await listVideoGenerationTasks(config);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return baseLogs || [];
-            const recoverableTasks = tasks.filter(isRecoverableBackendVideoTask);
-            if (!recoverableTasks.length) return baseLogs || logsRef.current;
-            const currentLogs = baseLogs || (await readStoredLogs());
-            const mergedLogs = mergeBackendVideoTasks(currentLogs, recoverableTasks, config);
-            const taskKeys = new Set(recoverableTasks.flatMap(videoTaskIdentityKeys));
-            const recoveredLogs = mergedLogs.filter((log) => videoLogIdentityKeys(log).some((key) => taskKeys.has(key)));
-            await persistStoredVideoLogs(recoveredLogs);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return baseLogs || [];
-            setLogs(mergedLogs);
-            setResults((value) =>
-                mergePendingLogResults(
-                    value,
-                    mergedLogs.filter((log) => log.status === "生成中" && log.task && !log.video),
-                ),
-            );
-            return mergedLogs;
-        } catch {
+            return await serializeHistoryMutation(async () => {
+                const tasks = await listVideoGenerationTasks(config);
+                assertHistorySession();
+                const mergedLogs = mergeBackendVideoTasks(logsRef.current, tasks.filter(isRecoverableBackendVideoTask), config);
+                await commitVideoHistory(mergedLogs);
+                setResults((value) => mergePendingLogResults(value, mergedLogs.filter((log) => log.status === "生成中" && log.task && !log.video)));
+                return mergedLogs;
+            });
+        } catch (error) {
+            if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取视频任务失败"));
             return baseLogs || logsRef.current;
         }
     };
 
     const loadAccountVideoHistory = async (currentToken: string, currentUserId: string) => {
         try {
-            const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken);
-            const normalizedLogs = await normalizeLogsSafely(remoteLogs);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            await replaceStoredVideoHistory(normalizedLogs);
-            if (!isCurrentUserSession(currentToken, currentUserId)) return undefined;
-            setLogs(normalizedLogs);
-            return normalizedLogs;
-        } catch {
+            return await serializeHistoryMutation(async () => {
+                const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken);
+                const normalizedLogs = await Promise.all(remoteLogs.map(normalizeLog));
+                assertHistorySession();
+                await commitVideoHistory(normalizedLogs);
+                return normalizedLogs;
+            });
+        } catch (error) {
+            if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取视频生成记录失败"));
             return undefined;
         }
     };
 
-    const persistVideoLog = async (log: GenerationLog) => {
-        if (!token || !userId || !shouldSyncVideoLog(log)) return;
-        await saveVideoGenerationLogs(token, [serializeLog(log)]).catch(() => undefined);
+
+    const assertHistorySession = () => {
+        if (!isCurrentUserSession(token, userId)) throw new Error("登录状态已变化，请重新打开生成记录");
     };
 
-    const saveGenerationLog = async (log: GenerationLog) => {
-        await logStore.setItem(log.id, serializeLog(log));
-        setLogs((value) => sortVideoLogs([log, ...value.filter((item) => item.id !== log.id)]));
+    const serializeHistoryMutation = <T,>(operation: () => Promise<T>): Promise<T> => {
+        const result = saveLogChainRef.current.then(async () => {
+            assertHistorySession();
+            return operation();
+        });
+        saveLogChainRef.current = result.then(() => undefined, () => undefined);
+        return result;
     };
 
-    const finalizeGenerationLog = async (log: GenerationLog) => {
-        await saveGenerationLog(log);
-        const nextLogs = await readStoredLogs();
-        setLogs(nextLogs);
-        await persistVideoLog(log);
+    const commitVideoHistory = async (nextLogs: GenerationLog[]) => {
+        assertHistorySession();
+        const cache = getUserLocalForage("video_generation_logs", userId);
+        const keepIds = new Set(nextLogs.map((log) => log.id));
+        const keys = await cache.keys();
+        await Promise.all([...nextLogs.map((log) => cache.setItem(log.id, serializeLog(log))), ...keys.filter((key) => !keepIds.has(key)).map((key) => cache.removeItem(key))]);
+        assertHistorySession();
+        logsRef.current = sortVideoLogs(nextLogs);
+        setLogs(logsRef.current);
     };
+
+    const saveGenerationLog = (log: GenerationLog, existingOnly = false) => serializeHistoryMutation(async () => {
+        const current = logsRef.current.find((item) => item.id === log.id);
+        if (existingOnly && !current) throw new Error("生成记录已删除");
+        const saved = await saveVideoGenerationLogs(token, [serializeLog(log)]);
+        assertHistorySession();
+        const savedLog = saved.find((item) => item.id === log.id);
+        if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
+        const committed = await normalizeLog(savedLog);
+        assertHistorySession();
+        await commitVideoHistory(dedupeVideoLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]));
+    });
+
 
     const pollPendingLogOnce = async (log: GenerationLog, resumeConfig: AiConfig) => {
         pollingLogIdsRef.current.add(log.id);
-        const startedAt = log.createdAt || Date.now();
         try {
             const task = await pollVideoGenerationTaskStatus(resumeConfig, log.task!);
-            const durationMs = Date.now() - startedAt;
+            assertHistorySession();
+            const durationMs = Date.now() - (log.createdAt || Date.now());
             const baseLog = { ...log, task, durationMs, lastPolledAt: Date.now() };
-            if (isFailedVideoTask(task)) {
-                const nextLog = { ...baseLog, status: "失败" as const, error: formatVideoTaskError(task), errorDetail: errorDetail(new VideoRequestError(formatVideoTaskError(task), task)) };
-                await finalizeGenerationLog(nextLog);
-                setResults((value) => updateResultByLogId(value, log.id, { status: "failed", task, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
+            if (isFailedVideoTask(task) || (isCompletedVideoTask(task) && !task.video_url && !task.url)) {
+                const error = isFailedVideoTask(task) ? formatVideoTaskError(task) : "视频生成完成但没有返回视频地址";
+                const nextLog = { ...baseLog, status: "失败" as const, error, errorDetail: errorDetail(new VideoRequestError(error, task)) };
+                await saveGenerationLog(nextLog, true);
+                setResults((value) => updateResultByLogId(value, log.id, { status: "failed", task, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs, lastPolledAt: nextLog.lastPolledAt }));
                 return;
             }
             if (isCompletedVideoTask(task)) {
-                if (!task.video_url && !task.url) {
-                    const nextLog = { ...baseLog, status: "失败" as const, error: "视频生成完成但没有返回视频地址", errorDetail: errorDetail(new VideoRequestError("视频生成完成但没有返回视频地址", task)) };
-                    await finalizeGenerationLog(nextLog);
-                    setResults((value) => updateResultByLogId(value, log.id, { status: "failed", task, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
-                    return;
-                }
                 const video = videoFromTaskResponse(task, durationMs);
                 let storedVideo = stableStorageMedia(video);
                 if (!storedVideo.storageKey.startsWith("server:")) {
-                    try {
-                        const recovered = await recoverVideoMedia({
-                            url: video.url,
-                            storageKey: video.storageKey,
-                            taskId: task.task_id || task.id,
-                            videoId: task.video_id,
-                            model: task.model || log.model,
-                        });
-                        storedVideo = {
-                            ...video,
-                            url: recovered.url || video.url,
-                            storageKey: recovered.storageKey,
-                        };
-                    } catch {
-                        try {
-                            const stored = await uploadRemoteMediaToServer(video.url, `generated-video-${log.id}.mp4`);
-                            storedVideo = {
-                                ...video,
-                                url: stored.url,
-                                storageKey: stored.storageKey,
-                                width: stored.width || video.width,
-                                height: stored.height || video.height,
-                                bytes: stored.bytes,
-                                mimeType: stored.mimeType,
-                                durationMs: stored.durationMs || video.durationMs,
-                            };
-                        } catch {
-                            storedVideo = video;
-                        }
-                    }
+                    const recovered = await recoverVideoMedia({ url: video.url, storageKey: video.storageKey, taskId: task.task_id || task.id, videoId: task.video_id, model: task.model || log.model });
+                    assertHistorySession();
+                    storedVideo = { ...video, url: recovered.url || video.url, storageKey: recovered.storageKey };
                 }
-                const nextLog = { ...baseLog, status: "成功" as const, video: storedVideo, error: undefined, errorDetail: undefined };
-                await finalizeGenerationLog(nextLog);
+                await saveGenerationLog({ ...baseLog, status: "成功", video: storedVideo, error: undefined, errorDetail: undefined }, true);
                 setResults((value) => value.filter((item) => item.taskLogId !== log.id && item.id !== log.id));
                 return;
             }
-            await saveGenerationLog(baseLog);
+            await saveGenerationLog(baseLog, true);
             setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress, durationMs, lastPolledAt: baseLog.lastPolledAt }));
         } catch (error) {
-            const nextLog = { ...log, durationMs: Date.now() - startedAt, lastPolledAt: Date.now(), error: errorMessage(error), errorDetail: errorDetail(error) };
-            if (isTransientVideoPollError(error)) {
-                await saveGenerationLog({ ...nextLog, status: "生成中" });
-                setResults((value) => updateResultByLogId(value, log.id, { error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
-                return;
-            }
-            await finalizeGenerationLog({ ...nextLog, status: "失败" });
-            setResults((value) => updateResultByLogId(value, log.id, { status: "failed", error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "更新视频生成记录失败"));
         } finally {
             pollingLogIdsRef.current.delete(log.id);
         }
@@ -2685,43 +2664,10 @@ function formatLogTime(value: number) {
     return new Date(value).toLocaleString("zh-CN", { hour12: false });
 }
 
-async function replaceStoredVideoHistory(logs: GenerationLog[]) {
-    if (typeof window === "undefined") return;
-    await persistStoredVideoLogs(logs);
-    const keepIds = new Set(logs.map((log) => log.id));
-    const storedKeys = await logStore.keys();
-    await Promise.all(storedKeys.filter((key) => !keepIds.has(key)).map((key) => logStore.removeItem(key)));
-}
 
-async function persistStoredVideoLogs(logs: GenerationLog[]) {
-    if (typeof window === "undefined" || !logs.length) return;
-    await Promise.all(
-        logs.map(async (log) => {
-            const serialized = serializeLog(log);
-            const current = await logStore.getItem<GenerationLog>(log.id);
-            if (current && JSON.stringify(current) === JSON.stringify(serialized)) return;
-            await logStore.setItem(log.id, serialized);
-        }),
-    );
-}
 
-async function mergeVideoLogs(remoteLogs: GenerationLog[], localLogs: GenerationLog[]) {
-    const normalizedRemote = (await normalizeLogsSafely(remoteLogs)).filter(shouldSyncVideoLog);
-    const normalizedLocal = await normalizeLogsSafely(localLogs);
-    const remoteKeys = new Set(normalizedRemote.flatMap(videoLogIdentityKeys));
-    const preservedLocal = normalizedLocal.filter((log) => shouldPreserveLocalLogDuringRemoteMerge(log, remoteKeys));
-    return dedupeVideoLogs([...normalizedRemote, ...preservedLocal]);
-}
 
-function shouldPreserveLocalLogDuringRemoteMerge(log: GenerationLog, remoteKeys: Set<string>) {
-    if (!isLocalClientVideoLog(log) && !(log.status === "生成中" && !log.video)) return false;
-    const keys = videoLogIdentityKeys(log);
-    return !keys.length || !keys.some((key) => remoteKeys.has(key));
-}
 
-function shouldSyncVideoLog(log: GenerationLog) {
-    return !isLocalClientVideoLog(log);
-}
 
 function dedupeVideoLogs(logs: GenerationLog[]) {
     const merged: GenerationLog[] = [];
@@ -3104,11 +3050,6 @@ function isFailedVideoTask(task: VideoResponse) {
     return ["failed", "fail", "error", "cancelled", "canceled"].includes((task.status || "").toLowerCase());
 }
 
-function isTransientVideoPollError(error: unknown) {
-    if (!axios.isAxiosError(error)) return false;
-    const status = error.response?.status;
-    return !error.response || status === 500 || status === 502 || status === 503 || status === 504;
-}
 
 function isRecoverableBackendVideoTask(task: VideoResponse) {
     return !isCompletedVideoTask(task) && !isFailedVideoTask(task);
@@ -3132,31 +3073,7 @@ function errorDetail(error: unknown) {
     }
 }
 
-async function readStoredLogs() {
-    if (typeof window === "undefined") return [];
-    try {
-        const logs: GenerationLog[] = [];
-        await logStore.iterate<GenerationLog, void>((value) => {
-            logs.push(value);
-        });
-        return (await normalizeLogsSafely(logs)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    } catch {
-        return [];
-    }
-}
 
-async function normalizeLogsSafely(logs: Array<Partial<GenerationLog>>) {
-    const normalized = await Promise.all(
-        logs.map(async (log) => {
-            try {
-                return await normalizeLog(log);
-            } catch {
-                return null;
-            }
-        }),
-    );
-    return normalized.filter((log): log is GenerationLog => Boolean(log));
-}
 
 
 

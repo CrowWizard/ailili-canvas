@@ -3,10 +3,11 @@
 import { Check, Download, Pencil, Trash2, X } from "lucide-react";
 
 import type { CSSProperties } from "react";
-import { Button, Input } from "antd";
+import { App, Button, Input } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes } from "@/lib/image-utils";
+import { getErrorMessage } from "@/lib/error-message";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useCanvasStore, type CanvasProject } from "../stores/use-canvas-store";
@@ -14,6 +15,7 @@ import { useCanvasUiStore } from "../stores/use-canvas-ui-store";
 import { exportCanvasProjects } from "../utils/canvas-export";
 
 export function CanvasProjectCard({ project }: { project: CanvasProject }) {
+    const { message } = App.useApp();
 
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const exclusiveBytes = useStorageUsageStore((state) => state.usage ? state.usage.projects.find((item) => item.id === project.id)?.exclusiveBytes || 0 : undefined);
@@ -31,9 +33,9 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const editing = editingId === project.id;
     const selected = selectedIds.includes(project.id);
     const open = () => window.location.assign(`/canvas?id=${encodeURIComponent(project.id)}`);
-    const saveTitle = () => {
-        renameProject(project.id, editingTitle);
-        stopEditing();
+    const saveTitle = async () => {
+        try { await renameProject(project.id, editingTitle); stopEditing(); }
+        catch (error) { message.error(getErrorMessage(error, "重命名失败")); }
     };
 
     return (

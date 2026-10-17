@@ -21,6 +21,7 @@ type UserStore = {
     requireLogin: () => string;
     setSession: (token: string, user: AuthUser) => void;
     clearSession: () => void;
+    logout: () => Promise<void>;
     hydrateUser: () => Promise<void>;
     login: (payload: AuthPayload) => Promise<AuthUser>;
     register: (payload: AuthPayload) => Promise<AuthUser>;
@@ -70,6 +71,18 @@ export const useUserStore = create<UserStore>()(
                     return;
                 }
                 set((state) => ({ token, user, sessionId: nanoid(), sessionVersion: state.sessionVersion + 1, isReady: true, isLoading: false, loginOpen: false }));
+            },
+            logout: async () => {
+                syncUserSession();
+                const { sessionId } = get();
+                set({ isLoading: true });
+                try {
+                    await clearAuthCookies(() => isLatestSession(sessionId));
+                    if (!isLatestSession(sessionId)) throw new StaleSessionError();
+                    set((state) => ({ token: "", user: null, sessionId: nanoid(), sessionVersion: state.sessionVersion + 1, isReady: true, isLoading: false }));
+                } finally {
+                    if (get().sessionId === sessionId) set({ isLoading: false });
+                }
             },
             clearSession: () => {
                 const sessionId = nanoid();

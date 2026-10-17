@@ -5,7 +5,7 @@ import { getErrorMessage } from "@/lib/error-message";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { Modal } from "antd";
+import { App, Button, Modal } from "antd";
 import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -62,8 +62,8 @@ type CanvasNodeProps = {
     onResize: (nodeId: string, width: number, height: number, position?: Position) => void;
     onOpenTextEditor?: (node: CanvasNodeData) => void;
     onCloseTextEditor?: () => void;
-    onContentChange: (nodeId: string, content: string) => void;
-    onTitleChange: (nodeId: string, title: string) => void;
+    onContentChange: (nodeId: string, content: string) => Promise<void>;
+    onTitleChange: (nodeId: string, title: string) => Promise<void>;
     onToggleBatch?: (nodeId: string) => void;
     onSetBatchPrimary?: (node: CanvasNodeData) => void;
     onRetry?: (node: CanvasNodeData) => void;
@@ -147,10 +147,16 @@ export const CanvasNode = React.memo(function CanvasNode({
     onContextMenu,
 }: CanvasNodeProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const { message } = App.useApp();
     const [hovered, setHovered] = useState(false);
     const [isEditingContent, setIsEditingContent] = useState(false);
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [titleDraft, setTitleDraft] = useState(data.title || "");
+    const [contentDraft, setContentDraft] = useState(data.metadata?.content || "");
+    const [contentSaveError, setContentSaveError] = useState("");
+    const [savingContent, setSavingContent] = useState(false);
+    const savingContentRef = useRef(false);
+    const savingTitleRef = useRef(false);
     const isGroup = data.type === CanvasNodeType.Group;
     const isVideoSequenceGroup = isGroup && data.metadata?.groupKind === "video-sequence";
     const hasImageContent = isCanvasImageNodeType(data.type) && Boolean(data.metadata?.content);
@@ -181,6 +187,37 @@ export const CanvasNode = React.memo(function CanvasNode({
     useEffect(() => {
         setTitleDraft(data.title || "");
     }, [data.title]);
+    useEffect(() => {
+        if (!textEditorOpen) {
+            setContentDraft(data.metadata?.content || "");
+            setContentSaveError("");
+        }
+    }, [data.metadata?.content, textEditorOpen]);
+
+    const persistContentDraft = useCallback(async (value: string) => {
+        try {
+            await onContentChange(data.id, value);
+            setContentSaveError("");
+            return true;
+        } catch (error) {
+            setContentSaveError(getErrorMessage(error, "文本保存失败，草稿已保留"));
+            return false;
+        }
+    }, [data.id, onContentChange]);
+
+    const closeTextEditor = async () => {
+        if (savingContentRef.current) return;
+        savingContentRef.current = true;
+        setSavingContent(true);
+        try {
+            if (!await persistContentDraft(contentDraft)) return;
+            setIsEditingContent(false);
+            onCloseTextEditor?.();
+        } finally {
+            savingContentRef.current = false;
+            setSavingContent(false);
+        }
+    };
 
     useEffect(() => {
         if (!isEditingTitle) return;
@@ -188,12 +225,17 @@ export const CanvasNode = React.memo(function CanvasNode({
         titleInputRef.current?.select();
     }, [isEditingTitle]);
 
-    const finishTitleEditing = useCallback(() => {
+    const finishTitleEditing = useCallback(async () => {
+        if (savingTitleRef.current) return;
+        savingTitleRef.current = true;
         const title = titleDraft.trim() || data.title || "未命名节点";
         setTitleDraft(title);
-        setIsEditingTitle(false);
-        if (title !== data.title) onTitleChange(data.id, title);
-    }, [data.id, data.title, onTitleChange, titleDraft]);
+        try {
+            if (title !== data.title) await onTitleChange(data.id, title);
+            setIsEditingTitle(false);
+        } catch (error) { message.error(getErrorMessage(error, "节点重命名失败")); }
+        finally { savingTitleRef.current = false; }
+    }, [data.id, data.title, message, onTitleChange, titleDraft]);
 
     useEffect(() => {
         if (!isEditingTitle) return;
@@ -564,33 +606,31 @@ export const CanvasNode = React.memo(function CanvasNode({
                     open={textEditorOpen}
                     centered
                     width={760}
-                    footer={null}
+                    footer={<Button type="primary" loading={savingContent} onClick={() => void closeTextEditor()}>保存并关闭</Button>}
                     modalRender={(modal) => (
                         <div style={{ display: "contents" }} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                             {modal}
                         </div>
                     )}
-                    onCancel={() => {
-                        setIsEditingContent(false);
-                        onCloseTextEditor?.();
-                    }}
+                    onCancel={() => void closeTextEditor()}
                     destroyOnHidden
                 >
                     <CanvasResourceMentionTextarea
                         ref={textareaRef}
                         className="thin-scrollbar h-[52dvh] min-h-80 w-full resize-none overflow-y-auto rounded-2xl border p-4 text-[15px] leading-6 outline-none"
                         style={{ background: "transparent", borderColor: theme.toolbar.border, color: theme.node.text }}
-                        value={data.metadata?.content || ""}
+                        value={contentDraft}
                         references={mentionReferences}
                         highlightLabels={false}
-                        onChange={(value) => onContentChange(data.id, value)}
+                        onChange={(value) => { setContentDraft(value); void persistContentDraft(value); }}
                         onKeyDown={(event) => {
                             if (event.key === "Escape") {
-                                setIsEditingContent(false);
-                                onCloseTextEditor?.();
+                                event.preventDefault();
+                                void closeTextEditor();
                             }
                         }}
                     />
+                    {contentSaveError ? <p role="alert" className="mt-3 text-sm" style={{ color: theme.node.muted }}>{contentSaveError}</p> : null}
                 </Modal>
             ) : null}
         </div>

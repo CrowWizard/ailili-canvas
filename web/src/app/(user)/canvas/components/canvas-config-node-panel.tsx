@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { Image as ImageIcon, LoaderCircle, MessageSquare, Music2, Play, Settings2, Video } from "lucide-react";
 import { Button, Segmented } from "antd";
 
@@ -15,6 +15,7 @@ import { CanvasCameraControl } from "./canvas-camera-control";
 import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
 import { CanvasVideoSettingsPopover, type CanvasVideoFrameOption, type CanvasVideoResourceOption } from "./canvas-video-settings-popover";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "../types";
+import { useCanvasNodeConfigDraft } from "./use-canvas-node-config-draft";
 
 type CanvasConfigNodePanelProps = {
     node: CanvasNodeData;
@@ -22,12 +23,14 @@ type CanvasConfigNodePanelProps = {
     inputSummary: { textCount: number; imageCount: number; videoCount: number; audioCount: number };
     videoFrameOptions?: CanvasVideoFrameOption[];
     videoResourceOptions?: CanvasVideoResourceOption[];
-    onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => void;
+    onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => Promise<void>;
     onGenerate: (nodeId: string) => void;
     onComposerToggle: () => void;
 };
 
-export function CanvasConfigNodePanel({ node, isRunning, inputSummary, videoFrameOptions = [], videoResourceOptions = [], onConfigChange, onGenerate, onComposerToggle }: CanvasConfigNodePanelProps) {
+export function CanvasConfigNodePanel({ node: storedNode, isRunning, inputSummary, videoFrameOptions = [], videoResourceOptions = [], onConfigChange: saveConfig, onGenerate, onComposerToggle }: CanvasConfigNodePanelProps) {
+    const { node, updateConfig: onConfigChange, flush: flushConfig, error: configError } = useCanvasNodeConfigDraft(storedNode, saveConfig);
+    const [submitting, setSubmitting] = useState(false);
     const globalConfig = useEffectiveConfig();
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
@@ -156,7 +159,8 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, videoFram
                 ) : null}
             </div>
 
-            <Button type="primary" title={describeModelPrice(price)} className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" disabled={isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={() => onGenerate(node.id)}>
+            {configError ? <p role="alert" className="mb-2 text-xs" style={{ color: theme.node.muted }}>{configError}</p> : null}
+            <Button type="primary" title={describeModelPrice(price)} className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" loading={submitting} disabled={isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={async () => { if (submitting) return; setSubmitting(true); try { if (await flushConfig()) onGenerate(node.id); } finally { setSubmitting(false); } }}>
                 <span className="inline-flex items-center gap-1.5">
                     <span className="inline-flex items-center gap-1">
                         <CreditSymbol />

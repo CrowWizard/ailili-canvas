@@ -422,7 +422,7 @@ export function toProviderPayload(provider: UserStorageProvider) {
 async function deleteServerImage(storageKey: string) {
     const id = storageKey.slice("server:".length);
     if (!id) return;
-    const token = useUserStore.getState().token;
+    const token = useUserStore.getState().requireLogin();
     const provider = loadUserStorageProvider();
     if (storageKey.startsWith("server:webdav:") && provider?.type !== "webdav") return;
     if (provider?.type === "webdav") {
@@ -435,7 +435,6 @@ async function deleteServerImage(storageKey: string) {
             return;
         }
     }
-    if (!token) return;
     const response = await authenticatedFetch(`/api/v1/files/${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

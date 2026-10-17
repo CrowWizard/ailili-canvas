@@ -48,7 +48,7 @@ export default function AssetLibraryPage() {
         try {
             const imageUrl = asset.url || asset.coverUrl;
             if (asset.type === "image") {
-                addAsset({
+                await addAsset({
                     kind: "image",
                     title: asset.title,
                     coverUrl: asset.coverUrl,
@@ -59,7 +59,7 @@ export default function AssetLibraryPage() {
                     metadata: { source: "asset-library", assetId: asset.id },
                 });
             } else if (asset.type === "video") {
-                addAsset({
+                await addAsset({
                     kind: "video",
                     title: asset.title,
                     coverUrl: asset.coverUrl,
@@ -70,7 +70,7 @@ export default function AssetLibraryPage() {
                     metadata: { source: "asset-library", assetId: asset.id },
                 });
             } else if (asset.type === "audio") {
-                addAsset({
+                await addAsset({
                     kind: "audio",
                     title: asset.title,
                     coverUrl: asset.coverUrl,
@@ -81,7 +81,7 @@ export default function AssetLibraryPage() {
                     metadata: { source: "asset-library", assetId: asset.id },
                 });
             } else {
-                addAsset({
+                await addAsset({
                     kind: "text",
                     title: asset.title,
                     coverUrl: asset.coverUrl,

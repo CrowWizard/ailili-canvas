@@ -65,8 +65,6 @@ export default function AdminAICallLogsPage() {
 
     const updateLocalDirectReport = async (checked: boolean) => {
         if (!token) return;
-        const previous = localDirectReportEnabled;
-        setLocalDirectReportEnabled(checked);
         setSavingLocalDirectReport(true);
         try {
             const settings = await fetchAdminSettings(token);
@@ -77,9 +75,9 @@ export default function AdminAICallLogsPage() {
                     localDirectReportEnabled: checked,
                 },
             });
+            setLocalDirectReportEnabled(checked);
             message.success(checked ? "已开启本地直连日志上报" : "已关闭本地直连日志上报");
         } catch (error) {
-            setLocalDirectReportEnabled(previous);
             message.error(getErrorMessage(error, "保存本地直连日志设置失败"));
         } finally {
             setSavingLocalDirectReport(false);

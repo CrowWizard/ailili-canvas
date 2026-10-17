@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { App, Button, Form, Input, Modal, Select, Space, Tag, Typography } from "antd";
 
 import { formatBytes, readFileAsDataUrl } from "@/lib/image-utils";
+import { getErrorMessage } from "@/lib/error-message";
 import { uploadAssetMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
 import { useAssetStore, type Asset, type AssetKind, type AudioAsset, type ImageAsset, type VideoAsset } from "@/stores/use-asset-store";
@@ -74,7 +75,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
 
         if (values.kind === "text") {
             const nextAsset = { ...base, kind: "text" as const, data: { content: (values.content || "").trim() } };
-            asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset);
+            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
         } else if (values.kind === "image") {
             const url = (values.content || "").trim();
             if (!imageDraft && !url) {
@@ -83,7 +84,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
             }
             const data = imageDraft || { dataUrl: url, width: 0, height: 0, bytes: 0, mimeType: "image/*" };
             const nextAsset = { ...base, coverUrl: base.coverUrl || data.dataUrl, kind: "image" as const, data };
-            asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset);
+            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
         } else if (values.kind === "video") {
             const url = (values.content || "").trim();
             if (!mediaDraft && !url) {
@@ -92,7 +93,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
             }
             const data = (mediaDraft as VideoAsset["data"] | null) || { url, width: 0, height: 0, bytes: 0, mimeType: "video/mp4" };
             const nextAsset = { ...base, kind: "video" as const, data };
-            asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset);
+            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
         } else {
             const url = (values.content || "").trim();
             if (!mediaDraft && !url) {
@@ -101,7 +102,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
             }
             const data = (mediaDraft as AudioAsset["data"] | null) || { url, mimeType: "audio/mpeg" };
             const nextAsset = { ...base, kind: "audio" as const, data };
-            asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset);
+            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
         }
 
         message.success(asset ? "素材已更新" : "素材已保存");
@@ -136,7 +137,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
     };
 
     return (
-            <Modal title={asset ? "编辑素材" : "新增素材"} open={open} width={980} onCancel={onClose} onOk={() => void saveAsset()} okText="保存" cancelText="取消" destroyOnHidden>
+            <Modal title={asset ? "编辑素材" : "新增素材"} open={open} width={980} onCancel={onClose} onOk={() => saveAsset().catch((error) => message.error(getErrorMessage(error, "保存素材失败")))} okText="保存" cancelText="取消" destroyOnHidden>
                 <div className="grid gap-6 pt-1 lg:grid-cols-[minmax(0,1fr)_320px]">
                     <Form form={form} layout="vertical" requiredMark={false} initialValues={{ kind: "text", tags: [] }}>
                         <Form.Item name="kind" label="类型">

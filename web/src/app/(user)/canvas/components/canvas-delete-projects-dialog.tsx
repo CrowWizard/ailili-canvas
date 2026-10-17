@@ -1,19 +1,21 @@
 "use client";
 
 import { useMemo } from "react";
-import { Button, Modal } from "antd";
+import { App, Button, Modal } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes } from "@/lib/image-utils";
 import { StorageFileTable } from "@/components/layout/storage-usage-modal";
-import { deleteCanvasProjects, deleteCanvasTasks } from "@/services/api/canvas-tasks";
+import { deleteCanvasTasks } from "@/services/api/canvas-tasks";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useCanvasStore } from "../stores/use-canvas-store";
 import { useCanvasUiStore } from "../stores/use-canvas-ui-store";
 
+import { getErrorMessage } from "@/lib/error-message";
 export function CanvasDeleteProjectsDialog() {
+    const { message } = App.useApp();
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const ids = useCanvasUiStore((state) => state.deleteProjectIds);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
@@ -26,16 +28,15 @@ export function CanvasDeleteProjectsDialog() {
     const exclusiveBytes = usageProjects?.filter((project) => ids.includes(project.id)).reduce((sum, project) => sum + project.exclusiveBytes, 0) || 0;
     const exclusiveFiles = useMemo(() => (usageProjects ? usageProjects.filter((project) => ids.includes(project.id)).flatMap((project) => project.exclusiveFiles || project.referencedFiles || []) : []), [ids, usageProjects]);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
-    const confirm = () => {
-        void Promise.all([
-            deleteCanvasProjects(ids),
-            Promise.all(ids.map((id) => deleteCanvasTasks(id))),
-        ]).catch(() => undefined);
-        deleteProjects(ids);
-        cleanupImages();
-        removeSelectedIds(ids);
-        setDeleteIds([]);
-        void loadUsage();
+    const confirm = async () => {
+        try {
+            await Promise.all(ids.map((id) => deleteCanvasTasks(id)));
+            await deleteProjects(ids);
+            cleanupImages();
+            removeSelectedIds(ids);
+            setDeleteIds([]);
+            void loadUsage();
+        } catch (error) { message.error(getErrorMessage(error, "删除画布失败")); }
     };
 
     return (

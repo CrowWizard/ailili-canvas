@@ -20,6 +20,7 @@ import { CanvasVideoSettingsPopover, type CanvasVideoFrameOption, type CanvasVid
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata } from "../types";
 import { PANORAMA_IMAGE_SIZE, isCanvasImageNodeType, isPanoramaNodeType } from "../utils/canvas-panorama";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
+import { useCanvasNodeConfigDraft } from "./use-canvas-node-config-draft";
 
 export type { CanvasVideoFrameOption };
 
@@ -29,7 +30,7 @@ type CanvasNodePromptPanelProps = {
     node: CanvasNodeData;
     isRunning: boolean;
     onPromptChange: (nodeId: string, prompt: string) => void;
-    onConfigChange: (nodeId: string, patch: Partial<CanvasNodeData["metadata"]>) => void;
+    onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => Promise<void>;
     onGenerate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options?: { count?: number }) => void;
     mentionReferences?: CanvasResourceReference[];
     connectedNodes?: CanvasNodeData[];
@@ -43,10 +44,10 @@ type CanvasNodePromptPanelProps = {
 };
 
 export function CanvasNodePromptPanel({
-    node,
+    node: storedNode,
     isRunning,
     onPromptChange,
-    onConfigChange,
+    onConfigChange: saveConfig,
     onGenerate,
     mentionReferences = [],
     connectedNodes = [],
@@ -58,6 +59,8 @@ export function CanvasNodePromptPanel({
     videoResourceOptions = [],
     onImageSettingsOpenChange,
 }: CanvasNodePromptPanelProps) {
+    const { node, updateConfig: onConfigChange, flush: flushConfig, error: configError } = useCanvasNodeConfigDraft(storedNode, saveConfig);
+    const [submitting, setSubmitting] = useState(false);
     const globalConfig = useEffectiveConfig();
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
@@ -72,6 +75,7 @@ export function CanvasNodePromptPanel({
     const sourcePromptValue = isPanorama ? node.metadata?.panoramaSourcePrompt : node.metadata?.prompt;
     const sourcePrompt = typeof sourcePromptValue === "string" ? sourcePromptValue : "";
     const [prompt, setPrompt] = useState(sourcePrompt);
+    const previousPromptRef = useRef({ id: node.id, value: sourcePrompt });
     const [expanded, setExpanded] = useState(false);
     const promptLines = Math.min(10, Math.max(3, prompt.split("\n").length));
     const promptHeight = promptLines * 20 + 36;
@@ -79,7 +83,9 @@ export function CanvasNodePromptPanel({
     const priceLabel = describeModelPrice(price) === "未定价" ? "未定价" : price?.type === "audio" ? `${price.audio?.credits} 点/次` : "按量结算";
 
     useEffect(() => {
-        setPrompt(sourcePrompt);
+        const previous = previousPromptRef.current;
+        setPrompt((current) => previous.id !== node.id || current === previous.value ? sourcePrompt : current);
+        previousPromptRef.current = { id: node.id, value: sourcePrompt };
     }, [node.id, sourcePrompt]);
 
     const updatePrompt = (value: string) => {
@@ -89,11 +95,14 @@ export function CanvasNodePromptPanel({
 
     const canSubmit = Boolean(prompt.trim()) || (isPanorama && (hasImageContent || mentionReferences.length > 0));
 
-    const submit = (nextPrompt?: string) => {
+    const submit = async (nextPrompt?: string) => {
         const text = (typeof nextPrompt === "string" ? nextPrompt : prompt).trim();
-        if ((!text && !canSubmit) || isRunning) return;
+        if ((!text && !canSubmit) || isRunning || submitting) return;
         if (!text && !(isPanorama && (hasImageContent || mentionReferences.length > 0))) return;
-        onGenerate(node.id, mode, text, { count: Math.max(1, Math.min(10, Math.floor(Math.abs(Number(config.count)) || 1))) });
+        setSubmitting(true);
+        try {
+            if (await flushConfig()) onGenerate(node.id, mode, text, { count: Math.max(1, Math.min(10, Math.floor(Math.abs(Number(config.count)) || 1))) });
+        } finally { setSubmitting(false); }
     };
 
     return (
@@ -207,7 +216,7 @@ export function CanvasNodePromptPanel({
                         <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-9 !min-w-[80px] !justify-start !rounded-xl !px-2.5" />
                     ) : null}
                 </div>
-                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" disabled={isRunning || !canSubmit} onClick={submit} aria-label="生成">
+                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" loading={submitting} disabled={isRunning || !canSubmit} onClick={submit} aria-label="生成">
                     <span className="flex items-center gap-1">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums">
                             <CreditSymbol />
@@ -217,6 +226,7 @@ export function CanvasNodePromptPanel({
                     </span>
                 </Button>
             </div>
+            {configError ? <p role="alert" className="mt-2 text-xs" style={{ color: theme.node.muted }}>{configError}</p> : null}
             <Modal title="编辑提示词" open={expanded} centered width={760} footer={null} onCancel={() => setExpanded(false)} destroyOnHidden>
                 <div data-canvas-no-zoom className="pt-2" onWheelCapture={(event) => event.stopPropagation()}>
                     <CanvasNodeReferenceBar

@@ -128,7 +128,7 @@ export default function IndexPage() {
         if (file) void uploadFile(file);
     };
 
-    const submit = (nextPrompt = prompt, referenceIds = pendingAssets.map((asset) => asset.nodeId)) => {
+    const submit = async (nextPrompt = prompt, referenceIds = pendingAssets.map((asset) => asset.nodeId)) => {
         const text = nextPrompt.trim();
         if (!text || submitting) return;
         if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
@@ -137,14 +137,17 @@ export default function IndexPage() {
             return;
         }
         setSubmitting(true);
+        try {
         const titles = new Set(useCanvasStore.getState().projects.map(({ title }) => title));
         let title = "无限画布";
         for (let i = 1; titles.has(title); i++) title = `无限画布 ${i}`;
-        const projectId = createProject(title, {
+        const projectId = await createProject(title, {
             agentConfig,
             pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)), skillIds: selectedSkillIds.slice(0, 5) },
         });
         router.push(`/canvas?id=${encodeURIComponent(projectId)}`);
+        } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
+        finally { setSubmitting(false); }
     };
 
     return (

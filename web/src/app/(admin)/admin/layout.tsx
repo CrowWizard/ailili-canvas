@@ -1,7 +1,7 @@
 "use client";
 
 import { AuditOutlined, FileTextOutlined, HomeOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
-import { Button, Flex, Layout, Menu, Result, Typography, theme } from "antd";
+import { App, Button, Flex, Layout, Menu, Result, Typography, theme } from "antd";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { UserStatusActions } from "@/components/layout/user-status-actions";
 import { adminLayoutStyle } from "@/lib/app-theme";
 import { useUserStore } from "@/stores/use-user-store";
+import { getErrorMessage } from "@/lib/error-message";
 
 const adminMenus = [
     { key: "/admin/users", icon: <UserOutlined />, label: "用户管理" },
@@ -23,12 +24,13 @@ const adminMenus = [
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
+    const { message } = App.useApp();
     const { token: antToken } = theme.useToken();
     const pathname = usePathname();
     const token = useUserStore((state) => state.token);
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
-    const logout = useUserStore((state) => state.clearSession);
+    const logout = useUserStore((state) => state.logout);
     const requestLogin = useUserStore((state) => state.requestLogin);
     const activeKey = pathname.startsWith("/admin/settings")
         ? "/admin/settings"
@@ -102,7 +104,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     <Button block icon={<HomeOutlined />} href="/canvas" target="_blank" rel="noreferrer">
                         前往画布
                     </Button>
-                    <Button block icon={<LogoutOutlined />} onClick={logout}>
+                    <Button block icon={<LogoutOutlined />} onClick={() => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); }}>
                         退出登录
                     </Button>
                 </Flex>

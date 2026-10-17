@@ -7,12 +7,14 @@ import { usePathname } from "next/navigation";
 import { AppTopNav } from "@/components/layout/app-top-nav";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { beginAccountSyncSession } from "@/services/account-sync-session";
-import { fetchUserConfig } from "@/services/api/user-config";
 import { useUserStore } from "@/stores/use-user-store";
+import { App } from "antd";
+import { getErrorMessage } from "@/lib/error-message";
 
 const protectedPrefixes = ["/canvas", "/asset-library", "/assets", "/image", "/prompts", "/skills", "/video", "/workflows"];
 
 export default function UserLayout({ children }: { children: ReactNode }) {
+    const { message } = App.useApp();
     const pathname = usePathname();
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
@@ -46,22 +48,15 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             if (cancelled) return;
             if (!isCurrentUserSession(token, userId)) return;
             const canvasStore = useCanvasStore.getState();
-            const config = await fetchUserConfig(token).catch(() => null);
-            if (cancelled || !isCurrentUserSession(token, userId)) return;
-            if (!config) {
-                await canvasStore.loadAccountProjects(token, userId, false);
-                if (!cancelled && isCurrentUserSession(token, userId)) await useAssetStore.getState().hydrateAccountAssets(token, userId, false);
-                return;
-            }
-            const syncEnabled = config.syncCapabilities?.userData === true;
-            await canvasStore.loadAccountProjects(token, userId, syncEnabled);
-            if (cancelled || !isCurrentUserSession(token, userId)) return;
-            await useAssetStore.getState().hydrateAccountAssets(token, userId, syncEnabled);
-        })();
+            await Promise.all([
+                canvasStore.loadAccountProjects(token, userId, true),
+                useAssetStore.getState().hydrateAccountAssets(token, userId, true),
+            ]);
+        })().catch((error) => { if (!cancelled) message.error(getErrorMessage(error, "读取账号数据失败")); });
         return () => {
             cancelled = true;
         };
-    }, [isReady, token, user?.id]);
+    }, [isReady, message, token, user?.id]);
 
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">

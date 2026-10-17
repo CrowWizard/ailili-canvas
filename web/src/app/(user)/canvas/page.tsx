@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { App, Button } from "antd";
 import { Download, FileUp, Plus } from "lucide-react";
@@ -47,13 +47,20 @@ function CanvasProjectList() {
     const importProject = useCanvasStore((state) => state.importProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
+    const [creating, setCreating] = useState(false);
 
     useEffect(() => {
         if (hydrated && token && userId) void loadUsage();
     }, [hydrated, token, userId, loadUsage]);
 
     const enterProject = (id: string) => router.push(`/canvas?id=${encodeURIComponent(id)}`);
-    const createAndEnter = () => enterProject(createProject(`无限画布 ${projects.length + 1}`));
+    const createAndEnter = async () => {
+        if (creating) return;
+        setCreating(true);
+        try { enterProject(await createProject(`无限画布 ${projects.length + 1}`)); }
+        catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
+        finally { setCreating(false); }
+    };
     const importCanvas = async (file?: File) => {
         if (!file) return;
         try {
@@ -62,7 +69,7 @@ function CanvasProjectList() {
             if (!projectFile) throw new Error("missing projects.json");
             const data = JSON.parse(await projectFile.text()) as CanvasExportFile;
             const projects = await restoreCanvasArchiveMedia(data, zip);
-            projects.forEach((project) => importProject(project));
+            for (const project of projects) await importProject(project);
             message.success(`已导入 ${data.projects.length} 个画布`);
         } catch (error) {
             message.error(getErrorMessage(error, "导入失败，请选择有效的画布压缩包"));
@@ -109,7 +116,7 @@ function CanvasProjectList() {
                         <Button disabled={!hydrated} icon={<FileUp className="size-4" />} onClick={() => inputRef.current?.click()}>
                             导入画布
                         </Button>
-                        <Button disabled={!hydrated} type="primary" icon={<Plus className="size-4" />} onClick={createAndEnter}>
+                        <Button disabled={!hydrated} loading={creating} type="primary" icon={<Plus className="size-4" />} onClick={createAndEnter}>
                             新建画布
                         </Button>
                     </div>
@@ -131,7 +138,7 @@ function CanvasProjectList() {
                         <p className="mt-3 text-sm" style={{ color: theme.node.muted }}>
                             新建一个画布后，就可以独立保存节点、连线和画布外观。
                         </p>
-                        <Button type="primary" className="mt-6" icon={<Plus className="size-4" />} onClick={createAndEnter}>
+                        <Button type="primary" loading={creating} className="mt-6" icon={<Plus className="size-4" />} onClick={createAndEnter}>
                             新建画布
                         </Button>
                     </section>

@@ -297,14 +297,14 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                     message.error("请输入文本内容");
                     return;
                 }
-                addAsset({ kind: "text", title, coverUrl: "", tags: [], source: "素材选择器", data: { content } });
+                await addAsset({ kind: "text", title, coverUrl: "", tags: [], source: "素材选择器", data: { content } });
             } else if (createKind === "image") {
                 if (!selectedFile && !createUrl.trim()) {
                     message.error("请选择图片或填写图片 URL");
                     return;
                 }
                 const stored = selectedFile ? await uploadImage(selectedFile) : null;
-                addAsset({
+                await addAsset({
                     kind: "image",
                     title,
                     coverUrl: stored?.url || createUrl.trim(),
@@ -320,7 +320,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                     return;
                 }
                 const stored = selectedFile ? await uploadAssetMediaFile(selectedFile, "asset-video") : null;
-                addAsset({
+                await addAsset({
                     kind: "video",
                     title,
                     coverUrl: "",
@@ -336,7 +336,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                     return;
                 }
                 const stored = selectedFile ? await uploadAssetMediaFile(selectedFile, "asset-audio") : null;
-                addAsset({
+                await addAsset({
                     kind: "audio",
                     title,
                     coverUrl: "",

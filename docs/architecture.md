@@ -358,9 +358,9 @@ CanvasProject
 └── viewport
 ```
 
-画布 Agent 由 `service/canvas_agent*.go` 嵌入 Harbor `v1.32.1`。网页通过 `/api/canvas/agent` 提交请求、订阅 SSE、停止和审批；工具与媒体提交在服务端完成。登录同步项目以 Flow 和 revision 为事实源，本地项目使用隔离、带有效期的服务端工作区，结果回写浏览器 localforage。会话消息以 `canvas_assistant_sessions` 为事实源，不从画布 JSON 恢复模型协议。
+画布 Agent 由 `service/canvas_agent*.go` 嵌入 Harbor `v1.32.1`。网页通过 `/api/canvas/agent` 提交请求、订阅 SSE、停止和审批；工具与媒体提交在服务端完成。画布以账号 Project/Flow 和 revision 为事实源，业务写入先成功再回填浏览器缓存。会话消息以 `canvas_assistant_sessions` 为事实源，不从画布 JSON 恢复模型协议。
 
-自动保存先串行完成再启动 Agent；应用服务端快照不会再次提交整份画布。版本冲突保留标记为本地的副本，副本不自动进入账号同步。重启后活动执行标为 interrupted，已提交媒体仍可查询，不自动重放工具。
+画布保存先串行完成再启动 Agent；服务端快照直接应用，不反向提交整份画布。版本冲突明确报错并保留已确认数据，不自动覆盖或创建本地成功副本。重启后活动执行标为 interrupted，已提交媒体仍可查询，不自动重放工具。
 
 支持：
 
@@ -647,7 +647,7 @@ Next.js 代理到 Go /api/settings
   ↓
 初始化以云端数据为准，禁止旧本地快照自动覆盖云端
   ↓
-画布按 Flow revision 保存；网络失败保留修改并重试，版本冲突保留本地副本
+业务写入先等待服务端确认再更新本地；画布按 Flow revision 串行保存，失败保留原记录并报错，不自动重试或覆盖远端
 ```
 
 ### 3. 画布生成图片

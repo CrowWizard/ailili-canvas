@@ -2,14 +2,15 @@
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { getErrorMessage } from "@/lib/error-message";
+import { StaleSessionError } from "@/lib/auth-required";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, Globe2, Home, ImageIcon, Images, Layers3, List, Maximize, Menu, Bot, Music2, Pause, Play, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, Volume2, VolumeX, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
-import { deleteCanvasProjects, deleteCanvasTasks } from "@/services/api/canvas-tasks";
+import { deleteCanvasTasks } from "@/services/api/canvas-tasks";
 import { createCanvasImageTask, pollCanvasImageTaskStatus, requestImageQuestion, requestStructuredText, type CanvasImageTask } from "@/services/api/image";
 import { createCanvasAudioTask, pollCanvasAudioTaskStatus, type CanvasAudioTask } from "@/services/api/audio";
 import { concatCanvasVideos, createVideoGenerationTask, formatVideoTaskError, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, type VideoResponse } from "@/services/api/video";
@@ -76,7 +77,7 @@ import { CanvasToolbar } from "../components/canvas-toolbar";
 import { AssetPickerModal, type AssetPickerTab } from "../components/asset-picker-modal";
 import { CanvasZoomControls } from "../components/canvas-zoom-controls";
 import { CANVAS_ASSET_DRAG_TYPE, CanvasSidePanel } from "../components/canvas-side-panel";
-import { DEFAULT_CANVAS_AGENT_PANEL, DEFAULT_CANVAS_SIDE_PANEL, useCanvasStore, type CanvasProject, type CanvasRestoreMediaPayload } from "../stores/use-canvas-store";
+import { DEFAULT_CANVAS_AGENT_PANEL, DEFAULT_CANVAS_SIDE_PANEL, useCanvasStore, type CanvasProject, type CanvasProjectPatch, type CanvasRestoreMediaPayload } from "../stores/use-canvas-store";
 import { assistantReferenceContentFromNode, buildNodeMentionReferences, isCanvasReferenceNode } from "../utils/canvas-resource-references";
 import {
     CanvasNodeType,
@@ -507,14 +508,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const renameProject = useCanvasStore((state) => state.renameProject);
     const deleteProjects = useCanvasStore((state) => state.deleteProjects);
     const currentProject = useCanvasStore((state) => state.projects.find((project) => project.id === projectId));
-    const canvasSyncEnabled = useCanvasStore((state) => state.syncEnabled);
     const colorTheme = useThemeStore((state) => state.theme);
     const theme = canvasThemes[colorTheme];
-    const [nodes, setNodes] = useState<CanvasNodeData[]>([]);
-    const [connections, setConnections] = useState<CanvasConnection[]>([]);
+    const [nodes, setLocalNodes] = useState<CanvasNodeData[]>([]);
+    const [connections, setLocalConnections] = useState<CanvasConnection[]>([]);
     const [chatSessions, setChatSessions] = useState<CanvasAssistantSession[]>([]);
     const [activeChatId, setActiveChatId] = useState<string | null>(null);
-    const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig | null>(null);
+    const [agentConfig, setLocalAgentConfig] = useState<CanvasAgentConfig | null>(null);
     const [initialAgentRequest, setInitialAgentRequest] = useState<{ prompt: CanvasPendingAgentRequest["prompt"]; references: CanvasAssistantReference[]; skillIds?: string[] } | null>(null);
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
     const [canvasTool, setCanvasTool] = useState<"select" | "pan">("select");
@@ -532,8 +532,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
     const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
     const [isMiniMapOpen, setIsMiniMapOpen] = useState(false);
-    const [backgroundMode, setBackgroundMode] = useState<CanvasBackgroundMode>("lines");
-    const [showImageInfo, setShowImageInfo] = useState(false);
+    const [backgroundMode, setLocalBackgroundMode] = useState<CanvasBackgroundMode>("lines");
+    const [showImageInfo, setLocalShowImageInfo] = useState(false);
     const [sidePanel, setSidePanel] = useState(() => DEFAULT_CANVAS_SIDE_PANEL);
     const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
@@ -611,6 +611,59 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const pollingImageNodeIdsRef = useRef(new Set<string>());
     const pollingComposeNodeIdsRef = useRef(new Set<string>());
     const pollingAudioNodeIdsRef = useRef(new Set<string>());
+    const editorWriteRef = useRef<Promise<void>>(Promise.resolve());
+    const editorEpochRef = useRef(0);
+    const editorBatchRef = useRef<{ patches: (CanvasProjectPatch | ((project: CanvasProject) => CanvasProjectPatch))[]; operation: Promise<void>; epoch: number; sessionVersion: number } | null>(null);
+    const commitEditorPatch = useCallback((patch: CanvasProjectPatch | ((project: CanvasProject) => CanvasProjectPatch)) => {
+        const epoch = editorEpochRef.current;
+        const sessionVersion = useUserStore.getState().sessionVersion;
+        const pending = editorBatchRef.current;
+        if (pending && pending.epoch === epoch && pending.sessionVersion === sessionVersion) {
+            pending.patches.push(patch);
+            return pending.operation;
+        }
+        const patches = [patch];
+        const operation = editorWriteRef.current.catch(() => {}).then(async () => {
+            if (editorBatchRef.current?.operation === operation) editorBatchRef.current = null;
+            if (epoch !== editorEpochRef.current) throw new Error("上次保存失败，请重试尚未保存的更改");
+            if (sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            await updateProject(projectId, (project) => {
+                let candidate = project;
+                let combined: CanvasProjectPatch = {};
+                for (const value of patches) {
+                    const next = typeof value === "function" ? value(candidate) : value;
+                    combined = { ...combined, ...next };
+                    candidate = { ...candidate, ...next };
+                }
+                return combined;
+            });
+            if (sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            const saved = useCanvasStore.getState().projects.find((item) => item.id === projectId);
+            if (!saved) throw new Error("画布不存在，请刷新后重试");
+            nodesRef.current = saved.nodes;
+            connectionsRef.current = saved.connections;
+            setLocalNodes(saved.nodes);
+            setLocalConnections(saved.connections);
+            setLocalAgentConfig(saved.agentConfig);
+            setLocalBackgroundMode(saved.backgroundMode);
+            setLocalShowImageInfo(saved.showImageInfo);
+        });
+        editorWriteRef.current = operation;
+        editorBatchRef.current = { patches, operation, epoch, sessionVersion };
+        void operation.catch((error) => {
+            if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) return;
+            editorEpochRef.current += 1;
+            const saved = useCanvasStore.getState().projects.find((item) => item.id === projectId);
+            if (saved) { nodesRef.current = saved.nodes; connectionsRef.current = saved.connections; }
+            message.error(getErrorMessage(error, "保存画布失败，本地数据未修改"));
+        });
+        return operation;
+    }, [message, projectId, updateProject]);
+    const setNodes = useCallback((value: SetStateAction<CanvasNodeData[]>) => commitEditorPatch((project) => ({ nodes: typeof value === "function" ? value(project.nodes) : value })), [commitEditorPatch]);
+    const setConnections = useCallback((value: SetStateAction<CanvasConnection[]>) => commitEditorPatch((project) => ({ connections: typeof value === "function" ? value(project.connections) : value })), [commitEditorPatch]);
+    const setAgentConfig = useCallback((value: SetStateAction<CanvasAgentConfig | null>) => commitEditorPatch((project) => ({ agentConfig: typeof value === "function" ? value(project.agentConfig) : value })), [commitEditorPatch]);
+    const setBackgroundMode = useCallback((value: SetStateAction<CanvasBackgroundMode>) => commitEditorPatch((project) => ({ backgroundMode: typeof value === "function" ? value(project.backgroundMode) : value })), [commitEditorPatch]);
+    const setShowImageInfo = useCallback((value: SetStateAction<boolean>) => commitEditorPatch((project) => ({ showImageInfo: typeof value === "function" ? value(project.showImageInfo) : value })), [commitEditorPatch]);
     const hasLoadingTimedNodes = nodes.some(
         (node) => node.metadata?.status === NODE_STATUS_LOADING && !node.metadata.content && (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose || isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Audio),
     );
@@ -689,13 +742,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const restoredNodes = hydratedNodes.reduce((current, node) => (node.type === CanvasNodeType.Group && node.metadata?.groupKind === "video-sequence" ? layoutVideoSequenceNodes(current, node.id) : current), hydratedNodes);
             const restoredConnections = migrated.connections;
             const restoredSessions = syncAssistantReferences(project.chatSessions || [], restoredNodes, true);
-            setNodes(restoredNodes);
-            setConnections(restoredConnections);
+            setLocalNodes(restoredNodes);
+            setLocalConnections(restoredConnections);
             setChatSessions(restoredSessions);
             setActiveChatId(project.activeChatId || null);
-            setAgentConfig(project.agentConfig || null);
-            setBackgroundMode(project.backgroundMode);
-            setShowImageInfo(project.showImageInfo || false);
+            setLocalAgentConfig(project.agentConfig || null);
+            setLocalBackgroundMode(project.backgroundMode);
+            setLocalShowImageInfo(project.showImageInfo || false);
             setViewport(project.viewport);
             setSidePanel(project.sidePanel || DEFAULT_CANVAS_SIDE_PANEL);
             const restoredAgentPanel = project.agentPanel || DEFAULT_CANVAS_AGENT_PANEL;
@@ -744,12 +797,6 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         };
     }, [backgroundMode, connections, createHistoryEntry, nodes, projectLoaded, showImageInfo]);
 
-    useEffect(() => {
-        if (!projectLoaded || historyPausedRef.current) return;
-        const current = useCanvasStore.getState().projects.find((item) => item.id === projectId);
-        if (current?.nodes === nodes && current.connections === connections && current.agentConfig === agentConfig && current.backgroundMode === backgroundMode && current.showImageInfo === showImageInfo) return;
-        updateProject(projectId, { nodes, connections, agentConfig, backgroundMode, showImageInfo });
-    }, [agentConfig, backgroundMode, connections, nodes, projectId, projectLoaded, showImageInfo, updateProject]);
 
     useEffect(() => {
         if (!projectLoaded || !userToken || !userId) return;
@@ -901,7 +948,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         if (!projectLoaded) return;
         if (viewportSaveTimerRef.current) clearTimeout(viewportSaveTimerRef.current);
         viewportSaveTimerRef.current = setTimeout(() => {
-            updateProject(projectId, { viewport: viewportRef.current });
+            void updateProject(projectId, { viewport: viewportRef.current }).catch((error) => message.error(getErrorMessage(error, "保存视图失败")));
             viewportSaveTimerRef.current = null;
         }, 500);
         return () => {
@@ -913,7 +960,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         if (!projectLoaded) return;
         if (sidePanelSaveTimerRef.current) clearTimeout(sidePanelSaveTimerRef.current);
         sidePanelSaveTimerRef.current = setTimeout(() => {
-            updateProject(projectId, { sidePanel, agentPanel });
+            void updateProject(projectId, { sidePanel, agentPanel }).catch((error) => message.error(getErrorMessage(error, "保存面板设置失败")));
             sidePanelSaveTimerRef.current = null;
         }, 500);
         return () => {
@@ -1412,14 +1459,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const deleteCanvasTaskRecords = useCallback(
         (nodeIds?: string[]) => {
-            void deleteCanvasTasks(projectId, nodeIds).catch(() => undefined);
+            return deleteCanvasTasks(projectId, nodeIds);
         },
         [projectId],
     );
 
     const deleteNodes = useCallback(
-        (ids: Set<string>) => {
+        async (ids: Set<string>) => {
             if (!ids.size) return;
+            try {
             const allIds = new Set(ids);
             nodesRef.current.forEach((node) => {
                 if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
@@ -1438,31 +1486,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 group?.metadata?.sequenceShotIds?.forEach((shotId) => allIds.add(shotId));
                 if (group?.metadata?.sequenceOutputId) allIds.add(group.metadata.sequenceOutputId);
             });
-            deleteCanvasTaskRecords([...allIds]);
             const removedNodes = nodesRef.current.filter((node) => allIds.has(node.id));
             const remainingNodes = nodesRef.current.filter((node) => !allIds.has(node.id));
             const removedKeys = collectImageStorageKeys(removedNodes);
             const usedKeys = collectImageStorageKeys({ nodes: remainingNodes, assets: useAssetStore.getState().assets });
             const disposableKeys = [...removedKeys].filter((key) => !usedKeys.has(key));
-            setChatSessions((sessions) =>
-                sessions.map((session) => ({
-                    ...session,
-                    messages: session.messages.map((message) => ({
-                        ...message,
-                        references: message.references?.map((reference) =>
-                            allIds.has(reference.id)
-                                ? {
-                                      ...reference,
-                                      dataUrl: undefined,
-                                      url: undefined,
-                                      storageKey: undefined,
-                                  }
-                                : reference,
-                        ),
-                    })),
-                })),
-            );
-            if (disposableKeys.length) void deleteStoredImages(disposableKeys).catch((error) => message.error(getErrorMessage(error, "图片文件删除失败")));
             const nextNodes = remainingNodes.map((node) => {
                 const nextNode = node.metadata?.groupId && allIds.has(node.metadata.groupId) ? { ...node, metadata: { ...node.metadata, groupId: undefined } } : node;
                 const childIds = nextNode.metadata?.batchChildIds?.filter((childId) => !allIds.has(childId));
@@ -1486,12 +1514,28 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 };
             });
             const nextConnections = connectionsRef.current.filter((connection) => !allIds.has(connection.fromNodeId) && !allIds.has(connection.toNodeId));
-            nodesRef.current = nextNodes;
-            connectionsRef.current = nextConnections;
+            await deleteCanvasTaskRecords([...allIds]);
+            await commitEditorPatch({ nodes: nextNodes, connections: nextConnections });
             selectedNodeIdsRef.current = new Set();
-            setNodes(nextNodes);
-            setConnections(nextConnections);
             setSelectedNodeIds(new Set());
+            setChatSessions((sessions) =>
+                sessions.map((session) => ({
+                    ...session,
+                    messages: session.messages.map((message) => ({
+                        ...message,
+                        references: message.references?.map((reference) =>
+                            allIds.has(reference.id)
+                                ? {
+                                      ...reference,
+                                      dataUrl: undefined,
+                                      url: undefined,
+                                      storageKey: undefined,
+                                  }
+                                : reference,
+                        ),
+                    })),
+                })),
+            );
             setSelectedConnectionId(null);
             setHoveredNodeId((current) => (current && allIds.has(current) ? null : current));
             setToolbarNodeId((current) => (current && allIds.has(current) ? null : current));
@@ -1506,8 +1550,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setReferencePickerNodeId((current) => (current && allIds.has(current) ? null : current));
             setContextMenu((current) => (current?.type === "node" && allIds.has(current.nodeId) ? null : current));
             cleanupCanvasFiles({ projectId, nodes: nextNodes, chatSessions });
+            if (disposableKeys.length) await deleteStoredImages(disposableKeys);
+            } catch (error) { message.error(getErrorMessage(error, "删除节点失败")); }
         },
-        [chatSessions, cleanupCanvasFiles, deleteCanvasTaskRecords, projectId],
+        [chatSessions, cleanupCanvasFiles, commitEditorPatch, deleteCanvasTaskRecords, message, projectId],
     );
 
     const deleteConnection = useCallback((connectionId: string) => {
@@ -1540,10 +1586,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setEditingNodeId(null);
     }, [cancelPendingConnectionCreate]);
 
-    const clearCanvas = useCallback(() => {
-        deleteCanvasTaskRecords();
-        setNodes([]);
-        setConnections([]);
+    const clearCanvas = useCallback(async () => {
+        try {
+        await deleteCanvasTaskRecords();
+        await commitEditorPatch({ nodes: [], connections: [] });
         setInfoNodeId(null);
         setCropNodeId(null);
         setMaskEditNodeId(null);
@@ -1554,7 +1600,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         deselectCanvas();
         setClearConfirmOpen(false);
         cleanupCanvasFiles({ projectId, nodes: [], chatSessions: [] });
-    }, [cleanupCanvasFiles, deleteCanvasTaskRecords, deselectCanvas, projectId]);
+        } catch (error) { message.error(getErrorMessage(error, "清空画布失败")); }
+    }, [cleanupCanvasFiles, commitEditorPatch, deleteCanvasTaskRecords, deselectCanvas, message, projectId]);
 
     const getGroupedNodeIds = useCallback((nodeId: string) => {
         const source = nodesRef.current.find((node) => node.id === nodeId);
@@ -1819,16 +1866,14 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [size.height, size.width],
     );
 
-    const applyHistory = useCallback((entry: CanvasHistoryEntry) => {
+    const applyHistory = useCallback(async (entry: CanvasHistoryEntry) => {
         if (historyCommitTimerRef.current) {
             clearTimeout(historyCommitTimerRef.current);
             historyCommitTimerRef.current = null;
         }
         applyingHistoryRef.current = true;
-        setNodes(entry.nodes);
-        setConnections(entry.connections);
-        setBackgroundMode(entry.backgroundMode);
-        setShowImageInfo(entry.showImageInfo);
+        try { await commitEditorPatch({ nodes: entry.nodes, connections: entry.connections, backgroundMode: entry.backgroundMode, showImageInfo: entry.showImageInfo }); }
+        catch (error) { applyingHistoryRef.current = false; throw error; }
         setSelectedNodeIds(new Set());
         setSelectedConnectionId(null);
         setContextMenu(null);
@@ -1838,36 +1883,45 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             applyingHistoryRef.current = false;
             setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
         });
-    }, []);
+    }, [commitEditorPatch]);
 
-    const undoCanvas = useCallback(() => {
-        const previous = historyRef.current.past.pop();
+    const undoCanvas = useCallback(async () => {
+        const previous = historyRef.current.past.at(-1);
         const current = lastHistoryRef.current;
-        if (!previous || !current) return;
-        historyRef.current.future.push(current);
-        applyHistory(previous);
-    }, [applyHistory]);
+        if (!previous || !current || applyingHistoryRef.current) return;
+        try {
+            await applyHistory(previous);
+            historyRef.current.past.pop();
+            historyRef.current.future.push(current);
+        } catch (error) { message.error(getErrorMessage(error, "撤销失败")); }
+    }, [applyHistory, message]);
 
-    const redoCanvas = useCallback(() => {
-        const next = historyRef.current.future.pop();
+    const redoCanvas = useCallback(async () => {
+        const next = historyRef.current.future.at(-1);
         const current = lastHistoryRef.current;
-        if (!next || !current) return;
-        historyRef.current.past.push(current);
-        applyHistory(next);
-    }, [applyHistory]);
+        if (!next || !current || applyingHistoryRef.current) return;
+        try {
+            await applyHistory(next);
+            historyRef.current.future.pop();
+            historyRef.current.past.push(current);
+        } catch (error) { message.error(getErrorMessage(error, "重做失败")); }
+    }, [applyHistory, message]);
 
-    const createAndOpenProject = useCallback(() => {
-        const id = createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
-        window.location.assign(`/canvas?id=${encodeURIComponent(id)}`);
-    }, [createProject]);
+    const createAndOpenProject = useCallback(async () => {
+        try {
+            const id = await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+            window.location.assign(`/canvas?id=${encodeURIComponent(id)}`);
+        } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
+    }, [createProject, message]);
 
-    const deleteCurrentProject = useCallback(() => {
-        void deleteCanvasProjects([projectId]).catch(() => undefined);
-        deleteCanvasTaskRecords();
-        deleteProjects([projectId]);
-        cleanupAssetImages();
-        window.location.assign("/canvas");
-    }, [cleanupAssetImages, deleteCanvasTaskRecords, deleteProjects, projectId]);
+    const deleteCurrentProject = useCallback(async () => {
+        try {
+            await deleteCanvasTaskRecords();
+            await deleteProjects([projectId]);
+            cleanupAssetImages();
+            window.location.assign("/canvas");
+        } catch (error) { message.error(getErrorMessage(error, "删除画布失败")); }
+    }, [cleanupAssetImages, deleteCanvasTaskRecords, deleteProjects, message, projectId]);
 
     const handleCanvasMouseDown = useCallback(
         (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -2157,12 +2211,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const image = await uploadImage(file);
                 if (choosePanoramaImport && image.width === image.height * 2) {
                     setPendingPanoramaImport({ image, title: file.name, position });
-                    return;
+                    return false;
                 }
                 appendImportedImageNode(image, file.name, position, CanvasNodeType.Image);
+                await editorWriteRef.current;
+                return true;
             } catch (error) {
                 console.error("Upload image node failed:", error);
                 message.error("图片上传失败");
+                return false;
             } finally {
                 hideLoading();
             }
@@ -2184,13 +2241,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             try {
                 const video = await uploadMediaFile(file, "video");
                 const node = buildImportedVideoNode(video, file.name, position);
-                setNodes((prev) => [...prev, node]);
+                await setNodes((prev) => [...prev, node]);
                 setSelectedNodeIds(new Set([node.id]));
                 setSelectedConnectionId(null);
                 setDialogNodeId(node.id);
+                return true;
             } catch (error) {
                 console.error("Upload video node failed:", error);
                 message.error("视频上传失败");
+                return false;
             } finally {
                 hideLoading();
             }
@@ -2205,7 +2264,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const audio = await uploadMediaFile(file, "audio");
                 const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
                 const id = `audio-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-                setNodes((prev) => [
+                await setNodes((prev) => [
                     ...prev,
                     {
                         id,
@@ -2219,9 +2278,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 ]);
                 setSelectedNodeIds(new Set([id]));
                 setSelectedConnectionId(null);
+                return true;
             } catch (error) {
                 console.error("Upload audio node failed:", error);
                 message.error("音频上传失败");
+                return false;
             } finally {
                 hideLoading();
             }
@@ -2230,7 +2291,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     const createTextNodeFromClipboard = useCallback(
-        (text: string, position = getCanvasCenter()) => {
+        async (text: string, position = getCanvasCenter()) => {
             const trimmed = text.trim();
             if (!trimmed) return false;
 
@@ -2244,6 +2305,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setSelectedConnectionId(null);
             setContextMenu(null);
             setDialogNodeId(node.id);
+            await editorWriteRef.current;
             return true;
         },
         [getCanvasCenter],
@@ -2259,9 +2321,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (media) {
                     const blob = await media.item.getType(media.type);
                     const file = new File([blob], `clipboard.${media.type.split("/")[1] || "media"}`, { type: media.type });
-                    if (media.type.startsWith("image/")) void createImageFileNode(file, position);
-                    else if (media.type.startsWith("video/")) void createVideoFileNode(file, position);
-                    else void createAudioFileNode(file, position);
+                    const added = media.type.startsWith("image/") ? await createImageFileNode(file, position) : media.type.startsWith("video/") ? await createVideoFileNode(file, position) : await createAudioFileNode(file, position);
+                    if (!added) return;
+                    await editorWriteRef.current;
                     message.success(`已从剪切板添加${media.type.startsWith("image/") ? "图片" : media.type.startsWith("video/") ? "视频" : "音频"}`);
                     return;
                 }
@@ -2271,7 +2333,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
             try {
                 const text = await navigator.clipboard.readText();
-                if (createTextNodeFromClipboard(text, position)) message.success("已从剪切板添加文本");
+                if (await createTextNodeFromClipboard(text, position)) message.success("已从剪切板添加文本");
             } catch {
                 message.warning("无法读取剪切板内容");
             }
@@ -2399,12 +2461,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, []);
 
     const handleNodeContentChange = useCallback((nodeId: string, content: string) => {
-        setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, content } } : node)));
-    }, []);
+        return setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, content } } : node)));
+    }, [setNodes]);
 
     const handleNodeTitleChange = useCallback((nodeId: string, title: string) => {
-        setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, title } : node)));
-    }, []);
+        return setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, title } : node)));
+    }, [setNodes]);
 
     const toggleBatchExpanded = useCallback((nodeId: string) => {
         const target = nodesRef.current.find((node) => node.id === nodeId);
@@ -2484,12 +2546,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, []);
 
     const handleConfigNodeChange = useCallback((nodeId: string, patch: Partial<CanvasNodeData["metadata"]>) => {
-        setNodes((prev) => {
+        return setNodes((prev) => {
             const next = prev.map((node) => (node.id === nodeId ? applyNodeConfigPatch(node, patch) : node));
             nodesRef.current = next;
             return next;
         });
-    }, []);
+    }, [setNodes]);
 
     const handleDirectorProjectChange = useCallback(
         (project: unknown) => {
@@ -2545,6 +2607,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setConnections((prev) => [...prev, ...imageNodes.map((node) => ({ id: nanoid(), fromNodeId: director.id, toNodeId: node.id }))]);
                 setSelectedNodeIds(new Set(imageNodes.map((node) => node.id)));
                 setSelectedConnectionId(null);
+                await editorWriteRef.current;
                 message.success(captures.length > 1 ? "已发送 " + captures.length + " 张截图到画布" : "截图已发送到画布");
             } catch (error) {
                 console.error("Send director captures to canvas failed:", error);
@@ -2581,6 +2644,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedNodeIds(new Set([node.id]));
                 setSelectedConnectionId(null);
                 setDialogNodeId(node.id);
+                await editorWriteRef.current;
                 message.success("视频已发送到画布");
             } catch (error) {
                 console.error("Send director video to canvas failed:", error);
@@ -2681,6 +2745,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedNodeIds(new Set([id]));
                 setSelectedConnectionId(null);
                 setDialogNodeId(id);
+                await editorWriteRef.current;
                 message.success("已生成图片节点");
             } catch {
                 message.error("无法截取该画面，请重试");
@@ -2722,6 +2787,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: source.id, toNodeId: id }]);
                 setSelectedNodeIds(new Set([id]));
                 setSelectedConnectionId(null);
+                await editorWriteRef.current;
                 message.success("已分离音频");
             } catch (error) {
                 message.error(getErrorMessage(error, "分离音频失败"));
@@ -2762,6 +2828,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedNodeIds(new Set([id]));
                 setSelectedConnectionId(null);
                 setTrimAudioNodeId(null);
+                await editorWriteRef.current;
                 message.success("已截取音频");
             } catch (error) {
                 message.error(getErrorMessage(error, "截取音频失败"));
@@ -2807,6 +2874,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             : item,
                     ),
                 );
+                await editorWriteRef.current;
                 message.success(`${mediaName}已上传至云存储`);
             } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : "";
@@ -2862,6 +2930,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         },
                     ]),
                 );
+                await editorWriteRef.current;
                 message.success("图片已上传至云存储");
             } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : "";
@@ -2880,16 +2949,17 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const saveNodeAsset = useCallback(
         async (node: CanvasNodeData) => {
+            try {
             if (node.type === CanvasNodeType.Text) {
                 const content = node.metadata?.content?.trim();
                 if (!content) return message.error("没有可保存的文本");
-                addAsset({ kind: "text", title: node.metadata?.prompt?.slice(0, 24) || "画布文本", coverUrl: "", tags: [], source: "Canvas", data: { content }, metadata: { source: "canvas", nodeId: node.id } });
+                await addAsset({ kind: "text", title: node.metadata?.prompt?.slice(0, 24) || "画布文本", coverUrl: "", tags: [], source: "Canvas", data: { content }, metadata: { source: "canvas", nodeId: node.id } });
                 message.success("已加入我的素材");
                 return;
             }
             if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) {
                 if (!node.metadata?.content) return message.error("没有可保存的视频");
-                addAsset({
+                await addAsset({
                     kind: "video",
                     title: node.metadata?.prompt?.slice(0, 24) || "画布视频",
                     coverUrl: "",
@@ -2903,7 +2973,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             }
             if (!node.metadata?.content) return message.error("没有可保存的图片");
             const dataUrl = node.metadata.storageKey ? "" : node.metadata.content;
-            addAsset({
+            await addAsset({
                 kind: "image",
                 title: node.metadata?.prompt?.slice(0, 24) || "画布图片",
                 coverUrl: node.metadata.content,
@@ -2920,6 +2990,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 metadata: { source: "canvas", nodeId: node.id, prompt: node.metadata?.prompt },
             });
             message.success("已加入我的素材");
+            } catch (error) { message.error(getErrorMessage(error, "加入素材失败")); }
         },
         [addAsset, message],
     );
@@ -3037,6 +3108,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
                 setSelectedConnectionId(null);
                 setDialogNodeId(null);
+                await editorWriteRef.current;
                 uploadedImages = [];
                 message.success(`已切分为 ${childNodes.length} 个子节点`);
             } catch (error) {
@@ -3099,6 +3171,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setSelectedConnectionId(null);
             setDialogNodeId(childId);
             try {
+                await editorWriteRef.current;
                 const task = await createCanvasImageTask(generationConfig, prompt, [markedReference], { nodeId: childId, sourceId: projectId, clientTaskId });
                 setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, childNode.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
             } catch (error) {
@@ -3182,6 +3255,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setSelectedNodeIds(new Set([childId]));
             setDialogNodeId(childId);
             try {
+                await editorWriteRef.current;
                 const task = await createCanvasImageTask(generationConfig, prompt, referenceImages, { nodeId: childId, sourceId: projectId, clientTaskId });
                 setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, startedAt, { width: imageConfig.width, height: imageConfig.height }));
             } catch (error) {
@@ -3404,9 +3478,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     const pasteAssistantImage = useCallback(
-        (file: File) => {
+        async (file: File) => {
             const position = screenToCanvas((containerRef.current?.getBoundingClientRect().left || 0) + size.width / 2, (containerRef.current?.getBoundingClientRect().top || 0) + size.height / 2);
-            void createImageFileNode(file, position);
+            if (!await createImageFileNode(file, position)) return;
+            await editorWriteRef.current;
             message.success("已从剪切板添加图片");
         },
         [createImageFileNode, message, screenToCanvas, size.height, size.width],
@@ -3422,8 +3497,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const applied = useCanvasStore.getState().applyAgentProject(snapshot);
             if (!applied) return;
             applyingHistoryRef.current = true;
-            setNodes(applied.nodes);
-            setConnections(applied.connections);
+            nodesRef.current = applied.nodes;
+            connectionsRef.current = applied.connections;
+            setLocalNodes(applied.nodes);
+            setLocalConnections(applied.connections);
             queueMicrotask(() => {
                 applyingHistoryRef.current = false;
             });
@@ -3443,11 +3520,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setTitleEditing(true);
     }, [currentProject?.title]);
 
-    const finishTitleEditing = useCallback(() => {
-        const nextTitle = titleDraft.trim();
-        if (nextTitle) renameProject(projectId, nextTitle);
-        setTitleEditing(false);
-    }, [projectId, renameProject, titleDraft]);
+    const finishTitleEditing = useCallback(async () => {
+        try {
+            const nextTitle = titleDraft.trim();
+            if (nextTitle) await renameProject(projectId, nextTitle);
+            setTitleEditing(false);
+        } catch (error) { message.error(getErrorMessage(error, "重命名失败")); }
+    }, [message, projectId, renameProject, titleDraft]);
 
     const handleCanvasContextMenu = useCallback(
         (event: ReactMouseEvent) => {
@@ -3593,6 +3672,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     const taskResults = await Promise.all(
                         targetIds.map(async (targetId) => {
                             try {
+                                await editorWriteRef.current;
                                 const task = await createCanvasImageTask({ ...panoramaGenerationConfig, count: "1", quality: panoramaGenerationConfig.quality === "auto" ? "medium" : panoramaGenerationConfig.quality }, panoramaPrompt, referenceImages, {
                                     nodeId: targetId,
                                     sourceId: projectId,
@@ -3771,6 +3851,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     const taskResults = await Promise.all(
                         targetIds.map(async (targetId) => {
                             try {
+                                await editorWriteRef.current;
                                 const task = await createCanvasImageTask({ ...generationConfig, count: "1" }, requestPrompt, referenceImages, { nodeId: targetId, sourceId: projectId, clientTaskId: targetTaskIds[targetId] });
                                 if (task.image_url || task.url) {
                                     setNodes((prev) => {
@@ -4011,6 +4092,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         await Promise.all(
                             shotNodes.map(async (shotNode) => {
                                 try {
+                                    await editorWriteRef.current;
                                     const created = await createVideoGenerationTask(
                                         { ...videoGenerationConfig, videoSeconds: shotNode.metadata?.seconds || "3" },
                                         shotNode.metadata?.prompt || "",
@@ -4084,6 +4166,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             : [...prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), videoNode],
                     );
                     if (!isEmptyVideoNode) setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: videoId }]);
+                    await editorWriteRef.current;
                     const created = await createVideoGenerationTask(
                         videoGenerationConfig,
                         requestPrompt,
@@ -4127,6 +4210,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             : [...prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), audioNode],
                     );
                     if (!isEmptyAudioNode) setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: audioId }]);
+                    await editorWriteRef.current;
                     const task = await createCanvasAudioTask(generationConfig, effectivePrompt, { nodeId: audioId, sourceId: projectId, clientTaskId: clientAudioTaskId }, referenceAudio);
                     setNodes((prev) => applyCanvasAudioTaskUpdate(prev, audioId, task, generationStartedAt));
                     return;
@@ -4307,6 +4391,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     const firstFrame = frameReferencesEnabled ? context?.firstFrame || null : null;
                     const lastFrame = frameReferencesEnabled ? context?.lastFrame || null : null;
                     const references = frameReferencesEnabled ? retryImages : [...retryImages, ...[context?.firstFrame, context?.lastFrame].filter((image): image is ReferenceImage => Boolean(image))];
+                    await editorWriteRef.current;
                     const created = await createVideoGenerationTask(videoGenerationConfig, requestPrompt, { references, firstFrame, lastFrame, videoReferences: context?.referenceVideos || [], audioReferences: context?.referenceAudios || [] }, undefined, {
                         clientTaskId: retryVideoTaskId,
                         source: "canvas",
@@ -4326,6 +4411,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 }
                 if (node.type === CanvasNodeType.Audio) {
                     const referenceAudio = selectMiMoVoiceCloneReference(generationConfig, sourceNode?.metadata, context?.referenceAudios || []);
+                    await editorWriteRef.current;
                     const task = await createCanvasAudioTask(generationConfig, prompt, { nodeId: node.id, sourceId: projectId, clientTaskId: retryAudioTaskId }, referenceAudio);
                     setNodes((prev) =>
                         applyCanvasAudioTaskUpdate(
@@ -4338,6 +4424,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     return;
                 }
 
+                await editorWriteRef.current;
                 const task = await createCanvasImageTask({ ...generationConfig, quality: isPanorama && generationConfig.quality === "auto" ? "medium" : generationConfig.quality }, requestPrompt, useReferenceImages ? retryImages : [], {
                     nodeId: node.id,
                     sourceId: projectId,
@@ -4445,7 +4532,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 await insertAssetAtRef.current(payload, position, asset.nodeId);
                 references.push(payload.kind === "image" ? { ...asset.reference, dataUrl: payload.dataUrl } : payload.kind === "video" || payload.kind === "audio" ? { ...asset.reference, url: payload.url } : asset.reference);
             }
-            updateProject(projectId, { pendingAgentRequest: undefined });
+            await editorWriteRef.current;
+            await updateProject(projectId, { pendingAgentRequest: undefined });
             setInitialAgentRequest({ prompt: request.prompt, references, skillIds: request.skillIds });
         })().catch((error) => {
             consumedAgentRequestProjectRef.current = null;
@@ -5142,7 +5230,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setAssetPickerOpen(true);
                     }}
                     project={currentProject!}
-                    localWorkspace={!canvasSyncEnabled || currentProject?.localOnly === true}
+                    localWorkspace={false}
                     onProjectSnapshot={handleAgentProjectSnapshot}
                     onFocusNode={focusNode}
                     onCollapseStart={() => setAgentPanel((current) => ({ ...current, open: false }))}

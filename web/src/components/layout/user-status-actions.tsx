@@ -3,7 +3,7 @@ import { ControlledImage } from "@/components/controlled-media";
 
 import type { CSSProperties, RefObject } from "react";
 import { useEffect, useState } from "react";
-import { Avatar, Dropdown, Tooltip } from "antd";
+import { App, Avatar, Dropdown, Tooltip } from "antd";
 import { BookOpen, Cloud, Keyboard, LogOut, Settings2, Shield } from "lucide-react";
 import type { ItemType } from "antd/es/menu/interface";
 import Link from "next/link";
@@ -21,6 +21,7 @@ import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { getErrorMessage } from "@/lib/error-message";
 
 type UserStatusActionsProps = {
     showConfig?: boolean;
@@ -33,10 +34,11 @@ type UserStatusActionsProps = {
 };
 
 export function UserStatusActions({ showConfig = true, variant = "default", onOpenShortcuts, accountOpen, onAccountOpenChange, accountRef, getPopupContainer }: UserStatusActionsProps) {
+    const { message } = App.useApp();
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
     const user = useUserStore((state) => state.user);
-    const logout = useUserStore((state) => state.clearSession);
+    const logout = useUserStore((state) => state.logout);
     const requestLogin = useUserStore((state) => state.requestLogin);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
@@ -69,7 +71,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
         ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
         ...(onOpenShortcuts ? [{ key: "shortcuts", icon: <Keyboard className="size-4" />, label: "快捷键", onClick: onOpenShortcuts }] : []),
         { type: "divider" },
-        { key: "logout", icon: <LogOut className="size-4" />, label: "退出登录", onClick: logout },
+        { key: "logout", icon: <LogOut className="size-4" />, label: "退出登录", onClick: () => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); } },
     ];
 
     return (

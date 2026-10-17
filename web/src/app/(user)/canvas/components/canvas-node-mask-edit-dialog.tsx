@@ -1,4 +1,5 @@
 "use client";
+import { ControlledImage } from "@/components/controlled-media";
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Input, Modal, Slider } from "antd";
@@ -8,6 +9,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { readImageMeta } from "@/lib/image-utils";
 import { downloadRemoteMedia } from "@/services/file-storage";
+import { loadStorageImage } from "@/services/media-access";
 import type { AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 
@@ -141,7 +143,7 @@ export function CanvasNodeMaskEditDialog({
             <div className="grid gap-5 lg:grid-cols-[minmax(360px,1fr)_320px]">
                 <div className="flex min-h-[360px] items-center justify-center rounded-xl border bg-transparent p-0" style={{ borderColor: theme.toolbar.border }}>
                     <div className="relative inline-block max-w-full overflow-hidden rounded-lg bg-transparent select-none">
-                        <img src={dataUrl} alt="" className="block max-h-[68vh] max-w-full bg-transparent" draggable={false} />
+                        <ControlledImage src={dataUrl} alt="" className="block max-h-[68vh] max-w-full bg-transparent" draggable={false} />
                         {image ? (
                             <>
                                 <canvas ref={maskCanvasRef} width={image.width} height={image.height} className="hidden" />
@@ -306,7 +308,7 @@ async function buildMarkedReference(sourceDataUrl: string, selectionCanvas: HTML
     canvas.height = selectionCanvas.height;
     const context = canvas.getContext("2d");
     if (!context) return selectionCanvas.toDataURL("image/png");
-    const image = await loadCanvasImage(await toDrawableDataUrl(sourceDataUrl));
+    const image = await loadStorageImage(new Image(), await toDrawableDataUrl(sourceDataUrl));
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     context.fillStyle = maskFillColor;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -329,11 +331,3 @@ async function toDrawableDataUrl(src: string) {
     });
 }
 
-function loadCanvasImage(src: string) {
-    return new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error("读取图片失败"));
-        image.src = src;
-    });
-}

@@ -1,10 +1,11 @@
 import type { CanvasAgentBlock, CanvasAgentConfig, CanvasAgentPlanItem, CanvasAgentState, CanvasAssistantReference, CanvasAssistantSession } from "@/app/(user)/canvas/types";
 import type { CanvasProject } from "@/app/(user)/canvas/stores/use-canvas-store";
 import type { AiConfig } from "@/stores/use-config-store";
-import localforage from "localforage";
+import { authenticatedFetch } from "@/services/api/request";
+import { useUserStore } from "@/stores/use-user-store";
+import { stableStorageMedia } from "@/lib/storage-media";
 
 const AGENT_BASE_PATH = "/api/canvas/agent";
-const GUEST_TOKEN_KEY = "infinite-canvas:canvas-agent:guest-token";
 
 type ApiEnvelope<T> = { code: number; data: T; msg?: string };
 
@@ -49,13 +50,12 @@ export type AgentRunRequest = {
     config?: Partial<Omit<AiConfig, "channelMode">> & CanvasAgentConfig & { channelMode: "remote" | "local" };
 };
 
-type AgentAuth = { token?: string; guestToken?: string };
+type AgentAuth = { token?: string };
 
 function authHeaders(auth: AgentAuth = {}) {
     return {
         Accept: "application/json",
         ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
-        ...(auth.guestToken ? { "X-Agent-Guest-Token": auth.guestToken } : {}),
     };
 }
 
@@ -78,20 +78,11 @@ export class CanvasAgentApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit, auth?: AgentAuth) {
-    const response = await fetch(`${AGENT_BASE_PATH}${path}`, {
+    const response = await authenticatedFetch(`${AGENT_BASE_PATH}${path}`, {
         ...init,
         headers: { ...authHeaders(auth), ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers || {}) },
     });
     return readResponse<T>(response);
-}
-
-export async function getCanvasAgentGuestToken() {
-    if (typeof window === "undefined") return null;
-    const saved = await localforage.getItem<{ token: string; expiresAt: string }>(GUEST_TOKEN_KEY).catch(() => null);
-    if (saved?.token && (!saved.expiresAt || Date.parse(saved.expiresAt) > Date.now() + 30_000)) return saved.token;
-    const result = await request<{ token: string; expiresAt: string }>("/guest", { method: "POST", body: "{}" });
-    await localforage.setItem(GUEST_TOKEN_KEY, result);
-    return result.token;
 }
 
 export async function listCanvasAgentSessions(projectId: string, local: boolean, auth: AgentAuth = {}) {
@@ -112,7 +103,7 @@ export async function deleteCanvasAgentSession(sessionId: string, auth: AgentAut
 }
 
 export async function startCanvasAgentRun(sessionId: string, body: AgentRunRequest, auth: AgentAuth = {}) {
-    return request<AgentRunSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: "POST", body: JSON.stringify(body) }, auth);
+    return request<AgentRunSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: "POST", body: JSON.stringify(stableStorageMedia(body)) }, auth);
 }
 
 export async function getCanvasAgentRun(runId: string, auth: AgentAuth = {}) {
@@ -145,7 +136,7 @@ function parseSseBlock(block: string): AgentEvent | null {
 export async function subscribeCanvasAgentRunEvents(runId: string, options: { after?: number; signal?: AbortSignal; auth?: AgentAuth; onEvent: (event: AgentEvent) => void }) {
     const params = new URLSearchParams();
     if (options.after !== undefined) params.set("after", String(options.after));
-    const response = await fetch(`${AGENT_BASE_PATH}/runs/${encodeURIComponent(runId)}/events${params.size ? `?${params}` : ""}`, {
+    const response = await authenticatedFetch(`${AGENT_BASE_PATH}/runs/${encodeURIComponent(runId)}/events${params.size ? `?${params}` : ""}`, {
         method: "GET",
         signal: options.signal,
         headers: { ...authHeaders(options.auth), Accept: "text/event-stream", ...(options.after !== undefined ? { "Last-Event-ID": String(options.after) } : {}) },
@@ -182,6 +173,7 @@ export async function subscribeCanvasAgentRunEvents(runId: string, options: { af
         if (event) options.onEvent(event);
     } finally {
         reader.releaseLock();
+        if (useUserStore.getState().token === options.auth?.token) void useUserStore.getState().hydrateUser();
     }
 }
 

@@ -1,15 +1,18 @@
 "use client";
+import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { App, Button, Modal, Popconfirm, Table } from "antd";
+import { App, Button, Modal, Popconfirm, Spin, Table } from "antd";
 import { Film, File, Music2 } from "lucide-react";
 
 import { useCanvasStore } from "@/app/(user)/canvas/stores/use-canvas-store";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes } from "@/lib/image-utils";
 import type { StorageFileItem, StorageProjectUsage, StorageUsageBucket } from "@/services/api/storage";
+import { resolveStorageMediaUrl } from "@/services/media-access";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 const emptyFiles: StorageFileItem[] = [];
@@ -39,9 +42,9 @@ function StorageFileThumb({ file, onOpen }: { file: StorageFileItem; onOpen?: (f
     return (
         <button type="button" className="relative size-12 overflow-hidden rounded-lg" style={{ background: theme.node.fill, color: theme.node.muted }} onClick={() => onOpen?.(file)} aria-label="观看文件">
             {kind === "图片" ? (
-                <img src={file.url} alt="" className="size-full object-cover" />
+                <ControlledImage storageKey={`server:${file.id}`} src={file.url} alt="" className="size-full object-cover" />
             ) : kind === "视频" ? (
-                <video src={file.url} className="size-full object-cover" muted playsInline preload="metadata" />
+                <ControlledVideo storageKey={`server:${file.id}`} src={file.url} className="size-full object-cover" muted playsInline preload="metadata" />
             ) : (
                 <div className="flex size-full items-center justify-center">{kind === "音频" ? <Music2 className="size-4" /> : <File className="size-4" />}</div>
             )}
@@ -133,6 +136,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const usage = useStorageUsageStore((state) => state.usage);
     const loading = useStorageUsageStore((state) => state.loading);
+    const error = useStorageUsageStore((state) => state.error);
     const load = useStorageUsageStore((state) => state.load);
     const cleanupOrphans = useStorageUsageStore((state) => state.cleanupOrphans);
     const projects = useCanvasStore((state) => state.projects);
@@ -177,7 +181,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                     <div>
                         <div className="text-lg font-semibold">云存储</div>
                         <div className="mt-1 text-xs font-normal" style={{ color: theme.node.muted }}>
-                            查看占用，并确认将要释放的文件
+                            仅统计当前账号的云端文件，不包含其他账号或浏览器本地文件
                         </div>
                     </div>
                 }
@@ -190,6 +194,18 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                 styles={{ body: { maxHeight: "72vh", overflowY: "auto" } }}
             >
                 <div className="flex flex-col gap-5 pt-1" style={{ color: theme.node.text }}>
+                    {error ? (
+                        <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
+                            <p className="m-0 text-sm">云存储用量加载失败：{error}</p>
+                            <Button onClick={() => void load()}>重新加载</Button>
+                        </div>
+                    ) : loading || !usage ? (
+                        <div role="status" className="flex flex-col items-center gap-3 py-12" style={{ color: theme.node.muted }}>
+                            <Spin />
+                            <span className="text-sm">正在加载云存储用量…</span>
+                        </div>
+                    ) : (
+                        <>
                     <div className="rounded-2xl px-5 py-4" style={{ background: theme.node.fill }}>
                         <p className="m-0 text-xs" style={{ color: theme.node.muted }}>
                             已用空间
@@ -249,7 +265,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                                 onConfirm={() =>
                                     cleanupOrphans()
                                         .then((result) => message.success(`已清理 ${sizeLabel(result.deletedBytes)}`))
-                                        .catch((error) => message.error(error instanceof Error ? error.message : "清理失败"))
+                                        .catch((error) => message.error(getErrorMessage(error, "清理失败")))
                                 }
                             >
                                 <Button danger size="small" disabled={!orphanCount || loading}>
@@ -307,6 +323,8 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                     <UsageBucketSection title="我的素材" hint="点击标题打开素材库" href="/assets" onNavigate={onClose} bucket={usage?.assets} empty="没有素材占用" />
                     <UsageBucketSection title="生图工作台" hint="点击标题打开生图工作台" href="/image" onNavigate={onClose} bucket={usage?.images} empty="没有生图占用" />
                     <UsageBucketSection title="视频工作台" hint="点击标题打开视频创作台" href="/video" onNavigate={onClose} bucket={usage?.videos} empty="没有视频占用" />
+                        </>
+                    )}
                 </div>
             </Modal>
             <Modal
@@ -347,15 +365,15 @@ function StorageFilePreview({ file }: { file: StorageFileItem }) {
                 </p>
             ) : null}
             {kind === "视频" ? (
-                <video src={file.url} controls playsInline className="w-full rounded-xl bg-black" style={{ maxHeight: "60vh" }} />
+                <ControlledVideo storageKey={`server:${file.id}`} src={file.url} controls playsInline className="w-full rounded-xl bg-black" style={{ maxHeight: "60vh" }} />
             ) : kind === "图片" ? (
-                <img src={file.url} alt="" className="w-full rounded-xl object-contain" style={{ maxHeight: "60vh" }} />
+                <ControlledImage storageKey={`server:${file.id}`} src={file.url} alt="" className="w-full rounded-xl object-contain" style={{ maxHeight: "60vh" }} />
             ) : kind === "音频" ? (
-                <audio src={file.url} controls className="w-full" />
+                <ControlledAudio storageKey={`server:${file.id}`} src={file.url} controls className="w-full" />
             ) : (
-                <a href={file.url} target="_blank" rel="noreferrer" className="hover:underline">
+                <button type="button" className="text-left hover:underline" onClick={() => { const popup = window.open("about:blank", "_blank"); if (popup) popup.opener = null; void resolveStorageMediaUrl(`server:${file.id}`, file.url).then((url) => { if (popup) popup.location.href = url; }).catch(() => popup?.close()); }}>
                     打开文件
-                </a>
+                </button>
             )}
         </div>
     );

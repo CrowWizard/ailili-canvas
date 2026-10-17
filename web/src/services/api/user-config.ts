@@ -1,6 +1,7 @@
 import { apiDelete, apiGet, apiPost } from "@/services/api/request";
 import type { AiConfig } from "@/stores/use-config-store";
 import { toProviderPayload, type UserS3StorageProvider, type UserStorageProvider, type UserWebDAVStorageProvider } from "@/services/image-storage";
+import { stableStorageMedia } from "@/lib/storage-media";
 
 export type UserConfigPayload = {
     modelConfig?: Partial<AiConfig>;
@@ -26,11 +27,11 @@ export type StorageCapacityResult = {
 };
 
 export async function fetchUserConfig(token: string) {
-    return apiGet<UserConfigPayload>("/api/v1/user-config", undefined, token);
+    return stableStorageMedia(await apiGet<UserConfigPayload>("/api/v1/user-config", undefined, token));
 }
 
 export async function syncUserModelConfig(token: string, config: Partial<AiConfig>) {
-    return apiPost<UserConfigPayload>("/api/v1/user-config/model", { config }, token);
+    return apiPost<UserConfigPayload>("/api/v1/user-config/model", stableStorageMedia({ config }), token);
 }
 
 export type UserStorageProviders = {
@@ -52,19 +53,19 @@ export async function measureUserStorageProvider(token: string, provider: UserSt
 }
 
 export async function fetchUserImageHistory<T>(token: string) {
-    return apiGet<T>("/api/v1/user-data/image-history", undefined, token);
+    return stableStorageMedia(await apiGet<T>("/api/v1/user-data/image-history", undefined, token));
 }
 
 export async function syncUserImageHistory<T>(token: string, data: T) {
-    return apiPost<T>("/api/v1/user-data/image-history", { data }, token);
+    return apiPost<T>("/api/v1/user-data/image-history", stableStorageMedia({ data }), token);
 }
 
 export async function fetchUserAssetData<T>(token: string) {
-    return apiGet<T>("/api/v1/user-data/assets", undefined, token);
+    return stableStorageMedia(await apiGet<T>("/api/v1/user-data/assets", undefined, token));
 }
 
 export async function syncUserAssetData<T>(token: string, data: T) {
-    return apiPost<T>("/api/v1/user-data/assets", { data }, token);
+    return apiPost<T>("/api/v1/user-data/assets", stableStorageMedia({ data }), token);
 }
 
 export type CreativeWorkflowRecord<T = unknown> = {
@@ -82,11 +83,11 @@ export type CreativeWorkflowRecord<T = unknown> = {
 };
 
 export async function fetchUserWorkflows<T>(token: string) {
-    return apiGet<Array<CreativeWorkflowRecord<T>>>("/api/v1/workflows", undefined, token);
+    return stableStorageMedia(await apiGet<Array<CreativeWorkflowRecord<T>>>("/api/v1/workflows", undefined, token));
 }
 
 export async function saveUserWorkflow<T>(token: string, workflow: CreativeWorkflowRecord<T>) {
-    return apiPost<CreativeWorkflowRecord<T>>("/api/v1/workflows", workflow, token);
+    return apiPost<CreativeWorkflowRecord<T>>("/api/v1/workflows", stableStorageMedia(workflow), token);
 }
 
 export async function deleteUserWorkflow(token: string, id: string) {

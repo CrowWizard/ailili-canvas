@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { App, Button, Form, Input, Modal, Select } from "antd";
 import { useEffect, useState } from "react";
 
@@ -16,6 +17,7 @@ import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability
 import { useUserStore } from "@/stores/use-user-store";
 import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
 import { fetchModelDirectory } from "@/services/api/models";
+import { describeModelPrice } from "@/lib/model-pricing";
 
 type ModelGroup = {
     capability: ModelCapability;
@@ -46,6 +48,7 @@ export function AppConfigModal() {
     const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
     const isModelDirectoryReady = useConfigStore((state) => state.isModelDirectoryReady);
     const token = useUserStore((state) => state.token);
+    const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const effectiveConfig = useEffectiveConfig();
     const modelConfig = effectiveConfig;
     const glmTts = isGlmTtsModel(modelConfig.audioModel);
@@ -67,7 +70,7 @@ export function AppConfigModal() {
                 setModelDirectory(directory);
             })
             .catch((error) => {
-                if (!canceled) message.error(error instanceof Error ? "读取配置失败：" + error.message : "读取配置失败");
+                if (!canceled) message.error(getErrorMessage(error, "读取配置失败"));
             })
             .finally(() => {
                 if (!canceled) setLoadingConfig(false);
@@ -100,7 +103,7 @@ export function AppConfigModal() {
             else message.success(shouldPromptContinue ? "配置已保存，请继续刚才的请求" : "配置已保存");
             clearPromptContinue();
         } catch (error) {
-            message.error(error instanceof Error ? "同步配置失败：" + error.message : "同步配置失败");
+            message.error(getErrorMessage(error, "同步配置失败"));
         } finally {
             setSavingConfig(false);
         }
@@ -130,7 +133,7 @@ export function AppConfigModal() {
                     <Form layout="vertical" requiredMark={false}>
                         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                             {modelGroups.map((group) => (
-                                <Form.Item key={group.modelKey} label={group.defaultLabel} className="mb-4">
+                                <Form.Item key={group.modelKey} label={group.defaultLabel} extra={describeModelPrice(modelCosts?.find((price) => price.model === modelConfig[group.modelKey]))} className="mb-4">
                                     <ModelPicker
                                         config={modelConfig}
                                         value={modelConfig[group.modelKey]}

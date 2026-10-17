@@ -2,12 +2,13 @@
 
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { ProTable, type ProColumns } from "@ant-design/pro-components";
-import { Button, Card, Col, Form, Input, InputNumber, Modal, Row, Space, Tag, Tooltip, Typography } from "antd";
+import { Button, Card, Col, Form, Input, InputNumber, Modal, Row, Space, Tabs, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 
 import type { AdminCreditLog } from "@/services/api/admin";
 import { useAdminCreditLogs } from "./use-admin-credit-logs";
+import { BillingReconciliation } from "./billing-reconciliation";
 
 type CreditLogFormValues = Partial<AdminCreditLog>;
 
@@ -15,6 +16,8 @@ const creditLogTypeLabels: Record<string, string> = {
     admin_adjust: "后台调整",
     ai_consume: "模型消费",
     ai_refund: "失败返还",
+    ai_freeze: "模型预冻结",
+    ai_unfreeze: "解除冻结",
 };
 
 export default function AdminCreditLogsPage() {
@@ -23,6 +26,7 @@ export default function AdminCreditLogsPage() {
     const [keywordText, setKeywordText] = useState(keyword);
     const [editingLog, setEditingLog] = useState<Partial<AdminCreditLog> | null>(null);
     const [deletingLog, setDeletingLog] = useState<AdminCreditLog | null>(null);
+    const [activeTab, setActiveTab] = useState("logs");
 
     useEffect(() => setKeywordText(keyword), [keyword]);
 
@@ -56,9 +60,21 @@ export default function AdminCreditLogsPage() {
             render: (_, item) => <Typography.Text type={item.amount >= 0 ? "success" : "danger"}>{item.amount}</Typography.Text>,
         },
         {
-            title: "余额",
+            title: "总余额",
             dataIndex: "balance",
             width: 100,
+        },
+        {
+            title: "冻结变动",
+            dataIndex: "frozenChange",
+            width: 110,
+            render: (_, item) => item.frozenChange ?? 0,
+        },
+        {
+            title: "冻结余额",
+            dataIndex: "frozenBalance",
+            width: 110,
+            render: (_, item) => item.frozenBalance ?? 0,
         },
         {
             title: "备注",
@@ -92,6 +108,8 @@ export default function AdminCreditLogsPage() {
 
     return (
         <main style={{ padding: 24 }}>
+            <Tabs activeKey={activeTab} onChange={setActiveTab} items={[{ key: "logs", label: "算力点流水" }, { key: "billing", label: "模型账单核对" }]} />
+            {activeTab === "billing" ? <BillingReconciliation /> : (
             <Space direction="vertical" size={16} style={{ width: "100%" }}>
                 <Card variant="borderless">
                     <Form layout="vertical">
@@ -153,6 +171,7 @@ export default function AdminCreditLogsPage() {
                     }}
                 />
             </Space>
+            )}
 
             <Modal title={editingLog?.id ? "编辑日志" : "新增日志"} open={Boolean(editingLog)} width={680} onCancel={() => setEditingLog(null)} onOk={() => void saveLog()} okText="保存" cancelText="取消" destroyOnHidden>
                 <Form form={form} layout="vertical" requiredMark={false}>
@@ -176,6 +195,12 @@ export default function AdminCreditLogsPage() {
                             <Form.Item name="balance" label="变动后余额" rules={[{ required: true, message: "请输入变动后余额" }]}>
                                 <InputNumber min={0} precision={0} style={{ width: "100%" }} />
                             </Form.Item>
+                        </Col>
+                        <Col span={12}>
+                            <Form.Item name="frozenChange" label="冻结变动"><InputNumber precision={0} style={{ width: "100%" }} /></Form.Item>
+                        </Col>
+                        <Col span={12}>
+                            <Form.Item name="frozenBalance" label="冻结余额"><InputNumber min={0} precision={0} style={{ width: "100%" }} /></Form.Item>
                         </Col>
                         <Col span={12}>
                             <Form.Item name="relatedId" label="关联 ID">

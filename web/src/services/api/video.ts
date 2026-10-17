@@ -1,4 +1,5 @@
 import axios from "axios";
+import { authenticatedFetch } from "@/services/api/request";
 
 import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
 import { isMiniMaxH3Model, normalizeMiniMaxH3Duration, normalizeMiniMaxH3Ratio, normalizeMiniMaxH3Resolution } from "@/lib/minimax-video";
@@ -9,7 +10,9 @@ import { isGeminiVeo31Model, normalizeGeminiVideoDuration, normalizeGeminiVideoR
 import { boolConfig, isSeedanceVideoConfig, isSeedanceVideoModel, normalizeSeedanceDurationForModel, normalizeSeedanceRatio, normalizeSeedanceResolution } from "@/lib/seedance-video";
 import { isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
-import { isPublicImageUrl, loadStorageConfig, resolveImageReferenceInput, resolveImageUrl } from "@/services/image-storage";
+import { isPublicImageUrl, loadStorageConfig, resolveImageReferenceInput } from "@/services/image-storage";
+import { fetchStorageMedia } from "@/services/media-access";
+import { stableStorageMedia } from "@/lib/storage-media";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, publicChannelForActiveModel, type AiConfig, type VideoElementReference } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
@@ -51,8 +54,7 @@ export type VideoTaskCreateOptions = { clientTaskId?: string; source?: "video-wo
 export type CanvasComposeClip = { storageKey: string; sourceNodeId: string };
 
 export async function concatCanvasVideos(clips: CanvasComposeClip[]) {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再合成视频");
+    const token = useUserStore.getState().requireLogin();
     const payload = (
         await axios.post<{ code: number; data?: { url?: string; storageKey?: string; bytes?: number; mimeType?: string } | null; msg?: string }>(
             "/api/v1/videos/concat",
@@ -116,8 +118,7 @@ function agnesBaseUrl(baseUrl: string) {
 }
 
 function aiHeaders(_config: AiConfig) {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再使用 AI 服务");
+    const token = useUserStore.getState().requireLogin();
     return { Authorization: `Bearer ${token}` };
 }
 
@@ -172,6 +173,8 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         const { message, detail } = readAxiosError(error, "视频生成失败");
         void writeVideoAICallLog(config, model, "/videos", "POST", startedAt, axios.isAxiosError(error) ? error.response?.status || 0 : 0, stringifyLogPayload(summarizeVideoRequestBody(body)), stringifyLogPayload(detail), message);
         throw new VideoRequestError(message, detail);
+    } finally {
+        refreshRemoteUser(config);
     }
 }
 
@@ -238,6 +241,7 @@ export async function pollVideoGenerationTaskStatus(config: AiConfig, task: Vide
     const result = directProvider
         ? await (await import("@/services/api/direct-ai")).pollDirectVideoTask(config, directProvider, pollId)
         : unwrapVideoResponseForConfig(config, model, (await axios.get<ApiVideoResponse>(aiVideoPollUrl(config, model, pollId), { headers: aiHeaders(config), params: usesAccountProxy(config) ? { model } : undefined })).data);
+    if (result.status === "completed" || result.status === "failed") refreshRemoteUser(config);
     return cacheProtectedGeminiVideo(config, model, await cacheProtectedGrokVideo(config, model, result));
 }
 
@@ -257,12 +261,11 @@ export async function deleteVideoGenerationTask(config: AiConfig, task?: VideoRe
 }
 
 export async function recoverVideoMedia(input: { url?: string; storageKey?: string; taskId?: string; videoId?: string; model?: string }) {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再补传视频");
+    const token = useUserStore.getState().requireLogin();
     const payload = (await axios.post<ApiVideoEnvelope>("/api/v1/videos/recover", input, { headers: { Authorization: `Bearer ${token}` } })).data;
     const data = payload.data && !Array.isArray(payload.data) ? payload.data : null;
     if (payload.code !== 0 || !data?.storageKey) throw new VideoRequestError(payload.msg || payload.message || "视频无法补传", payload);
-    return { url: data.url || data.video_url || "", storageKey: data.storageKey };
+    return stableStorageMedia({ url: data.url || data.video_url || "", storageKey: data.storageKey });
 }
 
 export function formatVideoTaskError(task: VideoResponse) {
@@ -311,7 +314,7 @@ async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: Vi
     if (!ready) return task;
     const taskId = task.task_id || task.id || task.video_id || "";
     if (!taskId) return task;
-    const response = await fetch(`${aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}/content`)}?model=${encodeURIComponent(model)}`, { headers: aiHeaders(config) });
+    const response = await authenticatedFetch(`${aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}/content`)}?model=${encodeURIComponent(model)}`, { headers: aiHeaders(config) });
     if (response.status === 404 || response.status === 202) return task;
     if (!response.ok) throw new VideoRequestError(`视频内容下载失败：${response.status}`, task);
     const contentType = response.headers.get("content-type") || "";
@@ -508,8 +511,8 @@ async function seedanceImageReferenceUrl(reference: ReferenceImage) {
 }
 
 async function seedanceMediaReferenceUrl(reference: ReferenceVideo) {
-    const resolved = await resolveMediaUrl(reference.storageKey, reference.url);
-    if (isPublicImageUrl(resolved) || isPublicImageUrl(reference.url)) return isPublicImageUrl(resolved) ? resolved : reference.url;
+    const resolved = await resolveMediaUrl(reference.storageKey, reference.url, { purpose: "upstream" });
+    if (isPublicImageUrl(resolved)) return resolved;
     try {
         return await readFileAsDataUrl(await mediaReferenceToFile(reference));
     } catch {
@@ -551,8 +554,8 @@ async function wan3ImageReferenceUrl(reference: ReferenceImage) {
 }
 
 async function wan3MediaReferenceUrl(reference: ReferenceVideo | ReferenceAudio) {
-    const resolved = await resolveMediaUrl(reference.storageKey, reference.url);
-    if (isPublicImageUrl(resolved) || isPublicImageUrl(reference.url)) return isPublicImageUrl(resolved) ? resolved : reference.url;
+    const resolved = await resolveMediaUrl(reference.storageKey, reference.url, { purpose: "upstream" });
+    if (isPublicImageUrl(resolved)) return resolved;
     try {
         return await readFileAsDataUrl(await mediaReferenceToFile(reference));
     } catch {
@@ -671,8 +674,8 @@ async function normalizeKlingElementList(value: AiConfig["videoElementList"] | u
 
 async function elementReferenceToInputUrl(reference: VideoElementReference) {
     if (reference.kind === "image") return videoImageReferenceInput(reference);
-    const resolvedUrl = await resolveMediaUrl(reference.storageKey, reference.url || "");
-    return publicHttpUrl(resolvedUrl) || publicHttpUrl(reference.url) || resolvedUrl || reference.url || "";
+    const resolvedUrl = await resolveMediaUrl(reference.storageKey, reference.url || "", { purpose: "upstream" });
+    return publicHttpUrl(resolvedUrl) || resolvedUrl;
 }
 
 function normalizeKlingV26AspectRatio(value: string) {
@@ -702,22 +705,22 @@ async function imageReferenceToFormValue(image: ReferenceImage) {
 
 async function mediaReferenceToFile(media: ReferenceVideo | ReferenceAudio) {
     const url = await resolveMediaUrl(media.storageKey, media.url);
-    const response = await fetch(url);
+    const response = await fetchStorageMedia(url);
     if (!response.ok) throw new Error(`参考素材读取失败：${response.status}`);
     const blob = await response.blob();
     return new File([blob], media.name || "reference", { type: media.type || blob.type || "application/octet-stream" });
 }
 
 async function mediaReferenceToFormValue(media: ReferenceVideo | ReferenceAudio) {
-    const resolvedUrl = await resolveMediaUrl(media.storageKey, media.url);
-    const publicUrl = publicHttpUrl(resolvedUrl) || publicHttpUrl(media.url);
-    if (publicUrl) return publicUrl;
+    const resolvedUrl = await resolveMediaUrl(media.storageKey, media.url, { purpose: "upstream" });
+    const upstreamUrl = publicHttpUrl(resolvedUrl);
+    if (upstreamUrl) return upstreamUrl;
     return mediaReferenceToFile(media);
 }
 
 async function agnesVideoV25ReferenceUrl(reference: ReferenceImage | ReferenceVideo | ReferenceAudio) {
-    const resolvedUrl = "dataUrl" in reference ? await resolveImageUrl(reference.storageKey, reference.url || "") : await resolveMediaUrl(reference.storageKey, reference.url);
-    const url = publicHttpUrl(reference.url) || ("dataUrl" in reference ? publicHttpUrl(reference.dataUrl) : "") || publicHttpUrl(resolvedUrl);
+    const resolvedUrl = "dataUrl" in reference ? await resolveImageReferenceInput(reference, "url") : await resolveMediaUrl(reference.storageKey, reference.url, { purpose: "upstream" });
+    const url = publicHttpUrl(resolvedUrl);
     if (!url) throw new VideoRequestError("Agnes Video 2.5 的参考素材必须具有公网访问地址");
     return url;
 }
@@ -897,7 +900,7 @@ async function cacheProtectedGeminiVideo(config: AiConfig, model: string, task: 
     const url = task.video_url || task.url || "";
     if (!isGeminiConfig(config, model) || !isCompletedVideoStatus(task.status) || task.storageKey || !url) return task;
     const localTaskId = task.id || task.task_id || "";
-    const response = await fetch(usesAccountProxy(config) ? `${aiApiUrl(config, `/videos/${encodeURIComponent(localTaskId)}/content`)}?model=${encodeURIComponent(model)}` : url, {
+    const response = await authenticatedFetch(usesAccountProxy(config) ? `${aiApiUrl(config, `/videos/${encodeURIComponent(localTaskId)}/content`)}?model=${encodeURIComponent(model)}` : url, {
         headers: usesAccountProxy(config) ? aiHeaders(config) : geminiDirectHeaders(config),
     });
     if (!response.ok) throw new VideoRequestError(`视频内容下载失败：${response.status}`, task);
@@ -929,7 +932,7 @@ async function writeVideoAICallLog(config: AiConfig, model: string, endpoint: st
     const token = useUserStore.getState().token;
     if (!token) return;
     const channel = publicChannelForActiveModel(config);
-    await fetch("/api/v1/ai-logs", {
+    await authenticatedFetch("/api/v1/ai-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -975,6 +978,7 @@ function formatErrorDetail(detail: unknown) {
 }
 
 function stringifyLogPayload(value: unknown) {
+    value = stableStorageMedia(value);
     if (typeof value === "string") return value;
     try {
         const cloned = JSON.parse(JSON.stringify(value)) as unknown;
@@ -1116,8 +1120,7 @@ export type { VideoGenerationResult as VideoGenerationTask };
 
 export async function pollVideoGenerationTask(taskId: string): Promise<VideoResponse> {
     const config = { channelMode: "remote" as const, model: "", videoModel: "" } as AiConfig;
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录");
+    const token = useUserStore.getState().requireLogin();
     const response = await axios.get<ApiVideoEnvelope>(aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}?model=`), { headers: { Authorization: `Bearer ${token}` } });
     return unwrapVideoResponse(response.data);
 }

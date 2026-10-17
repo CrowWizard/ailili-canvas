@@ -1,0 +1,326 @@
+package repository
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/CrowWizard/canvas/model"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var (
+	ErrBillingUserNotFound        = errors.New("billing user not found")
+	ErrBillingNotFound            = errors.New("billing charge not found")
+	ErrBillingInsufficientCredits = errors.New("insufficient available credits")
+	ErrBillingAwaitingPayment     = errors.New("billing charge awaits payment")
+	ErrBillingBalanceBelowFrozen  = errors.New("balance cannot be below frozen credits")
+	ErrBillingInvariant           = errors.New("invalid billing balance state")
+)
+
+// ReserveBillingCharge serializes reservations, finalizations and adjustments on
+// the user row. Credits is the total balance; freezing never debits that balance.
+func ReserveBillingCharge(charge model.BillingCharge) (model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return charge, err
+	}
+	return reserveBillingCharge(db, charge)
+}
+
+func reserveBillingCharge(db *gorm.DB, charge model.BillingCharge) (model.BillingCharge, error) {
+	err := db.Transaction(func(tx *gorm.DB) error {
+		user, err := lockBillingUser(tx, charge.UserID)
+		if err != nil {
+			return err
+		}
+		if !validBillingBalance(user) || charge.ReservedCredits < 0 {
+			return ErrBillingInvariant
+		}
+		var pending int64
+		if err := tx.Model(&model.BillingCharge{}).
+			Where("user_id = ? AND status = ?", user.ID, model.BillingAwaitingPayment).
+			Count(&pending).Error; err != nil {
+			return err
+		}
+		if pending > 0 {
+			return ErrBillingAwaitingPayment
+		}
+		if charge.ReservedCredits > user.Credits-user.FrozenCredits {
+			return ErrBillingInsufficientCredits
+		}
+		charge.Status = model.BillingReserved
+		charge.ActualCredits = 0
+		charge.UsageJSON = ""
+		user.FrozenCredits += charge.ReservedCredits
+		if err := tx.Create(&charge).Error; err != nil {
+			return err
+		}
+		if err := saveBillingBalance(tx, user, charge.UpdatedAt); err != nil {
+			return err
+		}
+		return createBillingLog(tx, user, charge, model.CreditLogTypeAIFreeze, 0,
+			charge.ReservedCredits, "模型调用预授权冻结", charge.CreatedAt)
+	})
+	return charge, err
+}
+
+func GetBillingCharge(id string) (model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return model.BillingCharge{}, err
+	}
+	var charge model.BillingCharge
+	err = db.First(&charge, "id = ?", strings.TrimSpace(id)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = ErrBillingNotFound
+	}
+	return charge, err
+}
+
+func ListBillingCharges(q model.Query, status string, userID string) ([]model.BillingCharge, int64, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, 0, err
+	}
+	q.Normalize()
+	tx := db.Model(&model.BillingCharge{})
+	if userID != "" {
+		tx = tx.Where("user_id = ?", userID)
+	}
+	if status != "" {
+		tx = tx.Where("status = ?", status)
+	}
+	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
+		like := "%" + keyword + "%"
+		tx = tx.Where("(id LIKE ? OR user_id LIKE ? OR model LIKE ? OR reason LIKE ?)", like, like, like, like)
+	}
+	var total int64
+	if err := tx.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	items := make([]model.BillingCharge, 0)
+	err = tx.Order("created_at DESC, id DESC").Offset(q.Offset()).Limit(q.PageSize).Find(&items).Error
+	return items, total, err
+}
+
+// SettleBillingCharge commits known usage even when the balance cannot pay it.
+// In that case the reservation remains frozen and the returned status is
+// awaiting_payment. Repeated callbacks on terminal rows make no monetary changes.
+func SettleBillingCharge(id, usageJSON string, actualCredits int, reason, updatedAt string) (model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return model.BillingCharge{}, err
+	}
+	return settleBillingCharge(db, id, usageJSON, actualCredits, reason, updatedAt)
+}
+
+func settleBillingCharge(db *gorm.DB, id, usageJSON string, actualCredits int, reason, updatedAt string) (model.BillingCharge, error) {
+	return updateBillingCharge(db, id, func(tx *gorm.DB, user *model.User, charge *model.BillingCharge) error {
+		if billingTerminal(charge.Status) {
+			return nil
+		}
+		if actualCredits < 0 || !validBillingReservation(*user, *charge) {
+			return ErrBillingInvariant
+		}
+		// Once actual usage is known, automatic duplicates cannot replace the due
+		// amount. Administrative reconciliation may explicitly supply a reason.
+		if charge.Status == model.BillingAwaitingPayment && reason == "" {
+			usageJSON = charge.UsageJSON
+			actualCredits = charge.ActualCredits
+		}
+		charge.UsageJSON = usageJSON
+		charge.ActualCredits = actualCredits
+		charge.UpdatedAt = updatedAt
+		if actualCredits > user.Credits-(user.FrozenCredits-charge.ReservedCredits) {
+			charge.Status = model.BillingAwaitingPayment
+			charge.Reason = "实际费用超出可用余额，请补足余额后由管理员结算"
+			if reason != "" {
+				charge.Reason = reason
+			}
+			return tx.Save(charge).Error
+		}
+		user.FrozenCredits -= charge.ReservedCredits
+		if err := createBillingLog(tx, *user, *charge, model.CreditLogTypeAIUnfreeze, 0,
+			-charge.ReservedCredits, "模型账单结算解除冻结", updatedAt); err != nil {
+			return err
+		}
+		user.Credits -= actualCredits
+		charge.Status = model.BillingSettled
+		charge.Reason = reason
+		if err := saveBillingBalance(tx, *user, updatedAt); err != nil {
+			return err
+		}
+		if err := tx.Save(charge).Error; err != nil {
+			return err
+		}
+		return createBillingLog(tx, *user, *charge, model.CreditLogTypeAIConsume,
+			-actualCredits, 0, "模型调用按实际用量结算", updatedAt)
+	})
+}
+
+func RefundBillingCharge(id, reason, updatedAt string) (model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return model.BillingCharge{}, err
+	}
+	return refundBillingCharge(db, id, reason, updatedAt)
+}
+
+func refundBillingCharge(db *gorm.DB, id, reason, updatedAt string) (model.BillingCharge, error) {
+	return updateBillingCharge(db, id, func(tx *gorm.DB, user *model.User, charge *model.BillingCharge) error {
+		if billingTerminal(charge.Status) {
+			return nil
+		}
+		if !validBillingReservation(*user, *charge) {
+			return ErrBillingInvariant
+		}
+		user.FrozenCredits -= charge.ReservedCredits
+		charge.Status = model.BillingRefunded
+		charge.Reason = reason
+		charge.UpdatedAt = updatedAt
+		if err := saveBillingBalance(tx, *user, updatedAt); err != nil {
+			return err
+		}
+		if err := tx.Save(charge).Error; err != nil {
+			return err
+		}
+		// The original reservation did not debit Credits, so a refund only
+		// releases frozen funds; adding Credits here would mint free balance.
+		return createBillingLog(tx, *user, *charge, model.CreditLogTypeAIRefund, 0,
+			-charge.ReservedCredits, "模型调用退款解除冻结", updatedAt)
+	})
+}
+
+func HoldBillingCharge(id, reason, updatedAt, usageJSON string) (model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return model.BillingCharge{}, err
+	}
+	return holdBillingCharge(db, id, reason, updatedAt, usageJSON)
+}
+
+func holdBillingCharge(db *gorm.DB, id, reason, updatedAt, usageJSON string) (model.BillingCharge, error) {
+	return updateBillingCharge(db, id, func(tx *gorm.DB, user *model.User, charge *model.BillingCharge) error {
+		if billingTerminal(charge.Status) || charge.Status == model.BillingAwaitingPayment {
+			return nil
+		}
+		if !validBillingReservation(*user, *charge) {
+			return ErrBillingInvariant
+		}
+		if usageJSON != "" {
+			charge.UsageJSON = usageJSON
+		}
+		charge.Status = model.BillingAwaitingUsage
+		charge.Reason = reason
+		charge.UpdatedAt = updatedAt
+		return tx.Save(charge).Error
+	})
+}
+
+// Always lock user before charge, matching reservation and balance adjustments.
+// The initial unlocked read only identifies the immutable owner of a charge.
+func updateBillingCharge(db *gorm.DB, id string, apply func(*gorm.DB, *model.User, *model.BillingCharge) error) (model.BillingCharge, error) {
+	var charge model.BillingCharge
+	var owner model.BillingCharge
+	if err := db.Select("id", "user_id").First(&owner, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = ErrBillingNotFound
+		}
+		return charge, err
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		user, err := lockBillingUser(tx, owner.UserID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&charge, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrBillingNotFound
+			}
+			return err
+		}
+		if charge.UserID != user.ID {
+			return ErrBillingInvariant
+		}
+		return apply(tx, &user, &charge)
+	})
+	return charge, err
+}
+
+func AdjustUserCredits(id string, credits int, updatedAt string) (model.User, error) {
+	db, err := DB()
+	if err != nil {
+		return model.User{}, err
+	}
+	return adjustUserCredits(db, id, credits, updatedAt)
+}
+
+func adjustUserCredits(db *gorm.DB, id string, credits int, updatedAt string) (model.User, error) {
+	var user model.User
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		user, err = lockBillingUser(tx, id)
+		if err != nil {
+			return err
+		}
+		if !validBillingBalance(user) {
+			return ErrBillingInvariant
+		}
+		if credits < user.FrozenCredits {
+			return ErrBillingBalanceBelowFrozen
+		}
+		amount := credits - user.Credits
+		if amount == 0 {
+			return nil
+		}
+		user.Credits = credits
+		user.UpdatedAt = updatedAt
+		if err := saveBillingBalance(tx, user, updatedAt); err != nil {
+			return err
+		}
+		return tx.Create(&model.CreditLog{
+			ID: "credit-" + uuid.NewString(), UserID: id, Type: model.CreditLogTypeAdminAdjust,
+			Amount: amount, Balance: credits, FrozenBalance: user.FrozenCredits,
+			Remark: "后台手动调整", CreatedAt: updatedAt,
+		}).Error
+	})
+	return user, err
+}
+
+func lockBillingUser(tx *gorm.DB, id string) (model.User, error) {
+	var user model.User
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = ErrBillingUserNotFound
+	}
+	return user, err
+}
+
+func saveBillingBalance(tx *gorm.DB, user model.User, updatedAt string) error {
+	return tx.Model(&model.User{}).Where("id = ?", user.ID).Updates(map[string]any{
+		"credits": user.Credits, "frozen_credits": user.FrozenCredits, "updated_at": updatedAt,
+	}).Error
+}
+
+func createBillingLog(tx *gorm.DB, user model.User, charge model.BillingCharge, kind model.CreditLogType, amount, frozenChange int, remark, createdAt string) error {
+	return tx.Create(&model.CreditLog{
+		ID: "credit-" + uuid.NewString(), UserID: user.ID, Type: kind,
+		Amount: amount, Balance: user.Credits, FrozenChange: frozenChange,
+		FrozenBalance: user.FrozenCredits, RelatedID: charge.ID,
+		Remark: remark + " " + charge.Model, CreatedAt: createdAt,
+	}).Error
+}
+
+func validBillingBalance(user model.User) bool {
+	return user.Credits >= 0 && user.FrozenCredits >= 0 && user.FrozenCredits <= user.Credits
+}
+
+func validBillingReservation(user model.User, charge model.BillingCharge) bool {
+	return validBillingBalance(user) && charge.ReservedCredits >= 0 && charge.ReservedCredits <= user.FrozenCredits
+}
+
+func billingTerminal(status model.BillingStatus) bool {
+	return status == model.BillingSettled || status == model.BillingRefunded
+}

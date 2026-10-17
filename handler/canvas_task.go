@@ -32,7 +32,7 @@ func CreateCanvasImageTask(w http.ResponseWriter, r *http.Request) {
 	}
 	body, contentType, endpoint, source, nodeID, sourceID, clientTaskID, prompt, err := readCanvasTaskAIRequest(r, "/images/generations")
 	if err != nil {
-		Fail(w, err.Error())
+		FailError(w, err)
 		return
 	}
 	modelName := readAIModelFromBody(body, contentType)
@@ -178,7 +178,7 @@ func CreateCanvasAudioTask(w http.ResponseWriter, r *http.Request) {
 	}
 	body, contentType, endpoint, _, nodeID, sourceID, clientTaskID, prompt, err := readCanvasTaskAIRequest(r, "/audio/speech")
 	if err != nil {
-		Fail(w, err.Error())
+		FailError(w, err)
 		return
 	}
 	modelName := readAIModelFromBody(body, contentType)
@@ -364,6 +364,8 @@ func readCanvasTaskAIRequest(r *http.Request, fallbackEndpoint string) ([]byte, 
 		if err != nil {
 			return nil, "", "", "", "", "", "", "", err
 		}
+		body, cleanedContentType, err = service.NormalizeMediaReferenceRequest(r.Context(), body, cleanedContentType)
+		if err != nil { return nil, "", "", "", "", "", "", "", err }
 		endpoint := firstNonEmpty(meta["_canvas_endpoint"], fallbackEndpoint)
 		return body, cleanedContentType, endpoint, meta["_canvas_source"], meta["_canvas_node_id"], meta["_canvas_source_id"], meta["_canvas_task_id"], meta["_canvas_prompt"], nil
 	}
@@ -388,6 +390,8 @@ func readCanvasTaskAIRequest(r *http.Request, fallbackEndpoint string) ([]byte, 
 	if len(body) == 0 {
 		return nil, "", "", "", "", "", "", "", errors.New("任务请求体不能为空")
 	}
+	body, _, err = service.NormalizeMediaReferenceRequest(r.Context(), body, "application/json")
+	if err != nil { return nil, "", "", "", "", "", "", "", err }
 	endpoint := firstNonEmpty(wrapper.Endpoint, fallbackEndpoint)
 	return body, "application/json", endpoint, wrapper.Source, wrapper.NodeID, wrapper.SourceID, firstNonEmpty(wrapper.ClientTaskID, wrapper.TaskID), wrapper.Prompt, nil
 }

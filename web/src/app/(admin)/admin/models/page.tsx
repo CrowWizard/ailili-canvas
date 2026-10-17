@@ -5,10 +5,11 @@ import { ProTable, type ProColumns } from "@ant-design/pro-components";
 import { App, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag } from "antd";
 import { useEffect, useState } from "react";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { deleteAdminModel, fetchAdminModels, saveAdminModel, type AdminAIModel } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 
-const emptyModel: Partial<AdminAIModel> = { modelType: "text", enabled: true, sortOrder: 0, capabilities: "{}" };
+const emptyModel: Partial<AdminAIModel> = { modelType: "text", enabled: true, sortOrder: 0, capabilities: "{}", contextWindowTokens: 32768 };
 
 export default function AdminModelsPage() {
     const { message, modal } = App.useApp();
@@ -17,13 +18,14 @@ export default function AdminModelsPage() {
     const [loading, setLoading] = useState(false);
     const [editing, setEditing] = useState<Partial<AdminAIModel> | null>(null);
     const [form] = Form.useForm<Partial<AdminAIModel>>();
+    const modelType = Form.useWatch("modelType", form);
 
     const load = async () => {
         setLoading(true);
         try {
             setModels(await fetchAdminModels(token));
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "加载模型失败");
+            message.error(getErrorMessage(error, "加载模型失败，请稍后重试"));
         } finally {
             setLoading(false);
         }
@@ -34,11 +36,16 @@ export default function AdminModelsPage() {
     }, [token]);
 
     const save = async () => {
-        const values = await form.validateFields();
+        let values: Partial<AdminAIModel>;
+        try {
+            values = await form.validateFields();
+        } catch {
+            return;
+        }
         try {
             JSON.parse(values.capabilities || "{}");
         } catch {
-            message.error("Capabilities 必须是有效 JSON");
+            message.error("能力配置必须是有效的 JSON");
             return;
         }
         try {
@@ -47,7 +54,7 @@ export default function AdminModelsPage() {
             setEditing(null);
             await load();
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "保存模型失败");
+            message.error(getErrorMessage(error, "保存模型失败，请稍后重试"));
         }
     };
 
@@ -56,6 +63,7 @@ export default function AdminModelsPage() {
         { title: "显示名称", dataIndex: "displayName" },
         { title: "类型", dataIndex: "modelType", render: (_, item) => <Tag>{item.modelType}</Tag> },
         { title: "Provider", dataIndex: "provider" },
+        { title: "上下文窗口（tokens）", dataIndex: "contextWindowTokens", render: (_, item) => item.modelType === "text" ? item.contextWindowTokens.toLocaleString("zh-CN") : "—" },
         { title: "排序", dataIndex: "sortOrder", width: 80 },
         { title: "状态", dataIndex: "enabled", render: (_, item) => <Switch checked={item.enabled} disabled size="small" /> },
         {
@@ -69,6 +77,7 @@ export default function AdminModelsPage() {
                     icon={<EditOutlined />}
                     onClick={() => {
                         setEditing(item);
+                        form.resetFields();
                         form.setFieldsValue(item);
                     }}
                 >
@@ -87,8 +96,13 @@ export default function AdminModelsPage() {
                             cancelText: "取消",
                             okButtonProps: { danger: true },
                             onOk: async () => {
-                                await deleteAdminModel(token, item.id);
-                                await load();
+                                try {
+                                    await deleteAdminModel(token, item.id);
+                                    await load();
+                                } catch (error) {
+                                    message.error(getErrorMessage(error, "删除模型失败，请稍后重试"));
+                                    throw error;
+                                }
                             },
                         })
                     }
@@ -134,7 +148,7 @@ export default function AdminModelsPage() {
                     <Form.Item name="displayName" label="显示名称">
                         <Input />
                     </Form.Item>
-                    <Form.Item name="modelType" label="模型类型" rules={[{ required: true }]}>
+                    <Form.Item name="modelType" label="模型类型" rules={[{ required: true, message: "请选择模型类型" }]}>
                         <Select
                             options={[
                                 { value: "text", label: "文本" },
@@ -144,6 +158,21 @@ export default function AdminModelsPage() {
                             ]}
                         />
                     </Form.Item>
+                    {modelType === "text" ? (
+                        <Form.Item
+                            name="contextWindowTokens"
+                            label="上下文窗口（tokens）"
+                            initialValue={32768}
+                            preserve={false}
+                            extra="请按上游模型实际支持的上下文容量填写；此值用于 Agent 的上下文预算，不会提升上游模型的真实容量。"
+                            rules={[
+                                { required: true, message: "请输入上下文窗口" },
+                                { type: "integer", min: 4096, message: "上下文窗口必须为不小于 4096 的整数" },
+                            ]}
+                        >
+                            <InputNumber min={4096} step={1} style={{ width: "100%" }} />
+                        </Form.Item>
+                    ) : null}
                     <Form.Item name="provider" label="Provider">
                         <Input />
                     </Form.Item>

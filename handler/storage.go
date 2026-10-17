@@ -1,10 +1,10 @@
 package handler
 
 import (
+	"errors"
 	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -185,40 +185,70 @@ func DeleteDirectFileRecord(w http.ResponseWriter, r *http.Request, id string) {
 	OK(w, true)
 }
 
-// FileContent 获取文件内容。
+// FileContent validates browser media tickets; Nginx alone transfers file bytes.
 func FileContent(w http.ResponseWriter, r *http.Request, id string) {
-	download, err := service.DownloadStorageObject(id, r.Header.Get("Range"))
-	if err != nil {
-		FailError(w, err)
-		return
-	}
-	defer download.Stream.Close()
-	w.Header().Set("Content-Type", download.Object.MimeType)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	if download.AcceptRanges {
-		w.Header().Set("Accept-Ranges", "bytes")
-	}
-	if download.ContentRange != "" {
-		w.Header().Set("Content-Range", download.ContentRange)
-	}
-	if download.ContentLength >= 0 {
-		w.Header().Set("Content-Length", strconv.FormatInt(download.ContentLength, 10))
-	}
-	if download.StatusCode != 0 {
-		w.WriteHeader(download.StatusCode)
-	}
-	_, _ = io.Copy(w, download.Stream)
+	serveStorageContent(w, r, id, service.MediaPurposeBrowser)
 }
 
-// FileInfo 获取文件元数据。
-func FileInfo(w http.ResponseWriter, r *http.Request, id string) {
-	object, err := service.StorageObjectInfo(id)
+func UpstreamFileContent(w http.ResponseWriter, r *http.Request, id string) {
+	serveStorageContent(w, r, id, service.MediaPurposeUpstream)
+}
+
+func serveStorageContent(w http.ResponseWriter, r *http.Request, id, purpose string) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if purpose == service.MediaPurposeBrowser {
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		if !service.BrowserMediaRequestAllowed(r) {
+			failMediaAccess(w, service.ErrMediaForbidden)
+			return
+		}
+	}
+	object, redirect, err := service.StorageObjectContentRedirect(r.Context(), id, purpose, r.URL.Query().Get("ticket"), r.Method)
 	if err != nil {
-		FailError(w, err)
+		failMediaAccess(w, err)
+		return
+	}
+	// The internal transfer owns the media cache policy; retaining a control
+	// response Cache-Control here makes Nginx emit duplicate header values.
+	w.Header().Del("Cache-Control")
+	w.Header().Set("Content-Type", object.MimeType)
+	w.Header().Set("X-Accel-Redirect", redirect)
+	w.WriteHeader(http.StatusOK)
+}
+
+// FileInfo returns authorized metadata and a fresh browser access URL.
+func FileInfo(w http.ResponseWriter, r *http.Request, id string) {
+	object, err := service.StorageObjectMetadataForUser(r.Context(), id)
+	if err != nil {
+		failMediaAccess(w, err)
 		return
 	}
 	OK(w, object)
 }
+
+func FileAccess(w http.ResponseWriter, r *http.Request, id string) {
+	access, err := service.IssueStorageObjectAccess(r.Context(), id, r.URL.Query().Get("purpose"))
+	if err != nil {
+		failMediaAccess(w, err)
+		return
+	}
+	OK(w, access)
+}
+
+func failMediaAccess(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrMediaTicketExpired):
+		writeJSONWithStatus(w, http.StatusGone, response{Code: 1, Data: map[string]string{"code": "MEDIA_TICKET_EXPIRED"}, Msg: "媒体访问凭据已过期"})
+	case errors.Is(err, service.ErrMediaAuthentication):
+		FailWithStatus(w, http.StatusUnauthorized, "请先登录")
+	case errors.Is(err, service.ErrMediaForbidden):
+		FailWithStatus(w, http.StatusForbidden, "无权访问该媒体")
+	default:
+		FailWithStatus(w, http.StatusInternalServerError, "媒体访问失败")
+	}
+}
+
 
 // AdminMeasureStorageProvider 管理员统计存储容量。
 func AdminMeasureStorageProvider(w http.ResponseWriter, r *http.Request) {
@@ -286,7 +316,7 @@ func ProxyImage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(resp.StatusCode)
 	if isImage {
 		_, _ = w.Write(data)

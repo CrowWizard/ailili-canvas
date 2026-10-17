@@ -1,17 +1,27 @@
 "use client";
 
 import { downloadRemoteMedia } from "@/services/file-storage";
+import { fetchStorageMedia, resolveStorageMediaUrl } from "@/services/media-access";
+import { storageMediaId } from "@/lib/storage-media";
+import { authenticatedFetch } from "@/services/api/request";
 
 export type VideoFramePosition = "first" | "last" | "current";
 
 export async function captureVideoFrame(source: string, position: VideoFramePosition, currentTime: number) {
+    source = await resolveStorageMediaUrl(undefined, source);
     try {
         return await captureFromSource(source, position, currentTime);
     } catch (error) {
+        const id = storageMediaId(undefined, source);
+        if (id) {
+            const response = await authenticatedFetch(source, { method: "HEAD" });
+            if (response.status === 410) return captureFromSource(await resolveStorageMediaUrl(`server:${id}`, "", { force: true }), position, currentTime);
+            throw error;
+        }
         if (!/^https?:\/\//i.test(source)) throw error;
         let blob: Blob;
         try {
-            const response = await fetch(source);
+            const response = await fetchStorageMedia(source);
             if (!response.ok) throw error;
             blob = await response.blob();
         } catch {

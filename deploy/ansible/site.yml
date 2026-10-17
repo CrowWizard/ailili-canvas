@@ -75,11 +75,8 @@
       when: canvas_tls | bool
       changed_when: false
 
-    - name: 检查公开对象存储入口
-      ansible.builtin.uri:
-        url: "{{ canvas_storage_url }}/minio/health/live"
-        status_code: 200
-      changed_when: false
+    - name: 验证私有对象存储和媒体读取契约
+      ansible.builtin.import_tasks: tasks/verify.yml
 
   handlers:
     - name: Restart Redis

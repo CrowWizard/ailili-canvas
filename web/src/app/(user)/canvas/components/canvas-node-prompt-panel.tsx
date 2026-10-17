@@ -6,7 +6,8 @@ import { Button, Modal, Tooltip } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
-import { CreditSymbol, requestCreditCost } from "@/constant/credits";
+import { CreditSymbol } from "@/constant/credits";
+import { describeModelPrice } from "@/lib/model-pricing";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
@@ -74,7 +75,8 @@ export function CanvasNodePromptPanel({
     const [expanded, setExpanded] = useState(false);
     const promptLines = Math.min(10, Math.max(3, prompt.split("\n").length));
     const promptHeight = promptLines * 20 + 36;
-    const credits = requestCreditCost({ channelMode: config.channelMode, modelCosts, model: config.model, count: mode === "image" ? config.count : 1 });
+    const price = modelCosts?.find((item) => item.model === config.model);
+    const priceLabel = describeModelPrice(price) === "未定价" ? "未定价" : price?.type === "audio" ? `${price.audio?.credits} 点/次` : "按量结算";
 
     useEffect(() => {
         setPrompt(sourcePrompt);
@@ -205,11 +207,11 @@ export function CanvasNodePromptPanel({
                         <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-9 !min-w-[80px] !justify-start !rounded-xl !px-2.5" />
                     ) : null}
                 </div>
-                <Button type="primary" className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" disabled={isRunning || !canSubmit} onClick={submit} aria-label="生成">
+                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" disabled={isRunning || !canSubmit} onClick={submit} aria-label="生成">
                     <span className="flex items-center gap-1">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums">
                             <CreditSymbol />
-                            {credits.toLocaleString()}
+                            {priceLabel}
                         </span>
                         {isRunning ? <LoaderCircle className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" />}
                     </span>

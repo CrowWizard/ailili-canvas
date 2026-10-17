@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { fetchSystemAgentSkills, fetchUserAgentSkills, type AgentSkill } from "@/services/api/agent-skills";
+import { useUserStore } from "@/stores/use-user-store";
 
 type AgentSkillStore = {
     skills: AgentSkill[];
@@ -19,14 +20,17 @@ export const useAgentSkillStore = create<AgentSkillStore>()((set, get) => ({
             isLoading: false,
             isManageDialogOpen: false,
             loadSkills: async (token) => {
+                if (!token || useUserStore.getState().token !== token || !useUserStore.getState().user?.id) return;
+                const version = useUserStore.getState().sessionVersion;
                 set({ isLoading: true });
                 try {
                     const systemSkills = await fetchSystemAgentSkills();
                     const userSkills = token ? await fetchUserAgentSkills(token) : [];
+                    if (useUserStore.getState().token !== token || useUserStore.getState().sessionVersion !== version) return;
                     const skills = [...systemSkills, ...userSkills].filter((skill, index, items) => items.findIndex((item) => item.id === skill.id) === index);
                     set({ skills, selectedIds: get().selectedIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)) });
                 } finally {
-                    set({ isLoading: false });
+                    if (useUserStore.getState().sessionVersion === version) set({ isLoading: false });
                 }
             },
             toggleSkill: (id) => set((state) => {

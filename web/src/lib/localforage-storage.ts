@@ -2,6 +2,7 @@ import localforage from "localforage";
 import type { StateStorage } from "zustand/middleware";
 
 import { getUserStorageKey } from "@/lib/user-scoped-storage";
+import { stableStorageMedia } from "@/lib/storage-media";
 
 localforage.config({
     name: "infinite-canvas",
@@ -13,14 +14,15 @@ export const localForageStorage: StateStorage = {
         const key = getUserStorageKey(name);
         if (typeof window === "undefined" || !key) return null;
         try {
-            return (await localforage.getItem<string>(key)) || null;
+            return stableStorageMedia((await localforage.getItem<string>(key)) || null);
         } catch {
-            return window.localStorage.getItem(key);
+            return stableStorageMedia(window.localStorage.getItem(key));
         }
     },
     setItem: async (name, value) => {
         const key = getUserStorageKey(name);
         if (typeof window === "undefined" || !key) return;
+        value = stableStorageMedia(value);
         try {
             await localforage.setItem(key, value);
         } catch {

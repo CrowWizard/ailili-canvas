@@ -1,4 +1,5 @@
 "use client";
+import { ControlledImage, useControlledMediaSource } from "@/components/controlled-media";
 
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
@@ -67,11 +68,12 @@ function releasePanoramaViewer(entry: PanoramaViewerEntry) {
 function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry }: PanoramaSurfaceProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-    const panoramaSrc = proxyGeneratedPanorama ? getProxyUrl(src) : src;
+    const media = useControlledMediaSource(proxyGeneratedPanorama ? getProxyUrl(src) : src);
+    const panoramaSrc = media.url;
 
     useEffect(() => {
         const container = containerRef.current;
-        if (!container) return;
+        if (!container || !panoramaSrc) return;
 
         if (!registerPanoramaViewer(viewerEntry)) return;
         setStatus("loading");
@@ -82,6 +84,7 @@ function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry }: Pano
         }
 
         function handleError() {
+            void media.onError();
             setStatus("error");
             destroyAndReleaseViewer();
         }
@@ -132,12 +135,12 @@ function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry }: Pano
         }
 
         return destroyViewer;
-    }, [panoramaSrc, viewerEntry]);
+    }, [panoramaSrc, viewerEntry, media.onError]);
 
     return (
         <div className="relative h-full w-full overflow-hidden">
             {status === "error" ? (
-                <img src={src} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                <ControlledImage src={src} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             ) : null}
             <div ref={containerRef} className="absolute inset-0 transition-opacity duration-200" style={{ opacity: status === "ready" ? 1 : 0 }} />
             {status === "loading" ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-xs text-white/80">正在加载全景图...</div> : null}
@@ -170,7 +173,7 @@ export default function CanvasPanoramaViewer({ src, alt, proxyGeneratedPanorama 
         active === null ? null : active ? (
             <PanoramaSurface key={surfaceKey} src={src} alt={alt} proxyGeneratedPanorama={proxyGeneratedPanorama} viewerEntry={viewerEntryRef.current} />
         ) : (
-            <img src={src} alt={alt} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
+            <ControlledImage src={src} alt={alt} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
         );
 
     if (immersive)

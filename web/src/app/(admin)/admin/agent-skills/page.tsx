@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { DeleteOutlined, FolderOpenOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Button, Card, Modal, Space, Table, Tag, Typography, message } from "antd";
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
@@ -87,7 +88,7 @@ export default function AdminAgentSkillsPage() {
         try {
             setSkills(await fetchAdminAgentSkills(token));
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "加载 Skill 失败");
+            message.error(getErrorMessage(error, "加载 Skill 失败"));
         } finally {
             setLoading(false);
         }
@@ -131,7 +132,7 @@ export default function AdminAgentSkillsPage() {
             setPendingImports([]);
             await load();
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "导入 Skill 失败");
+            message.error(getErrorMessage(error, "导入 Skill 失败"));
         } finally {
             setImporting(false);
         }

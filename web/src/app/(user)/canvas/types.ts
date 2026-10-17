@@ -204,6 +204,8 @@ export type CanvasAssistantImage = {
 export type CanvasAgentPhase = "intake" | "concept" | "script" | "breakdown" | "references" | "storyboard" | "video" | "audio" | "review" | "complete";
 
 export type CanvasAgentConfig = {
+    textModel?: string;
+    textChannelId?: string;
     imageQuality: string;
     imageSize: string;
     videoQuality: string;

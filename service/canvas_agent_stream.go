@@ -102,7 +102,7 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 			response, _ := ev["response"].(map[string]any)
 			status := agentString(response["status"])
 			if status != "" && status != "completed" {
-				return errors.New("Responses completion was not successful")
+				return &definiteTextFailureError{message: "Responses completion was not successful"}
 			}
 			completed = true
 			finish := "stop"
@@ -111,7 +111,7 @@ func writeAgentResponsesStream(w http.ResponseWriter, body io.Reader) error {
 			}
 			return emit(map[string]any{}, finish, agentResponsesUsage(response["usage"]))
 		case "response.failed", "response.incomplete", "error":
-			return errors.New("Responses provider reported interrupted completion")
+			return &definiteTextFailureError{message: "Responses provider reported interrupted completion"}
 		}
 		return nil
 	})
@@ -156,7 +156,7 @@ func readAgentSSE(body io.Reader, handle func([]byte) error) error {
 		kind := event
 		event = ""
 		if kind == "error" {
-			return errors.New("provider reported SSE error")
+			return &definiteTextFailureError{message: "provider reported SSE error"}
 		}
 		if data.Len() == 0 {
 			return nil

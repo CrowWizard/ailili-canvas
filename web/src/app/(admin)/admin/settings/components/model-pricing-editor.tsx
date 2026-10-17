@@ -1,0 +1,103 @@
+"use client";
+
+import { getErrorMessage } from "@/lib/error-message";
+import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Typography } from "antd";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { describeModelPrice, modelPriceError, modelTypeLabels, videoUnitLabels } from "@/lib/model-pricing";
+import { fetchAdminModels, type AdminModelCost } from "@/services/api/admin";
+import type { ModelType } from "@/services/api/billing";
+import { useUserStore } from "@/stores/use-user-store";
+
+const integerRules = [{ required: true, type: "integer" as const, min: 0, max: Number.MAX_SAFE_INTEGER, message: "请输入非负整数（允许 0）" }];
+const requiredRules = [{ required: true, whitespace: true, message: "请输入规格；默认值请显式填写 auto" }];
+
+export function ModelPricingEditor({ models, value, onChange }: { models: string[]; value: AdminModelCost[]; onChange: (prices: AdminModelCost[]) => void }) {
+    const token = useUserStore((state) => state.token);
+    const { message } = App.useApp();
+    const catalog = useQuery({ queryKey: ["admin", "models", token], queryFn: () => fetchAdminModels(token), enabled: Boolean(token) });
+    const [editing, setEditing] = useState<{ model: string; type: ModelType } | null>(null);
+    const [form] = Form.useForm<AdminModelCost>();
+    const videoUnit = Form.useWatch(["video", "unit"], form);
+    const rows = Array.from(new Set([...models, ...value.map((price) => price.model)])).map((model) => {
+        const entry = catalog.data?.find((item) => item.modelId === model);
+        return { model, type: entry?.modelType, price: value.find((price) => price.model === model) };
+    });
+    const save = async () => {
+        const price = await form.validateFields();
+        if (price.video && price.video.unit !== "token") delete price.video.tokenField;
+        const error = modelPriceError(price);
+        if (error) { message.error(getErrorMessage(error)); return; }
+        onChange([...value.filter((item) => item.model !== price.model), price]);
+        setEditing(null);
+    };
+
+    return <>
+        <Typography.Title level={5}>模型算力点</Typography.Title>
+        <Typography.Paragraph type="secondary">按模型管理中的真实类型配置。未定价的模型不可调用；填写 0 才表示明确免费。实际用量合并后向上取整到整数点，预冻结不是固定费用或消费上限。</Typography.Paragraph>
+        {catalog.isError ? <Typography.Paragraph type="danger">模型目录读取失败：{getErrorMessage(catalog.error, "请刷新重试")}</Typography.Paragraph> : null}
+        <Table rowKey="model" pagination={false} size="small" loading={catalog.isLoading} dataSource={rows} scroll={{ x: 640 }} columns={[
+            { title: "模型", dataIndex: "model", width: 220 },
+            { title: "类型", width: 85, render: (_, row) => row.type ? modelTypeLabels[row.type] : <Tag color="warning">未登记</Tag> },
+            { title: "当前定价", render: (_, row) => row.price && row.price.type === row.type ? describeModelPrice(row.price) : <Tag>未定价</Tag> },
+            { title: "操作", width: 140, render: (_, row) => <Space size={4}>
+                <Button size="small" disabled={!row.type} onClick={() => {
+                    if (!row.type) return;
+                    setEditing({ model: row.model, type: row.type });
+                }}>配置</Button>
+                {row.price ? <Button size="small" danger type="text" aria-label={`移除 ${row.model} 定价`} icon={<DeleteOutlined />} onClick={() => onChange(value.filter((price) => price.model !== row.model))} /> : null}
+            </Space> },
+        ]} />
+        <Modal title={`${editing?.model || ""} · ${editing ? modelTypeLabels[editing.type] : ""}定价`} open={Boolean(editing)} width={760} onCancel={() => setEditing(null)} onOk={() => void save()} okText="应用定价" cancelText="取消" destroyOnHidden afterOpenChange={(open) => {
+            if (!open || !editing) return;
+            const existing = value.find((price) => price.model === editing.model && price.type === editing.type);
+            form.setFieldsValue(existing || { model: editing.model, type: editing.type, reserveCredits: 0, ...(editing.type === "video" ? { video: { unit: "second", rules: [] } } : {}) });
+        }}>
+            <Form form={form} layout="vertical" clearOnDestroy>
+                <Form.Item name="model" hidden><Input /></Form.Item>
+                <Form.Item name="type" hidden><Input /></Form.Item>
+                <Form.Item name="reserveCredits" label="预冻结算力点" rules={integerRules} extra="文本和视频 Token 非零计价必须大于 0；其它模式按请求规格自动冻结。最终按真实用量结算，多退少补。">
+                    <InputNumber min={0} max={Number.MAX_SAFE_INTEGER} precision={0} style={{ width: "100%" }} />
+                </Form.Item>
+                {editing?.type === "text" ? <Row gutter={16}>
+                    {([{ field: "inputCredits", label: "输入（不含缓存）" }, { field: "outputCredits", label: "输出（含推理）" }, { field: "cachedInputCredits", label: "缓存输入" }] as const).map(({ field, label }) => <Col key={field} xs={24} sm={8}>
+                        <Form.Item name={["text", field]} label={`${label} · 点/百万 Token`} rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item>
+                    </Col>)}
+                    <Col span={24}><Typography.Paragraph type="secondary">缓存属于输入的一部分，不重复计费。每个请求汇总后只向上取整一次，最低结算单位为 1 点。</Typography.Paragraph></Col>
+                </Row> : null}
+                {editing?.type === "image" ? <>
+                    <Typography.Paragraph type="secondary">每张成功输出图像计费，失败图片和参考图不计费。尺寸与质量精确匹配；未传规格使用 auto，不是通配符。</Typography.Paragraph>
+                    <Form.List name={["image", "rules"]}>{(fields, { add, remove }) => <>
+                        {fields.map((field) => <Row gutter={12} key={field.key} align="top">
+                            <Col span={8}><Form.Item name={[field.name, "size"]} label="尺寸" rules={requiredRules}><Input placeholder="1024x1024 / 1:1 / auto" /></Form.Item></Col>
+                            <Col span={7}><Form.Item name={[field.name, "quality"]} label="质量" rules={requiredRules}><Input placeholder="high / standard / auto" /></Form.Item></Col>
+                            <Col span={7}><Form.Item name={[field.name, "credits"]} label="点/张" rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
+                            <Col span={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除图像档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
+                        </Row>)}
+                        <Button icon={<PlusOutlined />} onClick={() => add({ size: "auto", quality: "auto" })}>添加图像档位</Button>
+                    </>}</Form.List>
+                </> : null}
+                {editing?.type === "video" ? <>
+                    <Row gutter={16}>
+                        <Col xs={24} sm={12}><Form.Item name={["video", "unit"]} label="供应商计费单位" rules={[{ required: true }]}><Select options={Object.entries(videoUnitLabels).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+                        {videoUnit === "token" ? <Col xs={24} sm={12}><Form.Item name={["video", "tokenField"]} label="供应商 Token 字段" rules={[{ required: true, message: "请选择计费 Token 字段" }]}><Select options={[{ value: "output", label: "输出 Token" }, { value: "total", label: "总 Token" }]} /></Form.Item></Col> : null}
+                    </Row>
+                    <Typography.Paragraph type="secondary">仅完成的视频结算；按秒支持毫秒精度。720p 与 1280x720 等价，音频档位优先精确匹配，其次使用“不限”。</Typography.Paragraph>
+                    <Form.List name={["video", "rules"]}>{(fields, { add, remove }) => <>
+                        {fields.map((field) => <Row gutter={12} key={field.key} align="top">
+                            <Col span={8}><Form.Item name={[field.name, "size"]} label="规格" rules={requiredRules}><Input placeholder="720p / 1080p / auto" /></Form.Item></Col>
+                            <Col span={7}><Form.Item name={[field.name, "audio"]} label="音频档位" rules={[{ required: true }]}><Select options={[{ value: "any", label: "不限音频" }, { value: "on", label: "有音频" }, { value: "off", label: "无音频" }]} /></Form.Item></Col>
+                            <Col span={7}><Form.Item name={[field.name, "credits"]} label={videoUnitLabels[videoUnit as keyof typeof videoUnitLabels] || "单价"} rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
+                            <Col span={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除视频档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
+                        </Row>)}
+                        <Button icon={<PlusOutlined />} onClick={() => add({ size: "720p", audio: "any" })}>添加视频档位</Button>
+                    </>}</Form.List>
+                </> : null}
+                {editing?.type === "audio" ? <Form.Item name={["audio", "credits"]} label="每次成功请求 · 点/次" rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item> : null}
+                <Typography.Paragraph type="secondary" style={{ marginTop: 16 }}>应用后请点击本组“保存模型算力点”。只保存价格，不会提交其他组的修改；已冻结账单仍使用原价格快照。</Typography.Paragraph>
+            </Form>
+        </Modal>
+    </>;
+}

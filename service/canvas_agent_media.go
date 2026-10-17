@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
+	"github.com/google/uuid"
 )
 
 var agentManagedMediaTasks sync.Map
@@ -233,6 +233,7 @@ type agentMediaJob struct {
 	imageTask                    model.CanvasImageTask
 	audioTask                    model.CanvasAudioTask
 	videoTask                    model.VideoTask
+	billing                      *ModelBilling
 }
 
 func (job agentMediaJob) run() {
@@ -263,13 +264,27 @@ func (job agentMediaJob) run() {
 		job.finishFailure(ctx, err)
 		return
 	}
-	payload, _, responseType, credits, err := ExecuteCanvasMediaRequest(ctx, request)
+	payload, _, responseType, billing, err := ExecuteCanvasMediaRequest(ctx, request)
+	job.billing = billing
+	if job.kind == "video" {
+		job.videoTask.BillingID = billing.ID()
+		if saved, saveErr := repository.SaveVideoTask(job.videoTask); saveErr != nil {
+			job.retainVideoOutcome(ctx, saveErr)
+			return
+		} else {
+			job.videoTask = saved
+		}
+	}
 	if err != nil {
+		if job.kind == "video" && billing != nil && billing.Charge.Status != model.BillingRefunded {
+			job.retainVideoOutcome(ctx, err)
+			return
+		}
 		job.finishFailure(ctx, err)
 		return
 	}
 	if job.kind == "video" {
-		job.runVideo(ctx, payload, credits)
+		job.runVideo(ctx, payload)
 		return
 	}
 	var uploaded UploadedStorageObject
@@ -517,24 +532,57 @@ func (job agentMediaJob) persistOutput(ctx context.Context, data []byte, mimeTyp
 	return UploadStorageObject(ctx, "canvas-"+job.kind, mimeType, data)
 }
 
-func (job agentMediaJob) runVideo(ctx context.Context, payload []byte, credits int) {
+func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
 	parsed := MediaParseVideoTaskPayload(payload, job.videoTask.Model)
 	if parsed.UpstreamTaskID == "" && parsed.UpstreamVideoID == "" && parsed.VideoURL == "" {
-		job.finishFailure(ctx, errors.New("视频接口没有返回任务 ID"))
+		job.retainVideoOutcome(ctx, errors.New("视频接口没有返回任务 ID"))
 		return
 	}
 	job.videoTask.UpstreamTaskID = parsed.UpstreamTaskID
 	job.videoTask.UpstreamVideoID = parsed.UpstreamVideoID
-	job.videoTask.Credits = credits
+	job.videoTask.BillingID = job.billing.ID()
 	for {
+		usage, _ := ParseBillingUsage(model.AIModelTypeVideo, payload, "application/json")
+		if usage.Reported || job.videoTask.BillingUsageJSON == "" {
+			encoded, _ := json.Marshal(usage)
+			job.videoTask.BillingUsageJSON = string(encoded)
+		}
+		job.videoTask.Seconds = MediaFirstNonEmpty(parsed.Seconds, job.videoTask.Seconds)
+		job.videoTask.Size = MediaFirstNonEmpty(parsed.Size, job.videoTask.Size)
 		if parsed.Error != "" || IsFailedVideoTaskStatus(parsed.Status) {
-			job.finishFailure(ctx, errors.New(MediaFirstNonEmpty(parsed.Error, "视频生成失败")))
+			job.videoTask.Status = "failed"
+			job.videoTask.Error = MediaFirstNonEmpty(parsed.Error, "视频生成失败")
+			job.videoTask.CompletedAt = now()
+			if saved, saveErr := repository.SaveVideoTask(job.videoTask); saveErr == nil {
+				job.videoTask = finalizeVideoTaskBilling(saved)
+			} else {
+				job.retainVideoOutcome(ctx, saveErr)
+				return
+			}
+			job.publish(ctx, VideoTaskResponse(job.videoTask))
 			return
+		}
+		if parsed.VideoURL != "" || IsCompletedVideoTaskStatus(parsed.Status) {
+			job.videoTask.Status = "completed"
+			job.videoTask.ProviderStatus = "completed"
+			job.videoTask.Progress = 100
+			job.videoTask.CompletedAt = now()
+			job.videoTask.VideoURL = MediaFirstNonEmpty(parsed.VideoURL, job.videoTask.VideoURL)
+			if job.videoTask.VideoURL == "" {
+				job.videoTask.Status = "processing"
+				job.videoTask.CompletedAt = ""
+			}
+			if saved, saveErr := repository.SaveVideoTask(job.videoTask); saveErr != nil {
+				job.retainVideoOutcome(ctx, saveErr)
+				return
+			} else {
+				job.videoTask = finalizeVideoTaskBilling(saved)
+			}
 		}
 		if parsed.VideoURL != "" {
 			data, mimeType, err := job.downloadVideo(ctx, parsed.VideoURL)
 			if err != nil {
-				job.finishFailure(ctx, err)
+				job.retainVideoOutcome(ctx, err)
 				return
 			}
 			job.completeVideo(ctx, data, mimeType)
@@ -549,18 +597,20 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte, credits i
 				return
 			}
 		}
-		job.videoTask.Status = "processing"
+		if !IsCompletedVideoTaskStatus(job.videoTask.Status) {
+			job.videoTask.Status = "processing"
+		}
 		job.videoTask.Progress = parsed.Progress
 		job.videoTask.UpdatedAt = now()
 		_, saveErr := repository.SaveVideoTask(job.videoTask)
 		if saveErr != nil {
-			job.finishFailure(ctx, saveErr)
+			job.retainVideoOutcome(ctx, saveErr)
 			return
 		}
 		job.publish(ctx, VideoTaskResponse(job.videoTask))
 		select {
 		case <-ctx.Done():
-			job.finishFailure(ctx, errors.New("视频任务查询超时；已有任务保留，请勿重复提交"))
+			job.retainVideoOutcome(ctx, errors.New("视频任务查询超时；已有任务保留，请勿重复提交"))
 			return
 		case <-time.After(5 * time.Second):
 		}
@@ -571,7 +621,7 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte, credits i
 		path := MediaResolveAIProxyPath(job.channel, job.videoTask.Model, "/videos/"+id)
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, MediaResolveAIProxyURL(job.channel, job.videoTask.Model, path), nil)
 		if err != nil {
-			job.finishFailure(ctx, errors.New("视频任务查询地址无效"))
+			job.retainVideoOutcome(ctx, errors.New("视频任务查询地址无效"))
 			return
 		}
 		SetModelChannelAuthHeader(request, job.channel)
@@ -585,16 +635,37 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte, credits i
 			continue
 		}
 		if response.StatusCode >= 400 {
-			job.finishFailure(ctx, errors.New(MediaReadUpstreamAIErrorMessage(body, response.StatusCode)))
-			return
+			continue
 		}
 		transformed := MediaTransformVideoStatusPayload(body, request, job.channel, job.videoTask.Model)
-		parsed = MediaParseVideoTaskPayload(transformed, job.videoTask.Model)
+		payload = MediaPreserveBillingUsage(body, transformed)
+		parsed = MediaParseVideoTaskPayload(payload, job.videoTask.Model)
 		if message := MediaReadVideoStatusErrorMessage(body, transformed, job.channel, job.videoTask.Model); message != "" {
-			job.finishFailure(ctx, errors.New(message))
-			return
+			parsed.Status = "failed"
+			parsed.Error = message
 		}
 	}
+}
+
+// Local download/storage failures and expired polling contexts do not assert a
+// provider failure. Keep task identity and held funds for polling/reconciliation.
+func (job agentMediaJob) retainVideoOutcome(ctx context.Context, cause error) {
+	message := redactMediaError(cause.Error(), job.channel.APIKey)
+	outcome := MediaFirstNonEmpty(job.videoTask.ProviderStatus, job.videoTask.Status)
+	if job.billing != nil && !IsCompletedVideoTaskStatus(outcome) && !IsFailedVideoTaskStatus(outcome) {
+		if err := job.billing.Hold(message); err != nil {
+			log.Printf("hold video billing failed task=%s err=%v", job.taskID, err)
+		}
+	}
+	job.videoTask.ErrorDetail = message
+	job.videoTask.UpdatedAt = now()
+	saved, err := repository.SaveVideoTask(job.videoTask)
+	if err != nil {
+		log.Printf("retain video task failed task=%s err=%v", job.taskID, err)
+		return
+	}
+	job.publish(ctx, VideoTaskResponse(saved))
+	WakeVideoTaskPoller()
 }
 
 func (job agentMediaJob) downloadVideo(ctx context.Context, rawURL string) ([]byte, string, error) {
@@ -778,12 +849,12 @@ func agentMediaMerge(ctx context.Context, exec *AgentExecution, patches []map[st
 func (job agentMediaJob) completeVideo(ctx context.Context, data []byte, mimeType string) {
 	width, height, duration, err := probeAgentMedia(ctx, data, true)
 	if err != nil {
-		job.finishFailure(ctx, err)
+		job.retainVideoOutcome(ctx, err)
 		return
 	}
 	uploaded, err := job.persistOutput(ctx, data, mimeType)
 	if err != nil {
-		job.finishFailure(ctx, err)
+		job.retainVideoOutcome(ctx, err)
 		return
 	}
 	task := job.videoTask
@@ -798,7 +869,7 @@ func (job agentMediaJob) completeVideo(ctx context.Context, data []byte, mimeTyp
 	task.UpdatedAt = now()
 	saved, err := repository.SaveVideoTask(task)
 	if err != nil {
-		job.finishFailure(ctx, err)
+		job.retainVideoOutcome(ctx, err)
 		return
 	}
 	response := VideoTaskResponse(saved)

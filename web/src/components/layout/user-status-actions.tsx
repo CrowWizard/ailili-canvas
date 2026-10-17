@@ -1,4 +1,5 @@
 "use client";
+import { ControlledImage } from "@/components/controlled-media";
 
 import type { CSSProperties, RefObject } from "react";
 import { useEffect, useState } from "react";
@@ -36,18 +37,23 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
     const setTheme = useThemeStore((state) => state.setTheme);
     const user = useUserStore((state) => state.user);
     const logout = useUserStore((state) => state.clearSession);
+    const requestLogin = useUserStore((state) => state.requestLogin);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
-    const usedBytes = useStorageUsageStore((state) => state.usage?.usedBytes || 0);
+    const usedBytes = useStorageUsageStore((state) => state.usage?.usedBytes);
+    const storageLoading = useStorageUsageStore((state) => state.loading);
+    const storageError = useStorageUsageStore((state) => state.error);
     const loadUsage = useStorageUsageStore((state) => state.load);
     const [storageOpen, setStorageOpen] = useState(false);
     useEffect(() => {
         if (user) void loadUsage();
-        else useStorageUsageStore.setState({ usage: null, loading: false });
+        else useStorageUsageStore.setState({ usage: null, loading: false, error: null });
     }, [user, loadUsage]);
     const canvasTheme = canvasThemes[theme];
     const userName = user?.displayName || user?.username || "";
     const credits = user?.credits ?? 0;
+    const frozenCredits = user?.frozenCredits ?? 0;
+    const availableCredits = user?.availableCredits ?? credits - frozenCredits;
     const avatarUrl = user?.avatarUrl?.trim();
     const avatarText = (userName.trim()[0] || "U").toUpperCase();
     const naturalIconClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-md text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-white dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950 [&_svg]:size-4";
@@ -56,7 +62,8 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
     const avatarStyle: CSSProperties | undefined = variant === "canvas" ? { borderColor: canvasTheme.toolbar.border, color: canvasTheme.node.text, background: "transparent" } : undefined;
     const menuItems: ItemType[] = [
         { key: "user", disabled: true, label: <span className="font-medium text-current">{userName}</span> },
-        { key: "storage", icon: <Cloud className="size-4" />, label: `云存储 ${formatBytes(usedBytes) || "0 B"}`, onClick: () => setStorageOpen(true) },
+        { key: "balance", disabled: true, label: <span className="text-xs tabular-nums">总额 {credits.toLocaleString()} · 冻结 {frozenCredits.toLocaleString()} · 可用 {availableCredits.toLocaleString()} 点</span> },
+        { key: "storage", icon: <Cloud className="size-4" />, label: `云存储 ${storageError ? "加载失败" : storageLoading || usedBytes === undefined ? "加载中…" : formatBytes(usedBytes) || "0 B"}`, onClick: () => setStorageOpen(true) },
         { key: "settings", icon: <Settings2 className="size-4" />, label: "用户设置", onClick: () => openConfigDialog(false) },
         { key: "skills", icon: <BookOpen className="size-4" />, label: "我的技能", onClick: () => setManageDialogOpen(true) },
         ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
@@ -76,10 +83,10 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
                 <AnimatedThemeToggler theme={theme} onThemeChange={setTheme} className={naturalIconClass} style={iconStyle} aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"} title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"} />
 
             {variant === "canvas" && user ? (
-                <Tooltip title="当前算力点余额" placement="bottom">
+                <Tooltip title={<div>总余额：{credits.toLocaleString()} 点<br />冻结：{frozenCredits.toLocaleString()} 点<br />可用：{availableCredits.toLocaleString()} 点<br />冻结用于预授权，结算按实际用量多退少补。</div>} placement="bottom">
                     <div className="flex h-8 shrink-0 items-center gap-1.5 px-1.5 text-xs font-medium tabular-nums opacity-75 transition hover:opacity-100" style={{ color: canvasTheme.node.text }}>
                         <CreditSymbol className="text-sm leading-none" />
-                        <span>{credits.toLocaleString()}</span>
+                        <span aria-label={`可用 ${availableCredits} 点，冻结 ${frozenCredits} 点，总余额 ${credits} 点`}>{availableCredits.toLocaleString()} 可用{frozenCredits > 0 ? ` · ${frozenCredits.toLocaleString()} 冻结` : ""}</span>
                     </div>
                 </Tooltip>
             ) : null}
@@ -89,9 +96,9 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
                 </button>
             ) : null}
             {!user ? (
-                <Link href="/login" className="inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950" style={iconStyle}>
+                <button type="button" onClick={requestLogin} className="inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium text-stone-600 transition hover:bg-stone-100 hover:text-stone-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950" style={iconStyle}>
                     登录
-                </Link>
+                </button>
             ) : null}
             {user ? (
                 <div ref={accountRef}>
@@ -99,7 +106,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
                         <button type="button" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-transparent p-0 text-[0] leading-[0] transition hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:bg-stone-800 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950" aria-label="账户菜单">
                             <Avatar
                                 size={24}
-                                src={avatarUrl ? <img src={avatarUrl} alt={userName} referrerPolicy="no-referrer" /> : undefined}
+                                src={avatarUrl ? <ControlledImage src={avatarUrl} alt={userName} referrerPolicy="no-referrer" /> : undefined}
                                 alt={userName}
                                 className="!flex !items-center !justify-center border border-stone-300 bg-transparent text-[11px] font-semibold text-stone-800 transition hover:border-stone-500 hover:text-stone-950 dark:border-stone-700 dark:text-stone-100 dark:hover:border-stone-400 dark:hover:text-white"
                                 style={avatarStyle}

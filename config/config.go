@@ -16,6 +16,8 @@ type Config struct {
 	AdminPassword             string `env:"ADMIN_PASSWORD" envDefault:"infinite-canvas"`
 	JWTSecret                 string `env:"JWT_SECRET" envDefault:"infinite-canvas"`
 	JWTExpireHours            int    `env:"JWT_EXPIRE_HOURS" envDefault:"168"`
+	MediaBrowserTTLSeconds    int    `env:"MEDIA_BROWSER_TTL_SECONDS" envDefault:"1800"`
+	MediaUpstreamTTLSeconds   int    `env:"MEDIA_UPSTREAM_TTL_SECONDS" envDefault:"7200"`
 	StorageDriver             string `env:"STORAGE_DRIVER" envDefault:"postgres"`
 	StorageProvider           string `env:"STORAGE_PROVIDER" envDefault:"s3"`
 	StorageEndpoint           string `env:"STORAGE_ENDPOINT"`
@@ -42,6 +44,9 @@ func Load() error {
 	if err := env.Parse(&Cfg); err != nil {
 		return err
 	}
+	if err := Cfg.ValidateMediaTTLs(); err != nil {
+		return err
+	}
 	if strings.TrimSpace(Cfg.CredentialKey) == "" {
 		return fmt.Errorf("USER_CREDENTIAL_ENCRYPTION_KEY is required")
 	}
@@ -54,6 +59,16 @@ func Load() error {
 	}
 	return nil
 }
+func (c Config) ValidateMediaTTLs() error {
+	if c.MediaBrowserTTLSeconds < 1 || c.MediaBrowserTTLSeconds > 86400 {
+		return fmt.Errorf("MEDIA_BROWSER_TTL_SECONDS must be between 1 and 86400")
+	}
+	if c.MediaUpstreamTTLSeconds < 1 || c.MediaUpstreamTTLSeconds > 604800 {
+		return fmt.Errorf("MEDIA_UPSTREAM_TTL_SECONDS must be between 1 and 604800")
+	}
+	return nil
+}
+
 
 func randomSecret() (string, error) {
 	buf := make([]byte, 32)

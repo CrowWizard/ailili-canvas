@@ -9,7 +9,7 @@ import (
 )
 
 func Assets(w http.ResponseWriter, r *http.Request) {
-	result, err := service.ListAssets(parseQuery(r))
+	result, err := service.ListAssets(r.Context(), parseQuery(r))
 	if err != nil {
 		FailError(w, err)
 		return
@@ -18,7 +18,7 @@ func Assets(w http.ResponseWriter, r *http.Request) {
 }
 
 func AdminAssets(w http.ResponseWriter, r *http.Request) {
-	result, err := service.ListAssets(parseQuery(r))
+	result, err := service.ListAssets(r.Context(), parseQuery(r))
 	if err != nil {
 		FailError(w, err)
 		return
@@ -29,7 +29,7 @@ func AdminAssets(w http.ResponseWriter, r *http.Request) {
 func AdminSaveAsset(w http.ResponseWriter, r *http.Request) {
 	var item model.Asset
 	_ = json.NewDecoder(r.Body).Decode(&item)
-	result, err := service.SaveAsset(item)
+	result, err := service.SaveAsset(r.Context(), item)
 	if err != nil {
 		FailError(w, err)
 		return

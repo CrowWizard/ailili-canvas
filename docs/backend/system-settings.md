@@ -1,26 +1,28 @@
 ---
 title: 系统配置数据结构
-description: settings 表中 public 和 private 配置结构说明
+description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 ---
 
 # 系统配置数据结构
 
-系统配置保存在 `settings` 表中，目前只使用两行：
+公开配置按明确字段存入 `public_configs`，模型列表存入 `public_model_options`，价格和档位分别存入 `model_prices`、`image_price_tiers`、`video_price_tiers`，均不使用 JSON 列。`settings` 表只读写 `private` JSON 配置。详细字段见 [数据库结构](./backend-database.md#public_configs)。
 
-| key | 说明 |
-| --- | --- |
-| `public` | 公开配置，前端可以读取 |
-| `private` | 私有配置，只给后端和管理员使用 |
+后台公开配置分为「模型与默认值」「模型算力点」「系统提示词」「访问控制」，每组有独立保存按钮，只提交本组内容；没有公开配置总保存按钮或整体 JSON 编辑。其他组未保存的草稿不会被提交或回填覆盖。私有配置保留原编辑方式，但只保存私有配置。
 
-## public.value
+`GET /api/settings` 和管理员 `GET /api/admin/settings` 的读取对象不变，HTTP 响应仍为 `{ code, data, msg }`。写入使用 `POST /api/admin/settings/public/models|pricing|prompts|access` 及 `/api/admin/settings/private`，请求和响应只包含本组；旧整体写入入口已移除。字段见 [接口约定](./api-response.md#系统配置)。
+
+**切换提醒：不兼容或自动导入旧 `settings.public` JSON，需重新填写并保存公开配置及价格；未定价模型保持拒绝调用，不会默认免费。**
+
+## 公开配置 HTTP 对象
 
 ```json
 {
   "modelChannel": {
-    "availableModels": ["gpt-5.5", "gpt-image-2"],
+    "availableModels": ["gpt-5.5", "gpt-image-2", "video-example"],
     "modelCosts": [
-      { "model": "gpt-5.5", "credits": 1 },
-      { "model": "gpt-image-2", "credits": 10 }
+      { "model": "gpt-5.5", "type": "text", "reserveCredits": 100, "text": { "inputCredits": 1000, "outputCredits": 4000, "cachedInputCredits": 100 } },
+      { "model": "gpt-image-2", "type": "image", "reserveCredits": 0, "image": { "rules": [{ "size": "1024x1024", "quality": "high", "credits": 10 }] } },
+      { "model": "video-example", "type": "video", "reserveCredits": 0, "video": { "unit": "second", "rules": [{ "size": "720p", "audio": "any", "credits": 2 }] } }
     ],
     "defaultModel": "gpt-image-2",
     "defaultImageModel": "gpt-image-2",
@@ -44,7 +46,7 @@ description: settings 表中 public 和 private 配置结构说明
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `availableModels` | string[] | 公开渠道模型列表；保存设置时会自动合并所有已启用私有渠道的模型，不替代 `ai_models` 的全局启用校验 |
-| `modelCosts` | object[] | 模型算力点配置，后端模型接口调用前按模型预扣，上游失败时返还；未配置默认不扣除 |
+| `modelCosts` | object[] | 按全局模型类型配置计价规则；调用前冻结、完成后按实际用量结算，未定价拒绝共享渠道调用，显式填写 0 才表示免费 |
 | `defaultModel` | string | 默认模型，从 `availableModels` 中选择；为空或失效时优先选择文本模型 |
 | `defaultImageModel` | string | 默认图片模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedream`、`image`、`gpt-image` 模型 |
 | `defaultVideoModel` | string | 默认视频模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedance`、`video` 模型 |
@@ -52,21 +54,43 @@ description: settings 表中 public 和 private 配置结构说明
 | `systemPrompt` | string | 系统提示词 |
 | `allowCustomChannel` | boolean | 保留的本地渠道偏好开关；不能绕过登录账号的全局模型启用校验和后台私有渠道 |
 
-`modelCosts` 每项字段：
+### 模型算力点
 
-| 字段 | 类型 | 说明 |
+后台入口为「系统设置 → 公开配置 → 模型算力点」。每项包含 `model`（实际调用模型 ID）、`type`（与模型管理一致）、`reserveCredits`（整数预冻结点数），以及且仅有一个对应类型的价格对象。已删除旧的顶层 `credits` 固定按次价格，不做旧配置兼容；更新后需按新结构配置价格再开放调用。
+
+| 类型 | 配置 | 结算规则 |
 | --- | --- | --- |
-| `model` | string | 模型名称 |
-| `credits` | number | 每次后端模型接口调用前预扣的算力点 |
+| 文本 `text` | `text.inputCredits`、`outputCredits`、`cachedInputCredits`，单位均为点/百万 Token | `(总输入−缓存输入)×输入单价＋缓存输入×缓存单价＋输出×输出单价`，最后统一除以一百万 |
+| 图片 `image` | `image.rules[]`：`size`、`quality`、`credits`（点/张） | 精确匹配尺寸/质量档位，按实际成功输出张数结算；参考图不计数，批量部分成功只收成功部分 |
+| 视频 `video` | `video.unit` 为 `second`、`request` 或 `token`；`rules[]` 为 `size`、`audio`、`credits` | 分别为点/实际秒数、点/完成视频、点/百万视频 Token；Token 模式的 `tokenField` 必须明确为 `output` 或 `total` |
+| 音频 `audio` | `audio.credits`（点/次成功请求） | 保留明确的成功请求按次计费，不引入音频时长或 Token 计价 |
+
+- 所有单价及冻结点数必须为非负整数；余额和实际账单使用整数点。一次请求先精确合计，再向上取整一次，最低结算单位为 1 点；不按流式片段取整。可通过更细的积分兑换比例表达较低货币单价。
+- 价格字段必须显式填写，遗漏或 `null` 不会转为免费。文本及非零视频 Token 计价必须配置大于 0 的 `reserveCredits`；这是预授权金额，不是最终费用或消费上限。图片冻结请求张数的报价，按秒视频冻结请求时长的报价，按条视频冻结一条报价。
+- 未提供的图片尺寸和质量使用显式 `auto` 档位，`auto` 不是通配符。视频 `1280x720` 与 `720p` 等价；音频档位为 `on`、`off`、`any`，先精确匹配再匹配 `any`。采用报价时的明确规格；上游明确报告冲突规格则进入人工核对，不执行完成后擅自涨档位价格。
+- Chat/Responses 的输出包含推理 Token，不再重复加算；Gemini 输出按候选输出与 thoughts 合计。缓存属于总输入的一部分，先从非缓存输入中扣除。视频只使用实际计费单位用量，不用请求时长冒充最终生成时长，也不默认选择总 Token。
+- Wan3 请求的分辨率读取 `metadata.parameters.resolution`，例如 `720P`；支持读取该参数组的音频标记。已有顶层参数优先，未配置的规格仍拒绝报价，不会自动按 `auto` 收费。
+- 每个账单保存当时价格、请求规格及实际用量快照。改价不影响已冻结账单；文本成功推理即使随后动作 JSON/工作流草稿校验失败，也按其真实用量结算，纠错请求独立计量。
+
+### 冻结、结算与人工核对
+
+用户 `credits` 是总余额，`frozenCredits` 是暂占金额，`availableCredits = credits − frozenCredits`。冻结不改变总余额；结算解除冻结并扣实际费用；明确失败退款只解除冻结，不增加总余额。
+
+账单状态为 `reserved`（已冻结）、`awaiting_usage`（用量/结果不确定）、`awaiting_payment`（实际费用超出剩余可用余额）、`settled`、`refunded`。上游用量缺失/无效、传输超时和断连不会自动免费或退款；视频受理不算完成，供应商终态和内容下载/持久化状态独立。重复轮询、终态回调及人工重复操作不能重复扣费或退费。
+
+缺少用量、未知结果和崩溃遗留冻结由管理员在「算力点日志 → 模型账单核对」查看价格/用量快照，填写核对原因后补录真实用量结算，或确认失败后退还冻结。待补款账单保留原冻结和已知实际费用，禁止该用户发起新的共享调用；补足余额后可重试原用量结算。管理员不能把总余额调到冻结金额以下。预授权不自动过期释放，避免上游仍在执行时被免费化。
+
+该改造不包含在线充值、订单、会员或套餐。画布、服务端 Agent 和 AI 请求均需要真实账号，不再提供访客本地画布或访客 BYOK 服务端执行入口。
 
 用户侧请求模式：
 
 | 模式 | 说明 |
 | --- | --- |
 | 后台私有渠道 | 所有已登录账号统一使用后端 `/api/v1/*` 代理接口；校验模型全局启用状态后，按模型 ID 匹配 `private.value.channels` 中的可用渠道，不进行逐用户模型授权 |
-| 访客 Agent BYOK | 浏览器 localforage 保存访客自备渠道配置，每轮提交服务端 Harbor 执行；不写入会话、事件或执行存储，不属于账号私有渠道配置 |
 
 登录账号的可用模型由后台 `/admin/models` 维护的全局启用状态统一决定，对新注册用户、现有用户和管理员一致生效。新用户无需预先创建 `user_ai_models` 记录即可查询和使用模型；用户管理不提供逐用户模型授权入口。账号登录和禁用、计费及限流规则不变。
+
+在“全局模型”新增或编辑文本模型时配置“上下文窗口（tokens）”，默认 32768、至少 4096，须按供应商真实能力填写。Agent 每次执行读取当前所选文本模型的后台窗口；保存后无需重启，不再从环境变量读取窗口或模型 profile。Agent 面板的模型选择只影响当前画布，不改个人全局默认模型；执行中不能切换。
 
 个人设置仍可选择文本、图片、视频、音频四类默认模型，`user_ai_models` 仅保存这些默认偏好，不保存 `is_enabled` 或权限。保存时仅允许全局启用且类型匹配的模型，无需预先授权；默认偏好不会改变模型可用范围或后台私有渠道选路。
 
@@ -79,6 +103,8 @@ description: settings 表中 public 和 private 配置结构说明
 | `allowRegister` | boolean | 是否允许用户注册，默认允许；关闭后注册入口隐藏，注册接口拒绝新用户创建 |
 
 账号使用本地用户名和密码登录；当前不提供 Linux.do 登录、用户级 NewAPI 登录、Token 管理或同步接口。
+
+无有效 token 时保持未登录，不能使用画布；有效 token 恢复真实账号并跨标签同步，任一标签页登出后其他标签页同样隐藏业务界面并要求登录。`GET /api/settings` 需要登录；未登录表单仅通过公开 `/api/auth/options` 读取注册开关，完整认证约定见 [接口响应](./api-response.md#登录与接口鉴权)。
 
 
 ## private.value

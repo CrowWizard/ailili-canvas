@@ -1,5 +1,7 @@
 "use client";
+import { ControlledImage } from "@/components/controlled-media";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Empty, Input, Modal, Pagination, Spin, Tabs, Tag } from "antd";
@@ -10,8 +12,8 @@ import { cn } from "@/lib/utils";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { fetchAssetLibrary, type AssetLibraryItem } from "@/services/api/assets";
-import { uploadAssetMediaFile, resolveMediaUrl } from "@/services/file-storage";
-import { uploadImage, resolveImageUrl } from "@/services/image-storage";
+import { uploadAssetMediaFile, resolveMediaSource } from "@/services/file-storage";
+import { uploadImage, resolveImageSource } from "@/services/image-storage";
 import type { InsertAssetPayload } from "../types";
 
 export type { InsertAssetPayload } from "../types";
@@ -172,7 +174,7 @@ function PickerCard({ theme, title, kind, cover, loading, onClick }: { theme: Ca
             disabled={loading}
         >
             {cover ? (
-                <img src={cover} alt={title} className="aspect-[4/3] w-full object-cover" />
+                <ControlledImage src={cover} alt={title} className="aspect-[4/3] w-full object-cover" />
             ) : (
                 <div className="flex aspect-[4/3] items-center justify-center bg-[var(--canvas-fill)] p-3 text-center text-xs leading-5 text-[var(--canvas-muted)]">{title}</div>
             )}
@@ -232,7 +234,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else if (asset.kind === "image") {
                 onInsert({
                     kind: "image",
-                    dataUrl: await resolveImageUrl(asset.data.storageKey, asset.data.dataUrl),
+                    dataUrl: await resolveImageSource(asset.data.storageKey, asset.data.dataUrl),
                     storageKey: asset.data.storageKey,
                     title: asset.title,
                     assetId: asset.id,
@@ -245,7 +247,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else if (asset.kind === "video") {
                 onInsert({
                     kind: "video",
-                    url: await resolveMediaUrl(asset.data.storageKey, asset.data.url),
+                    url: await resolveMediaSource(asset.data.storageKey, asset.data.url),
                     storageKey: asset.data.storageKey,
                     title: asset.title,
                     assetId: asset.id,
@@ -258,7 +260,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else {
                 onInsert({
                     kind: "audio",
-                    url: await resolveMediaUrl(asset.data.storageKey, asset.data.url),
+                    url: await resolveMediaSource(asset.data.storageKey, asset.data.url),
                     storageKey: asset.data.storageKey,
                     title: asset.title,
                     assetId: asset.id,
@@ -269,7 +271,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                 });
             }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取素材失败");
+            message.error(getErrorMessage(error, "读取素材失败"));
         }
     };
 
@@ -347,7 +349,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             setCreateOpen(false);
             resetCreateForm();
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "新增素材失败");
+            message.error(getErrorMessage(error, "新增素材失败"));
         } finally {
             setSaving(false);
         }

@@ -1,0 +1,93 @@
+name: {{ canvas_project_name | to_json }}
+
+services:
+  postgres:
+    image: {{ canvas_postgres_image | to_json }}
+    restart: unless-stopped
+    env_file:
+      - ./postgres.env
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - canvas
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  redis:
+    image: {{ canvas_redis_image | to_json }}
+    restart: unless-stopped
+    env_file:
+      - ./redis.env
+    command:
+      - /bin/sh
+      - -ec
+      - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+      - redis-data:/data
+    networks:
+      - canvas
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  silo:
+    image: {{ canvas_silo_image | to_json }}
+    restart: unless-stopped
+    env_file:
+      - ./silo.env
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    ports:
+      - "127.0.0.1:{{ canvas_silo_host_port }}:9000"
+      - "127.0.0.1:{{ canvas_silo_console_port }}:9001"
+    volumes:
+      - silo-data:/data
+    networks:
+      - canvas
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  app:
+    image: {{ (canvas_app_image ~ ':' ~ canvas_release_id) | to_json }}
+    restart: unless-stopped
+    env_file:
+      - ./app.env
+    ports:
+      - "127.0.0.1:{{ canvas_api_host_port }}:8080"
+    volumes:
+      - app-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      silo:
+        condition: service_healthy
+    networks:
+      - canvas
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+networks:
+  canvas:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  silo-data:
+  app-data:

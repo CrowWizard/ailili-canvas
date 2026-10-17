@@ -1,0 +1,149 @@
+---
+- name: 检查发布目标架构
+  ansible.builtin.assert:
+    that:
+      - canvas_arch in ['amd64', 'arm64']
+      - canvas_arch == {'x86_64':'amd64', 'aarch64':'arm64'}.get(ansible_facts.architecture, '')
+    fail_msg: canvas_arch 必须与远程主机架构一致。
+
+- name: 检查控制机发布产物
+  ansible.builtin.stat:
+    path: "{{ canvas_artifact_dir }}/{{ item }}"
+    checksum_algorithm: sha256
+  loop: [api-source.tar.gz, web.tar.gz, manifest.json]
+  delegate_to: localhost
+  become: false
+  register: canvas_local_artifacts
+
+- name: 确认发布产物完整
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - item.stat.size | default(0) | int > 0
+    fail_msg: "缺少有效产物 {{ item.item }}，请先在控制机运行 build.yml 或恢复完整发布归档。"
+  loop: "{{ canvas_local_artifacts.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: 读取控制机发布清单
+  ansible.builtin.slurp:
+    src: "{{ canvas_artifact_dir }}/manifest.json"
+  delegate_to: localhost
+  become: false
+  register: canvas_manifest_file
+
+- name: 解析发布清单
+  ansible.builtin.set_fact:
+    canvas_artifact_manifest: "{{ canvas_manifest_file.content | b64decode | from_json }}"
+
+- name: 校验发布清单和归档 SHA256
+  ansible.builtin.assert:
+    that:
+      - canvas_artifact_manifest.format_version | default(0) | int == 1
+      - canvas_artifact_manifest.arch | default('') == canvas_arch
+      - canvas_artifact_manifest.source_sha256 | default('') == canvas_local_artifacts.results[0].stat.checksum
+      - canvas_artifact_manifest.web_sha256 | default('') == canvas_local_artifacts.results[1].stat.checksum
+    fail_msg: 发布归档与 manifest.json 的架构或 SHA256 不一致，请恢复同一批完整产物。
+
+- name: 根据源码和静态归档内容确定版本
+  ansible.builtin.set_fact:
+    canvas_release_id: "{{ ((canvas_artifact_manifest.source_sha256 ~ canvas_artifact_manifest.web_sha256) | hash('sha256'))[:20] }}"
+
+- name: 创建隔离的版本发布目录
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ canvas_root }}"
+    - "{{ canvas_root }}/releases"
+    - "{{ canvas_root }}/releases/{{ canvas_release_id }}"
+    - "{{ canvas_root }}/releases/{{ canvas_release_id }}/source"
+    - "{{ canvas_root }}/releases/{{ canvas_release_id }}/web"
+
+- name: 上传本版本发布归档和清单
+  ansible.builtin.copy:
+    src: "{{ canvas_artifact_dir }}/{{ item }}"
+    dest: "{{ canvas_root }}/releases/{{ canvas_release_id }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [api-source.tar.gz, web.tar.gz, manifest.json]
+
+- name: 计算远程发布归档 SHA256
+  ansible.builtin.stat:
+    path: "{{ canvas_root }}/releases/{{ canvas_release_id }}/{{ item }}"
+    checksum_algorithm: sha256
+  loop: [api-source.tar.gz, web.tar.gz]
+  register: canvas_remote_artifacts
+
+- name: 确认远程归档未损坏
+  ansible.builtin.assert:
+    that:
+      - canvas_remote_artifacts.results[0].stat.checksum == canvas_artifact_manifest.source_sha256
+      - canvas_remote_artifacts.results[1].stat.checksum == canvas_artifact_manifest.web_sha256
+
+- name: 恢复独立 API 构建上下文
+  ansible.builtin.unarchive:
+    src: "{{ canvas_root }}/releases/{{ canvas_release_id }}/api-source.tar.gz"
+    dest: "{{ canvas_root }}/releases/{{ canvas_release_id }}/source"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "u=rwX,go=rX"
+
+- name: 查询本版本 API 镜像
+  ansible.builtin.command:
+    argv:
+      - docker
+      - image
+      - inspect
+      - --format
+      - "{{ '{{.Architecture}}' }}"
+      - "{{ canvas_app_image }}:{{ canvas_release_id }}"
+  register: canvas_existing_api_image
+  changed_when: false
+  failed_when: canvas_existing_api_image.rc not in [0, 1]
+
+- name: 确认已有 API 镜像架构
+  ansible.builtin.assert:
+    that: canvas_existing_api_image.stdout | trim == canvas_arch
+    fail_msg: 同名 API 镜像架构不符，请使用与主机匹配的产物和独立镜像名称。
+  when: canvas_existing_api_image.rc == 0
+
+- name: 从本版本源码实际构建 API 运行镜像
+  ansible.builtin.command:
+    argv:
+      - docker
+      - build
+      - --platform
+      - "linux/{{ canvas_arch }}"
+      - --file
+      - Dockerfile.api
+      - --target
+      - runtime
+      - --tag
+      - "{{ canvas_app_image }}:{{ canvas_release_id }}"
+      - .
+    chdir: "{{ canvas_root }}/releases/{{ canvas_release_id }}/source"
+  when: canvas_existing_api_image.rc != 0
+
+# 每次比较完整归档，恢复任意缺失文件，不能只用 index.html 作为 creates 哨兵。
+- name: 发布并修复本版本全部静态文件
+  ansible.builtin.unarchive:
+    src: "{{ canvas_root }}/releases/{{ canvas_release_id }}/web.tar.gz"
+    dest: "{{ canvas_root }}/releases/{{ canvas_release_id }}/web"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "u=rwX,go=rX"
+
+- name: 切换当前静态站点版本
+  ansible.builtin.file:
+    path: "{{ canvas_root }}/current"
+    src: "{{ canvas_root }}/releases/{{ canvas_release_id }}"
+    state: link
+    owner: root
+    group: root

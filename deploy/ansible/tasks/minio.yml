@@ -100,17 +100,6 @@
             - s3:PutObject
           Resource:
             - "arn:aws:s3:::{{ canvas_minio_bucket }}/*"
-    _canvas_minio_anonymous_policy:
-      Version: '2012-10-17'
-      Statement:
-        - Effect: Allow
-          Principal:
-            AWS:
-              - '*'
-          Action:
-            - s3:GetObject
-          Resource:
-            - "arn:aws:s3:::{{ canvas_minio_bucket }}/*"
   block:
     - name: 创建 MinIO 临时管理目录
       ansible.builtin.tempfile:
@@ -128,16 +117,11 @@
       block:
         - name: 写入临时权限策略
           ansible.builtin.copy:
-            content: "{{ item.policy | to_nice_json }}\n"
-            dest: "{{ canvas_minio_tmp.path }}/{{ item.name }}.json"
+            content: "{{ _canvas_minio_policy | to_nice_json }}\n"
+            dest: "{{ canvas_minio_tmp.path }}/app.json"
             owner: root
             group: root
             mode: '0600'
-          loop:
-            - name: app
-              policy: "{{ _canvas_minio_policy }}"
-            - name: anonymous
-              policy: "{{ _canvas_minio_anonymous_policy }}"
           changed_when: false
 
         - name: 确保存储桶存在
@@ -164,9 +148,9 @@
             argv: ["{{ canvas_root }}/bin/mc", --config-dir, "{{ canvas_minio_tmp.path }}", admin, policy, attach, canvasroot, infinite-canvas-app, --user, "{{ canvas_minio_access_key }}"]
           when: "'infinite-canvas-app' not in ((canvas_minio_user_state.stdout | from_json).policyName | default('')).split(',')"
 
-        - name: 仅公开对象读取权限
+        - name: 移除应用存储桶的匿名读取权限
           ansible.builtin.command:
-            argv: ["{{ canvas_root }}/bin/mc", --config-dir, "{{ canvas_minio_tmp.path }}", anonymous, set-json, "{{ canvas_minio_tmp.path }}/anonymous.json", "canvasroot/{{ canvas_minio_bucket }}"]
+            argv: ["{{ canvas_root }}/bin/mc", --config-dir, "{{ canvas_minio_tmp.path }}", anonymous, set, none, "canvasroot/{{ canvas_minio_bucket }}"]
 
         - name: 确认应用凭据及存储桶可访问
           ansible.builtin.command:

@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { Select } from "antd";
 import { useEffect, useRef, useState } from "react";
 
@@ -40,7 +41,8 @@ export function GrokTtsVoiceSelect({ config, model, value, onChange, enabled = t
                 if (active) setVoices(items);
             })
             .catch((reason) => {
-                if (active) setError(reason instanceof Error ? reason.message : "音色读取失败");
+                console.error("音色读取失败", reason);
+                if (active) setError(getErrorMessage(reason, "音色读取失败"));
             })
             .finally(() => {
                 if (active) setLoading(false);

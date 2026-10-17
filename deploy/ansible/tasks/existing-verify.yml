@@ -10,13 +10,14 @@
   delegate_to: localhost
   become: false
 
-- name: 确认 API 不能从外部直接连接
+- name: 确认 API 与 Silo 源端口不能从外部直接连接
   ansible.builtin.wait_for:
     host: "{{ ansible_host }}"
-    port: 8080
+    port: "{{ item }}"
     state: stopped
     connect_timeout: 2
     timeout: 10
+  loop: [8080, 9000, 9001]
   delegate_to: localhost
   become: false
 
@@ -59,110 +60,13 @@
         checksum_algorithm: sha256
       register: canvas_verify_png_stat
 
-    - name: 创建下载验收路径
-      ansible.builtin.tempfile:
-        state: file
-        suffix: .png
-      register: canvas_verify_download_path
-
-    - name: 使用初始化的管理员登录
-      ansible.builtin.uri:
-        url: "{{ canvas_public_url }}/api/auth/login"
-        method: POST
-        body_format: json
-        body:
-          username: "{{ canvas_admin_username }}"
-          password: "{{ canvas_admin_password }}"
-        status_code: 200
-        use_proxy: false
-      register: canvas_verify_login
-      failed_when: canvas_verify_login.json.code != 0 or canvas_verify_login.json.data.user.username != canvas_admin_username or canvas_verify_login.json.data.user.role != 'admin'
-
-    - name: 向应用申请真实预签名 PUT
-      ansible.builtin.uri:
-        url: "{{ canvas_public_url }}/api/v1/files/presign"
-        method: POST
-        headers:
-          Authorization: "Bearer {{ canvas_verify_login.json.data.token }}"
-        body_format: json
-        body:
-          filename: ansible-deployment-check.png
-          mimeType: image/png
-          bytes: "{{ canvas_verify_png_stat.stat.size }}"
-          kind: image
-        status_code: 200
-        use_proxy: false
-      register: canvas_verify_presign
-      failed_when: canvas_verify_presign.json.code != 0 or not canvas_verify_presign.json.data.uploadUrl.startswith(canvas_public_url + '/' + canvas_minio_bucket + '/')
-
-    - name: 经 Nginx82 将内容上传至 Silo
-      ansible.builtin.uri:
-        url: "{{ canvas_verify_presign.json.data.uploadUrl }}"
-        method: PUT
-        headers:
-          Content-Type: image/png
-        src: "{{ canvas_verify_png.path }}"
-        remote_src: true
-        status_code: 200
-        use_proxy: false
-
-    - name: 完成上传并登记应用存储索引
-      ansible.builtin.uri:
-        url: "{{ canvas_public_url }}/api/v1/files/complete"
-        method: POST
-        headers:
-          Authorization: "Bearer {{ canvas_verify_login.json.data.token }}"
-        body_format: json
-        body:
-          token: "{{ canvas_verify_presign.json.data.token }}"
-        status_code: 200
-        use_proxy: false
-      register: canvas_verify_complete
-      failed_when: canvas_verify_complete.json.code != 0
-
-    - name: 匿名下载公开 PNG
-      ansible.builtin.uri:
-        url: "{{ canvas_verify_complete.json.data.url }}"
-        dest: "{{ canvas_verify_download_path.path }}"
-        status_code: 200
-        use_proxy: false
-
-    - name: 读取下载 PNG 的摘要
-      ansible.builtin.stat:
-        path: "{{ canvas_verify_download_path.path }}"
-        checksum_algorithm: sha256
-      register: canvas_verify_download_stat
-
-    - name: 确认上传前后 PNG 内容完全一致
-      ansible.builtin.assert:
-        that: canvas_verify_download_stat.stat.checksum == canvas_verify_png_stat.stat.checksum
-
-    - name: 确认匿名不能列出存储桶
-      ansible.builtin.uri:
-        url: "{{ canvas_public_url }}/{{ canvas_minio_bucket }}/?list-type=2"
-        status_code: 403
-        use_proxy: false
-
-    - name: 确认匿名不能写入存储桶
-      ansible.builtin.uri:
-        url: "{{ canvas_public_url }}/{{ canvas_minio_bucket }}/ansible-unsigned-denied.txt"
-        method: PUT
-        body: denied
-        status_code: 403
-        use_proxy: false
+    - name: 验证私有 Silo 上传、票据读取和旧链接拒绝
+      ansible.builtin.import_tasks: media-verify.yml
+      vars:
+        canvas_verify_storage_url: "{{ canvas_storage_url }}"
+        canvas_verify_source_url: http://127.0.0.1:9000
+        canvas_verify_bucket: "{{ canvas_minio_bucket }}"
   always:
-    - name: 删除本次验收文件及存储索引
-      ansible.builtin.uri:
-        url: "{{ canvas_public_url }}/api/v1/files/{{ canvas_verify_complete.json.data.id }}"
-        method: DELETE
-        headers:
-          Authorization: "Bearer {{ canvas_verify_login.json.data.token }}"
-        status_code: 200
-        use_proxy: false
-      register: canvas_verify_delete
-      failed_when: canvas_verify_delete.json.code != 0
-      when: canvas_verify_complete.json.data.id is defined
-      no_log: true
 
     - name: 清理未完成上传的验收对象
       ansible.builtin.command:
@@ -173,7 +77,7 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: "{{ [canvas_verify_png.path | default(''), canvas_verify_download_path.path | default('')] | reject('equalto', '') | list }}"
+      loop: "{{ [canvas_verify_png.path | default('')] | reject('equalto', '') | list }}"
 
 - name: 检查现有及新增服务运行状态
   ansible.builtin.command:

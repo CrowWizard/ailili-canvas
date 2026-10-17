@@ -1,4 +1,5 @@
 "use client";
+import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Empty, Input, Pagination, Select, Spin } from "antd";
@@ -259,7 +260,7 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
                                         style={{ paddingLeft: `${8 + depth * 16}px` }}
                                     >
                                         <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md">
-                                            {hasImage ? <img src={node.metadata?.content} alt={node.title} className="size-full object-cover" /> : <Icon className="size-5 opacity-60" />}
+                                            {hasImage ? <ControlledImage src={node.metadata?.content} alt={node.title} className="size-full object-cover" /> : <Icon className="size-5 opacity-60" />}
                                         </span>
                                         <span className="min-w-0 flex-1 space-y-0.5">
                                             <span className="block truncate text-sm font-medium leading-snug">{node.title || NODE_TYPE_LABEL[node.type] || "未命名节点"}</span>
@@ -457,7 +458,7 @@ function DraggableAssetCard({
             {kind === "text" ? (
                 imageUrl ? (
                     <div className="flex size-full flex-col">
-                        <img src={imageUrl} alt={title} className="h-1/2 w-full object-cover" />
+                        <ControlledImage src={imageUrl} alt={title} className="h-1/2 w-full object-cover" />
                         <div className="h-1/2 overflow-hidden whitespace-pre-wrap break-words p-2.5 text-[11px] leading-snug opacity-80">{text}</div>
                     </div>
                 ) : (
@@ -469,9 +470,9 @@ function DraggableAssetCard({
                 </span>
             ) : imageUrl ? (
                 kind === "video" ? (
-                    <video src={imageUrl + "#t=0.1"} muted playsInline preload="metadata" className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
+                    <ControlledVideo src={imageUrl + "#t=0.1"} muted playsInline preload="metadata" className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
                 ) : (
-                    <img src={imageUrl} alt={title} className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
+                    <ControlledImage src={imageUrl} alt={title} className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
                 )
             ) : (
                 <span className="grid size-full place-items-center">
@@ -629,7 +630,7 @@ function PromptRow({ item, theme, onView, onInsert }: { item: Prompt; theme: Can
     return (
         <div className="group relative flex items-center gap-2.5 rounded-lg px-2 py-2 transition hover:bg-[var(--canvas-hover)]" style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
             {item.coverUrl ? (
-                <img src={item.coverUrl} alt="" className="size-10 shrink-0 rounded-md object-cover" loading="lazy" />
+                <ControlledImage src={item.coverUrl} alt="" className="size-10 shrink-0 rounded-md object-cover" loading="lazy" />
             ) : (
                 <span className="grid size-10 shrink-0 place-items-center rounded-md" style={{ background: theme.node.panel }}>
                     <FileText className="size-4 opacity-50" />

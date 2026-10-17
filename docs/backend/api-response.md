@@ -23,6 +23,51 @@ description: 业务接口统一响应结构与前端处理约定
 
 接口连接失败、服务不可达、返回体不是约定 JSON 时，前端按网络或接口异常处理。
 
+## 登录与接口鉴权
+
+画布仅供已登录的真实账号使用，不创建服务端访客身份，也不提供访客本地编辑。`/canvas`、查询参数详情及子路径在登录确认前不挂载业务界面；取消登录保留登录提示，不回退本地画布。有效 JWT 恢复真实账号，同源标签页共享最新登录/登出状态；账号本地缓存不因登出删除。业务 `/api` 独立默认鉴权，未认证返回 HTTP 401 与 `{ code: 1, data: null, msg }`；普通用户访问管理接口返回 403，不作为登出处理。登录框不会自动重放生成或写操作。
+
+仅以下入口公开：`GET /api/health`、`/api/health/live`、`/api/health/ready`、`/api/auth/options`，以及 `POST /api/auth/login`、`/api/auth/register`、`/api/admin/login`、`/api/auth/logout`。`/api/auth/options` 的 `data` 仅包含 `{ allowRegister }`，供访客登录表单读取注册开关。
+
+登录/注册仍返回 `{ token, user }`，另设置 `infinite_canvas_session` HttpOnly、SameSite=Lax、`Path=/api` cookie，HTTPS 下为 Secure。Bearer 优先于 cookie；显式无效 Bearer 不回退其他身份。服务端按数据库当前用户、角色和禁用状态验证身份。`GET /api/auth/me` 不再返回伪访客，验证后同步 cookie 供原生媒体请求使用；cookie 不延长 JWT 有效期。无有效期的既有合法 token 恢复为浏览器会话 cookie。
+
+`POST /api/auth/logout` 无需已登录，清会话及旧匿名存储 cookie；前端同步清 token 和旧 Guest 令牌，不删除 IndexedDB 画布或素材。Cookie 业务写请求及公开认证 POST 拒绝非同源 Origin，无 Origin 的 CLI 请求仍可使用。受保护控制接口使用 `no-store`；媒体内容走下述私有票据入口，不再返回匿名 S3 读取地址。
+
+## 私有媒体访问
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/files/:id` | 已登录用户的对象元数据及浏览器 `{ url, expiresAt }` |
+| GET | `/api/files/:id/access?purpose=browser\|upstream` | 为可读对象申请指定用途的 `{ url, expiresAt }` |
+| GET / HEAD | `/api/files/:id/content?ticket=...` | 浏览器读取：同时验证登录、会话绑定、对象权限和短期票据 |
+| GET / HEAD | `/media/files/:id/content?ticket=...` | 上游 AI 读取：无需 Cookie，验证独立导出票据及签发用户当前的对象权限 |
+
+对象仅允许创建者、管理员，以及有权读取已发布素材/视频目录的账号访问；未发布的其他账号对象不可读。上传完成响应同样返回 `url`、`expiresAt`，不返回 `publicUrl`。`expiresAt` 为 UTC RFC3339 时间；票据不是账号 JWT，浏览器与上游用途不可互换。浏览器入口拒绝跨站嵌入；上游入口不施加浏览器 CORP 限制。
+
+`MEDIA_BROWSER_TTL_SECONDS` 默认 `1800`，范围 `1..86400`；`MEDIA_UPSTREAM_TTL_SECONDS` 默认 `7200`，范围 `1..604800`。上游绝对链接以 `PUBLIC_BASE_URL` 为根地址。浏览器有效会话下票据过期返回 HTTP `410` 与 `{ code: 1, data: { code: "MEDIA_TICKET_EXPIRED" }, msg }`，不作为登出；未登录为 `401`，越权、伪造或用途不符为 `403`。导出票据过期同样返回 `410`。
+
+Go 只鉴权并返回 `X-Accel-Redirect`，文件字节由 Nginx 内部代理读取私有 S3；必须同时部署对应 Nginx 模板。原生 `Range`、`If-Range`、ETag 和条件请求保留 `206/304/416`。媒体内容为 `Cache-Control: private, no-cache`、`Referrer-Policy: no-referrer`，浏览器入口另有 `Cross-Origin-Resource-Policy: same-origin`。对象公开路径禁止 GET/HEAD，预签名 PUT 和 OPTIONS 仍可用；内部代理路径不允许客户端直访。
+
+画布、任务及历史持久化稳定 `storageKey` 或 `/api/files/:id/content`，不持久化票据与 S3 签名参数。前端按 `expiresAt` 更新运行时地址，切换账号清理访问缓存；IndexedDB 仅保留账号隔离的缓存，不提供访客媒体分区。ZIP 导出和导入均需登录，包内媒体字节和稳定引用不带票据；导入为当前账号创建独立对象，重映射生成参考与合成结果键，不沿用原账号 Flow revision。未新增 Service Worker。
+
+## 媒体音频提取
+
+`POST /api/media/extract-audio` 需要登录，接收 multipart 字段 `file`，只接受不超过 50 MB 的自包含视频文件。服务端使用 FFmpeg/ffprobe 提取首条音轨并返回 `audio/wav`，音频时长通过 `X-Audio-Duration-Ms` 返回；接口不创建对象存储记录。无音轨、文件无效或提取结果超过 15 MB 时返回 `{ code, data, msg }` 错误。
+
+## 系统配置
+
+`GET /api/settings` 返回已登录用户可读的非密钥配置（“公开配置”不表示允许匿名请求），管理员 `GET /api/admin/settings` 返回 `{ public, private }`。响应沿用 `{ code, data, msg }`。写入改为分组接口，旧 `POST /api/admin/settings` 已移除：
+
+| POST 路径 | 请求及返回的 data |
+| --- | --- |
+| `/api/admin/settings/public/models` | `{ availableModels, defaultModel, defaultImageModel, defaultVideoModel, defaultTextModel }` |
+| `/api/admin/settings/public/pricing` | 模型价格数组，清空时显式提交 `[]` |
+| `/api/admin/settings/public/prompts` | `{ image, video, text, workflow, workflowAgent }` |
+| `/api/admin/settings/public/access` | `{ allowRegister, allowCustomChannel }`，两个开关都需明确填写 |
+| `/api/admin/settings/private` | 私有配置对象，不接受公开配置 |
+
+各接口只更新对应组的字段或子表，不用客户端整份快照覆盖其他组；价格与档位在同一事务内提交，失败保持原价格。独立保存成功仅返回本组规范化结果，前端只回填本组，保留其他组未保存的草稿。公开保存不解析私有 JSON，也不校验无关组价格；私有渠道、日志开关与容量统计保存不再写公开配置。公开读取不包含渠道密钥，已冻结账单的价格快照不受改价影响。
+
 ## 本地账号注册
 
 `POST /api/auth/register` 接收 `{ username, password }`，沿用现有本地账号注册服务。成功返回 `{ code: 0, data: { token, user }, msg: "ok" }`，创建的账号角色为 `user`，前端保存会话后自动登录。
@@ -33,11 +78,35 @@ description: 业务接口统一响应结构与前端处理约定
 
 后台文本推理统一请求上游流式响应：Chat Completions 和 Responses 使用 `stream=true`，Gemini 使用 `streamGenerateContent?alt=sse`。图片、视频、语音及媒体生成工具请求保留原传输方式。
 
-调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败，不返回成功终态。失败和取消沿用退款，已开始的响应不重试。
+调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败。共享文本成功终态在费用结算完成后才放行，不能先发成功终态再补发计费错误。供应商明确失败解除冻结；传输中断、取消且结果未知、缺失/无效用量保留冻结待核对，已开始的响应不重试。
+
+## 模型账单与余额
+
+计价规则由公开配置 `modelChannel.modelCosts` 提供，结构见[系统设置](system-settings.md#模型算力点)。未配置价格、规格未定价、账户可用余额不足或存在待补款账单时，拒绝发起新的共享渠道调用；不会默认免费。
+
+`/api/auth/me` 和登录返回的用户信息包含 `credits`（总余额）、`frozenCredits`（冻结余额）、`availableCredits`（可用余额）。冻结不扣总余额；终态结算按价格快照扣实际金额并解冻，失败返还仅释放冻结。流水新增 `frozenChange`、`frozenBalance` 及 `ai_freeze`/`ai_unfreeze`，原消费流水 `amount` 只表示实际余额变化。
+
+| 方法 | 路径 | 权限与用途 |
+| --- | --- | --- |
+| GET | `/api/v1/billing` | 已登录用户，仅查询自己的账单 |
+| GET | `/api/admin/billing` | 管理员查询全部账单 |
+| POST | `/api/admin/billing/:id/resolve` | 管理员核对账单、补录用量结算或退还冻结 |
+
+列表沿用 `keyword`、`page`、`pageSize`，额外支持 `status=reserved/awaiting_usage/awaiting_payment/settled/refunded`；返回 `{ items, total }`。订单含 `reservedCredits`、`actualCredits`、原始价格 `pricing`、请求计价规格 `request`、已知用量 `usage` 和核对原因 `reason`；三个快照字段是 JSON 字符串，不包含渠道密钥、提示词或媒体内容。
+
+核对入参为 `{ action: "settle" | "refund", reason: string, usage?: object }`。`reason` 必填；首次结算需要供应商确认的真实 `usage`，待补款重试可省略以复用已保存的用量。用量结构包含 `reported`、`inputTokens`、`outputTokens`、`cachedInputTokens`、`totalTokens`、`images`、`durationMillis`、`size`、`quality`、`audio`。视频 Token 输入必须同时设置对应的 `outputTokensReported` 或 `totalTokensReported`，以区分明确零值与未报告。文本 `inputTokens` 包含缓存部分。
+
+重复处理同一终态不会重复扣费或解冻；已退款不能再结算，已结算不能用未完成调用退款接口退费。实际费用超过余额时保存 `awaiting_payment` 和用量快照，业务接口返回待补款错误，不把订单改为已结算或负余额。
+
+普通共享代理提供 `X-Billing-ID`，非流媒体响应可通过 `X-Billing-State` 查看当次结算状态；流开始时状态可能仍是 `reserved`，最终以账单查询为准。图片/视频实际已生成但费用待核对时保留生成结果和持久账单，不能因费用状态把成功生成伪装成供应商失败或自动再次提交。
 
 ## 画布 Agent
 
 画布 Agent 接口使用 `/api/canvas/agent`。普通请求沿用 `{ code, data, msg }`；启动执行返回运行快照，执行与 HTTP/SSE 连接独立，断线不会自动重跑工具。
+
+后台 `/api/admin/models` 保存文本模型的整数 `contextWindowTokens`（至少 4096，新增表单默认 32768），`/api/models` 返回相同字段。Agent 每次运行按实际 `textModel` 查询后台窗口，不接受浏览器提交的窗口值，也不再使用环境变量覆盖；保存后对后续运行立即生效，运行中的配置不变。已登记 BYOK 模型同样使用后台窗口，未登记的自备模型使用独立的 32768 默认预算。
+
+画布 Agent 输入区可选择文本模型，选择保存到当前画布的 `agentConfig.textModel/textChannelId`，不修改个人全局默认模型。发送时 `model` 与 `textModel` 一致，执行期间锁定选择；已停用或移除的模型必须重新选择，不静默替换。
 
 上下文压缩只替换模型可见的历史摘要，不修改原始轨迹或重放工具。大型交换先保存为会话隔离的 artifact；摘要保留有界证据索引，模型需要原文时可通过 `canvas_actions` 中的只读 `read_result` 动作恢复。
 
@@ -45,7 +114,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 证据保存、模型摘要、取消或摘要校验失败时保留原检查点，不提交部分摘要；摘要请求继续经过原 SDK 模型客户端和上游代理的鉴权与计费链。
 
-无工具声明的摘要请求独立保留其结构化输出合同，不应用画布工具提示词回退。Chat 的 `response_format` 转为 Responses 时映射到 `text.format`。上游返回失败终态时不接收部分正文；Agent 错误只附加允许公开的终态及已知原因 `max_output_tokens` / `content_filter`，不返回供应商原始错误消息或未知原因文本。
+无工具声明的摘要请求独立保留其结构化输出合同，不应用画布工具提示词回退。Chat 的 `response_format` 转为 Responses 时映射到 `text.format`。上游返回失败终态时不接收部分正文；Agent 公共错误用中文说明容量超限、输出长度限制、安全拦截等已知原因，未知技术错误不直接回传原始调用链。完整脱敏诊断仍保留在服务端日志。
 
 摘要维护默认以 8192 tokens 为输出目标，并按模型安全窗口的三分之一、profile 默认上限与本轮显式上限收窄；输入预算同时扣除该输出预留。维护请求对已声明推理档位的 profile 使用 `low`，其他 profile 显式省略推理控制，不继承主规划的高推理配置。结构化摘要限制列表与字符串长度，并合并旧事实而非持续追加；上游仍返回 `max_output_tokens` 时不能提交部分摘要或重放画布工具。
 
@@ -53,9 +122,14 @@ Agent 的实际出站请求和原始响应写入既有 AI 调用日志：默认�
 
 两类正文各限制 64 KiB，超长保留头尾并显示截断标记；凭据与媒体数据脱敏，普通提示词和摘要内容保留，不记录鉴权头。原生工具回退与纠错分别记录各自的实际请求/响应；日志不预读或延迟等待完整响应后才转发，不改变推理和重试行为。
 
+Agent 在 Harbor 本地拒绝请求时也记录诊断，不再依赖实际 HTTP 出站：进程日志以 `canvas_agent_failure` 开头，同时写入上述 AI 日志文件，条目为 `method=LOCAL`、`endpoint=canvas-agent/local-diagnostic`。记录错误分类、错误链、run/session、模型与渠道；配置、装配及运行失败没有可观测请求时，预算估计保持 `null`，不把未知值写成 0。
+
+本地容量诊断包含窗口、安全预留、请求或 profile 输出预留、可用输入上限和 SDK token 估算分项。拒绝条件为 `estimatedInputTokens >= max(0, contextWindowTokens - ceil(contextWindowTokens * contextWindowReserve) - outputReservationForComparison)`；未声明输出上限时，真实上限未知，但 SDK 在该公式中的输出扣减为 0。`estimateScope` 区分准备前的 canonical 请求与最近重建候选，不能直接当作叶端协议转换、媒体物化后的精确值；SDK 错误链保留其已报告的实际拒绝数字。
+
+`upstreamRequestSent=false` 仅指被本地拒绝的候选，不能用于断言此前重试或维护从未调用上游；`upstreamStatus=null`，本地 400 分类不代表供应商返回 HTTP 400。canonical 正文经过脱敏与 64 KiB 限制，只写 AI 日志文件，不打印到进程日志。前端主要错误提示统一为中文；明确展开的错误详情和开发诊断可以保留技术原文，不能把模型正常输出当作错误翻译。
+
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
-| POST | `/guest` | 创建有效期内的临时本地工作区令牌 |
 | GET / POST | `/sessions` | 列出 / 创建项目会话 |
 | PATCH / DELETE | `/sessions/:sessionId` | 重命名 / 删除会话 |
 | POST | `/sessions/:sessionId/runs` | 提交一轮用户请求 |
@@ -64,13 +138,13 @@ Agent 的实际出站请求和原始响应写入既有 AI 调用日志：默认�
 | POST | `/runs/:runId/cancel` | 停止后续 Agent 操作 |
 | POST | `/runs/:runId/approval` | 提交指定 token 的删除审批 |
 
-登录请求使用 `Authorization: Bearer <JWT>`；临时工作区请求使用 `X-Agent-Guest-Token`。临时令牌只在服务端保存哈希，过期后不可读取该工作区；客户端不得提供用户身份或伪造工具结果。
+Agent 请求必须通过真实账号 Bearer 或会话 cookie 认证；`/guest` 发行入口与 `X-Agent-Guest-Token` 授权已移除。已登录账号仍可使用不启用云同步的本地工作区，但“本地”不是匿名授权方式；客户端不得提供用户身份或伪造工具结果。
 
 SSE 每帧包含 `id` 和 `data`，`data` 为 `{ id, kind, data }`，`id` 为递增数字。`snapshot` / `done` 携带完整快照（包括 `blocks`、`plan` 和 `eventId`）；`block` 携带 `{ runId, block }`，按稳定块 ID 完整更新当前块；`plan` 携带 `{ runId, plan }`。`canvas` 携带已提交画布与创作状态，`approval` 携带待确认 token。客户端拒绝其他运行与旧游标事件，完整快照用于恢复，不触发工具重放。
 
 停止 Agent 保留已经提交的媒体任务。终态 SSE 结束后，客户端仍需查询运行快照直到媒体任务结算。会话的 `lastRunId` 用于刷新后恢复这段观察。
 
-Agent 的规划和压缩摘要等模型推理请求，在尚未向 Harbor 返回响应时遇到上游 HTTP 502、503、504，会对同一请求最多重试两次，分别等待 1 秒、2 秒。重试不重跑整轮 Agent，不重放画布工具或媒体提交；网络异常、其他 HTTP 错误和已经开始的响应流不会自动重试。停止执行会取消退避等待。一个模型请求只预扣一次算力点，重试成功不再扣费，最终失败沿用退款流程；重试耗尽保留最终上游状态码。
+Agent 的规划和压缩摘要等模型推理请求，在尚未向 Harbor 返回响应时遇到上游 HTTP 502、503、504，会对同一请求最多重试两次，分别等待 1 秒、2 秒。重试不重跑整轮 Agent，不重放画布工具或媒体提交；网络异常、其他 HTTP 错误和已经开始的响应流不会自动重试。停止执行会取消退避等待。同一传输重试复用一次预授权，成功后按最终实际 Token 结算；明确拒绝解除冻结，未知结果或缺失用量保留待核对。已完成推理后的 JSON 纠错是新的实际模型调用，单独保留账单，不把前次已消耗用量伪装成免费。
 
 `blocks.kind` 为 `commentary`、`tool`、`plan`、`final`、`error` 或 `stop`。公开文字在当前块内流式更新，模型步骤结束后保留；最终答复、错误和停止不覆盖此前文字。`update_plan` 通过现有 `canvas_actions` 更新本轮计划，不修改 Flow revision；媒体动作可用 `planItemId` 关联计划，只有实际媒体成功才标记完成。计划状态为 `pending/running/waiting/completed/failed/cancelled`。
 

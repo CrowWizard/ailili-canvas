@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -30,17 +29,6 @@ func collectAgentPromptStream(w http.ResponseWriter, body io.Reader, responses b
 		}
 		return nil
 	})
-}
-func writeAgentPromptResponse(w http.ResponseWriter, body io.Reader, mode agentProtocolConversion) error {
-	if mode.stream {
-		w.Header().Set("Content-Type", "text/event-stream")
-		raw, e := collectAgentPromptStream(w, body, mode.responses)
-		if e != nil {
-			return e
-		}
-		return writeAgentConvertedResponse(w, bytes.NewReader(raw), mode)
-	}
-	return writeAgentConvertedResponse(w, body, mode)
 }
 func agentCorrectionRequest(body []byte, responses bool, invalid string) ([]byte, error) {
 	var input map[string]any

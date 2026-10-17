@@ -1,0 +1,104 @@
+---
+- name: 确认本机 API 和依赖已就绪
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ canvas_api_host_port }}/api/health/ready"
+    status_code: 200
+    use_proxy: false
+  register: canvas_docker_ready
+  until: canvas_docker_ready.json.status | default('') == 'ready'
+  retries: 30
+  delay: 2
+  changed_when: false
+
+- name: 确认公网同源 API 正常
+  ansible.builtin.uri:
+    url: "{{ canvas_public_url }}/api/health/ready"
+    status_code: 200
+    use_proxy: false
+  register: canvas_proxy_ready
+  failed_when: canvas_proxy_ready.json.status | default('') != 'ready'
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: 确认 API 和 Silo 不向公网直接暴露
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ item }}"
+    state: stopped
+    connect_timeout: 2
+    timeout: 8
+  loop: ["{{ canvas_api_host_port }}", "{{ canvas_silo_host_port }}", "{{ canvas_silo_console_port }}"]
+  delegate_to: localhost
+  become: false
+
+- name: 验证静态页面由主机 Nginx 提供
+  ansible.builtin.uri:
+    url: "{{ canvas_public_url }}{{ item }}"
+    status_code: 200
+    return_content: true
+    use_proxy: false
+  loop: [/, /canvas, /admin/models]
+  register: canvas_static_page
+  failed_when: "'<!DOCTYPE html>' not in canvas_static_page.content"
+  changed_when: false
+
+- name: 确认容器内 FFmpeg 和 ffprobe 可执行
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ canvas_project_name }}", --project-directory, "{{ canvas_root }}", --file, "{{ canvas_root }}/compose.yml", exec, --no-TTY, app, "{{ item }}", -version]
+  loop: [ffmpeg, ffprobe]
+  changed_when: false
+
+- name: 确认 Go 服务以非 root 用户运行
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ canvas_project_name }}", --project-directory, "{{ canvas_root }}", --file, "{{ canvas_root }}/compose.yml", exec, --no-TTY, app, id, -u]
+  register: canvas_container_uid
+  failed_when: canvas_container_uid.stdout | trim != '10001'
+  changed_when: false
+
+- name: 验证真实管理员登录和 Silo 签名上传
+  no_log: true
+  diff: false
+  block:
+    - name: 创建主机验收 PNG 临时路径
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .png
+      register: canvas_verify_png
+      changed_when: false
+
+    - name: 在 API 容器中使用 FFmpeg 生成实际 PNG
+      ansible.builtin.command:
+        argv: [docker, compose, --project-name, "{{ canvas_project_name }}", --project-directory, "{{ canvas_root }}", --file, "{{ canvas_root }}/compose.yml", exec, --no-TTY, app, ffmpeg, -y, -hide_banner, -loglevel, error, -f, lavfi, -i, 'color=c=blue:s=16x16', '-frames:v', '1', -threads, '1', /tmp/ansible-docker-smoke.png]
+      changed_when: false
+
+    - name: 复制容器 PNG 到主机验收路径
+      ansible.builtin.command:
+        argv: [docker, compose, --project-name, "{{ canvas_project_name }}", --project-directory, "{{ canvas_root }}", --file, "{{ canvas_root }}/compose.yml", cp, app:/tmp/ansible-docker-smoke.png, "{{ canvas_verify_png.path }}"]
+      changed_when: false
+
+    - name: 计算原始 PNG 字节与摘要
+      ansible.builtin.stat:
+        path: "{{ canvas_verify_png.path }}"
+        checksum_algorithm: sha256
+      register: canvas_verify_png_stat
+
+    - name: 验证私有 Silo 上传、票据读取和旧链接拒绝
+      ansible.builtin.import_tasks: ../../ansible/tasks/media-verify.yml
+      vars:
+        canvas_verify_storage_url: "{{ canvas_public_url }}"
+        canvas_verify_source_url: "http://127.0.0.1:{{ canvas_silo_host_port }}"
+        canvas_verify_bucket: "{{ canvas_silo_bucket }}"
+  always:
+
+    - name: 删除本次主机临时 PNG
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ [canvas_verify_png.path | default('')] | reject('equalto', '') | list }}"
+      changed_when: false
+
+    - name: 删除容器内本次验收 PNG
+      ansible.builtin.command:
+        argv: [docker, compose, --project-name, "{{ canvas_project_name }}", --project-directory, "{{ canvas_root }}", --file, "{{ canvas_root }}/compose.yml", exec, --no-TTY, app, rm, -f, /tmp/ansible-docker-smoke.png]
+      changed_when: false

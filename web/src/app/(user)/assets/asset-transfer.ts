@@ -4,6 +4,7 @@ import { createZip, readZip } from "@/lib/zip";
 import { getMediaBlob, setMediaBlob } from "@/services/file-storage";
 import { getImageBlob, setImageBlob } from "@/services/image-storage";
 import type { Asset } from "@/stores/use-asset-store";
+import { stableStorageMedia } from "@/lib/storage-media";
 
 type AssetExportFile = {
     app: "infinite-canvas";
@@ -38,7 +39,7 @@ export async function exportAssets(assets: Asset[]) {
     );
 
     const data: AssetExportFile = { app: "infinite-canvas", version: 1, exportedAt: new Date().toISOString(), assets, files };
-    const zip = await createZip([{ name: "assets.json", data: JSON.stringify(data, null, 2) }, ...zipFiles]);
+    const zip = await createZip([{ name: "assets.json", data: JSON.stringify(stableStorageMedia(data), null, 2) }, ...zipFiles]);
     saveAs(zip, "我的素材.zip");
 }
 
@@ -52,7 +53,7 @@ export async function readAssetPackage(file: File) {
             const blob = zip.get(item.path);
             if (!blob) return;
             const typedBlob = blob.type ? blob : blob.slice(0, blob.size, item.mimeType);
-            await (item.storageKey.startsWith("image:") ? setImageBlob(item.storageKey, typedBlob) : setMediaBlob(item.storageKey, typedBlob));
+            await (item.mimeType.startsWith("image/") || item.storageKey.startsWith("image:") ? setImageBlob(item.storageKey, typedBlob) : setMediaBlob(item.storageKey, typedBlob));
         }),
     );
     return data.assets;

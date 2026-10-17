@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"github.com/CrowWizard/canvas/config"
 	"github.com/CrowWizard/canvas/model"
 )
 
@@ -89,5 +90,41 @@ func TestNewWebDAVClientValidatesEndpoint(t *testing.T) {
 	}
 	if _, err := newWebDAVClient(model.StorageProvider{Endpoint: "https://dav.example.com/webdav"}); err != nil {
 		t.Fatalf("valid WebDAV endpoint should be accepted: %v", err)
+	}
+}
+
+func TestNormalizedPublicStorageUsesServerConfiguration(t *testing.T) {
+	saved := config.Cfg
+	t.Cleanup(func() { config.Cfg = saved })
+	for _, test := range []struct {
+		name       string
+		configured bool
+		storedMode string
+		wantMode   string
+	}{
+		{name: "configured server overrides local database setting", configured: true, storedMode: "local_indexeddb", wantMode: "server_sqlite_s3"},
+		{name: "incomplete server overrides cloud database setting", storedMode: "server_sqlite_s3", wantMode: "local"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config.Cfg = config.Config{
+				StorageProvider: "s3", StorageEndpoint: "http://silo:9000", StorageBucket: "infinite-canvas",
+				StorageAccessKey: "access", StoragePublicURL: "https://canvas.example.com/infinite-canvas",
+				VideoReferenceInputMode: "data_url",
+			}
+			if test.configured {
+				config.Cfg.StorageSecretKey = "secret"
+			}
+			storage, err := PublicStorageConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if storage.Mode != test.wantMode || storage.AllowUserGlobalProvider != test.configured || storage.VideoReferenceInputMode != "data_url" {
+				t.Fatalf("unexpected effective storage: %#v", storage)
+			}
+			settings := normalizeSettings(model.Settings{Public: model.PublicSetting{Storage: model.PublicStorageSetting{Mode: test.storedMode}}})
+			if settings.Public.Storage != storage {
+				t.Fatalf("settings storage = %#v, endpoint storage = %#v", settings.Public.Storage, storage)
+			}
+		})
 	}
 }

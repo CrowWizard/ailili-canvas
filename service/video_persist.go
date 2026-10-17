@@ -48,6 +48,15 @@ func IsServerStorageKey(storageKey string) bool {
 }
 
 func PersistRemoteVideoURL(task model.VideoTask, videoURL string) (model.VideoTask, error) {
+	if task.ID != "" {
+		existing, found, err := repository.GetUserVideoTask(task.UserID, task.ID)
+		if err != nil {
+			return task, err
+		}
+		if found {
+			task = existing
+		}
+	}
 	uploaded, err := uploadRemoteVideoForUser(task.UserID, videoURL)
 	if err != nil {
 		return task, err
@@ -62,9 +71,9 @@ func PersistRemoteVideoURL(task model.VideoTask, videoURL string) (model.VideoTa
 	}
 	saved, err := repository.SaveVideoTask(task)
 	if err != nil {
-		return task, nil
+		return task, err
 	}
-	return saved, nil
+	return finalizeVideoTaskBilling(saved), nil
 }
 
 func EnsureVideoTaskStored(task model.VideoTask) (model.VideoTask, error) {
@@ -145,10 +154,6 @@ func playbackURLForStorageKey(storageKey, fallback string) string {
 	if objectID == "" {
 		return fallback
 	}
-	object, err := StorageObjectInfo(objectID)
-	if err == nil && strings.TrimSpace(object.PublicURL) != "" {
-		return object.PublicURL
-	}
 	return "/api/files/" + objectID + "/content"
 }
 
@@ -203,6 +208,22 @@ func recoverVideoByUpstreamID(userID, modelName string, channel model.ModelChann
 	statusURL := BuildModelChannelURL(channel, "/videos/"+id)
 	if payload, err := getJSONPayload(client, channel, statusURL); err == nil {
 		status := upstreamVideoStatus(payload)
+		raw, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return RecoveredVideo{}, marshalErr
+		}
+		if task, found, findErr := repository.GetUserVideoTask(userID, id); findErr != nil {
+			return RecoveredVideo{}, findErr
+		} else if found {
+			usage, _ := ParseBillingUsage(model.AIModelTypeVideo, raw, "application/json")
+			update := VideoTaskPollUpdate{Status: status, VideoURL: firstHTTPURL(payload), BillingUsage: &usage}
+			if IsFailedVideoTaskStatus(status) {
+				update.Error = firstNonEmptyString(upstreamVideoErrorMessage(payload), "上游视频任务失败")
+			}
+			if err := UpdateVideoTaskFromPoll(task, update); err != nil {
+				return RecoveredVideo{}, err
+			}
+		}
 		if IsFailedVideoTaskStatus(status) {
 			message := upstreamVideoErrorMessage(payload)
 			return RecoveredVideo{}, errors.New(firstNonEmptyString(message, "上游视频任务失败"))
@@ -245,9 +266,21 @@ func recoverVideoByUpstreamID(userID, modelName string, channel model.ModelChann
 		return RecoveredVideo{}, err
 	}
 	task := model.VideoTask{ID: id, UserID: userID, Model: modelName, Status: "completed", VideoURL: uploaded.URL, StorageKey: uploaded.StorageKey, Progress: 100}
-	if _, saveErr := repository.SaveVideoTask(task); saveErr != nil {
+	if existing, found, findErr := repository.GetUserVideoTask(userID, id); findErr != nil {
+		return RecoveredVideo{}, findErr
+	} else if found {
+		task = existing
+		task.Status = "completed"
+		task.Progress = 100
+		task.CompletedAt = now()
+		task.VideoURL = uploaded.URL
+		task.StorageKey = uploaded.StorageKey
+	}
+	saved, saveErr := repository.SaveVideoTask(task)
+	if saveErr != nil {
 		return RecoveredVideo{URL: uploaded.URL, StorageKey: uploaded.StorageKey}, nil
 	}
+	finalizeVideoTaskBilling(saved)
 	return RecoveredVideo{URL: uploaded.URL, StorageKey: uploaded.StorageKey}, nil
 }
 

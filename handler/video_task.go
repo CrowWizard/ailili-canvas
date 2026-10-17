@@ -78,7 +78,7 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 	body, contentType, modelName, err := readAIRequest(r)
 	if err != nil {
 		log.Printf("AI video request read failed: %v", err)
-		Fail(w, "AI 接口请求失败")
+		FailError(w, err)
 		return
 	}
 	user, ok := service.UserFromContext(r.Context())
@@ -92,8 +92,24 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
-	payload, status, _, credits, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType})
+	payload, status, _, billing, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType})
 	if err != nil {
+		if billing != nil && billing.Charge.Status == model.BillingAwaitingUsage {
+			// The provider may have accepted the request. Keep its charge linked
+			// to a visible task instead of inviting another paid submission.
+			task, saveErr := service.CreateVideoTask(service.VideoTaskCreateInput{
+				UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
+				Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name,
+				Source: readVideoTaskSource(r), SourceID: readVideoTaskSourceID(r), ClientTaskID: readClientVideoTaskID(r),
+				Status: "processing", BillingID: billing.ID(), ErrorDetail: err.Error(),
+				RequestBody: fmt.Sprintf(`{"model":%q,"endpoint":"/videos"}`, modelName),
+			})
+			if saveErr == nil {
+				OK(w, service.VideoTaskResponse(task))
+				return
+			}
+			log.Printf("save uncertain video task failed model=%s billing=%s err=%v", modelName, billing.ID(), saveErr)
+		}
 		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
 			FailWithStatus(w, status, err.Error())
 		} else {
@@ -102,6 +118,7 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parsed := parseVideoTaskPayload(payload, modelName)
+	usage, _ := service.ParseBillingUsage(model.AIModelTypeVideo, payload, "application/json")
 	requestSummary := fmt.Sprintf(`{"model":%q,"endpoint":"/videos"}`, modelName)
 	task, err := service.CreateVideoTask(service.VideoTaskCreateInput{
 		UserID:          user.ID,
@@ -123,7 +140,9 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		ErrorDetail:     parsed.ErrorDetail,
 		RequestBody:     requestSummary,
 		ResponseBody:    "[video task submitted]",
-		Credits:         credits,
+		BillingID:       billing.ID(),
+		BillingUsage:    &usage,
+		Credits:         billing.Credits(),
 	})
 	if err != nil {
 		log.Printf("save video task failed: model=%s err=%v", modelName, err)
@@ -214,7 +233,7 @@ func serveGeminiVideoTaskContent(w http.ResponseWriter, r *http.Request, id stri
 
 func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdate, error) {
 	if strings.HasPrefix(task.ChannelID, "agent-byok:") {
-		return service.VideoTaskPollUpdate{Status: "failed", Error: "模型凭据已从内存失效，无法继续查询已有视频任务，请补充凭据后查询，勿重复提交"}, nil
+		return service.VideoTaskPollUpdate{}, errors.New("模型凭据已从内存失效，无法继续查询已有视频任务，请补充凭据后查询，勿重复提交")
 	}
 	user, ok, err := repository.GetUserByID(task.UserID)
 	if err != nil || !ok {
@@ -257,12 +276,13 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	if status >= http.StatusBadRequest {
 		message := readUpstreamAIErrorMessage(payload, status)
 		saveAIProxyLog(logContext, status, string(payload), strings.TrimSpace(string(payload)))
-		if status == http.StatusTooManyRequests {
-			return service.VideoTaskPollUpdate{Status: task.Status, ErrorDetail: message, ResponseBody: string(payload)}, nil
-		}
-		return service.VideoTaskPollUpdate{Status: "failed", Error: message, ErrorDetail: message, ResponseBody: string(payload)}, nil
+		// A polling HTTP error is not a provider task outcome (including a
+		// missing/expired task ID). Keep the reservation and keep polling.
+		return service.VideoTaskPollUpdate{Status: task.Status, ErrorDetail: message}, nil
 	}
 	transformed := transformVideoStatusPayload(payload, request, channel, task.Model)
+	transformed = service.MediaPreserveBillingUsage(payload, transformed)
+	usage, _ := service.ParseBillingUsage(model.AIModelTypeVideo, payload, "application/json")
 	parsed := parseVideoTaskPayload(transformed, task.Model)
 	if parsed.Status == "failed" && parsed.Error == "" {
 		parsed.Error = firstNonEmpty(parsed.ErrorDetail, "视频任务生成失败")
@@ -303,6 +323,7 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 		Error:        parsed.Error,
 		ErrorDetail:  parsed.ErrorDetail,
 		ResponseBody: string(transformed),
+		BillingUsage: &usage,
 	}, nil
 }
 

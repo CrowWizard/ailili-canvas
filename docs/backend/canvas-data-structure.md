@@ -9,12 +9,12 @@ description: 画布本地存储、节点结构、媒体文件与清理机制
 
 ## 当前存储位置
 
-未登录画布和素材保存在浏览器本地；登录且账号同步可用时，以账号服务端 Flow 和 revision 协调保存，并保留浏览器本地工作状态。以下为本地存储结构，实际访问还需按账号或访客分区：
+画布和素材需要登录，浏览器本地数据仅作账号隔离缓存；账号同步可用时，以服务端 Flow 和 revision 协调保存。不再读取或写入访客画布分区，也不自动迁移历史访客数据。当前账号本地结构如下：
 
-- 画布项目 JSON：`localForage`，数据库名 `infinite-canvas`，storeName `app_state`，key 为 `infinite-canvas:canvas_store`。
-- 我的素材 JSON：`localForage`，数据库名 `infinite-canvas`，storeName `app_state`，key 为 `infinite-canvas:asset_store`。
-- 图片 Blob：单独存到 `localForage` 实例，数据库名 `infinite-canvas`，storeName `image_files`。
-- 视频等媒体 Blob：单独存到 `localForage` 实例，数据库名 `infinite-canvas`，storeName `media_files`。
+- 画布项目 JSON：`localForage`，数据库名 `infinite-canvas`，storeName `app_state`，key 为 `user:<userId>:infinite-canvas:canvas_store`。
+- 我的素材 JSON：`localForage`，数据库名 `infinite-canvas`，storeName `app_state`，key 为 `user:<userId>:infinite-canvas:asset_store`。
+- 图片 Blob：单独存到 `localForage` 实例，数据库名 `infinite-canvas`，storeName `image_files_<userId>`。
+- 视频等媒体 Blob：单独存到 `localForage` 实例，数据库名 `infinite-canvas`，storeName `media_files_<userId>`。
 
 画布 JSON 不直接长期保存大体积 base64 图片或视频。图片节点、视频节点、助手图片和素材媒体只保存展示 URL、`storageKey` 和元信息，真实 Blob 通过 `storageKey` 读取。
 

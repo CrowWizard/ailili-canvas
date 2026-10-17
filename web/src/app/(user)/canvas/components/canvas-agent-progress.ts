@@ -19,11 +19,15 @@ export function upsertRunBlock(blocks: CanvasAgentBlock[] | undefined, block: Ca
 
 export function projectRunSnapshot(message: CanvasAssistantMessage, snapshot: AgentRunSnapshot): CanvasAssistantMessage {
     if (message.role !== "assistant" || (message.runId && message.runId !== snapshot.id) || snapshot.eventId < (message.eventId ?? 0)) return message;
+    const blocks = orderedRunBlocks(snapshot.blocks, snapshot.id);
+    if (snapshot.error && !blocks.some((block) => block.kind === "error")) {
+        blocks.push({ id: `${snapshot.id}:snapshot-error`, runId: snapshot.id, order: Math.max(0, ...blocks.map((block) => block.order)) + 1, kind: "error", status: "error", title: "执行失败", text: snapshot.error });
+    }
     return {
         ...message,
         runId: snapshot.id,
         eventId: snapshot.eventId,
-        blocks: orderedRunBlocks(snapshot.blocks, snapshot.id),
+        blocks,
         plan: snapshot.plan,
         text: snapshot.text,
         status: snapshot.status,

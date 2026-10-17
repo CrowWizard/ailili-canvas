@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"mime/multipart"
 	"net/http"
 	"strings"
 	"time"
@@ -43,10 +42,59 @@ func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
 
 // ExecuteCanvasMediaRequest shares provider adaptation and account charging
 // between the HTTP task handlers and server-side canvas Agent workers.
-func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (payload []byte, status int, responseType string, credits int, err error) {
+func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (payload []byte, status int, responseType string, billing *ModelBilling, err error) {
 	started := time.Now()
+	ctx = WithUser(ctx, input.User)
+	body, contentType, prepareErr := PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
+	if prepareErr != nil {
+		return nil, http.StatusForbidden, "", nil, prepareErr
+	}
+	if !input.BYOK {
+		modelType := model.AIModelTypeImage
+		if input.Endpoint == "/videos" {
+			modelType = model.AIModelTypeVideo
+		} else if strings.HasPrefix(input.Endpoint, "/audio/") {
+			modelType = model.AIModelTypeAudio
+		}
+		var release func()
+		release, err = AcquireSharedAIRequest(input.User.ID, modelType)
+		if err != nil {
+			status = http.StatusServiceUnavailable
+			if err.Error() == "请求过于频繁，请稍后再试" {
+				status = http.StatusTooManyRequests
+			}
+			return
+		}
+		defer release()
+		billing, err = BeginModelBilling(input.User.ID, input.Model, input.Endpoint, input.Body, input.ContentType)
+		if err != nil {
+			return
+		}
+		if billing.Charge.Type != modelType {
+			err = safeMessageError{message: "模型计价类型与媒体请求类型不一致"}
+			if refundErr := billing.Refund("请求提交前发现模型类型不一致"); refundErr != nil {
+				err = errors.Join(err, refundErr)
+			}
+			return
+		}
+	}
+	definiteFailure := true
+	var billingErr error
+	defer func() {
+		if err != nil {
+			if definiteFailure {
+				billingErr = billing.Refund(err.Error())
+			} else {
+				billingErr = billing.Hold(err.Error())
+			}
+		}
+		message := ""
+		if err != nil || billingErr != nil {
+			message = redactMediaError(errors.Join(err, billingErr).Error(), input.Channel.APIKey)
+		}
+		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: fmt.Sprintf(`{"model":%q,"endpoint":%q,"source":"canvas"}`, input.Model, input.Endpoint), ResponseBody: "[media provider response]", Error: message})
+	}()
 	path := MediaResolveAIProxyPath(input.Channel, input.Model, input.Endpoint)
-	body, contentType := input.Body, input.ContentType
 	if IsGeminiChannel(input.Channel) {
 		if input.Endpoint == "/chat/completions" {
 			path = GeminiModelActionPath(input.Model, "generateContent")
@@ -72,47 +120,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	SetModelChannelAuthHeader(request, input.Channel)
 	request.Header.Set("Content-Type", contentType)
-	if !input.BYOK {
-		modelType := model.AIModelTypeImage
-		if input.Endpoint == "/videos" {
-			modelType = model.AIModelTypeVideo
-		} else if strings.HasPrefix(input.Endpoint, "/audio/") {
-			modelType = model.AIModelTypeAudio
-		}
-		var release func()
-		release, err = AcquireSharedAIRequest(input.User.ID, modelType)
-		if err != nil {
-			status = http.StatusServiceUnavailable
-			if err.Error() == "请求过于频繁，请稍后再试" {
-				status = http.StatusTooManyRequests
-			}
-			return
-		}
-		defer release()
-		credits, err = ModelCost(input.Model)
-		if err != nil {
-			return
-		}
-		credits *= canvasMediaRequestCount(input.Body, input.ContentType)
-		if credits > 0 {
-			err = ConsumeUserCredits(input.User.ID, input.Model, credits, path)
-			if err != nil {
-				return
-			}
-		}
-	}
-	defer func() {
-		if err != nil && credits > 0 {
-			if refundErr := RefundUserCredits(input.User.ID, input.Model, credits, path); refundErr != nil {
-				err = errors.Join(err, errors.New("模型调用失败，费用退款未完成"))
-			}
-		}
-		message := ""
-		if err != nil {
-			message = redactMediaError(err.Error(), input.Channel.APIKey)
-		}
-		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: credits, RequestBody: fmt.Sprintf(`{"model":%q,"endpoint":%q,"source":"canvas"}`, input.Model, input.Endpoint), ResponseBody: "[media provider response]", Error: message})
-	}()
+	definiteFailure = false
 	response, requestErr := MediaHTTPClientForChannel(input.Channel).Do(request)
 	if requestErr != nil {
 		err = errors.New("媒体接口请求失败；提交结果可能未知，请查询任务，勿重复提交")
@@ -126,8 +134,18 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		return
 	}
 	if status >= http.StatusBadRequest {
+		definiteFailure = status < 500 && status != http.StatusRequestTimeout
 		err = errors.New(redactMediaError(MediaReadUpstreamAIErrorMessage(payload, status), input.Channel.APIKey))
 		return
+	}
+	var imageUsage model.BillingUsage
+	if input.Endpoint != "/videos" && !strings.HasPrefix(input.Endpoint, "/audio/") {
+		if message := MediaReadWrappedTaskError(payload); message != "" {
+			definiteFailure = true
+			err = errors.New(redactMediaError(message, input.Channel.APIKey))
+			return
+		}
+		imageUsage, _ = ParseBillingUsage(model.AIModelTypeImage, payload, responseType)
 	}
 	if MediaIsAPIMartChannel(input.Channel, input.Model) && (input.Endpoint == "/images/generations" || input.Endpoint == "/images/edits") {
 		urls, direct := MediaReadAPIMartDirectImageURLs(payload)
@@ -137,11 +155,15 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 				err = errors.New("APIMart 图片接口没有返回任务 ID")
 				return
 			}
-			urls, err = pollCanvasMediaImages(ctx, input.Channel, id)
+			urls, imageUsage, err = pollCanvasMediaImages(ctx, input.Channel, id)
+			var rejected *mediaProviderRejection
+			definiteFailure = errors.As(err, &rejected)
 			if err != nil {
 				return
 			}
 		}
+		imageUsage.Reported = true
+		imageUsage.Images = len(urls)
 		items := make([]map[string]string, 0, len(urls))
 		for _, url := range urls {
 			items = append(items, map[string]string{"url": url})
@@ -150,8 +172,11 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		responseType = "application/json"
 	}
 	if input.Endpoint == "/videos" {
+		raw := payload
 		payload = MediaTransformVideoCreatePayload(payload, request, input.Channel, input.Model)
-		if message := MediaReadVideoCreateErrorMessage(nil, payload, input.Channel, input.Model); message != "" {
+		payload = MediaPreserveBillingUsage(raw, payload)
+		if message := MediaReadVideoCreateErrorMessage(raw, payload, input.Channel, input.Model); message != "" {
+			definiteFailure = true
 			err = errors.New(redactMediaError(message, input.Channel.APIKey))
 		}
 		if err == nil {
@@ -159,10 +184,18 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 			if parsed.UpstreamTaskID == "" && parsed.UpstreamVideoID == "" && parsed.VideoURL == "" {
 				err = errors.New("视频接口没有返回任务 ID")
 			}
+			if err == nil && IsCompletedVideoTaskStatus(parsed.Status) {
+				billingErr = billing.SettleResponse(payload, responseType)
+			}
 		}
 		return
 	}
 	if input.Endpoint == "/audio/speech" {
+		if message := MediaReadWrappedTaskError(payload); message != "" {
+			definiteFailure = true
+			err = errors.New(redactMediaError(message, input.Channel.APIKey))
+			return
+		}
 		trimmed := bytes.TrimSpace(payload)
 		if len(trimmed) == 0 {
 			err = errors.New("音频接口返回空文件")
@@ -188,24 +221,34 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 				err = errors.New("音频接口没有返回可识别的音频文件")
 			}
 		}
+		if err == nil {
+			billingErr = billing.SettleResponse(payload, responseType)
+		}
 		return
 	}
-	_, _, _, err = MediaImageURLsFromAIResponse(payload, responseType, true, input.Endpoint == "/chat/completions")
+	urls, _, _, imageErr := MediaImageURLsFromAIResponse(payload, responseType, true, input.Endpoint == "/chat/completions")
+	err = imageErr
+	if err == nil {
+		if imageUsage.Reported {
+			imageUsage.Images = min(imageUsage.Images, len(urls))
+		}
+		billingErr = billing.Settle(imageUsage)
+	}
 	return
 }
 
-func pollCanvasMediaImages(ctx context.Context, channel model.ModelChannel, id string) ([]string, error) {
+func pollCanvasMediaImages(ctx context.Context, channel model.ModelChannel, id string) ([]string, model.BillingUsage, error) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, errors.New("图片任务查询超时，请查询已有任务，勿重复提交")
+			return nil, model.BillingUsage{}, errors.New("图片任务查询超时，请查询已有任务，勿重复提交")
 		case <-ticker.C:
 		}
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, MediaBuildAPIMartTaskURL(channel, id), nil)
 		if err != nil {
-			return nil, err
+			return nil, model.BillingUsage{}, err
 		}
 		SetModelChannelAuthHeader(request, channel)
 		response, err := MediaHTTPClientForChannel(channel).Do(request)
@@ -217,15 +260,21 @@ func pollCanvasMediaImages(ctx context.Context, channel model.ModelChannel, id s
 		if readErr != nil || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 {
 			continue
 		}
+		if response.StatusCode >= http.StatusBadRequest {
+			continue
+		}
 		urls, done, message := MediaReadAPIMartImageTaskResult(body)
 		if message != "" {
-			return nil, errors.New(redactMediaError(message, channel.APIKey))
+			return nil, model.BillingUsage{}, &mediaProviderRejection{message: redactMediaError(message, channel.APIKey)}
 		}
 		if done {
 			if len(urls) == 0 {
-				return nil, errors.New("图片任务完成但没有图片")
+				return nil, model.BillingUsage{}, &mediaProviderRejection{message: "图片任务完成但没有图片"}
 			}
-			return urls, nil
+			usage, _ := ParseBillingUsage(model.AIModelTypeImage, body, "application/json")
+			usage.Reported = true
+			usage.Images = len(urls)
+			return urls, usage, nil
 		}
 	}
 }
@@ -294,38 +343,26 @@ func redactMediaError(message, key string) string {
 	return message
 }
 
-func canvasMediaRequestCount(body []byte, contentType string) int {
-	count := 1
-	if strings.HasPrefix(contentType, "multipart/form-data") {
-		_, parameters, err := mime.ParseMediaType(contentType)
-		if err != nil {
-			return count
-		}
-		reader := multipart.NewReader(bytes.NewReader(body), parameters["boundary"])
-		for {
-			part, err := reader.NextPart()
-			if err != nil {
-				break
-			}
-			if part.FormName() == "n" {
-				value, readErr := io.ReadAll(io.LimitReader(part, 32))
-				part.Close()
-				if readErr == nil {
-					_, _ = fmt.Sscan(string(value), &count)
-				}
-				break
-			}
-			part.Close()
-		}
-	} else {
-		var input struct {
-			N int `json:"n"`
-		}
-		if json.Unmarshal(body, &input) == nil {
-			count = input.N
-		}
+type mediaProviderRejection struct {
+	message string
+}
+
+func (err *mediaProviderRejection) Error() string { return err.message }
+
+// MediaPreserveBillingUsage retains pricing-only counters and dimensions when a
+// provider adapter replaces its response, without retaining prompts or media.
+func MediaPreserveBillingUsage(raw, transformed []byte) []byte {
+	usage, _ := ParseBillingUsage(model.AIModelTypeVideo, raw, "application/json")
+	var result map[string]any
+	if json.Unmarshal(transformed, &result) != nil || result == nil {
+		return transformed
 	}
-	return max(1, count)
+	result["billingUsage"] = usage
+	payload, err := json.Marshal(result)
+	if err != nil {
+		return transformed
+	}
+	return payload
 }
 
 func canvasMediaAudioFormat(body []byte) string {

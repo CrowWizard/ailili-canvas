@@ -1,0 +1,124 @@
+---
+- name: Initialize the dedicated Silo bucket and restricted application identity
+  become: true
+  become_user: root
+  no_log: true
+  diff: false
+  vars:
+    _canvas_silo_exec_argv:
+      - docker
+      - compose
+      - --project-name
+      - "{{ canvas_project_name }}"
+      - --project-directory
+      - "{{ canvas_root }}"
+      - --file
+      - "{{ canvas_root }}/compose.yml"
+      - exec
+      - --no-TTY
+      - silo
+    _canvas_silo_policy_name: "{{ canvas_project_name }}-app"
+    _canvas_silo_policy:
+      Version: '2012-10-17'
+      Statement:
+        - Effect: Allow
+          Action:
+            - s3:GetBucketLocation
+            - s3:ListBucket
+            - s3:ListBucketMultipartUploads
+          Resource:
+            - "arn:aws:s3:::{{ canvas_silo_bucket }}"
+        - Effect: Allow
+          Action:
+            - s3:AbortMultipartUpload
+            - s3:DeleteObject
+            - s3:GetObject
+            - s3:ListMultipartUploadParts
+            - s3:PutObject
+          Resource:
+            - "arn:aws:s3:::{{ canvas_silo_bucket }}/*"
+  block:
+    - name: Create private temporary CLI configuration inside this Silo container
+      ansible.builtin.command:
+        argv: "{{ _canvas_silo_exec_argv + ['sh', '-ec', 'umask 077; mktemp -d /tmp/infinite-canvas-init.XXXXXXXXXX'] }}"
+      register: _canvas_silo_tmp
+      changed_when: false
+
+    - name: Configure a temporary administrator alias using container credentials
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['sh', '-ec',
+          'umask 077; exec /usr/bin/mcli --config-dir "$1" alias set canvasadmin http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"',
+          'canvas-silo-init', _canvas_silo_tmp.stdout | trim] }}
+      changed_when: false
+
+    - name: Write the private application policy inside the temporary container directory
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['sh', '-ec',
+          'umask 077; cat > "$1/app.json"', 'canvas-silo-init', _canvas_silo_tmp.stdout | trim] }}
+        stdin: "{{ _canvas_silo_policy | to_nice_json }}"
+      changed_when: false
+
+    - name: Create only the application bucket while preserving existing objects
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          'mb', '--ignore-existing', '--region', canvas_silo_region, 'canvasadmin/' ~ canvas_silo_bucket] }}
+
+    - name: Install the application bucket's read write and multipart policy
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          'admin', 'policy', 'create', 'canvasadmin', _canvas_silo_policy_name, (_canvas_silo_tmp.stdout | trim) ~ '/app.json'] }}
+
+    - name: Set the application's fixed credentials through standard input
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          'admin', 'user', 'add', 'canvasadmin'] }}
+        stdin: "{{ canvas_silo_access_key }}\n{{ canvas_silo_secret_key }}"
+
+    - name: Read the application user's current policy bindings
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          '--json', 'admin', 'user', 'info', 'canvasadmin', canvas_silo_access_key] }}
+      register: _canvas_silo_user_state
+      changed_when: false
+
+    - name: Require an independent application identity without inherited group grants
+      ansible.builtin.assert:
+        that:
+          - (_canvas_silo_user_state.stdout | from_json).status == 'success'
+          - ((_canvas_silo_user_state.stdout | from_json).memberOf | default([], true)) | length == 0
+        fail_msg: The dedicated Silo application account must not inherit group privileges.
+
+    - name: Remove unrelated direct policy grants from this application identity only
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          'admin', 'policy', 'detach', 'canvasadmin', item, '--user', canvas_silo_access_key] }}
+      loop: "{{ ((_canvas_silo_user_state.stdout | from_json).policyName | default('', true)).split(',') | map('trim') | reject('equalto', '') | reject('equalto', _canvas_silo_policy_name) | list }}"
+
+    - name: Attach the restricted policy only when not already attached
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          'admin', 'policy', 'attach', 'canvasadmin', _canvas_silo_policy_name, '--user', canvas_silo_access_key] }}
+      when: _canvas_silo_policy_name not in ((_canvas_silo_user_state.stdout | from_json).policyName | default('', true)).split(',')
+
+    - name: Remove anonymous access from the application bucket
+      ansible.builtin.command:
+        argv: >-
+          {{ _canvas_silo_exec_argv + ['/usr/bin/mcli', '--config-dir', _canvas_silo_tmp.stdout | trim,
+          'anonymous', 'set', 'none', 'canvasadmin/' ~ canvas_silo_bucket] }}
+  always:
+    - name: Remove temporary administrator credentials and policy files from Silo
+      ansible.builtin.command:
+        argv: "{{ _canvas_silo_exec_argv + ['rm', '-rf', '--', _canvas_silo_tmp.stdout | trim] }}"
+      when:
+        - _canvas_silo_tmp is defined
+        - _canvas_silo_tmp.stdout is defined
+        - _canvas_silo_tmp.stdout | trim is match('^/tmp/infinite-canvas-init[.][A-Za-z0-9]+$')
+      changed_when: false

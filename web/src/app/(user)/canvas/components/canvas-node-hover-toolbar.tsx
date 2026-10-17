@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { App, Modal, Segmented, Tooltip } from "antd";
-import { AudioLines, Copy, Download, Ellipsis, FolderPlus, Globe2, Info, Maximize2, MessageSquare, Minus, MousePointer2, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Upload, Video } from "lucide-react";
+import { AudioLines, Copy, Download, Ellipsis, FolderPlus, GalleryHorizontalEnd, Globe2, Info, Maximize2, MessageSquare, Minus, MousePointer2, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Upload, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { getErrorMessage } from "@/lib/error-message";
 import { formatBytes, getDataUrlByteSize } from "@/lib/image-utils";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -41,6 +42,7 @@ type CanvasNodeHoverToolbarProps = {
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
     onToggleFreeResize: (node: CanvasNodeData) => void;
+    onCaptureLastFrame: (node: CanvasNodeData) => void;
     onExtractAudio?: (node: CanvasNodeData) => void;
     onTrimAudio?: (node: CanvasNodeData) => void;
     onGeneratePanorama?: (node: CanvasNodeData) => void;
@@ -85,6 +87,7 @@ export function CanvasNodeHoverToolbar({
     onReversePrompt,
     onRetry,
     onToggleFreeResize,
+    onCaptureLastFrame,
     onExtractAudio,
     onTrimAudio,
     onGeneratePanorama,
@@ -188,6 +191,7 @@ export function CanvasNodeHoverToolbar({
         ...(isText ? [{ id: "increaseFont", title: "增大字号", label: "放大", icon: <Plus className="size-4" />, onClick: () => onIncreaseFont(node) }] : []),
         ...(isImage && !isPanorama && !hasImage ? [{ id: "uploadImage", title: "上传图片", label: "上传图片", icon: <Upload className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(!isSequenceOutput && isVideo ? [{ id: "uploadVideo", title: hasVideo ? "替换视频" : "上传视频", label: hasVideo ? "替换视频" : "上传视频", icon: <Video className="size-4" />, onClick: () => onUpload(node) }] : []),
+        ...(hasVideo ? [{ id: "captureLastFrame", title: "截取尾帧", label: "截取尾帧", icon: <GalleryHorizontalEnd className="size-4" />, onClick: () => onCaptureLastFrame(node) }] : []),
         ...(hasVideo ? [{ id: "extractAudio", title: "分离音频", label: "分离音频", icon: <AudioLines className="size-4" />, onClick: () => onExtractAudio?.(node) }] : []),
         ...(isAudio ? [{ id: "uploadAudio", title: hasAudio ? "替换音频" : "上传音频", label: hasAudio ? "替换音频" : "上传音频", icon: <Music2 className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(hasAudio ? [{ id: "trimAudio", title: "截取", label: "截取", icon: <Scissors className="size-4" />, onClick: () => onTrimAudio?.(node) }] : []),
@@ -344,7 +348,7 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
                             {imageBytes ? <InfoRow label="图片大小" value={formatBytes(imageBytes)} /> : null}
                             {node.metadata?.errorDetails ? (
                                 <div className="rounded-lg border p-3 text-red-400" style={{ borderColor: theme.node.stroke }}>
-                                    {node.metadata.errorDetails}
+                                    {getErrorMessage(node.metadata.errorDetails, "节点处理失败")}
                                 </div>
                             ) : null}
                         </div>

@@ -67,10 +67,16 @@ func hasAIJSONValue(value json.RawMessage) bool {
 
 func copyAITextResponse(w http.ResponseWriter, response *http.Response, channel model.ModelChannel, logContext aiLogContext, onFailure func()) {
 	capture := &aiTextStreamCapture{}
+	var completion *service.BillingStreamGate
+	setAIProxyBillingHeaders(w, logContext)
 	if logContext.ClientStream {
 		copyAITextResponseHeaders(w, response, true)
 		w.WriteHeader(response.StatusCode)
 		capture.writer = w
+		if logContext.Billing != nil {
+			completion = service.NewBillingStreamGate(w)
+			capture.writer = completion
+		}
 	}
 	response.Body = struct {
 		io.Reader
@@ -78,7 +84,11 @@ func copyAITextResponse(w http.ResponseWriter, response *http.Response, channel 
 	}{Reader: io.TeeReader(response.Body, capture), Closer: response.Body}
 	payload, err := service.ReadStreamingTextResponse(response, channel, logContext.Endpoint)
 	if err != nil {
+		if completion != nil {
+			completion.Discard()
+		}
 		log.Printf("AI proxy text stream failed: endpoint=%s model=%s err=%v", logContext.Endpoint, logContext.Model, err)
+		failAIProxyBilling(logContext, "文本推理未完整完成", service.IsDefiniteTextFailure(err))
 		if onFailure != nil {
 			onFailure()
 		}
@@ -92,6 +102,27 @@ func copyAITextResponse(w http.ResponseWriter, response *http.Response, channel 
 			Fail(w, "AI 接口请求失败")
 		}
 		return
+	}
+	if billingErr := settleAIProxyBilling(logContext, payload, "application/json"); billingErr != nil {
+		if completion != nil {
+			completion.Discard()
+		}
+		saveAIProxyLog(logContext, response.StatusCode, string(payload), billingErr.Error())
+		if logContext.ClientStream {
+			noteAIProxyStreamBillingFailure(w)
+		} else {
+			FailError(w, billingErr)
+		}
+		return
+	}
+	if completion != nil {
+		if err := completion.Commit(); err != nil {
+			saveAIProxyLog(logContext, response.StatusCode, string(payload), err.Error())
+			return
+		}
+	}
+	if !logContext.ClientStream {
+		setAIProxyBillingHeaders(w, logContext)
 	}
 	if !logContext.ClientStream {
 		copyAITextResponseHeaders(w, response, false)

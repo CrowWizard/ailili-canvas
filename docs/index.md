@@ -15,6 +15,7 @@
 ## 开发文档
 
 - [不使用 Docker 的部署与 Ansible 单机配置](deployment-without-docker.md)
+- [Docker PostgreSQL/Redis/Silo/API 与 Nginx 静态部署](../deploy/ansible-docker/README.md)
 - [本地开发](backend/local-development.md)
 - [接口响应约定](backend/api-response.md)
 - [系统配置数据结构](backend/system-settings.md)
@@ -37,5 +38,6 @@
 
 ## 说明
 
-- 未登录时画布项目和“我的素材”保存在浏览器本地；登录且账号同步可用时，会同步保存到账号/云端。
+- 画布和“我的素材”需要登录；浏览器本地数据为账号隔离缓存，账号同步可用时同步保存到云端，不恢复或自动合并历史访客画布。
 - 本地直连模式下，AI API Key 保存在浏览器本地，并由前端直接请求 OpenAI 兼容接口。
+- 画布登录门禁、有效 token 跨标签恢复及业务 API 独立鉴权的当前验收记录见 [待测试](progress/pending-test.md)；访客本地画布及访客 Agent BYOK 入口已移除。

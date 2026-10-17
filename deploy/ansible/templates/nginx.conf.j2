@@ -1,8 +1,16 @@
+map $request_uri $canvas_media_corp {
+    default "";
+    ~^/api/ same-origin;
+}
+
+log_format canvas_standalone_media_access '$remote_addr [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent $request_time';
+
 {% if canvas_tls_active %}
 server {
     listen 80;
     listen [::]:80;
     server_name {{ canvas_domain }} {{ canvas_storage_domain }};
+    access_log /var/log/nginx/infinite-canvas-access.log canvas_standalone_media_access;
     location ^~ /.well-known/acme-challenge/ {
         root /var/lib/letsencrypt;
     }
@@ -23,6 +31,7 @@ server {
     listen [::]:80;
 {% endif %}
     server_name {{ canvas_domain }};
+    access_log /var/log/nginx/infinite-canvas-access.log canvas_standalone_media_access;
     root {{ canvas_root }}/current/web;
     index index.html;
     client_max_body_size 100m;
@@ -41,6 +50,45 @@ server {
         proxy_read_timeout 600s;
         proxy_send_timeout 600s;
     }
+    location /media/files/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # The internal URI escapes the S3 escaped path once more for Nginx decoding.
+    location ~ ^/_protected_storage/(?<canvas_signing_host>silo:9000|127[.]0[.]0[.]1:9000)/(?<canvas_signed_path>.*)$ {
+        internal;
+        proxy_pass http://127.0.0.1:9000/$canvas_signed_path$is_args$args;
+        proxy_http_version 1.1;
+        proxy_set_header Host $canvas_signing_host;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header Connection "";
+        proxy_set_header Range $http_range;
+        proxy_set_header If-Range $http_if_range;
+        proxy_set_header If-None-Match $http_if_none_match;
+        proxy_set_header If-Modified-Since $http_if_modified_since;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_hide_header Cross-Origin-Resource-Policy;
+        proxy_hide_header Set-Cookie;
+        add_header Cache-Control "private, no-cache" always;
+        add_header Cross-Origin-Resource-Policy $canvas_media_corp always;
+        add_header Referrer-Policy "no-referrer" always;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+    }
+
+    location /_protected_storage/ {
+        return 404;
+    }
+
     location / {
         try_files $uri $uri.html $uri/ =404;
     }
@@ -57,15 +105,19 @@ server {
     listen [::]:80;
 {% endif %}
     server_name {{ canvas_storage_domain }};
+    access_log /var/log/nginx/infinite-canvas-access.log canvas_standalone_media_access;
     client_max_body_size 0;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/lib/letsencrypt;
     }
-    location / {
+    location /{{ canvas_minio_bucket }}/ {
+        if ($request_method !~ ^(PUT|OPTIONS)$) { return 403; }
         proxy_pass http://127.0.0.1:9000;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -74,5 +126,8 @@ server {
         proxy_buffering off;
         proxy_read_timeout 600s;
         proxy_send_timeout 600s;
+    }
+    location / {
+        return 403;
     }
 }

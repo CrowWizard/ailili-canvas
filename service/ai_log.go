@@ -58,6 +58,9 @@ type AICallLogInput struct {
 }
 
 func SaveAICallLog(input AICallLogInput) {
+	input.RequestBody = RedactMediaAccessSecrets(input.RequestBody)
+	input.ResponseBody = RedactMediaAccessSecrets(input.ResponseBody)
+	input.Error = RedactMediaAccessSecrets(input.Error)
 	responseBody := normalizeAICallResponseLog(input.ResponseBody, input.Error)
 	errorText := normalizeAICallErrorLog(input.Error, input.ResponseBody)
 	item := model.AICallLog{

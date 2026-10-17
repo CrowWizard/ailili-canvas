@@ -7,10 +7,11 @@ import { nanoid } from "nanoid";
 import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { localForageStorage } from "@/lib/localforage-storage";
-import { cleanupUnusedImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
-import { cleanupUnusedMedia, resolveMediaUrl } from "@/services/file-storage";
+import { cleanupUnusedImages, resolveImageSource, uploadImage } from "@/services/image-storage";
+import { cleanupUnusedMedia, resolveMediaSource } from "@/services/file-storage";
 import { fetchUserAssetData, syncUserAssetData } from "@/services/api/user-config";
 import { getAccountSyncSessionId, isActiveAccountSyncSession } from "@/services/account-sync-session";
+import { stableStorageMedia, storageMediaId } from "@/lib/storage-media";
 
 export type AssetKind = "text" | "image" | "video" | "audio";
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
@@ -63,14 +64,15 @@ const assetStorage: PersistStorage<AssetStore> = {
         const parsed = JSON.parse(value) as StorageValue<AssetStore>;
         parsed.state.assets = await Promise.all(
             parsed.state.assets.map(async (asset) => {
-                if (asset.kind === "video" && asset.data.storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(asset.data.storageKey, asset.data.url) } };
-                if (asset.kind === "audio" && asset.data.storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(asset.data.storageKey, asset.data.url) } };
+                if (asset.kind !== "text" && storageMediaId(asset.data.storageKey, asset.kind === "image" ? asset.data.dataUrl : asset.data.url)) return stableStorageMedia(asset);
+                if (asset.kind === "video" && asset.data.storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaSource(asset.data.storageKey, asset.data.url) } };
+                if (asset.kind === "audio" && asset.data.storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaSource(asset.data.storageKey, asset.data.url) } };
                 if (asset.kind !== "image") return asset;
                 if (asset.data.storageKey)
                     return {
                         ...asset,
-                        coverUrl: asset.coverUrl.startsWith("blob:") ? await resolveImageUrl(asset.data.storageKey, asset.coverUrl) : asset.coverUrl,
-                        data: { ...asset.data, dataUrl: await resolveImageUrl(asset.data.storageKey, asset.data.dataUrl) },
+                        coverUrl: asset.coverUrl.startsWith("blob:") ? await resolveImageSource(asset.data.storageKey, asset.coverUrl) : asset.coverUrl,
+                        data: { ...asset.data, dataUrl: await resolveImageSource(asset.data.storageKey, asset.data.dataUrl) },
                     };
                 if (!asset.data.dataUrl.startsWith("data:image/")) return asset;
                 const image = await uploadImage(asset.data.dataUrl);
@@ -94,6 +96,7 @@ export const useAssetStore = create<AssetStore>()(
         (set, get) => ({
             assets: [],
             addAsset: (asset) => {
+                asset = stableStorageMedia(asset);
                 const now = new Date().toISOString();
                 const id = nanoid();
                 set((state) => ({ assets: [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...state.assets] }));
@@ -102,7 +105,7 @@ export const useAssetStore = create<AssetStore>()(
             },
             updateAsset: (id, patch) =>
                 set((state) => {
-                    const assets = state.assets.map((asset) => (asset.id === id ? ({ ...asset, ...patch, updatedAt: new Date().toISOString() } as Asset) : asset));
+                    const assets = state.assets.map((asset) => (asset.id === id ? stableStorageMedia({ ...asset, ...patch, updatedAt: new Date().toISOString() } as Asset) : asset));
                     window.setTimeout(() => scheduleAssetSync(get), 0);
                     return { assets };
                 }),

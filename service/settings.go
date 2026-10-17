@@ -43,23 +43,22 @@ func AdminSettings() (model.Settings, error) {
 	return hidePrivateAPIKeys(normalizeSettings(settings)), err
 }
 
-func SaveSettings(settings model.Settings) (model.Settings, error) {
+func SavePrivateSettings(private model.PrivateSetting) (model.PrivateSetting, error) {
 	saved, err := repository.GetSettings()
 	if err != nil {
-		return model.Settings{}, err
+		return model.PrivateSetting{}, err
 	}
-	settings = normalizeSettings(settings)
-	// 对象存储由环境变量统一管理，不接受数据库或管理页面动态修改。
+	settings := model.Settings{Private: normalizePrivateSetting(private)}
+	// Object storage remains controlled by environment variables.
 	settings.Private.Storage = normalizeSettings(saved).Private.Storage
 	keepPrivateAPIKeys(&settings, normalizeSettings(saved))
-
 	keepPrivateStorageSecrets(&settings, normalizeSettings(saved))
-	result, err := repository.SaveSettings(settings, now())
+	result, err := repository.SavePrivateSettings(settings.Private, now())
 	if err == nil {
 		RefreshPromptSyncScheduler()
 		RefreshAILogCleanupScheduler()
 	}
-	return hidePrivateAPIKeys(result), err
+	return hidePrivateAPIKeys(model.Settings{Private: result}).Private, err
 }
 
 func AdminChannelModels(index *int, channel model.ModelChannel) ([]string, error) {
@@ -86,6 +85,7 @@ func AdminTestChannelModel(index *int, channel model.ModelChannel, modelName str
 
 func normalizeSettings(settings model.Settings) model.Settings {
 	settings.Private = normalizePrivateSetting(settings.Private)
+	settings.Public.Storage, _ = PublicStorageConfig()
 	settings.Public = normalizePublicSettingWithChannels(settings.Public, settings.Private.Channels)
 	return settings
 }
@@ -168,10 +168,7 @@ func normalizePublicSettingWithChannels(setting model.PublicSetting, channels []
 		setting.ModelChannel.SystemPrompts.WorkflowAgent = DefaultSystemPrompts().WorkflowAgent
 	}
 	for i := range setting.ModelChannel.ModelCosts {
-		setting.ModelChannel.ModelCosts[i].Model = strings.TrimSpace(setting.ModelChannel.ModelCosts[i].Model)
-		if setting.ModelChannel.ModelCosts[i].Credits < 0 {
-			setting.ModelChannel.ModelCosts[i].Credits = 0
-		}
+		setting.ModelChannel.ModelCosts[i] = normalizeModelPrice(setting.ModelChannel.ModelCosts[i])
 	}
 	if setting.ModelChannel.AllowCustomChannel == nil {
 		enabled := true
@@ -189,20 +186,6 @@ func normalizePublicSettingWithChannels(setting model.PublicSetting, channels []
 	setting.ModelChannel.DefaultVideoModel = repairDefaultModel(setting.ModelChannel.DefaultVideoModel, setting.ModelChannel.AvailableModels, isVideoModelName)
 	setting.ModelChannel.DefaultModel = repairDefaultModel(setting.ModelChannel.DefaultModel, setting.ModelChannel.AvailableModels, isTextModelName)
 	return setting
-}
-
-func ModelCost(modelName string) (int, error) {
-	settings, err := repository.GetSettings()
-	if err != nil {
-		return 0, err
-	}
-	modelName = strings.TrimSpace(modelName)
-	for _, item := range normalizePublicSetting(settings.Public).ModelChannel.ModelCosts {
-		if item.Model == modelName {
-			return item.Credits, nil
-		}
-	}
-	return 0, nil
 }
 
 func normalizePrivateSetting(setting model.PrivateSetting) model.PrivateSetting {

@@ -1,5 +1,7 @@
 "use client";
+import { ControlledImage } from "@/components/controlled-media";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { ArrowRight } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { App, Button, Empty, Image, Tag } from "antd";
@@ -47,6 +49,7 @@ export default function IndexPage() {
     const router = useRouter();
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
     const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
     const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
     const loadSkills = useAgentSkillStore((state) => state.loadSkills);
@@ -72,13 +75,16 @@ export default function IndexPage() {
     const pendingAssetCountsRef = useRef<Record<InsertAssetPayload["kind"], number>>({ text: 0, image: 0, video: 0, audio: 0 });
 
     useEffect(() => {
+        if (!token || !userId) return;
         void loadSkills(token || undefined).catch(() => undefined);
-    }, [loadSkills, token]);
+    }, [loadSkills, token, userId]);
 
     useEffect(() => {
+        if (!token || !userId) { setPromptShowcase([]); return; }
+        let cancelled = false;
         void fetchPrompts({ pageSize: 12 })
             .then((data) =>
-                setPromptShowcase(
+                !cancelled && setPromptShowcase(
                     Array.isArray(data.items)
                         ? data.items
                               .filter((item): item is Prompt => Boolean(item) && typeof item === "object")
@@ -89,8 +95,9 @@ export default function IndexPage() {
                         : [],
                 ),
             )
-            .catch((error) => message.error(error instanceof Error ? error.message : "获取提示词失败"));
-    }, [message]);
+            .catch((error) => { if (!cancelled) message.error(getErrorMessage(error, "获取提示词失败")); });
+        return () => { cancelled = true; };
+    }, [message, token, userId]);
 
     const addPendingAsset = (payload: InsertAssetPayload) => {
         const asset = toPendingAgentAsset(payload, canvasResourceLabel(payload.kind, pendingAssetCountsRef.current[payload.kind]++));
@@ -111,7 +118,7 @@ export default function IndexPage() {
                 throw new Error("仅支持图片、视频和音频文件");
             }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "素材上传失败");
+            message.error(getErrorMessage(error, "素材上传失败"));
         }
     };
 
@@ -124,6 +131,7 @@ export default function IndexPage() {
     const submit = (nextPrompt = prompt, referenceIds = pendingAssets.map((asset) => asset.nodeId)) => {
         const text = nextPrompt.trim();
         if (!text || submitting) return;
+        if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
         if (!hydrated) {
             message.info("画布数据正在加载，请稍后再试");
             return;
@@ -201,7 +209,7 @@ export default function IndexPage() {
                                         index === 3 && "md:col-span-2",
                                     )}
                                 >
-                                    <img src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
+                                    <ControlledImage src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
                                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-4 text-white">
                                         <div className="mb-2 flex flex-wrap gap-1.5">
                                             {(item.tags ?? []).slice(0, 2).map((tag) => (

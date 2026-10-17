@@ -512,6 +512,7 @@ func (log *canvasAgentInferenceLog) sanitize(raw string) string {
 	if raw == "" {
 		return ""
 	}
+	raw = RedactMediaAccessSecrets(raw)
 	if log.replacer == nil {
 		pairs := make([]string, 0, len(log.secrets)*2)
 		for _, secret := range log.secretVariants() {

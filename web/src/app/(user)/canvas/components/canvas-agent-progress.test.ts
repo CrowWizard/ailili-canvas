@@ -28,3 +28,13 @@ test("request errors append after public text and repeated errors remain a singl
     assert.equal(appendRequestError(failed, "仍未连接").blocks?.length, 2);
     assert.equal(appendRequestError(failed, "仍未连接").blocks?.[1].text, "仍未连接");
 });
+
+test("snapshot-only errors remain visible without replacing model output or duplicating error blocks", () => {
+    const snapshot: AgentRunSnapshot = { id: "run", sessionId: "session", status: "error", text: "Original model output", error: "assemble context failed", blocks: [first, last], plan: [], eventId: 6 };
+    const projected = projectRunSnapshot(message, snapshot);
+    assert.equal(projected.text, "Original model output");
+    assert.equal(projected.blocks?.at(-1)?.kind, "error");
+    assert.equal(projected.blocks?.at(-1)?.text, "assemble context failed");
+    const existingError: CanvasAgentBlock = { id: "upstream-error", runId: "run", order: 2, kind: "error", status: "error", text: "original upstream failure" };
+    assert.deepEqual(projectRunSnapshot(message, { ...snapshot, blocks: [first, last, existingError] }).blocks, [first, last, existingError]);
+});

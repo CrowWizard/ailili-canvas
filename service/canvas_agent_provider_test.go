@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,7 +12,55 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/CrowWizard/canvas/model"
 )
+
+func TestAgentTextContextWindowUsesRegisteredModel(t *testing.T) {
+	for _, byok := range []bool{false, true} {
+		for _, window := range []int{4096, 65536, 131072, 98304} {
+			aiModel := model.AIModel{ModelID: "selected-model", ModelType: model.AIModelTypeText, ContextWindowTokens: window}
+			got, err := agentTextContextWindow(aiModel, true, byok)
+			if err != nil || got != window {
+				t.Fatalf("registered model window=%d byok=%t: got=%d err=%v", window, byok, got, err)
+			}
+		}
+	}
+}
+
+func TestAgentTextContextWindowDefaultsOnlyUnregisteredBYOK(t *testing.T) {
+	got, err := agentTextContextWindow(model.AIModel{}, false, true)
+	if err != nil || got != 32768 {
+		t.Fatalf("unregistered BYOK budget: got=%d err=%v", got, err)
+	}
+	if _, err := agentTextContextWindow(model.AIModel{}, false, false); err == nil {
+		t.Fatal("unregistered platform model acquired a fallback budget")
+	}
+	for _, byok := range []bool{false, true} {
+		for _, invalid := range []model.AIModel{
+			{ModelType: model.AIModelTypeImage, ContextWindowTokens: 65536},
+			{ModelType: model.AIModelTypeText, ContextWindowTokens: 4095},
+			{ModelType: model.AIModelTypeText, ContextWindowTokens: 0},
+		} {
+			if _, err := agentTextContextWindow(invalid, true, byok); err == nil {
+				t.Fatalf("invalid registered model acquired a budget: model=%+v byok=%t", invalid, byok)
+			}
+		}
+	}
+}
+
+func TestSaveAdminTextModelRejectsInvalidContextWindowBeforePersistence(t *testing.T) {
+	for _, window := range []int{-1, 0, 4095} {
+		input := model.AIModel{ModelID: "text-model", ModelType: model.AIModelTypeText, ContextWindowTokens: window}
+		stored, err := SaveAdminAIModel(input)
+		if err == nil || err.Error() != "文本模型的上下文窗口必须为不小于 4096 的整数" {
+			t.Fatalf("window=%d did not fail service validation: %v", window, err)
+		}
+		if stored.ID != "" || stored.CreatedAt != "" || stored.UpdatedAt != "" {
+			t.Fatalf("invalid window reached persistence: %+v", stored)
+		}
+	}
+}
 
 func TestAgentProviderStreamReportsUpstreamError(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -206,5 +256,84 @@ func TestAgentInferenceDoesNotReplayStartedStream(t *testing.T) {
 	err = copyAgentProviderBody(downstream, response.Body)
 	if err == nil || !strings.Contains(err.Error(), "provider timeout") || !strings.Contains(downstream.Body.String(), "已开始") || attempts.Load() != 1 {
 		t.Fatalf("started stream was hidden or replayed: body=%q attempts=%d err=%v", downstream.Body.String(), attempts.Load(), err)
+	}
+}
+
+func TestAgentPromptCorrectionKeepsSeparateBillableUsage(t *testing.T) {
+	price := model.ModelCost{Model: "text-model", Type: model.AIModelTypeText, ReserveCredits: 10, Text: &model.TextModelPrice{InputCredits: 1000000, OutputCredits: 2000000, CachedInputCredits: 250000}}
+	for _, responses := range []bool{false, true} {
+		mode := agentProtocolConversion{responses: responses, promptTools: true, stream: true}
+		for attempt, test := range []struct {
+			content               string
+			input, output, cached int64
+			credits               int
+		}{
+			{`{"message":"invalid without actions"}`, 10, 6, 4, 19},
+			{`{"message":"corrected","actions":[]}`, 20, 3, 5, 23},
+		} {
+			var event map[string]any
+			if responses {
+				event = map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": test.content}}}}, "usage": map[string]any{"input_tokens": test.input, "output_tokens": test.output, "total_tokens": test.input + test.output, "input_tokens_details": map[string]any{"cached_tokens": test.cached}}}}
+			} else {
+				event = map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": test.content}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": test.input, "completion_tokens": test.output, "total_tokens": test.input + test.output, "prompt_tokens_details": map[string]any{"cached_tokens": test.cached}}}
+			}
+			encoded, err := json.Marshal(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer := httptest.NewRecorder()
+			raw, err := collectAgentPromptStream(writer, strings.NewReader(textSSE(string(encoded), "[DONE]")), responses)
+			if err != nil {
+				t.Fatal(err)
+			}
+			usage, err := ParseBillingUsage(model.AIModelTypeText, raw, "application/json")
+			if err != nil || !usage.Reported || usage.InputTokens != test.input || usage.OutputTokens != test.output || usage.CachedInputTokens != test.cached {
+				t.Fatalf("attempt %d lost its own canonical usage: %+v, %v", attempt, usage, err)
+			}
+			credits, err := CalculateModelBilling(price, model.BillingRequest{}, usage)
+			if err != nil || credits != test.credits {
+				t.Fatalf("attempt %d credits = %d, want %d: %v", attempt, credits, test.credits, err)
+			}
+			err = writeAgentConvertedResponse(writer, bytes.NewReader(raw), mode)
+			var invalid *agentPromptJSONError
+			if attempt == 0 && !errors.As(err, &invalid) {
+				t.Fatalf("expected local invalid action JSON after successful billable inference: %v", err)
+			}
+			if attempt == 1 && err != nil {
+				t.Fatalf("correction failed: %v", err)
+			}
+		}
+	}
+}
+
+func TestAgentResponsesStreamCapturesAuthoritativeBillingUsage(t *testing.T) {
+	stream := textSSE(
+		`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"live"}`,
+		`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":17,"output_tokens":9,"total_tokens":26,"input_tokens_details":{"cached_tokens":7},"output_tokens_details":{"reasoning_tokens":4}}}}`,
+	)
+	capture := NewBillingUsageCapture(model.AIModelTypeText)
+	writer := httptest.NewRecorder()
+	err := writeAgentConvertedResponse(writer, io.TeeReader(&textFragmentReader{data: []byte(stream)}, capture), agentProtocolConversion{responses: true, stream: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage, err := capture.Usage()
+	if err != nil || !usage.Reported || usage.InputTokens != 17 || usage.OutputTokens != 9 || usage.CachedInputTokens != 7 || usage.TotalTokens != 26 {
+		t.Fatalf("stream conversion lost final native usage or double-counted reasoning: %+v, %v", usage, err)
+	}
+	if !strings.Contains(writer.Body.String(), "live") || !strings.Contains(writer.Body.String(), "[DONE]") {
+		t.Fatalf("capture changed the completed downstream stream: %s", writer.Body.String())
+	}
+}
+
+func TestAgentInferenceBillingFailureRemainsVisibleAfterStreamStart(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writer := &agentInferenceResponseWriter{ResponseWriter: recorder}
+	writer.Header().Set("Content-Type", "text/event-stream")
+	_, _ = io.WriteString(writer, ": provider-progress\n\n")
+	writer.Flush()
+	writer.fail(http.StatusPaymentRequired, "inference settlement failed")
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"error":{"message":"inference settlement failed"}`) {
+		t.Fatalf("started stream hid the accounting failure: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }

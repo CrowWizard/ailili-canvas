@@ -17,26 +17,27 @@ const (
 
 // User 系统用户。
 type User struct {
-	ID           string     `json:"id" gorm:"primaryKey"`
+	ID string `json:"id" gorm:"primaryKey"`
 
-	Username     string     `json:"username" gorm:"uniqueIndex"`
-	Password     string     `json:"password,omitempty"`
-	Email        string     `json:"email"`
-	DisplayName  string     `json:"displayName"`
-	AvatarURL    string     `json:"avatarUrl"`
-	Role         UserRole   `json:"role"`
-	Credits      int        `json:"credits"`
-	AffCode      string     `json:"affCode" gorm:"uniqueIndex"`
-	AffCount     int        `json:"affCount"`
-	InviterID    string     `json:"inviterId"`
-	GithubID     string     `json:"githubId"`
+	Username      string   `json:"username" gorm:"uniqueIndex"`
+	Password      string   `json:"password,omitempty"`
+	Email         string   `json:"email"`
+	DisplayName   string   `json:"displayName"`
+	AvatarURL     string   `json:"avatarUrl"`
+	Role          UserRole `json:"role"`
+	Credits       int      `json:"credits"`
+	FrozenCredits int      `json:"frozenCredits" gorm:"not null;default:0"`
+	AffCode       string   `json:"affCode" gorm:"uniqueIndex"`
+	AffCount      int      `json:"affCount"`
+	InviterID     string   `json:"inviterId"`
+	GithubID      string   `json:"githubId"`
 
-	WechatID     string     `json:"wechatId"`
-	Status       UserStatus `json:"status"`
-	LastLoginAt  string     `json:"lastLoginAt"`
-	Extra        string     `json:"extra" gorm:"type:text"`
-	CreatedAt    string     `json:"createdAt"`
-	UpdatedAt    string     `json:"updatedAt"`
+	WechatID    string     `json:"wechatId"`
+	Status      UserStatus `json:"status"`
+	LastLoginAt string     `json:"lastLoginAt"`
+	Extra       string     `json:"extra" gorm:"type:text"`
+	CreatedAt   string     `json:"createdAt"`
+	UpdatedAt   string     `json:"updatedAt"`
 }
 
 // UserList 用户分页结果。
@@ -47,14 +48,16 @@ type UserList struct {
 
 // AuthUser 用户公开信息。
 type AuthUser struct {
-	ID          string   `json:"id"`
-	Username    string   `json:"username"`
-	DisplayName string   `json:"displayName"`
-	AvatarURL   string   `json:"avatarUrl"`
-	Role        UserRole `json:"role"`
-	Credits     int      `json:"credits"`
-	CreatedAt   string   `json:"createdAt"`
-	UpdatedAt   string   `json:"updatedAt"`
+	ID               string   `json:"id"`
+	Username         string   `json:"username"`
+	DisplayName      string   `json:"displayName"`
+	AvatarURL        string   `json:"avatarUrl"`
+	Role             UserRole `json:"role"`
+	Credits          int      `json:"credits"`
+	FrozenCredits    int      `json:"frozenCredits"`
+	AvailableCredits int      `json:"availableCredits"`
+	CreatedAt        string   `json:"createdAt"`
+	UpdatedAt        string   `json:"updatedAt"`
 }
 
 // AuthSession 登录会话信息。
@@ -65,14 +68,16 @@ type AuthSession struct {
 
 func PublicUser(user User) AuthUser {
 	return AuthUser{
-		ID:          user.ID,
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
-		AvatarURL:   user.AvatarURL,
-		Role:        user.Role,
-		Credits:     user.Credits,
-		CreatedAt:   user.CreatedAt,
-		UpdatedAt:   user.UpdatedAt,
+		ID:               user.ID,
+		Username:         user.Username,
+		DisplayName:      user.DisplayName,
+		AvatarURL:        user.AvatarURL,
+		Role:             user.Role,
+		Credits:          user.Credits,
+		FrozenCredits:    user.FrozenCredits,
+		AvailableCredits: user.Credits - user.FrozenCredits,
+		CreatedAt:        user.CreatedAt,
+		UpdatedAt:        user.UpdatedAt,
 	}
 }
 
@@ -82,19 +87,23 @@ const (
 	CreditLogTypeAdminAdjust CreditLogType = "admin_adjust"
 	CreditLogTypeAIConsume   CreditLogType = "ai_consume"
 	CreditLogTypeAIRefund    CreditLogType = "ai_refund"
+	CreditLogTypeAIFreeze    CreditLogType = "ai_freeze"
+	CreditLogTypeAIUnfreeze  CreditLogType = "ai_unfreeze"
 )
 
 // CreditLog 用户算力点变更流水。
 type CreditLog struct {
-	ID        string        `json:"id" gorm:"primaryKey"`
-	UserID    string        `json:"userId" gorm:"index"`
-	Type      CreditLogType `json:"type"`
-	Amount    int           `json:"amount"`
-	Balance   int           `json:"balance"`
-	RelatedID string        `json:"relatedId"`
-	Remark    string        `json:"remark"`
-	Extra     string        `json:"extra" gorm:"type:text"`
-	CreatedAt string        `json:"createdAt"`
+	ID            string        `json:"id" gorm:"primaryKey"`
+	UserID        string        `json:"userId" gorm:"index"`
+	Type          CreditLogType `json:"type"`
+	Amount        int           `json:"amount"`
+	Balance       int           `json:"balance"`
+	FrozenChange  int           `json:"frozenChange" gorm:"not null;default:0"`
+	FrozenBalance int           `json:"frozenBalance" gorm:"not null;default:0"`
+	RelatedID     string        `json:"relatedId"`
+	Remark        string        `json:"remark"`
+	Extra         string        `json:"extra" gorm:"type:text"`
+	CreatedAt     string        `json:"createdAt"`
 }
 
 type CreditLogList struct {

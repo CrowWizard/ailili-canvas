@@ -1,13 +1,74 @@
 package repository
 
-import "github.com/CrowWizard/canvas/model"
+import (
+	"errors"
+
+	"github.com/CrowWizard/canvas/model"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
 
 func SaveVideoTask(task model.VideoTask) (model.VideoTask, error) {
+	if task.Status == "completed" || task.Status == "failed" {
+		task.ProviderStatus = task.Status
+	}
 	db, err := DB()
 	if err != nil {
 		return task, err
 	}
-	return task, db.Save(&task).Error
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var existing model.VideoTask
+		findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&existing, "id = ?", task.ID).Error
+		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+			return findErr
+		}
+		if errors.Is(findErr, gorm.ErrRecordNotFound) {
+			return tx.Create(&task).Error
+		}
+		if findErr == nil {
+			if existing.UserID != task.UserID {
+				return errors.New("视频任务不属于当前用户")
+			}
+			if existing.BillingID != "" && task.BillingID != "" && existing.BillingID != task.BillingID {
+				return errors.New("视频任务已绑定其他账单，请查询已有任务")
+			}
+			if task.BillingID == "" {
+				task.BillingID = existing.BillingID
+			}
+			if task.BillingUsageJSON == "" {
+				task.BillingUsageJSON = existing.BillingUsageJSON
+			}
+			task.Credits = existing.Credits
+			if existing.ProviderStatus == "completed" || existing.ProviderStatus == "failed" {
+				task.ProviderStatus = existing.ProviderStatus
+				if existing.ProviderStatus == "completed" && task.Status == "failed" {
+					task.Status = existing.Status
+					task.Error = existing.Error
+				}
+			}
+			if existing.Status == "completed" || existing.Status == "failed" {
+				task.Status = existing.Status
+				task.Progress = existing.Progress
+				task.CompletedAt = existing.CompletedAt
+				task.Error = existing.Error
+				task.ErrorDetail = existing.ErrorDetail
+				if task.StorageKey == "" || task.VideoURL == "" {
+					task.VideoURL = existing.VideoURL
+					task.StorageKey = existing.StorageKey
+				}
+			}
+		}
+		return tx.Save(&task).Error
+	})
+	return task, err
+}
+
+func UpdateVideoTaskBillingCredits(id string, credits int) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Model(&model.VideoTask{}).Where("id = ?", id).Update("credits", credits).Error
 }
 
 func GetVideoTask(id string) (model.VideoTask, bool, error) {
@@ -17,8 +78,11 @@ func GetVideoTask(id string) (model.VideoTask, bool, error) {
 	}
 	var task model.VideoTask
 	err = db.First(&task, "id = ?", id).Error
-	if err != nil {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return model.VideoTask{}, false, nil
+	}
+	if err != nil {
+		return model.VideoTask{}, false, err
 	}
 	return task, true, nil
 }
@@ -66,6 +130,20 @@ func DeleteUserVideoTask(userID string, id string) error {
 	if err != nil {
 		return err
 	}
+	return deleteUserVideoTask(db, userID, id)
+}
+
+func deleteUserVideoTask(db *gorm.DB, userID string, id string) error {
+	var pending int64
+	if err := db.Model(&model.VideoTask{}).
+		Where("user_id = ? AND (id = ? OR upstream_task_id = ? OR upstream_video_id = ?)", userID, id, id, id).
+		Where("billing_id <> '' AND status NOT IN ?", []string{"completed", "failed", "cancelled", "canceled"}).
+		Where("upstream_task_id <> '' OR upstream_video_id <> '' OR billing_id NOT IN (SELECT id FROM billing_charges WHERE status IN ?)", []model.BillingStatus{model.BillingSettled, model.BillingRefunded}).Count(&pending).Error; err != nil {
+		return err
+	}
+	if pending > 0 {
+		return errors.New("视频任务仍在生成中，完成后才能删除")
+	}
 	return db.Where("user_id = ? AND (id = ? OR upstream_task_id = ? OR upstream_video_id = ?)", userID, id, id, id).Delete(&model.VideoTask{}).Error
 }
 
@@ -78,7 +156,7 @@ func ListDueVideoTasks(limit int) ([]model.VideoTask, error) {
 		limit = 100
 	}
 	var tasks []model.VideoTask
-	err = db.Where("status IN ?", []string{"queued", "in_progress", "processing", "running"}).
+	err = db.Where("(status IN ? AND (upstream_task_id <> '' OR upstream_video_id <> '')) OR (status = ? AND (video_url = '' OR video_url IS NULL) AND (upstream_task_id <> '' OR upstream_video_id <> '')) OR (status IN ? AND billing_id IN (SELECT id FROM billing_charges WHERE status = ?))", []string{"queued", "in_progress", "processing", "running"}, "completed", []string{"completed", "failed"}, model.BillingReserved).
 		Order("created_at ASC").
 		Limit(limit).
 		Find(&tasks).Error
@@ -104,5 +182,6 @@ func DeleteFinishedVideoTasksBefore(before string) error {
 		Where("completed_at <> ? AND completed_at < ?", "", before).
 		Where("status IN ?", []string{"completed", "failed", "cancelled", "canceled"}).
 		Where("status <> ? OR (storage_key <> '' AND storage_key IS NOT NULL)", "completed").
+		Where("billing_id = '' OR billing_id IS NULL OR billing_id IN (SELECT id FROM billing_charges WHERE status IN ?)", []model.BillingStatus{model.BillingSettled, model.BillingRefunded}).
 		Delete(&model.VideoTask{}).Error
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { getProxyUrl } from "@/services/image-storage";
+import { loadStorageImage } from "@/services/media-access";
 
 export type ImageCropRect = {
     x: number;
@@ -167,15 +168,7 @@ function drawResizeCanvas(source: CanvasImageSource, sourceWidth: number, source
 }
 
 function loadImage(dataUrl: string) {
-    return new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = new Image();
-        let src = dataUrl;
-        if (dataUrl.startsWith("http")) {
-            src = getProxyUrl(dataUrl);
-            image.crossOrigin = "anonymous";
-        }
-        image.onload = () => resolve(image);
-        image.onerror = (err) => reject(err);
-        image.src = src;
-    });
+    const image = new Image();
+    if (dataUrl.startsWith("http")) image.crossOrigin = "anonymous";
+    return loadStorageImage(image, getProxyUrl(dataUrl));
 }

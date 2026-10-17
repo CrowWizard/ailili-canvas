@@ -4,12 +4,15 @@ import { nanoid } from "nanoid";
 import { readImageMeta } from "@/lib/image-utils";
 import { createUserScopedLocalForage, getUserStorageKey } from "@/lib/user-scoped-storage";
 
-import { apiGet } from "@/services/api/request";
-import { completeStorageObject, getStorageObjectInfo, presignStorageObject, type CompletedStorageObject } from "@/services/api/storage";
+import { apiGet, authenticatedFetch } from "@/services/api/request";
+import { completeStorageObject, presignStorageObject, type CompletedStorageObject } from "@/services/api/storage";
+import { cacheMediaAccess, clearMediaAccessCache, fetchStorageMedia, resolveStorageMediaUrl, type MediaAccessOptions } from "@/services/media-access";
+import { stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type UploadedImage = {
     url: string;
+    expiresAt?: string;
     storageKey: string;
     width: number;
     height: number;
@@ -51,7 +54,6 @@ export type StorageConfig = {
 
 const store = createUserScopedLocalForage("image_files");
 const objectUrls = new Map<string, string>();
-const serverUrls = new Map<string, string>();
 export const USER_STORAGE_PROVIDER_KEY = "infinite-canvas:user_storage_provider";
 export const USER_WEBDAV_STORAGE_PROVIDER_KEY = "infinite-canvas:user_webdav_storage_provider";
 let storageConfigPromise: Promise<StorageConfig> | null = null;
@@ -103,10 +105,11 @@ export function getProxyUrl(url: string): string {
 }
 
 export async function uploadImage(input: string | Blob): Promise<UploadedImage> {
+    useUserStore.getState().requireLogin();
     const url = typeof input === "string" ? getProxyUrl(input) : input;
     let blob: Blob;
     if (typeof url === "string") {
-        const response = await fetch(url);
+        const response = await fetchStorageMedia(url);
         if (!response.ok) {
             const payload = (await response.json().catch(() => null)) as { msg?: string } | null;
             throw new Error(payload?.msg || `代理图片拉取失败：${response.status}`);
@@ -126,7 +129,8 @@ export async function uploadImage(input: string | Blob): Promise<UploadedImage> 
 }
 
 export async function uploadRemoteImageToServer(url: string, filename: string): Promise<UploadedImage> {
-    const response = await fetch(getProxyUrl(url));
+    useUserStore.getState().requireLogin();
+    const response = await fetchStorageMedia(getProxyUrl(url));
     if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { msg?: string } | null;
         throw new Error(payload?.msg || "代理图片拉取失败：" + response.status);
@@ -135,8 +139,7 @@ export async function uploadRemoteImageToServer(url: string, filename: string): 
     const config = await loadStorageConfig();
     if (!canUseGlobalStorage(config)) throw new Error("服务端对象存储未启用");
     const uploaded = await uploadServerStorageObject(blob, filename || "image-" + nanoid() + "." + imageExtension(blob.type), "image");
-    const meta = await readImageMeta(uploaded.url);
-    if (uploaded.storageKey.startsWith("server:")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
+    const meta = await readImageMeta(await resolveImageUrl(uploaded.storageKey, uploaded.url));
     return { ...uploaded, width: meta.width, height: meta.height, mimeType: uploaded.mimeType || blob.type || "image/png", bytes: uploaded.bytes || blob.size };
 }
 
@@ -146,10 +149,13 @@ export function clearStorageConfigCache() {
 export function clearImageStorageCache() {
     objectUrls.forEach((url) => URL.revokeObjectURL(url));
     objectUrls.clear();
-    serverUrls.clear();
+    clearMediaAccessCache();
 }
 
-export async function resolveImageUrl(storageKey?: string, fallback = "") {
+export async function resolveImageUrl(storageKey?: string, fallback = "", options: MediaAccessOptions = {}) {
+    if (storageMediaId(storageKey, fallback)) {
+        return resolveStorageMediaUrl(storageKey, fallback, options);
+    }
     if (!storageKey) return fallback;
     if (storageKey.startsWith("server:webdav:")) {
         const localUrl = await resolveLocalImageUrl(storageKey).catch(() => "");
@@ -160,18 +166,12 @@ export async function resolveImageUrl(storageKey?: string, fallback = "") {
         const blob = await direct.readDirectWebDAV(provider, direct.directWebDAVObjectKey(storageKey));
         return setImageBlob(storageKey, blob);
     }
-    if (storageKey.startsWith("server:")) {
-        const id = storageKey.slice("server:".length);
-        const localUrl = await resolveLocalImageUrl(storageKey).catch(() => "");
-        if (localUrl) return localUrl;
-        const cachedUrl = serverUrls.get(id);
-        if (cachedUrl) return cachedUrl;
-        const info = await getStorageObjectInfo(id).catch(() => null);
-        const url = info?.publicUrl || fallback || `/api/files/${encodeURIComponent(id)}/content`;
-        serverUrls.set(id, url);
-        return url;
-    }
     return (await resolveLocalImageUrl(storageKey)) || fallback;
+}
+
+export async function resolveImageSource(storageKey?: string, fallback = "") {
+    if (storageMediaId(storageKey, fallback) && useUserStore.getState().token) return stableStorageMediaUrl(storageKey, fallback);
+    return resolveImageUrl(storageKey, fallback);
 }
 
 async function resolveLocalImageUrl(storageKey: string) {
@@ -189,8 +189,7 @@ async function maybeUploadImageToServer(blob: Blob): Promise<UploadedImage | nul
     const canUseGlobalProvider = config ? canUseGlobalStorage(config) : false;
     if (!config || !canUseGlobalProvider) throw new Error("服务端图片存储未启用");
     const uploaded = await uploadServerStorageObject(blob, `image-${nanoid()}.${imageExtension(blob.type)}`, "image");
-    const meta = await readImageMeta(uploaded.url);
-    if (uploaded.storageKey.startsWith("server:")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
+    const meta = await readImageMeta(await resolveImageUrl(uploaded.storageKey, uploaded.url));
     return { ...uploaded, width: meta.width, height: meta.height, mimeType: uploaded.mimeType || blob.type || "image/png", bytes: uploaded.bytes || blob.size };
 }
 
@@ -204,7 +203,6 @@ async function cacheAnonymousImage(uploaded: UploadedImage, blob: Blob) {
     await store.setItem(uploaded.storageKey, blob);
     const url = URL.createObjectURL(blob);
     objectUrls.set(uploaded.storageKey, url);
-    if (uploaded.storageKey.startsWith("server:") && uploaded.url && !uploaded.url.includes("direct=1")) serverUrls.set(uploaded.storageKey.slice("server:".length), uploaded.url);
     const meta = await readImageMeta(url);
     return { ...uploaded, url, width: uploaded.width || meta.width, height: uploaded.height || meta.height, mimeType: uploaded.mimeType || blob.type || meta.mimeType, bytes: uploaded.bytes || blob.size };
 }
@@ -215,19 +213,21 @@ export async function loadStorageConfig() {
 }
 
 export async function uploadServerStorageObject(blob: Blob, filename: string, kind: "image" | "video" | "audio" | "file"): Promise<CompletedStorageObject> {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("服务端存储需要先登录");
+    const token = useUserStore.getState().requireLogin();
     const mimeType = blob.type.trim();
     if (!mimeType) throw new Error("文件缺少 MIME 类型，无法上传");
     const presigned = await presignStorageObject(token, { filename, mimeType, bytes: blob.size, kind });
     let response: Response;
     try {
-        response = await fetch(presigned.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob });
+        response = await authenticatedFetch(presigned.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob });
     } catch (error) {
+        console.error("对象存储直传失败", error);
         throw new Error(error instanceof Error ? `对象存储直传失败：${error.message}` : "对象存储直传失败");
     }
     if (!response.ok) throw new Error(`对象存储直传失败：${response.status}`);
-    return completeStorageObject(token, { token: presigned.token });
+    const uploaded = await completeStorageObject(token, { token: presigned.token });
+    if (uploaded.expiresAt) cacheMediaAccess(uploaded.storageKey, { url: uploaded.url, expiresAt: uploaded.expiresAt });
+    return { ...uploaded, url: stableStorageMediaUrl(uploaded.storageKey, uploaded.url) };
 }
 
 function imageExtension(mimeType: string) {
@@ -237,6 +237,12 @@ function imageExtension(mimeType: string) {
 }
 
 export async function getImageBlob(storageKey: string) {
+    const id = storageMediaId(storageKey);
+    if (id) {
+        const response = await fetchStorageMedia(await resolveStorageMediaUrl(storageKey));
+        if (!response.ok) throw new Error(`读取图片失败：${response.status}`);
+        return response.blob();
+    }
     return store.getItem<Blob>(storageKey);
 }
 
@@ -248,39 +254,17 @@ export async function setImageBlob(storageKey: string, blob: Blob) {
 }
 
 export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }) {
-    const serverObjectId = image.storageKey?.startsWith("server:") ? image.storageKey.slice("server:".length) : "";
-    const directGuestObject = image.storageKey?.startsWith("server:webdav:");
-    const hasPersistedUrl = [image.dataUrl, image.url].some((url) => Boolean(url && !url.startsWith("blob:")));
-    const localUrl = !useUserStore.getState().token && serverObjectId && image.storageKey && !hasPersistedUrl ? await resolveLocalImageUrl(image.storageKey).catch(() => "") : "";
-    const resolvedUrl = image.storageKey ? await resolveImageUrl(image.storageKey, image.url || image.dataUrl || "") : "";
-    const urls = [
-        image.dataUrl && !image.dataUrl.startsWith("blob:") ? image.dataUrl : "",
-        image.url && !image.url.startsWith("blob:") ? image.url : "",
-        localUrl,
-        resolvedUrl,
-        serverObjectId && !directGuestObject ? `/api/files/${encodeURIComponent(serverObjectId)}/content` : "",
-    ].filter((url, index, list): url is string => Boolean(url) && list.indexOf(url) === index);
-    if (!urls.length) return "";
-    let lastError = "";
-    for (const url of urls) {
-        if (url.startsWith("data:")) return url;
-        try {
-            const proxyUrl = getProxyUrl(url);
-            const response = await fetch(proxyUrl);
-            if (!response.ok) {
-                lastError = `读取参考图失败：${response.status}`;
-                continue;
-            }
-            return blobToDataUrl(await response.blob());
-        } catch (error) {
-            lastError = error instanceof Error ? error.message : "读取参考图失败";
-        }
-    }
-    throw new Error(lastError || "读取参考图失败");
+    const url = await resolveImageUrl(image.storageKey, image.url || image.dataUrl || "");
+    if (!url || url.startsWith("data:")) return url;
+    const response = await fetchStorageMedia(getProxyUrl(url));
+    if (!response.ok) throw new Error(`读取参考图失败：${response.status}`);
+    return blobToDataUrl(await response.blob());
 }
 
 export async function resolveImageReferenceInput(reference: { url?: string; dataUrl?: string; storageKey?: string }, mode: "url" | "data_url", options?: { forceDataUrl?: boolean }) {
     if (options?.forceDataUrl || mode === "data_url") return imageToDataUrl(reference);
+    const source = reference.url || reference.dataUrl || "";
+    if (storageMediaId(reference.storageKey, source)) return resolveStorageMediaUrl(reference.storageKey, source, { purpose: "upstream" });
     const resolvedUrl = reference.storageKey ? await resolveImageUrl(reference.storageKey, "") : "";
     for (const url of [resolvedUrl, reference.url, reference.dataUrl]) {
         if (isPublicImageUrl(url)) return url;
@@ -439,7 +423,6 @@ async function deleteServerImage(storageKey: string) {
     const id = storageKey.slice("server:".length);
     if (!id) return;
     const token = useUserStore.getState().token;
-    serverUrls.delete(id);
     const provider = loadUserStorageProvider();
     if (storageKey.startsWith("server:webdav:") && provider?.type !== "webdav") return;
     if (provider?.type === "webdav") {
@@ -453,7 +436,7 @@ async function deleteServerImage(storageKey: string) {
         }
     }
     if (!token) return;
-    const response = await fetch(`/api/v1/files/${encodeURIComponent(id)}`, {
+    const response = await authenticatedFetch(`/api/v1/files/${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(provider ? { provider: toProviderPayload(provider) } : {}),

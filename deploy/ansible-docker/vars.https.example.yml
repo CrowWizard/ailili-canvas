@@ -1,0 +1,7 @@
+---
+canvas_domain: canves.dyaicc.com
+canvas_tls: true
+canvas_newapi_domain: api.dyaicc.com
+canvas_newapi_host_port: 3000
+# 可选：证书到期与安全通知邮箱；未提供时不注册联系邮箱。
+canvas_acme_email: ""

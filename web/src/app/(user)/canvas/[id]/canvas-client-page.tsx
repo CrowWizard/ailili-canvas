@@ -1,5 +1,7 @@
 "use client";
+import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import dynamic from "next/dynamic";
@@ -24,8 +26,8 @@ import {
     parseGrokVideoShotResponse,
 } from "@/lib/grok-video";
 import { channelProtocolForConfig, defaultConfig, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
-import { collectImageStorageKeys, deleteStoredImages, resolveImageUrl, uploadImage, uploadRemoteImageToServer, type UploadedImage } from "@/services/image-storage";
-import { resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer, type UploadedFile } from "@/services/file-storage";
+import { collectImageStorageKeys, deleteStoredImages, resolveImageSource, resolveImageUrl, uploadImage, uploadRemoteImageToServer, type UploadedImage } from "@/services/image-storage";
+import { downloadRemoteMedia, resolveMediaSource, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer, type UploadedFile } from "@/services/file-storage";
 import { nanoid } from "nanoid";
 import { getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
@@ -494,6 +496,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const userToken = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const addAsset = useAssetStore((state) => state.addAsset);
     const cleanupAssetImages = useAssetStore((state) => state.cleanupImages);
@@ -749,7 +752,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, [agentConfig, backgroundMode, connections, nodes, projectId, projectLoaded, showImageInfo, updateProject]);
 
     useEffect(() => {
-        if (!projectLoaded) return;
+        if (!projectLoaded || !userToken || !userId) return;
         const pollCanvasTasks = () => {
             const videoTargets = nodesRef.current.filter((node) => (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) && node.metadata?.status === NODE_STATUS_LOADING && canvasVideoTaskId(node.metadata));
             videoTargets.forEach((node) => {
@@ -881,7 +884,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         pollCanvasTasks();
         const timer = window.setInterval(pollCanvasTasks, VIDEO_POLL_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [effectiveConfig, isAiConfigReady, projectLoaded]);
+    }, [effectiveConfig, isAiConfigReady, projectLoaded, userToken, userId]);
 
     useEffect(() => {
         if (!hasLoadingTimedNodes) return;
@@ -1191,6 +1194,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     }, []);
     const startComposeNode = useCallback(
         (nodeId: string) => {
+            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             const node = nodesRef.current.find((item) => item.id === nodeId);
             if (!node || node.type !== CanvasNodeType.VideoCompose || pollingComposeNodeIdsRef.current.has(nodeId)) return;
             const sourceIds = node.metadata?.composeSourceOrder?.length ? node.metadata.composeSourceOrder : connectionsRef.current.filter((connection) => connection.toNodeId === nodeId).map((connection) => connection.fromNodeId);
@@ -1458,7 +1462,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     })),
                 })),
             );
-            if (disposableKeys.length) void deleteStoredImages(disposableKeys).catch((error) => message.error(error instanceof Error ? error.message : "图片文件删除失败"));
+            if (disposableKeys.length) void deleteStoredImages(disposableKeys).catch((error) => message.error(getErrorMessage(error, "图片文件删除失败")));
             const nextNodes = remainingNodes.map((node) => {
                 const nextNode = node.metadata?.groupId && allIds.has(node.metadata.groupId) ? { ...node, metadata: { ...node.metadata, groupId: undefined } } : node;
                 const childIds = nextNode.metadata?.batchChildIds?.filter((childId) => !allIds.has(childId));
@@ -2588,13 +2592,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [message],
     );
 
-    const downloadNodeImage = useCallback((node: CanvasNodeData) => {
+    const downloadNodeImage = useCallback(async (node: CanvasNodeData) => {
         if ((!isCanvasImageNodeType(node.type) && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.VideoCompose && node.type !== CanvasNodeType.Audio) || !node.metadata?.content) return;
-        saveAs(
-            node.metadata.content,
-            `canvas-${node.type}-${node.id}.${node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`,
-        );
-    }, []);
+        try {
+            const url = await resolveMediaUrl(node.metadata.storageKey, node.metadata.content);
+            saveAs(await downloadRemoteMedia(url), `canvas-${node.type}-${node.id}.${node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`);
+        } catch (error) {
+            message.error(getErrorMessage(error, "媒体下载失败"));
+        }
+    }, [message]);
 
     const disconnectNodeReference = useCallback((fromNodeId: string, toNodeId: string) => {
         setConnections((prev) => prev.filter((connection) => connection.fromNodeId !== fromNodeId || connection.toNodeId !== toNodeId));
@@ -2647,12 +2653,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const captureVideoNodeFrame = useCallback(
         async (nodeId: string, position: VideoFramePosition) => {
+            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             setContextMenu(null);
             const node = nodesRef.current.find((item) => item.id === nodeId);
             const video = containerRef.current?.querySelector<HTMLVideoElement>(`[data-node-id="${CSS.escape(nodeId)}"] video`);
-            if (node?.type !== CanvasNodeType.Video || !node.metadata?.content || !video) return message.error("无法截取该画面，请重试");
+            if (!isCanvasVideoNode(node) || !node.metadata?.content || (position === "current" && !video)) return message.error("无法截取该画面，请重试");
             try {
-                const image = await uploadImage(await captureVideoFrame(node.metadata.content, position, video.currentTime));
+                const mediaUrl = await resolveMediaUrl(node.metadata.storageKey, node.metadata.content);
+                const blob = await captureVideoFrame(mediaUrl, position, video?.currentTime ?? 0);
+                const image = await uploadImage(blob);
                 const size = fitNodeSize(image.width, image.height, VIDEO_NODE_MAX_WIDTH, VIDEO_NODE_MAX_HEIGHT);
                 const id = nanoid();
                 const x = node.position.x + node.width + 96;
@@ -2682,12 +2691,17 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const extractAudioFromVideo = useCallback(
         async (source: CanvasNodeData) => {
-            if (source.type !== CanvasNodeType.Video || !source.metadata?.content) return;
+            if (!isCanvasVideoNode(source) || !source.metadata?.content) return message.error("该节点没有可分离音频的视频");
+            const session = useUserStore.getState();
+            if (!session.token || !session.user?.id) { session.requestLogin(); return; }
+            const sessionVersion = session.sessionVersion;
             const hideLoading = message.loading("正在分离音频...", 0);
             try {
                 const mediaUrl = await resolveMediaUrl(source.metadata.storageKey, source.metadata.content);
                 const extracted = await extractAudioWavFromMedia(mediaUrl);
+                if (useUserStore.getState().sessionVersion !== sessionVersion) return;
                 const uploaded = await uploadMediaFile(extracted.blob, "extracted-audio");
+                if (useUserStore.getState().sessionVersion !== sessionVersion) return;
                 const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
                 const id = nanoid();
                 const x = source.position.x + source.width + 96;
@@ -2710,7 +2724,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedConnectionId(null);
                 message.success("已分离音频");
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "分离音频失败");
+                message.error(getErrorMessage(error, "分离音频失败"));
             } finally {
                 hideLoading();
             }
@@ -2750,7 +2764,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setTrimAudioNodeId(null);
                 message.success("已截取音频");
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "截取音频失败");
+                message.error(getErrorMessage(error, "截取音频失败"));
             } finally {
                 setTrimAudioSubmitting(false);
             }
@@ -2799,7 +2813,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (errorMessage.includes("服务端对象存储未启用") || errorMessage.includes("用户对象存储配置不完整")) {
                     message.error("未添加云存储");
                 } else {
-                    message.error(errorMessage || `${mediaName}上传失败`);
+                    message.error(getErrorMessage(errorMessage, `${mediaName}上传失败`));
                 }
             } finally {
                 hideLoading();
@@ -2854,7 +2868,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (errorMessage.includes("服务端对象存储未启用") || errorMessage.includes("用户对象存储配置不完整")) {
                     message.error("未添加云存储");
                 } else {
-                    message.error(errorMessage || "图片上传失败");
+                    message.error(getErrorMessage(errorMessage, "图片上传失败"));
                 }
             } finally {
                 hideLoading();
@@ -3036,7 +3050,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     }
                 }
 
-                const errorMessage = error instanceof Error ? error.message : "切图失败";
+                const errorMessage = getErrorMessage(error, "切图失败");
                 message.error(cleanupFailed ? `${errorMessage}；部分临时图片清理失败` : errorMessage);
             } finally {
                 hideSplitLoading();
@@ -3047,6 +3061,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const maskEditImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageMaskEditPayload) => {
+            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             if (!node.metadata?.content) return;
             const baseGenerationConfig = buildGenerationConfig(effectiveConfig, node, "image");
             const generationConfig = {
@@ -3088,7 +3103,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, childNode.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
             } catch (error) {
                 const errorDetails = error instanceof Error ? error.message : "局部修改失败";
-                message.error(errorDetails);
+                message.error(getErrorMessage(errorDetails));
                 setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
             } finally {
                 setRunningNodeId(null);
@@ -3124,7 +3139,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedNodeIds(new Set([childId]));
                 setDialogNodeId(childId);
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "图片放大失败");
+                message.error(getErrorMessage(error, "图片放大失败"));
             } finally {
                 hideLoading();
             }
@@ -3134,6 +3149,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const generateAngleNode = useCallback(
         async (node: CanvasNodeData, params: CanvasImageAngleParams) => {
+            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             if (!node.metadata?.content) return;
             const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1" };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
@@ -3362,13 +3378,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const position = screenToCanvas(event.clientX, event.clientY);
                 void (async () => {
                     if (payload.kind === "image" && payload.storageKey) {
-                        await insertAssetAt({ ...payload, dataUrl: await resolveImageUrl(payload.storageKey, payload.dataUrl) }, position);
+                        await insertAssetAt({ ...payload, dataUrl: await resolveImageSource(payload.storageKey, payload.dataUrl) }, position);
                     } else if ((payload.kind === "video" || payload.kind === "audio") && payload.storageKey) {
-                        await insertAssetAt({ ...payload, url: await resolveMediaUrl(payload.storageKey, payload.url) }, position);
+                        await insertAssetAt({ ...payload, url: await resolveMediaSource(payload.storageKey, payload.url) }, position);
                     } else {
                         await insertAssetAt(payload, position);
                     }
-                })().catch((error) => message.error(error instanceof Error ? error.message : "读取素材失败"));
+                })().catch((error) => message.error(getErrorMessage(error, "读取素材失败")));
                 return;
             }
             const files = Array.from(event.dataTransfer.files).filter((item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item));
@@ -3444,6 +3460,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const handleGenerateNode = useCallback(
         async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options?: { count?: number }) => {
+            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
             if (sourceNode?.type === CanvasNodeType.Video && sourceNode.metadata?.sequenceOutput) {
                 message.warning("这是视频序列成片节点，请通过合成节点重新合成");
@@ -4165,7 +4182,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 );
             } catch (error) {
                 const errorDetails = error instanceof Error ? error.message : "生成失败";
-                message.error(errorDetails);
+                message.error(getErrorMessage(errorDetails));
                 setNodes((prev) =>
                     prev.map((node) => (node.id === nodeId || pendingChildIds.includes(node.id) ? (node.id === nodeId && !markSourceStatus ? node : { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } }) : node)),
                 );
@@ -4180,6 +4197,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const handleRetryNode = useCallback(
         async (node: CanvasNodeData) => {
+            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             if (node.type === CanvasNodeType.VideoCompose) {
                 startComposeNode(node.id);
                 return;
@@ -4366,7 +4384,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 });
             } catch (error) {
                 const errorDetails = error instanceof Error ? error.message : "生成失败";
-                message.error(errorDetails);
+                message.error(getErrorMessage(errorDetails));
                 setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
             } finally {
                 setRunningNodeId(null);
@@ -4417,10 +4435,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             for (const [index, asset] of request.assets.entries()) {
                 let payload = asset.payload;
                 if (payload.kind === "image" && payload.storageKey) {
-                    const dataUrl = await resolveImageUrl(payload.storageKey, payload.dataUrl);
+                    const dataUrl = await resolveImageSource(payload.storageKey, payload.dataUrl);
                     payload = { ...payload, dataUrl };
                 } else if ((payload.kind === "video" || payload.kind === "audio") && payload.storageKey) {
-                    const url = await resolveMediaUrl(payload.storageKey, payload.url);
+                    const url = await resolveMediaSource(payload.storageKey, payload.url);
                     payload = { ...payload, url };
                 }
                 const position = { x: center.x + (index - (request.assets.length - 1) / 2) * 360, y: center.y };
@@ -4431,7 +4449,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setInitialAgentRequest({ prompt: request.prompt, references, skillIds: request.skillIds });
         })().catch((error) => {
             consumedAgentRequestProjectRef.current = null;
-            message.error(error instanceof Error ? error.message : "首页素材插入失败");
+            message.error(getErrorMessage(error, "首页素材插入失败"));
         });
     }, [getCanvasCenter, message, projectId, projectLoaded, updateProject]);
     const handleAssetInsert = useCallback((payload: InsertAssetPayload) => {
@@ -4826,6 +4844,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onReversePrompt={createImageReversePromptNodes}
                     onRetry={(node) => void handleRetryNode(node)}
                     onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
+                    onCaptureLastFrame={(node) => void captureVideoNodeFrame(node.id, "last")}
                     onExtractAudio={(node) => void extractAudioFromVideo(node)}
                     onTrimAudio={(node) => setTrimAudioNodeId(node.id)}
                     onDelete={(node) => deleteNodes(new Set([node.id]))}
@@ -4895,7 +4914,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     <CanvasNodeContextMenu
                         menu={contextMenu}
                         isGroup={contextMenuNode?.type === CanvasNodeType.Group}
-                        canCaptureVideoFrame={contextMenuNode?.type === CanvasNodeType.Video && Boolean(contextMenuNode.metadata?.content)}
+                        canCaptureVideoFrame={isCanvasVideoNode(contextMenuNode ?? undefined) && Boolean(contextMenuNode?.metadata?.content)}
                         onClose={() => setContextMenu(null)}
                         onCaptureVideoFrame={(position) => {
                             if (contextMenu.type !== "node") return;
@@ -5049,7 +5068,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                               <FullscreenPreview
                                   src={activeItemNode.metadata?.content || ""}
                                   alt={activeItemNode.title || "图片"}
-                                  isVideo={activeItemNode.type === CanvasNodeType.Video}
+                                  isVideo={isCanvasVideoNode(activeItemNode)}
                                   isPanorama={activeItemNode.type === CanvasNodeType.Panorama}
                                   proxyGeneratedPanorama={activeItemNode.type === CanvasNodeType.Panorama && Boolean(activeItemNode.metadata?.imageTaskId || activeItemNode.metadata?.imageTaskResultId) && !activeItemNode.metadata?.storageKey}
                                   onDownload={() => downloadNodeImage(activeItemNode)}
@@ -5123,7 +5142,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setAssetPickerOpen(true);
                     }}
                     project={currentProject!}
-                    localWorkspace={!userToken || !canvasSyncEnabled || currentProject?.localOnly === true}
+                    localWorkspace={!canvasSyncEnabled || currentProject?.localOnly === true}
                     onProjectSnapshot={handleAgentProjectSnapshot}
                     onFocusNode={focusNode}
                     onCollapseStart={() => setAgentPanel((current) => ({ ...current, open: false }))}
@@ -5276,29 +5295,27 @@ function FullscreenPreview({
                     }}
                     data-canvas-no-zoom
                 >
-                    <video
-                        ref={videoRef}
-                        src={src}
-                        aria-label={alt}
-                        tabIndex={-1}
-                        playsInline
-                        preload="metadata"
-                        onLoadStart={() => {
-                            setVideoDuration(0);
-                            setVideoTime(0);
-                            setIsVideoPlaying(false);
-                        }}
-                        onDurationChange={(event) => setVideoDuration(event.currentTarget.duration)}
-                        onTimeUpdate={(event) => setVideoTime(event.currentTarget.currentTime)}
-                        onPlay={() => setIsVideoPlaying(true)}
-                        onPause={() => setIsVideoPlaying(false)}
-                        onVolumeChange={(event) => setVideoVolume(event.currentTarget.muted ? 0 : event.currentTarget.volume)}
-                        onDoubleClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                        }}
-                        className="block max-h-[85vh] max-w-[85vw] object-contain outline-none"
-                    />
+                    <ControlledVideo ref={videoRef}
+                    src={src}
+                    aria-label={alt}
+                    tabIndex={-1}
+                    playsInline
+                    preload="metadata"
+                    onLoadStart={() => {
+                        setVideoDuration(0);
+                        setVideoTime(0);
+                        setIsVideoPlaying(false);
+                    }}
+                    onDurationChange={(event) => setVideoDuration(event.currentTarget.duration)}
+                    onTimeUpdate={(event) => setVideoTime(event.currentTarget.currentTime)}
+                    onPlay={() => setIsVideoPlaying(true)}
+                    onPause={() => setIsVideoPlaying(false)}
+                    onVolumeChange={(event) => setVideoVolume(event.currentTarget.muted ? 0 : event.currentTarget.volume)}
+                    onDoubleClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                    }}
+                    className="block max-h-[85vh] max-w-[85vw] object-contain outline-none" />
                     <button type="button" aria-label="关闭预览" onClick={onClose} className="absolute right-4 top-4 z-20 flex size-9 items-center justify-center rounded-lg text-white transition-colors hover:bg-black/25">
                         <X className="size-6" />
                     </button>
@@ -5383,22 +5400,20 @@ function FullscreenPreview({
                     </div>
                 </div>
             ) : (
-                <img
-                    ref={imgRef}
-                    src={src}
-                    alt={alt}
-                    draggable={false}
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    className={`max-h-[85vh] max-w-[85vw] object-contain rounded-2xl shadow-[0_24px_72px_rgba(0,0,0,0.4)] ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-default"}`}
-                    onClick={(e) => e.stopPropagation()}
-                    onDragStart={(e) => e.preventDefault()}
-                    style={{
-                        transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`,
-                        transition: isDragging ? "none" : "transform 0.12s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
-                    }}
-                />
+                <ControlledImage ref={imgRef}
+                src={src}
+                alt={alt}
+                draggable={false}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                className={`max-h-[85vh] max-w-[85vw] object-contain rounded-2xl shadow-[0_24px_72px_rgba(0,0,0,0.4)] ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-default"}`}
+                onClick={(e) => e.stopPropagation()}
+                onDragStart={(e) => e.preventDefault()}
+                style={{
+                    transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`,
+                    transition: isDragging ? "none" : "transform 0.12s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
+                }} />
             )}
         </div>
     );
@@ -5760,13 +5775,13 @@ async function hydrateCanvasImages(nodes: CanvasNodeData[], config?: AiConfig) {
                         // keep existing content
                     }
                 }
-                if (storageKey) return { ...node, metadata: { ...node.metadata, storageKey, content: await resolveMediaUrl(storageKey, content) } };
+                if (storageKey) return { ...node, metadata: { ...node.metadata, storageKey, content: await resolveMediaSource(storageKey, content) } };
                 return content === node.metadata?.content ? node : { ...node, metadata: { ...node.metadata, content } };
             }
             const content = node.metadata?.content;
-            if (node.type === CanvasNodeType.Audio && node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveMediaUrl(node.metadata.storageKey, content) } };
+            if (node.type === CanvasNodeType.Audio && node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveMediaSource(node.metadata.storageKey, content) } };
             if (!isCanvasImageNodeType(node.type)) return node;
-            if (node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveImageUrl(node.metadata.storageKey, content) } };
+            if (node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveImageSource(node.metadata.storageKey, content) } };
             if (!content || !content.startsWith("data:image/")) return node;
             if (!useUserStore.getState().token || !useCanvasStore.getState().syncEnabled) return node;
             return { ...node, metadata: { ...node.metadata, ...imageMetadata(await uploadImage(content)) } };

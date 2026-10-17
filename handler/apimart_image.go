@@ -20,7 +20,15 @@ func copyAPIMartImageResponse(w http.ResponseWriter, response *http.Response, re
 		return false
 	}
 
-	payload, _ := io.ReadAll(response.Body)
+	payload, readErr := io.ReadAll(io.LimitReader(response.Body, (80<<20)+1))
+	if readErr != nil || len(payload) > 80<<20 {
+		failAIProxyBilling(logContext, "图片提交响应不完整，需核对费用", false)
+		if onFailure != nil {
+			onFailure()
+		}
+		writeAPIMartImageError(w, http.StatusBadGateway, "图片提交结果未知，预冻结算力点已保留", logContext)
+		return true
+	}
 	if imageURLs, ok := readAPIMartDirectImageURLs(payload); ok {
 		writeAPIMartImagesResponse(w, response.StatusCode, imageURLs, logContext)
 		return true
@@ -28,14 +36,17 @@ func copyAPIMartImageResponse(w http.ResponseWriter, response *http.Response, re
 
 	taskID, _, ok := readAPIMartCreateTask(payload)
 	if !ok {
+		failAIProxyBilling(logContext, "图片接口没有返回可核实结果", aiResponseDeclaredFailure(payload))
+		setAIProxyBillingHeaders(w, logContext)
 		w.WriteHeader(response.StatusCode)
 		_, _ = w.Write(payload)
 		saveAIProxyLog(logContext, response.StatusCode, string(payload), "")
 		return true
 	}
 
-	imageURLs, errorMessage := pollAPIMartImageTask(request, channel, taskID)
+	imageURLs, errorMessage, definite := pollAPIMartImageTask(request, channel, taskID)
 	if errorMessage != "" {
+		failAIProxyBilling(logContext, "图片任务未成功完成", definite)
 		if onFailure != nil {
 			onFailure()
 		}
@@ -46,43 +57,43 @@ func copyAPIMartImageResponse(w http.ResponseWriter, response *http.Response, re
 	return true
 }
 
-func pollAPIMartImageTask(request *http.Request, channel model.ModelChannel, taskID string) ([]string, string) {
+func pollAPIMartImageTask(request *http.Request, channel model.ModelChannel, taskID string) ([]string, string, bool) {
 	pollURL := buildAPIMartTaskURL(channel, taskID)
 	for attempt := 0; attempt < 300; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-request.Context().Done():
-				return nil, request.Context().Err().Error()
+				return nil, request.Context().Err().Error(), false
 			case <-time.After(2 * time.Second):
 			}
 		}
 
 		pollRequest, err := http.NewRequestWithContext(request.Context(), http.MethodGet, pollURL, nil)
 		if err != nil {
-			return nil, err.Error()
+			return nil, err.Error(), false
 		}
 		pollRequest.Header.Set("Authorization", "Bearer "+channel.APIKey)
 		response, err := service.HTTPClientForChannel(channel).Do(pollRequest)
 		if err != nil {
-			return nil, err.Error()
+			return nil, err.Error(), false
 		}
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 512*1024))
 		_ = response.Body.Close()
 		if response.StatusCode >= http.StatusBadRequest {
-			return nil, readUpstreamAIErrorMessage(body, response.StatusCode)
+			return nil, readUpstreamAIErrorMessage(body, response.StatusCode), false
 		}
 		imageURLs, done, errorMessage := readAPIMartImageTaskResult(body)
 		if errorMessage != "" {
-			return nil, errorMessage
+			return nil, errorMessage, true
 		}
 		if done {
 			if len(imageURLs) == 0 {
-				return nil, "APIMart image task completed but returned no image URL"
+				return nil, "APIMart image task completed but returned no image URL", true
 			}
-			return imageURLs, ""
+			return imageURLs, "", false
 		}
 	}
-	return nil, "APIMart image task timed out"
+	return nil, "APIMart image task timed out", false
 }
 
 func readAPIMartImageTaskResult(payload []byte) ([]string, bool, string) {
@@ -107,13 +118,16 @@ func writeAPIMartImagesResponse(w http.ResponseWriter, statusCode int, imageURLs
 		writeAPIMartImageError(w, statusCode, err.Error(), logContext)
 		return
 	}
+	billingErr := settleAIProxyBilling(logContext, encoded, "application/json")
+	setAIProxyBillingHeaders(w, logContext)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	_, _ = w.Write(encoded)
-	saveAIProxyLog(logContext, statusCode, string(encoded), "")
+	saveAIProxyLog(logContext, statusCode, string(encoded), billingErrorText(billingErr))
 }
 
 func writeAPIMartImageError(w http.ResponseWriter, statusCode int, message string, logContext aiLogContext) {
+	setAIProxyBillingHeaders(w, logContext)
 	if statusCode < http.StatusBadRequest {
 		statusCode = http.StatusBadGateway
 	}

@@ -1,10 +1,9 @@
+import { extractMediaAudio } from "@/services/api/media";
 import { downloadRemoteMedia } from "@/services/file-storage";
+import { fetchStorageMedia } from "@/services/media-access";
 
 export async function extractAudioWavFromMedia(url: string) {
-    const buffer = await decodeAudioBuffer(url);
-    if (!buffer.numberOfChannels || buffer.duration < 0.05) throw new Error("视频没有可用音轨");
-    const blob = audioBufferToWav(buffer);
-    return { blob, durationMs: Math.round(buffer.duration * 1000), mimeType: "audio/wav" as const };
+    return extractMediaAudio(await readMediaBlob(url));
 }
 
 export async function trimAudioWav(url: string, startSeconds: number, endSeconds: number) {
@@ -31,12 +30,12 @@ async function decodeAudioBuffer(url: string) {
 
 async function readMediaBlob(url: string) {
     if (url.startsWith("blob:") || url.startsWith("data:")) {
-        const response = await fetch(url);
+        const response = await fetchStorageMedia(url);
         if (!response.ok) throw new Error("无法读取媒体");
         return response.blob();
     }
     try {
-        const response = await fetch(url);
+        const response = await fetchStorageMedia(url);
         if (response.ok) return response.blob();
     } catch {
         // Remote CORS often blocks direct fetch; fall through to proxy download.

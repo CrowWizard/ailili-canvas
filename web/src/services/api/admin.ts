@@ -1,5 +1,7 @@
 import { apiDelete, apiGet, apiPost, compactApiParams } from "@/services/api/request";
+import { stableStorageMedia } from "@/lib/storage-media";
 import type { Prompt, PromptListResponse } from "@/services/api/prompts";
+import type { ModelPrice } from "@/services/api/billing";
 
 export type AdminPromptCategory = {
     category: string;
@@ -18,6 +20,7 @@ export type AdminUser = {
     avatarUrl: string;
     role: "user" | "admin";
     credits: number;
+    frozenCredits: number;
     affCode: string;
     affCount: number;
     inviterId: string;
@@ -40,6 +43,8 @@ export type AdminCreditLog = {
     type: string;
     amount: number;
     balance: number;
+    frozenChange: number;
+    frozenBalance: number;
     relatedId: string;
     remark: string;
     extra: string;
@@ -130,7 +135,7 @@ export async function fetchAdminPrompts(token: string, query: AdminPromptQuery =
 }
 
 export async function saveAdminPrompt(token: string, prompt: Partial<Prompt>) {
-    return apiPost<Prompt>("/api/admin/prompts", prompt, token);
+    return apiPost<Prompt>("/api/admin/prompts", stableStorageMedia(prompt), token);
 }
 
 export async function deleteAdminPrompt(token: string, id: string) {
@@ -154,7 +159,7 @@ export async function fetchAdminAssets(token: string, query: AdminAssetQuery = {
 }
 
 export async function saveAdminAsset(token: string, asset: Partial<AdminAsset>) {
-    return apiPost<AdminAsset>("/api/admin/assets", asset, token);
+    return apiPost<AdminAsset>("/api/admin/assets", stableStorageMedia(asset), token);
 }
 
 export async function deleteAdminAsset(token: string, id: string) {
@@ -195,10 +200,7 @@ export type AdminPublicModelChannelSettings = {
     allowUserRemoteChannel: boolean;
 };
 
-export type AdminModelCost = {
-    model: string;
-    credits: number;
-};
+export type AdminModelCost = ModelPrice;
 
 export type AdminPublicModelChannelInfo = {
     id: string;
@@ -312,8 +314,19 @@ export async function fetchAdminSettings(token: string) {
     return apiGet<AdminSettings>("/api/admin/settings", undefined, token);
 }
 
-export async function saveAdminSettings(token: string, settings: AdminSettings) {
-    return apiPost<AdminSettings>("/api/admin/settings", settings, token);
+export type AdminPublicSettingsParts = {
+    models: Pick<AdminPublicModelChannelSettings, "availableModels" | "defaultModel" | "defaultImageModel" | "defaultVideoModel" | "defaultTextModel">;
+    pricing: AdminModelCost[];
+    prompts: AdminPublicModelChannelSettings["systemPrompts"];
+    access: { allowRegister: boolean; allowCustomChannel: boolean };
+};
+
+export async function saveAdminPublicSettings<K extends keyof AdminPublicSettingsParts>(token: string, group: K, settings: AdminPublicSettingsParts[K]) {
+    return apiPost<AdminPublicSettingsParts[K]>(`/api/admin/settings/public/${group}`, stableStorageMedia(settings), token);
+}
+
+export async function saveAdminPrivateSettings(token: string, settings: AdminPrivateSettings) {
+    return apiPost<AdminPrivateSettings>("/api/admin/settings/private", settings, token);
 }
 
 export type AdminChannelActionRequest = {
@@ -351,6 +364,7 @@ export type AdminAIModel = {
     enabled: boolean;
     sortOrder: number;
     capabilities: string;
+    contextWindowTokens: number;
     createdAt: string;
     updatedAt: string;
 };

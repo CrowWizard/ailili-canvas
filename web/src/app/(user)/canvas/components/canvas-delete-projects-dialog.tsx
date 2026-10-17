@@ -21,6 +21,8 @@ export function CanvasDeleteProjectsDialog() {
     const deleteProjects = useCanvasStore((state) => state.deleteProjects);
     const loadUsage = useStorageUsageStore((state) => state.load);
     const usageProjects = useStorageUsageStore((state) => state.usage?.projects);
+    const storageError = useStorageUsageStore((state) => state.error);
+    const storageLoading = useStorageUsageStore((state) => state.loading);
     const exclusiveBytes = usageProjects?.filter((project) => ids.includes(project.id)).reduce((sum, project) => sum + project.exclusiveBytes, 0) || 0;
     const exclusiveFiles = useMemo(() => (usageProjects ? usageProjects.filter((project) => ids.includes(project.id)).flatMap((project) => project.exclusiveFiles || project.referencedFiles || []) : []), [ids, usageProjects]);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
@@ -51,7 +53,7 @@ export function CanvasDeleteProjectsDialog() {
                 </>
             }
         >
-            <p className="text-sm" style={{ color: theme.node.muted }}>将删除 {ids.length} 个画布，并释放约 {formatBytes(exclusiveBytes) || "0 B"} 仅这些画布使用的云存储文件。仍被素材或其他画布引用的文件会保留。</p>
+            <p className="text-sm" style={{ color: theme.node.muted }}>将删除 {ids.length} 个画布。{usageProjects ? `将释放约 ${formatBytes(exclusiveBytes) || "0 B"} 仅这些画布使用的云存储文件。` : storageError ? "云存储用量加载失败，暂无法估算释放空间。" : storageLoading ? "正在加载云存储用量，暂无法估算释放空间。" : "云存储用量尚未加载，暂无法估算释放空间。"}仍被素材或其他画布引用的文件会保留。</p>
             {exclusiveFiles.length ? (
                 <div className="mt-4">
                     <StorageFileTable files={exclusiveFiles} />

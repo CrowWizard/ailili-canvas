@@ -1,5 +1,4 @@
 import { ApiRequestError } from "@/services/api/request";
-import localforage from "localforage";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
@@ -9,6 +8,7 @@ import { listCanvasProjects, saveCanvasProject, syncCanvasProjects } from "@/ser
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { getAccountSyncSessionId, isActiveAccountSyncSession } from "@/services/account-sync-session";
 import { useUserStore } from "@/stores/use-user-store";
+import { stableStorageMedia } from "@/lib/storage-media";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import type { CanvasAgentConfig, CanvasAssistantSession, CanvasConnection, CanvasNodeData, CanvasPendingAgentRequest, ViewportTransform } from "../types";
 
@@ -17,25 +17,6 @@ export type CanvasSidePanelState = {
     width: number;
 };
 
-const GUEST_CANVAS_STORAGE_KEY = "infinite-canvas:guest:canvas_store";
-
-function hasGuestCanvasSession() {
-    return typeof window !== "undefined" && !useUserStore.getState().token;
-}
-
-const guestCanvasStorage: PersistStorage<CanvasStore> = {
-    getItem: async () => {
-        if (!hasGuestCanvasSession()) return null;
-        const value = await localforage.getItem<string>(GUEST_CANVAS_STORAGE_KEY);
-        return value ? (JSON.parse(value) as StorageValue<CanvasStore>) : null;
-    },
-    setItem: async (_name, value) => {
-        if (hasGuestCanvasSession()) await localforage.setItem(GUEST_CANVAS_STORAGE_KEY, JSON.stringify(value));
-    },
-    removeItem: async () => {
-        if (hasGuestCanvasSession()) await localforage.removeItem(GUEST_CANVAS_STORAGE_KEY);
-    },
-};
 export const DEFAULT_CANVAS_SIDE_PANEL: CanvasSidePanelState = { open: true, width: 280 };
 export const DEFAULT_CANVAS_AGENT_PANEL: CanvasSidePanelState = { open: false, width: 390 };
 
@@ -122,21 +103,6 @@ const projectSaveInFlight = new Map<string, Promise<CanvasProject | null>>();
 const syncedProjects = new Map<string, CanvasProject>();
 let skipNextCanvasPersist = false;
 
-function waitForUserStoreHydration() {
-    if (useUserStore.persist.hasHydrated()) return Promise.resolve();
-
-    return new Promise<void>((resolve) => {
-        let unsubscribe = () => {};
-        unsubscribe = useUserStore.persist.onFinishHydration(() => {
-            unsubscribe();
-            resolve();
-        });
-        if (useUserStore.persist.hasHydrated()) {
-            unsubscribe();
-            resolve();
-        }
-    });
-}
 
 async function persistLatestProject(id: string, token: string, userId: string, sessionId: number): Promise<CanvasSaveResult> {
     const project = projectSaveQueued.get(id);
@@ -152,7 +118,7 @@ async function persistLatestProject(id: string, token: string, userId: string, s
 }
 
 function queueProjectSave(project: CanvasProject) {
-    if (hasGuestCanvasSession() || project.localOnly || !accountCanvasSyncEnabled) return;
+    if (project.localOnly || !accountCanvasSyncEnabled) return;
     const token = useUserStore.getState().token;
     const userId = useUserStore.getState().user?.id || "";
     const sessionId = accountCanvasSyncSessionId;
@@ -233,10 +199,10 @@ function cancelProjectSaves(ids: string[]) {
 
 const canvasStorage: PersistStorage<CanvasStore> = {
     getItem: async (name) => {
-        await waitForUserStoreHydration();
-        if (hasGuestCanvasSession()) return guestCanvasStorage.getItem(name);
+        const { token, user } = useUserStore.getState();
+        if (!token || !user?.id) return null;
         const localValue = await localForageStorage.getItem(name);
-        if (!localValue) return null;
+        if (!localValue || !isCurrentUserSession(token, user.id)) return null;
         const parsed = JSON.parse(localValue) as StorageValue<CanvasStore>;
         queuedPersistState = parsed.state as PersistedCanvasState;
         return parsed;
@@ -246,22 +212,19 @@ const canvasStorage: PersistStorage<CanvasStore> = {
             skipNextCanvasPersist = false;
             return;
         }
-        if (hasGuestCanvasSession()) {
-            void guestCanvasStorage.setItem(name, value);
-            return;
-        }
+        const { token, user } = useUserStore.getState();
+        if (!token || !user?.id) return;
         const nextState = value.state as PersistedCanvasState;
         if (queuedPersistState && queuedPersistState.projects === nextState.projects) return;
         queuedPersistState = nextState;
         clearTimeout(saveTimer as ReturnType<typeof setTimeout>);
         saveTimer = setTimeout(() => {
             saveTimer = null;
-            void localForageStorage.setItem(name, JSON.stringify(value));
+            if (isCurrentUserSession(token, user.id)) void localForageStorage.setItem(name, JSON.stringify(value));
         }, 400);
     },
-    removeItem: (name) => hasGuestCanvasSession() ? guestCanvasStorage.removeItem(name) : localForageStorage.removeItem(name),
+    removeItem: (name) => localForageStorage.removeItem(name),
 };
-// Guest canvas data is intentionally isolated from account-scoped storage; it is never sent to account sync.
 
 export const useCanvasStore = create<CanvasStore>()(
     persist(
@@ -271,6 +234,7 @@ export const useCanvasStore = create<CanvasStore>()(
             projects: [],
             pendingRestore: null,
             createProject: (title = "未命名画布", options) => {
+                useUserStore.getState().requireLogin();
                 const now = new Date().toISOString();
                 const id = nanoid();
                 const project: CanvasProject = {
@@ -299,6 +263,8 @@ export const useCanvasStore = create<CanvasStore>()(
                 return id;
             },
             importProject: (source) => {
+                useUserStore.getState().requireLogin();
+                source = stableStorageMedia(source);
                 const now = new Date().toISOString();
                 const project: CanvasProject = {
                     id: nanoid(),
@@ -325,7 +291,7 @@ export const useCanvasStore = create<CanvasStore>()(
                 queueProjectSave(project);
                 return project.id;
             },
-            openProject: (id) => get().projects.find((item) => item.id === id) || null,
+            openProject: (id) => { useUserStore.getState().requireLogin(); return get().projects.find((item) => item.id === id) || null; },
             setPendingRestore: (payload) => set({ pendingRestore: payload }),
             consumePendingRestore: (projectId) => {
                 const payload = get().pendingRestore;
@@ -334,6 +300,7 @@ export const useCanvasStore = create<CanvasStore>()(
                 return payload;
             },
             renameProject: (id, title) => {
+                useUserStore.getState().requireLogin();
                 const project = get().projects.find((item) => item.id === id);
                 if (!project) return;
                 const nextProject = {
@@ -348,12 +315,15 @@ export const useCanvasStore = create<CanvasStore>()(
                 queueProjectSave(nextProject);
             },
             deleteProjects: (ids) => {
+                useUserStore.getState().requireLogin();
                 cancelProjectSaves(ids);
                 set((state) => ({
                     projects: state.projects.filter((project) => !ids.includes(project.id)),
                 }));
             },
             updateProject: (id, patch) => {
+                useUserStore.getState().requireLogin();
+                patch = stableStorageMedia(patch);
                 const project = get().projects.find((item) => item.id === id);
                 if (!project) return;
                 const nextProject = {
@@ -367,8 +337,9 @@ export const useCanvasStore = create<CanvasStore>()(
                 queueProjectSave(nextProject);
             },
             flushProjectSave: async (id) => {
+                useUserStore.getState().requireLogin();
                 const project = get().projects.find((item) => item.id === id) || null;
-                if (!project || hasGuestCanvasSession() || project.localOnly || !accountCanvasSyncEnabled) { if (project) syncedProjects.set(id, project); return project; }
+                if (!project || project.localOnly || !accountCanvasSyncEnabled) { if (project) syncedProjects.set(id, project); return project; }
                 const token = useUserStore.getState().token;
                 const userId = useUserStore.getState().user?.id || "";
                 if (!token || !isCurrentUserSession(token, userId)) return project;
@@ -489,9 +460,10 @@ export const useCanvasStore = create<CanvasStore>()(
         {
             name: CANVAS_STORE_KEY,
             storage: canvasStorage,
+            skipHydration: true,
             partialize: (state) =>
                 ({
-                    projects: state.projects,
+                    projects: stableStorageMedia(state.projects),
                 }) as StorageValue<CanvasStore>["state"],
             onRehydrateStorage: () => () => {
                 useCanvasStore.setState({ hydrated: true });

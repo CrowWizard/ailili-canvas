@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 	"github.com/cenkalti/backoff/v5"
 )
 
@@ -81,6 +82,33 @@ func resolveAgentTextChannel(exec *AgentExecution) (model.ModelChannel, error) {
 	return ch, nil
 }
 
+// Unregistered BYOK models have an independent budget; registered models always use administrator settings.
+const canvasAgentUnregisteredBYOKContextWindowTokens = 32768
+
+func resolveAgentTextContextWindow(modelID string, byok bool) (int, error) {
+	aiModel, exists, err := repository.GetAIModelByModelID(modelID)
+	if err != nil {
+		return 0, err
+	}
+	return agentTextContextWindow(aiModel, exists, byok)
+}
+
+func agentTextContextWindow(aiModel model.AIModel, exists, byok bool) (int, error) {
+	if !exists {
+		if byok {
+			return canvasAgentUnregisteredBYOKContextWindowTokens, nil
+		}
+		return 0, errors.New("当前文本模型未在后台登记")
+	}
+	if aiModel.ModelType != model.AIModelTypeText {
+		return 0, errors.New("当前模型不是文本模型")
+	}
+	if aiModel.ContextWindowTokens < 4096 {
+		return 0, errors.New("当前文本模型的上下文窗口配置无效，请联系管理员")
+	}
+	return aiModel.ContextWindowTokens, nil
+}
+
 type canvasAgentProviderProxy struct {
 	URL      string
 	Key      string
@@ -110,6 +138,8 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		client = HTTPClientForChannel(ch)
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writer := &agentInferenceResponseWriter{ResponseWriter: w}
+		w = writer
 		supplied := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if supplied == "" {
 			supplied = r.Header.Get("x-goog-api-key")
@@ -199,6 +229,11 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		defer cancel()
 		stop := context.AfterFunc(runCtx, cancel)
 		defer stop()
+		body, _, e = PrepareUpstreamMediaRequest(WithUser(requestCtx, exec.User), body, "application/json")
+		if e != nil {
+			http.Error(w, "无权读取模型参考素材", http.StatusForbidden)
+			return
+		}
 		upstream, e := http.NewRequestWithContext(requestCtx, http.MethodPost, upstreamURL, bytes.NewReader(body))
 		if e != nil {
 			http.Error(w, "invalid configured provider endpoint", http.StatusBadGateway)
@@ -211,42 +246,50 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			return
 		}
 		inferenceLog := newCanvasAgentInferenceLog(exec, ch)
-		inferenceLog.Start(upstream)
 		started := time.Now()
-		credits := 0
-		charged := false
-		refunded := false
+		var billing *ModelBilling
 		logResult := func(status int, errorText string) {
-			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: credits, Error: errorText})
+			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), Error: errorText})
 		}
-		refund := func() {
-			if charged && !refunded {
-				refunded = true
-				if e := RefundUserCredits(exec.User.ID, modelName, credits, endpoint); e != nil {
-					logResult(http.StatusInternalServerError, "inference refund failed")
-				}
+		fail := func(status int, message string, err error) {
+			if err != nil {
+				message += ": " + safeAgentRuntimeError(err, exec.Config, ch)
 			}
+			logResult(status, message)
+			writer.fail(status, message)
 		}
-		if shared {
-			credits, e = ModelCost(modelName)
-			if e != nil {
-				http.Error(w, "model accounting unavailable", http.StatusServiceUnavailable)
-				return
+		begin := func() error {
+			started = time.Now()
+			inferenceLog.Start(upstream)
+			billing = nil
+			if shared {
+				var err error
+				billing, err = BeginModelBilling(exec.User.ID, modelName, endpoint, body, "application/json")
+				return err
 			}
-			if credits > 0 {
-				if e = ConsumeUserCredits(exec.User.ID, modelName, credits, endpoint); e != nil {
-					http.Error(w, "insufficient credits", http.StatusPaymentRequired)
-					return
-				}
-				charged = true
+			return nil
+		}
+		prepareNext := func() error {
+			var err error
+			upstream, err = http.NewRequestWithContext(requestCtx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+			if err != nil {
+				return err
 			}
+			SetModelChannelAuthHeader(upstream, ch)
+			upstream.Header.Set("Content-Type", "application/json")
+			if err = PrepareStreamingTextRequest(upstream, ch, endpoint); err != nil {
+				return err
+			}
+			return begin()
+		}
+		if e = begin(); e != nil {
+			fail(http.StatusPaymentRequired, "model accounting unavailable", e)
+			return
 		}
 		resp, e := doAgentInferenceRequest(client, upstream)
 		inferenceLog.Capture(resp)
 		if e != nil {
-			refund()
-			logResult(http.StatusBadGateway, "inference transport failed")
-			http.Error(w, "inference transport failed", http.StatusBadGateway)
+			fail(http.StatusBadGateway, "inference transport failed", errors.Join(e, billing.Hold("inference transport failed")))
 			return
 		}
 		defer resp.Body.Close()
@@ -256,7 +299,10 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			rejectionBodyRead = true
 			_ = resp.Body.Close()
 			if readErr == nil && agentNativeToolsUnsupported(rejectedBody) {
-				refund()
+				if e = billing.Refund("native tools unsupported"); e != nil {
+					fail(http.StatusInternalServerError, "inference refund failed", e)
+					return
+				}
 				logResult(resp.StatusCode, "native tools unsupported; prompted protocol selected")
 				promptFallback.Store(true)
 				var original map[string]any
@@ -269,36 +315,19 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				effective["toolCalling"] = false
 				body, endpoint, conversion, e = prepareAgentProtocolRequest(original, ch, effective)
 				if e != nil {
+					writer.fail(http.StatusBadGateway, "invalid prompt fallback request")
 					return
 				}
 				upstreamURL = BuildModelChannelURL(ch, endpoint)
-				charged = false
-				refunded = false
-				started = time.Now()
-				if shared && credits > 0 {
-					if e = ConsumeUserCredits(exec.User.ID, modelName, credits, endpoint); e != nil {
-						return
-					}
-					charged = true
-				}
-				upstream, e = http.NewRequestWithContext(requestCtx, http.MethodPost, upstreamURL, bytes.NewReader(body))
-				if e != nil {
-					refund()
+				if e = prepareNext(); e != nil {
+					fail(http.StatusBadGateway, "prompt fallback accounting unavailable", e)
 					return
 				}
-				SetModelChannelAuthHeader(upstream, ch)
-				upstream.Header.Set("Content-Type", "application/json")
-				if e = PrepareStreamingTextRequest(upstream, ch, endpoint); e != nil {
-					refund()
-					return
-				}
-				inferenceLog.Start(upstream)
 				rejectionBodyRead = false
 				resp, e = doAgentInferenceRequest(client, upstream)
 				inferenceLog.Capture(resp)
 				if e != nil {
-					refund()
-					logResult(http.StatusBadGateway, "prompt fallback transport failed")
+					fail(http.StatusBadGateway, "prompt fallback transport failed", errors.Join(e, billing.Hold("prompt fallback transport failed")))
 					return
 				}
 				defer resp.Body.Close()
@@ -308,75 +337,66 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			if !rejectionBodyRead {
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 			}
-			refund()
-			logResult(resp.StatusCode, "provider rejected inference")
-			http.Error(w, "provider rejected inference", resp.StatusCode)
+			if e = billing.Refund("provider rejected inference"); e != nil {
+				fail(http.StatusInternalServerError, "inference refund failed", e)
+				return
+			}
+			fail(resp.StatusCode, "provider rejected inference", nil)
 			return
 		}
 		if conversion.promptTools {
 			for attempt := range 2 {
-				if !conversion.stream {
-					var raw []byte
-					raw, e = ReadStreamingTextResponse(resp, ch, endpoint)
-					if e == nil {
-						e = writeAgentPromptResponse(w, bytes.NewReader(raw), conversion)
-					}
+				var raw []byte
+				if conversion.stream {
+					w.Header().Set("Content-Type", "text/event-stream")
+					raw, e = collectAgentPromptStream(w, resp.Body, conversion.responses)
 				} else {
-					e = writeAgentPromptResponse(w, resp.Body, conversion)
+					raw, e = ReadStreamingTextResponse(resp, ch, endpoint)
 				}
 				_ = resp.Body.Close()
+				if e != nil {
+					fail(http.StatusBadGateway, "provider inference response incomplete", finalizeAgentInferenceFailure(billing, e))
+					return
+				}
+				// Action validation is local: a successful inference still consumed its own tokens.
+				if e = billing.SettleResponse(raw, "application/json"); e != nil {
+					fail(http.StatusPaymentRequired, "inference settlement failed", e)
+					return
+				}
+				e = writeAgentConvertedResponse(w, bytes.NewReader(raw), conversion)
 				if e == nil {
 					logResult(resp.StatusCode, "")
 					return
 				}
 				var invalid *agentPromptJSONError
 				if attempt > 0 || !errors.As(e, &invalid) {
-					refund()
-					logResult(http.StatusBadGateway, "provider protocol conversion failed")
-					if !conversion.stream {
-						http.Error(w, "provider protocol conversion failed", http.StatusBadGateway)
-					}
+					fail(http.StatusBadGateway, "provider protocol conversion failed", e)
 					return
 				}
-				refund()
 				logResult(http.StatusBadGateway, "invalid action JSON; one correction requested")
 				body, e = agentCorrectionRequest(body, conversion.responses, invalid.Content)
 				if e != nil {
+					writer.fail(http.StatusBadGateway, "invalid correction request")
 					return
 				}
-				charged = false
-				refunded = false
-				started = time.Now()
-				if shared && credits > 0 {
-					if e = ConsumeUserCredits(exec.User.ID, modelName, credits, endpoint); e != nil {
-						return
-					}
-					charged = true
-				}
-				upstream, e = http.NewRequestWithContext(requestCtx, http.MethodPost, upstreamURL, bytes.NewReader(body))
-				if e != nil {
-					refund()
+				if e = prepareNext(); e != nil {
+					fail(http.StatusBadGateway, "correction accounting unavailable", e)
 					return
 				}
-				SetModelChannelAuthHeader(upstream, ch)
-				upstream.Header.Set("Content-Type", "application/json")
-				if e = PrepareStreamingTextRequest(upstream, ch, endpoint); e != nil {
-					refund()
-					return
-				}
-				inferenceLog.Start(upstream)
 				resp, e = doAgentInferenceRequest(client, upstream)
 				inferenceLog.Capture(resp)
 				if e != nil {
-					refund()
-					logResult(http.StatusBadGateway, "correction transport failed")
+					fail(http.StatusBadGateway, "correction transport failed", errors.Join(e, billing.Hold("correction transport failed")))
 					return
 				}
 				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 					_ = resp.Body.Close()
-					refund()
-					logResult(resp.StatusCode, "provider rejected correction")
+					if e = billing.Refund("provider rejected correction"); e != nil {
+						fail(http.StatusInternalServerError, "correction refund failed", e)
+						return
+					}
+					fail(resp.StatusCode, "provider rejected correction", nil)
 					return
 				}
 			}
@@ -385,24 +405,51 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		if !conversion.stream {
 			raw, readErr := ReadStreamingTextResponse(resp, ch, endpoint)
 			if readErr != nil {
-				refund()
-				logResult(http.StatusBadGateway, safeAgentRuntimeError(readErr, exec.Config, ch))
-				message := "provider inference response incomplete"
-				var termination *textResponseTerminationError
-				if errors.As(readErr, &termination) {
-					message += ": " + termination.Error()
-				}
-				http.Error(w, message, http.StatusBadGateway)
+				fail(http.StatusBadGateway, "provider inference response incomplete", finalizeAgentInferenceFailure(billing, readErr))
+				return
+			}
+			if e = billing.SettleResponse(raw, "application/json"); e != nil {
+				fail(http.StatusPaymentRequired, "inference settlement failed", e)
 				return
 			}
 			resp.Body = io.NopCloser(bytes.NewReader(raw))
 			resp.Header.Set("Content-Type", "application/json")
 		}
 		if conversion.responses {
-			if e := writeAgentConvertedResponse(w, resp.Body, conversion); e != nil {
-				refund()
-				logResult(http.StatusBadGateway, "provider protocol conversion failed")
+			var capture *BillingUsageCapture
+			responseBody := io.Reader(resp.Body)
+			var gate *BillingStreamGate
+			responseWriter := w
+			if shared && conversion.stream {
+				capture = NewBillingUsageCapture(model.AIModelTypeText)
+				responseBody = io.TeeReader(resp.Body, capture)
+				gate = NewBillingStreamGate(w)
+				responseWriter = gate
+			}
+			if e = writeAgentConvertedResponse(responseWriter, responseBody, conversion); e != nil {
+				if gate != nil {
+					gate.Discard()
+				}
+				fail(http.StatusBadGateway, "provider protocol conversion failed", finalizeAgentInferenceFailure(billing, e))
 				return
+			}
+			if capture != nil {
+				usage, usageErr := capture.Usage()
+				if usageErr != nil {
+					e = errors.Join(usageErr, billing.Hold("inference usage unavailable"))
+				} else {
+					e = billing.Settle(usage)
+				}
+				if e != nil {
+					gate.Discard()
+					fail(http.StatusPaymentRequired, "inference settlement failed", e)
+					return
+				}
+				if e = gate.Commit(); e != nil {
+					gate.Discard()
+					fail(http.StatusBadGateway, "provider response delivery failed", e)
+					return
+				}
 			}
 			logResult(resp.StatusCode, "")
 			return
@@ -410,17 +457,39 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 		w.Header().Set("Cache-Control", "no-cache")
 		w.WriteHeader(resp.StatusCode)
-		var copyErr error
 		if conversion.stream {
 			streamResponse := *resp
-			streamResponse.Body = io.NopCloser(io.TeeReader(resp.Body, agentFlushingWriter{w}))
-			_, copyErr = ReadStreamingTextResponse(&streamResponse, ch, endpoint)
-		} else {
-			copyErr = copyAgentProviderBody(w, resp.Body)
-		}
-		if copyErr != nil {
-			refund()
-			logResult(http.StatusBadGateway, safeAgentRuntimeError(copyErr, exec.Config, ch))
+			var gate *BillingStreamGate
+			streamWriter := w
+			if shared {
+				gate = NewBillingStreamGate(w)
+				streamWriter = gate
+			}
+			streamResponse.Body = io.NopCloser(io.TeeReader(resp.Body, agentFlushingWriter{streamWriter}))
+			raw, readErr := ReadStreamingTextResponse(&streamResponse, ch, endpoint)
+			if readErr != nil {
+				if gate != nil {
+					gate.Discard()
+				}
+				fail(http.StatusBadGateway, "provider inference response incomplete", finalizeAgentInferenceFailure(billing, readErr))
+				return
+			}
+			if e = billing.SettleResponse(raw, "application/json"); e != nil {
+				if gate != nil {
+					gate.Discard()
+				}
+				fail(http.StatusPaymentRequired, "inference settlement failed", e)
+				return
+			}
+			if gate != nil {
+				if e = gate.Commit(); e != nil {
+					gate.Discard()
+					fail(http.StatusBadGateway, "provider response delivery failed", e)
+					return
+				}
+			}
+		} else if e = copyAgentProviderBody(w, resp.Body); e != nil {
+			fail(http.StatusBadGateway, "provider response delivery failed", e)
 			return
 		}
 		logResult(resp.StatusCode, "")
@@ -518,4 +587,53 @@ func (w agentFlushingWriter) Write(p []byte) (int, error) {
 		f.Flush()
 	}
 	return n, err
+}
+
+// A known provider failure can release the reservation; disconnected or malformed
+// responses cannot prove that the provider did not consume billable tokens.
+func finalizeAgentInferenceFailure(billing *ModelBilling, err error) error {
+	if IsDefiniteTextFailure(err) {
+		return errors.Join(err, billing.Refund("provider reported inference failure"))
+	}
+	return errors.Join(err, billing.Hold("inference outcome or usage unavailable"))
+}
+
+type agentInferenceResponseWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *agentInferenceResponseWriter) WriteHeader(status int) {
+	if !w.started {
+		w.started = true
+		w.ResponseWriter.WriteHeader(status)
+	}
+}
+
+func (w *agentInferenceResponseWriter) Write(p []byte) (int, error) {
+	if !w.started {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *agentInferenceResponseWriter) Flush() {
+	if !w.started {
+		w.WriteHeader(http.StatusOK)
+	}
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *agentInferenceResponseWriter) fail(status int, message string) {
+	if !w.started {
+		http.Error(w, message, status)
+		return
+	}
+	if strings.Contains(w.Header().Get("Content-Type"), "text/event-stream") {
+		payload, _ := json.Marshal(map[string]any{"error": map[string]string{"message": message}})
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
+		w.Flush()
+	}
 }

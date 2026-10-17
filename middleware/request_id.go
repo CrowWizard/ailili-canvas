@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"log"
+	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -22,6 +24,20 @@ func RequestIDLogger() gin.HandlerFunc {
 		c.Next()
 		log.Printf(`{"request_id":%q,"method":%q,"path":%q,"status":%d,"duration_ms":%d}`,
 			requestID, c.Request.Method, c.Request.URL.Path, c.Writer.Status(), time.Since(started).Milliseconds())
+	}
+}
+
+// RequestRecovery retains stack diagnostics without Gin's raw request dump,
+// which includes media-ticket query strings and account cookies.
+func RequestRecovery() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				log.Printf("request panic request_id=%q method=%q path=%q panic_type=%T stack=%s", RequestID(c), c.Request.Method, c.Request.URL.Path, recovered, debug.Stack())
+				c.AbortWithStatus(http.StatusInternalServerError)
+			}
+		}()
+		c.Next()
 	}
 }
 

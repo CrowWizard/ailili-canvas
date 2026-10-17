@@ -6,6 +6,7 @@ import (
 
 	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ListUsers 分页查询用户。
@@ -70,54 +71,34 @@ func GetUserByUsername(username string) (model.User, bool, error) {
 	return findUser(db, "username = ?", username)
 }
 
-
-// SaveUser 保存用户信息。
+// SaveUser 保存资料；已有用户的余额只能通过账本事务修改。
 func SaveUser(user model.User) (model.User, error) {
 	db, err := DB()
 	if err != nil {
 		return user, err
 	}
-	return user, db.Save(&user).Error
+	return saveUser(db, user)
 }
 
-func ConsumeUserCredits(id string, credits int, now string) (model.User, bool, error) {
-	db, err := DB()
-	if err != nil {
-		return model.User{}, false, err
-	}
-	if credits <= 0 {
-		user, ok, err := GetUserByID(id)
-		return user, ok, err
-	}
-	tx := db.Model(&model.User{}).Where("id = ? AND credits >= ?", id, credits).Updates(map[string]any{
-		"credits":    gorm.Expr("credits - ?", credits),
-		"updated_at": now,
+func saveUser(db *gorm.DB, user model.User) (model.User, error) {
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var current model.User
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", user.ID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// New accounts start without an unlogged balance or frozen funds.
+			user.Credits = 0
+			user.FrozenCredits = 0
+			return tx.Create(&user).Error
+		}
+		if err != nil {
+			return err
+		}
+		user.Credits = current.Credits
+		user.FrozenCredits = current.FrozenCredits
+		return tx.Model(&model.User{}).Where("id = ?", user.ID).
+			Select("*").Omit("id", "credits", "frozen_credits").Updates(&user).Error
 	})
-	if tx.Error != nil {
-		return model.User{}, false, tx.Error
-	}
-	user, ok, err := GetUserByID(id)
-	return user, ok && tx.RowsAffected > 0, err
-}
-
-func RefundUserCredits(id string, credits int, now string) (model.User, bool, error) {
-	db, err := DB()
-	if err != nil {
-		return model.User{}, false, err
-	}
-	if credits <= 0 {
-		user, ok, err := GetUserByID(id)
-		return user, ok, err
-	}
-	tx := db.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{
-		"credits":    gorm.Expr("credits + ?", credits),
-		"updated_at": now,
-	})
-	if tx.Error != nil {
-		return model.User{}, false, tx.Error
-	}
-	user, ok, err := GetUserByID(id)
-	return user, ok && tx.RowsAffected > 0, err
+	return user, err
 }
 
 // SaveCreditLog 保存算力点变更流水。
@@ -165,7 +146,6 @@ func DeleteUser(id string) error {
 	}
 	return db.Delete(&model.User{}, "id = ?", id).Error
 }
-
 
 // findUser 查询单个用户，并将未命中转换为 ok=false。
 func findUser(db *gorm.DB, query string, args ...any) (model.User, bool, error) {

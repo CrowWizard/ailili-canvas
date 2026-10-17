@@ -1,5 +1,7 @@
 "use client";
+import { ControlledImage, ControlledPreviewImage } from "@/components/controlled-media";
 
+import { getErrorMessage } from "@/lib/error-message";
 import {
     AlertCircle,
     BookOpen,
@@ -26,7 +28,7 @@ import {
     WandSparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { App, Button, Checkbox, Drawer, Empty, Image, Input, Modal, Segmented, Tag, Typography } from "antd";
+import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Segmented, Tag, Typography } from "antd";
 import { saveAs } from "file-saver";
 
 import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
@@ -44,7 +46,7 @@ import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, deleteCanvasImageTask, listCanvasImageTasks, requestEdit, requestGeneration, type CanvasImageTask } from "@/services/api/image";
 import { deleteImageGenerationLogs, fetchImageGenerationLogs, saveImageGenerationLogs } from "@/services/api/generation-logs";
-import { deleteStoredImages, imageToDataUrl, resolveImageUrl, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
+import { deleteStoredImages, imageToDataUrl, resolveImageSource, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { readClipboardBlobs } from "@/lib/clipboard";
@@ -326,7 +328,8 @@ export default function ImagePage() {
             setReferences((value) => [...value, ...nextReferences]);
             message.success("参考图上传成功");
         } catch (error) {
-            message.error(error instanceof Error ? `上传参考图失败：${error.message}` : "上传参考图失败");
+            console.error("上传参考图失败", error);
+            message.error(getErrorMessage(error, "上传参考图失败"));
         } finally {
             hideLoading();
             setUploadingCount(0);
@@ -356,7 +359,7 @@ export default function ImagePage() {
                 setUploadingCount(0);
             }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
+            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
             setUploadingCount(0);
         }
     };
@@ -372,7 +375,7 @@ export default function ImagePage() {
             try {
                 await deleteStoredImages([reference.storageKey]);
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "参考图文件删除失败");
+                message.error(getErrorMessage(error, "参考图文件删除失败"));
             }
         }
     };
@@ -538,7 +541,7 @@ export default function ImagePage() {
                         categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
                     }),
                 );
-                message.error(errMsg || "生成失败");
+                message.error(getErrorMessage(errMsg, "生成失败"));
             } finally {
                 // 任务完成，从进行中状态移除
                 setResults((value) => value.filter((item) => item.id !== id));
@@ -555,14 +558,14 @@ export default function ImagePage() {
             const blob = await response.blob();
             saveAs(blob, `image-${index + 1}.${imageExtension(image.mimeType || blob.type || dataUrl || image.dataUrl)}`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "图片下载失败");
+            message.error(getErrorMessage(error, "图片下载失败"));
         }
     };
 
     const addResultToReferences = async (image: GeneratedImage, index: number) => {
         try {
             if (image.storageKey) {
-                const url = await resolveImageUrl(image.storageKey, image.dataUrl);
+                const url = await resolveImageSource(image.storageKey, image.dataUrl);
                 setReferences((value) => [...value, { id: nanoid(), name: `result-${index + 1}.png`, type: image.mimeType || "image/png", dataUrl: url || image.dataUrl, storageKey: image.storageKey, source: "result", temporary: false }]);
             } else {
                 const source = await imageToDataUrl(image);
@@ -571,14 +574,14 @@ export default function ImagePage() {
             }
             message.success("已加入参考图");
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "加入参考图失败");
+            message.error(getErrorMessage(error, "加入参考图失败"));
         }
     };
 
     const saveResultToAssets = async (image: GeneratedImage, index: number) => {
         const stored = image.storageKey
             ? {
-                  url: await resolveImageUrl(image.storageKey, image.dataUrl),
+                  url: await resolveImageSource(image.storageKey, image.dataUrl),
                   storageKey: image.storageKey,
                   width: image.width,
                   height: image.height,
@@ -611,7 +614,7 @@ export default function ImagePage() {
             if (errorMessage.includes("服务端对象存储未启用") || errorMessage.includes("用户对象存储配置不完整")) {
                 message.error("未添加云存储");
             } else {
-                message.error(errorMessage || "图片同步失败");
+                message.error(getErrorMessage(errorMessage, "图片同步失败"));
             }
             return null;
         } finally {
@@ -641,7 +644,7 @@ export default function ImagePage() {
         if (payload.kind === "text") {
             setPrompt(payload.content);
         } else if (payload.kind === "image") {
-            const resolvedUrl = await resolveImageUrl(payload.storageKey, payload.dataUrl);
+            const resolvedUrl = await resolveImageSource(payload.storageKey, payload.dataUrl);
             const safeUrl = resolvedUrl || "";
             const reference =
                 payload.storageKey || payload.source === "asset" || payload.source === "library"
@@ -960,7 +963,7 @@ export default function ImagePage() {
         configOverride,
     }: { promptText?: string; referenceItems?: ReferenceImage[]; taskCount?: number; configOverride?: Partial<GenerationLogConfig> } = {}) => {
         if (!token) {
-            message.warning("请先登录后再生成图片");
+            useUserStore.getState().requestLogin();
             return null;
         }
         const text = normalizeSubmittedText(promptText).trim();
@@ -1517,15 +1520,13 @@ function ReferenceStrip({ references, compact = false, className = "", onRemoveR
         >
             {references.map((item) => (
                 <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800`}>
-                    <Image
-                        src={item.dataUrl || undefined}
-                        alt={item.name}
-                        className="size-full object-cover cursor-pointer"
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                        preview={{
-                            mask: "点击预览",
-                        }}
-                    />
+                    <ControlledPreviewImage src={item.dataUrl || undefined}
+                    alt={item.name}
+                    className="size-full object-cover cursor-pointer"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    preview={{
+                        mask: "点击预览",
+                    }} />
                     <button type="button" className="absolute right-1 top-1 hidden z-10 size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
                         <Trash2 className="size-3.5" />
                     </button>
@@ -1544,7 +1545,7 @@ function ReferenceStrip({ references, compact = false, className = "", onRemoveR
 function ReferenceQuickActions({ references, onUploadReferences }: { references: ReferenceImage[]; onUploadReferences: () => void }) {
     return (
         <div className="flex h-11 items-center gap-1 rounded-xl border border-stone-200 bg-background px-2 dark:border-stone-800">
-            {references[0] ? <img src={references[0].dataUrl || undefined} alt={references[0].name} className="size-7 rounded object-cover" /> : null}
+            {references[0] ? <ControlledImage src={references[0].dataUrl || undefined} alt={references[0].name} className="size-7 rounded object-cover" /> : null}
             {references.length ? <span className="min-w-7 text-xs text-stone-500">{references.length} 张</span> : null}
             <Button size="small" type="text" icon={<Upload className="size-3.5" />} onClick={onUploadReferences} />
         </div>
@@ -1825,18 +1826,16 @@ function CategoryCard({
                 {images.length ? (
                     <>
                         {images.map((image, index) => (
-                            <img
-                                key={`${image.id}-${index}`}
-                                src={image.dataUrl}
-                                alt=""
-                                className={`${images.length === 1 ? "inset-0 size-full rounded-none border-0" : "h-[92%] w-[86%] rounded-lg border border-white/80 dark:border-stone-900"} absolute object-cover shadow-xl transition-transform duration-200 group-hover:scale-[1.02]`}
-                                style={{
-                                    left: images.length === 1 ? 0 : `${3 + index * 4}%`,
-                                    top: images.length === 1 ? 0 : `${4 + index * 3}%`,
-                                    transform: images.length === 1 ? "none" : `rotate(${(index - 2) * 4}deg)`,
-                                    zIndex: index + 1,
-                                }}
-                            />
+                            <ControlledImage key={`${image.id}-${index}`}
+                            src={image.dataUrl}
+                            alt=""
+                            className={`${images.length === 1 ? "inset-0 size-full rounded-none border-0" : "h-[92%] w-[86%] rounded-lg border border-white/80 dark:border-stone-900"} absolute object-cover shadow-xl transition-transform duration-200 group-hover:scale-[1.02]`}
+                            style={{
+                                left: images.length === 1 ? 0 : `${3 + index * 4}%`,
+                                top: images.length === 1 ? 0 : `${4 + index * 3}%`,
+                                transform: images.length === 1 ? "none" : `rotate(${(index - 2) * 4}deg)`,
+                                zIndex: index + 1,
+                            }} />
                         ))}
                     </>
                 ) : (
@@ -1936,7 +1935,7 @@ function ResultImageCard({
                     </Tag>
                 </div>
                 <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
-                <Image src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                <ControlledPreviewImage src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
             </div>
             <TaskInfo result={result} onCopyPrompt={onCopyPrompt} />
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-stone-200 px-2.5 py-2 dark:border-stone-800">
@@ -1990,7 +1989,7 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
                 <AlertCircle className="size-7 text-red-500" />
                 <div className="text-sm font-medium text-red-600 dark:text-red-300">生成失败</div>
                 <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-red-500 dark:!text-red-300">
-                    {error}
+                    {getErrorMessage(error, "生成失败")}
                 </Typography.Paragraph>
             </div>
             <TaskInfo result={result} error={error} onCopyPrompt={onCopyPrompt} />
@@ -2038,7 +2037,7 @@ function TaskInfo({ result, error, onCopyPrompt }: { result: GenerationResult; e
                 <Tag className="m-0">{result.config.quality || "auto"}</Tag>
                 {result.durationMs ? <Tag className="m-0">{formatDuration(result.durationMs)}</Tag> : null}
             </div>
-            {error ? <div className="rounded-md bg-red-100 px-2 py-1.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">{error}</div> : null}
+            {error ? <div className="rounded-md bg-red-100 px-2 py-1.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(error, "生成失败")}</div> : null}
         </div>
     );
 }
@@ -2130,17 +2129,17 @@ function HistoryLogCard({
                     <Tag className="m-0 text-[10px]">{log.imageCount} 张</Tag>
                 </div>
                 {firstImage ? (
-                    <Image src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                    <ControlledPreviewImage src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-red-500">
                         <AlertCircle className="size-7" />
-                        <span>{log.errors[0] || "没有可显示的图片"}</span>
+                        <span>{log.errors[0] ? getErrorMessage(log.errors[0], "生成失败") : "没有可显示的图片"}</span>
                     </div>
                 )}
                 {displayImages.length > 1 ? (
                     <div className="absolute bottom-1.5 left-1.5 right-1.5 flex gap-1 overflow-hidden">
                         {displayImages.slice(0, 4).map((image) => (
-                            <img key={image.id} src={image.dataUrl} alt="" className="size-8 shrink-0 rounded border border-white/80 object-cover shadow-sm dark:border-stone-900/80" />
+                            <ControlledImage key={image.id} src={image.dataUrl} alt="" className="size-8 shrink-0 rounded border border-white/80 object-cover shadow-sm dark:border-stone-900/80" />
                         ))}
                     </div>
                 ) : null}
@@ -2180,7 +2179,7 @@ function HistoryLogCard({
                 </div>
                 {log.errors[0] ? (
                     <div className="flex items-start justify-between gap-2 rounded-md bg-red-100 px-2 py-1 text-red-600 dark:bg-red-950/40 dark:text-red-300">
-                        <span className="line-clamp-2 min-w-0">{log.errors[0]}</span>
+                        <span className="line-clamp-2 min-w-0">{getErrorMessage(log.errors[0], "生成失败")}</span>
                         <Button size="small" type="text" className="!h-auto !p-0 text-xs" onClick={() => setDetailOpen(true)}>
                             详情
                         </Button>
@@ -2241,7 +2240,7 @@ function ReferenceThumbnailOverlay({ references, className = "" }: { references?
     return (
         <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-black/55 p-1 shadow-sm backdrop-blur ${className}`}>
             {visibleReferences.map((item) => (
-                <img key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-white/60 object-cover" />
+                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-white/60 object-cover" />
             ))}
             {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-white">+{(references || []).length - visibleReferences.length}</span> : null}
         </div>
@@ -2687,19 +2686,19 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
     const references = await Promise.all(
         (log.references || []).map(async (item) => ({
             ...item,
-            dataUrl: await resolveImageUrl(item.storageKey, item.dataUrl),
+            dataUrl: await resolveImageSource(item.storageKey, item.dataUrl),
         })),
     );
     const images = await Promise.all(
         (log.images || []).map(async (item) => {
-            const dataUrl = await resolveImageUrl(item.storageKey, item.dataUrl);
+            const dataUrl = await resolveImageSource(item.storageKey, item.dataUrl);
             return { ...item, dataUrl };
         }),
     );
     const visibleImages = images.filter((image) => Boolean(image.dataUrl));
     if (!visibleImages.length && log.status === "成功") {
         const taskImageUrl = log.task?.image_url || log.task?.url || "";
-        const dataUrl = await resolveImageUrl(log.task?.storageKey, taskImageUrl);
+        const dataUrl = await resolveImageSource(log.task?.storageKey, taskImageUrl);
         if (dataUrl) {
             visibleImages.push({
                 id: log.task?.id || log.id || nanoid(),

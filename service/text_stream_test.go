@@ -187,30 +187,39 @@ func TestReadStreamingGeminiPreservesCandidatesPartsAndUsage(t *testing.T) {
 }
 
 func TestReadStreamingTextRejectsErrorsAndTruncation(t *testing.T) {
-	cases := []struct{ name, protocol, stream string }{
-		{"chat-no-done", "chat", textSSE(`{"choices":[{"delta":{"content":"partial"},"finish_reason":"stop"}]}`)},
-		{"chat-done-without-finish", "chat", textSSE(`{"choices":[{"delta":{"content":"partial"}}]}`, "[DONE]")},
-		{"chat-unfinished-second-choice", "chat", textSSE(`{"choices":[{"index":0,"delta":{"content":"one"},"finish_reason":"stop"},{"index":1,"delta":{"content":"two"}}]}`, "[DONE]")},
-		{"chat-invalid-tool-json", "chat", textSSE(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"lookup","arguments":"{"}}]},"finish_reason":"tool_calls"}]}`, "[DONE]")},
-		{"chat-error", "chat", textSSE(`{"error":{"message":"secret provider failure"}}`)},
-		{"sse-error-event", "chat", "event: error\ndata: {\"message\":\"failure\"}\n\n"},
-		{"sse-truncated-frame", "chat", textSSE(`{"choices":[{"delta":{"content":"one"},"finish_reason":"stop"}]}`) + "data: [DONE]"},
-		{"responses-truncated", "responses", textSSE(`{"type":"response.output_text.delta","delta":"partial"}`)},
-		{"responses-failed", "responses", textSSE(`{"type":"response.failed","response":{"status":"failed"}}`)},
-		{"responses-incomplete", "responses", textSSE(`{"type":"response.incomplete","response":{"status":"incomplete"}}`)},
-		{"responses-bad-terminal", "responses", textSSE(`{"type":"response.completed","response":{"status":"incomplete","output":[]}}`)},
-		{"responses-done-only", "responses", textSSE("[DONE]")},
-		{"gemini-truncated", "gemini", textSSE(`{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}`)},
-		{"gemini-unfinished-second-candidate", "gemini", textSSE(`{"candidates":[{"index":0,"content":{"parts":[{"text":"one"}]},"finishReason":"STOP"},{"index":1,"content":{"parts":[{"text":"two"}]}}]}`)},
-		{"gemini-blocked-prompt", "gemini", textSSE(`{"promptFeedback":{"blockReason":"SAFETY"}}`)},
-		{"gemini-blocked-candidate", "gemini", textSSE(`{"candidates":[{"content":{"parts":[{"text":"partial"}]},"finishReason":"SAFETY"}]}`)},
-		{"gemini-error", "gemini", textSSE(`{"error":{"code":503,"message":"unavailable"}}`)},
+	cases := []struct {
+		name, protocol, stream string
+		definite               bool
+	}{
+		{"chat-no-done", "chat", textSSE(`{"choices":[{"delta":{"content":"partial"},"finish_reason":"stop"}]}`), false},
+		{"chat-done-without-finish", "chat", textSSE(`{"choices":[{"delta":{"content":"partial"}}]}`, "[DONE]"), false},
+		{"chat-unfinished-second-choice", "chat", textSSE(`{"choices":[{"index":0,"delta":{"content":"one"},"finish_reason":"stop"},{"index":1,"delta":{"content":"two"}}]}`, "[DONE]"), false},
+		{"chat-invalid-tool-json", "chat", textSSE(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"lookup","arguments":"{"}}]},"finish_reason":"tool_calls"}]}`, "[DONE]"), false},
+		{"chat-error", "chat", textSSE(`{"error":{"message":"secret provider failure"}}`), true},
+		{"chat-filtered", "chat", textSSE(`{"choices":[{"delta":{"content":""},"finish_reason":"content_filter"}]}`, "[DONE]"), true},
+		{"sse-error-event", "chat", "event: error\ndata: {\"message\":\"failure\"}\n\n", true},
+		{"sse-truncated-frame", "chat", textSSE(`{"choices":[{"delta":{"content":"one"},"finish_reason":"stop"}]}`) + "data: [DONE]", false},
+		{"responses-truncated", "responses", textSSE(`{"type":"response.output_text.delta","delta":"partial"}`), false},
+		{"responses-failed", "responses", textSSE(`{"type":"response.failed","response":{"status":"failed"}}`), true},
+		{"responses-incomplete", "responses", textSSE(`{"type":"response.incomplete","response":{"status":"incomplete"}}`), true},
+		{"responses-cancelled", "responses", textSSE(`{"type":"response.cancelled","response":{"status":"cancelled"}}`), true},
+		{"responses-bad-terminal", "responses", textSSE(`{"type":"response.completed","response":{"status":"incomplete","output":[]}}`), true},
+		{"responses-done-only", "responses", textSSE("[DONE]"), false},
+		{"gemini-truncated", "gemini", textSSE(`{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}`), false},
+		{"gemini-unfinished-second-candidate", "gemini", textSSE(`{"candidates":[{"index":0,"content":{"parts":[{"text":"one"}]},"finishReason":"STOP"},{"index":1,"content":{"parts":[{"text":"two"}]}}]}`), false},
+		{"gemini-blocked-prompt", "gemini", textSSE(`{"promptFeedback":{"blockReason":"SAFETY"}}`), true},
+		{"gemini-blocked-candidate", "gemini", textSSE(`{"candidates":[{"content":{"parts":[{"text":"partial"}]},"finishReason":"SAFETY"}]}`), true},
+		{"gemini-unknown-finish", "gemini", textSSE(`{"candidates":[{"content":{"parts":[{"text":"partial"}]},"finishReason":"INVALID_PROTOCOL"}]}`), false},
+		{"gemini-error", "gemini", textSSE(`{"error":{"code":503,"message":"unavailable"}}`), true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := readStreamingTextBody(strings.NewReader(tc.stream), tc.protocol, nil)
 			if err == nil {
 				t.Fatal("partial or failed inference was accepted")
+			}
+			if got := IsDefiniteTextFailure(fmt.Errorf("wrapped inference: %w", err)); got != tc.definite {
+				t.Fatalf("definite provider failure = %t, want %t: %v", got, tc.definite, err)
 			}
 		})
 	}
@@ -404,7 +413,11 @@ func TestAgentPromptStreamDefersActionsUntilValidated(t *testing.T) {
 	writer := &textProgressWriter{header: make(http.Header), progressed: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- writeAgentPromptResponse(writer, reader, agentProtocolConversion{promptTools: true, stream: true})
+		raw, err := collectAgentPromptStream(writer, reader, false)
+		if err == nil {
+			err = writeAgentConvertedResponse(writer, bytes.NewReader(raw), agentProtocolConversion{promptTools: true, stream: true})
+		}
+		done <- err
 	}()
 	first, _ := json.Marshal(map[string]any{
 		"choices": []any{map[string]any{
@@ -503,7 +516,7 @@ func TestAgentPromptFallbackAndCorrectionStayStreaming(t *testing.T) {
 				t.Fatal(err)
 			}
 			writer := httptest.NewRecorder()
-			if err := writeAgentPromptResponse(writer, bytes.NewReader(raw), mode); err != nil {
+			if err := writeAgentConvertedResponse(writer, bytes.NewReader(raw), mode); err != nil {
 				t.Fatal(err)
 			}
 			var result map[string]any
@@ -573,5 +586,30 @@ func TestAgentResponsesStreamPreservesInterleavedTools(t *testing.T) {
 	calls := message["tool_calls"].([]any)
 	if len(calls) != 2 || calls[0].(map[string]any)["id"] != "call-b" || calls[0].(map[string]any)["function"].(map[string]any)["arguments"] != `{"b":2}` || calls[1].(map[string]any)["function"].(map[string]any)["arguments"] != `{"a":1}` || payload["usage"].(map[string]any)["total_tokens"] != float64(7) {
 		t.Fatalf("tool stream conversion lost data: %#v", payload)
+	}
+}
+
+func TestDefiniteTextFailureExcludesTransportAndMalformedJSON(t *testing.T) {
+	for _, err := range []error{nil, context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF, errors.New("invalid text protocol")} {
+		if IsDefiniteTextFailure(errors.Join(err, errors.New("billing persistence failed"))) {
+			t.Fatalf("uncertain outcome became refundable: %v", err)
+		}
+	}
+	for _, test := range []struct {
+		protocol string
+		body     string
+		definite bool
+	}{
+		{"chat", `{"error":{"message":"provider rejected"}}`, true},
+		{"chat", `{"choices":[{"message":{"content":"partial"}}]}`, false},
+		{"responses", `{"status":"incomplete","output":[]}`, true},
+		{"responses", `{"status":"unknown","output":[]}`, false},
+		{"gemini", `{"promptFeedback":{"blockReason":"SAFETY"}}`, true},
+		{"gemini", `{"candidates":[]}`, false},
+	} {
+		_, err := readStreamingTextBody(strings.NewReader(test.body), test.protocol, nil)
+		if err == nil || IsDefiniteTextFailure(err) != test.definite {
+			t.Errorf("%s JSON failure classification, definite=%t: %v", test.protocol, test.definite, err)
+		}
 	}
 }

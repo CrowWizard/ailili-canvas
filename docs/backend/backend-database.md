@@ -19,9 +19,15 @@ description: 当前后端主要数据表与字段说明
 
 - `users`
 - `credit_logs`
+- `billing_charges`
 - `prompts`
 - `assets`
 - `settings`
+- `public_configs`
+- `public_model_options`
+- `model_prices`
+- `image_price_tiers`
+- `video_price_tiers`
 - `video_tasks`
 - `video_generation_logs`
 - `image_generation_logs`
@@ -111,6 +117,8 @@ description: 当前后端主要数据表与字段说明
 
 `ai_models.id` 是服务端生成的数据库主键，编辑时保持不变；`model_id` 对应 API 的 `modelId`，是发送给上游的调用名称，具有数据库唯一索引且不能为空。后台编辑允许修改 `modelId`，保存时仍按原 `id` 更新并保留创建时间；重复名称会被拒绝。个人默认模型通过 `ai_model_id` 关联主键，修改调用名称不改变该关联。后台渠道的可用模型名称需与新的 `modelId` 一致。
 
+`ai_models.context_window_tokens` 对应 API 的 `contextWindowTokens`，整数、非空、数据库默认 32768；后台保存文本模型时要求至少 4096。它是管理员按上游实际能力设置的 Agent 操作预算，不会提升供应商真实容量。Agent 每轮按实际文本模型读取该列，客户端不能覆盖；模型切换和后台修改对下一轮生效。非文本模型不展示该配置。
+
 ### agent_skills
 
 Agent Skill 系统或用户级内容。系统 Skill 不绑定用户，用户 Skill 通过 `owner_user_id` 隔离；正文最多 20000 个 Unicode 字符。
@@ -142,13 +150,13 @@ Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合
 
 ### canvas_assistant_sessions
 
-服务端 Agent 会话的展示与业务绑定。按用户或临时令牌哈希、项目和本地工作区类型隔离；`messages` 保存展示消息，`agent_state` 保存创作状态，`active_run_id` 和 `last_run_id` 分别用于当前运行和终态媒体观察。临时会话带 `expires_at`。
+服务端 Agent 会话的展示与业务绑定。新请求只按真实用户、项目和本地工作区类型隔离；`messages` 保存展示消息，`agent_state` 保存创作状态，`active_run_id` 和 `last_run_id` 分别用于当前运行和终态媒体观察。本地工作区仍可带 `expires_at`，但访问需要账号认证。
 
 不保存模型凭据、浏览器协议历史或第二套上下文 checkpoint；执行上下文由 Harbor 的身份隔离存储负责。
 
 ### canvas_agent_runs / canvas_agent_events
 
-`canvas_agent_runs` 保存运行所属会话、用户/临时身份、项目、状态、文本、画布结果、创作状态、审批投影和事件游标。`canvas_agent_events` 以 `(run_id, id)` 为复合主键保存按序追加的 UI 事件。提交画布与发布成功结果必须以实际业务保存结果为依据。
+`canvas_agent_runs` 保存运行所属会话、用户、项目、状态、文本、画布结果、创作状态、审批投影和事件游标；不再使用临时访客令牌授权。`canvas_agent_events` 以 `(run_id, id)` 为复合主键保存按序追加的 UI 事件。提交画布与发布成功结果必须以实际业务保存结果为依据。
 
 `canvas_agent_runs.blocks` 保存有序公开过程块 JSON，包含稳定块 ID、runId、顺序、种类、状态、文字、工具摘要、节点/任务关联和媒体结算计数；`plan` 保存本轮结构化计划 JSON。`text` 仅作为最终答复摘要，不再承载或覆盖所有过程。会话 assistant 消息同步投影 `runId`、数字 `eventId`、`blocks`、`plan`，历史请求互不覆盖。模型凭据、隐藏推理和原始协议不进入过程块。
 
@@ -156,9 +164,9 @@ Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合
 
 ### canvas_agent_guests / canvas_agent_workspaces
 
-`canvas_agent_guests` 只保存临时令牌哈希和有效期。`canvas_agent_workspaces` 以 `(scope, project_id)` 隔离本地画布的临时服务端投影，包含画布 JSON、revision 和有效期；账号 Flow 与临时工作区分别校验 revision。
+`canvas_agent_guests` 保留历史临时令牌哈希及有效期结构，现有过期清理逻辑仍可清理历史记录；不再发行或接受新访客令牌，也不执行删表迁移。`canvas_agent_workspaces` 以 `(scope, project_id)` 隔离已登录用户的本地工作区服务端投影，包含画布 JSON、revision 和有效期；账号 Flow 与本地工作区分别校验 revision。
 
-临时媒体结果可使用 data URL 返回浏览器 localforage；账号同步项目使用现有对象存储。临时工作区不表示永久账号云保存。
+本地工作区不表示永久账号云保存；是否启用云同步与接口是否需要登录分别判断。浏览器缓存按账号隔离，登出后不继续提供编辑；历史访客画布不再恢复，也不执行自动迁移或清理。
 
 ### Harbor 执行存储
 
@@ -178,7 +186,8 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `display_name` | string | 昵称 |
 | `avatar_url` | string | 头像地址 |
 | `role` | string | 角色：`user`、`admin` |
-| `credits` | number | 算力点余额 |
+| `credits` | number | 算力点总余额，整数点 |
+| `frozen_credits` | number | 预授权冻结点数，默认 0；可用余额为总余额减冻结余额 |
 | `aff_code` | string | 用户自己的邀请码，唯一索引 |
 | `aff_count` | number | 已邀请用户数量，冗余统计字段 |
 | `inviter_id` | string | 邀请人用户 ID |
@@ -218,7 +227,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `provider_id` | string | 创建文件时使用的服务端 Provider ID，当前为 `server-s3` |
 | `bucket` | string | S3/MinIO Bucket |
 | `object_key` | string | Provider 内相对对象路径，唯一索引 |
-| `public_url` | string | 对象相对路径；接口响应时按 `STORAGE_PUBLIC_BASE_URL` 组装公开直链 |
+| `public_url` | string | 内部保存的对象相对路径，不对客户端暴露为公开地址；读取接口按权限返回临时 `url` 与 `expiresAt` |
 
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
@@ -314,7 +323,10 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `request_body` | text | 创建任务时的请求摘要 |
 | `response_body` | text | 创建任务时的响应摘要 |
 | `last_response` | text | 最近一次状态响应摘要 |
-| `credits` | number | 创建任务时预扣算力点 |
+| `credits` | number | 已结算的实际算力点；受理和待核对阶段不把冻结金额记为已消费 |
+| `billing_id` | string | 持久计费订单 ID，HTTP、Agent、后台轮询共用 |
+| `billing_usage_json` | text | 从原始供应商响应保留的规范化用量，防止响应适配丢失 Token/时长 |
+| `provider_status` | string | 独立保存供应商权威状态；内容尚未可下载时仍可完成计费，界面任务继续等待内容 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
 | `started_at` | string | 上游开始时间 |
@@ -414,49 +426,67 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 索引：`idx_canvas_audio_tasks_user_source_node (user_id, source, source_id, node_id)`
 
 
+### public_configs
+
+公开基础配置表，唯一配置行的 `id = 1`，不使用 JSON 列。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | number | 主键，约束为 1 |
+| `default_model` / `default_image_model` / `default_video_model` / `default_text_model` | string | 各类默认模型 |
+| `system_prompt` | text | 通用提示词投影 |
+| `image_system_prompt` / `video_system_prompt` / `text_system_prompt` | text | 图片、视频、文本系统提示词 |
+| `workflow_system_prompt` / `workflow_agent_prompt` | text | 工作流运行与创建提示词 |
+| `allow_custom_channel` / `allow_user_remote_channel` / `allow_register` | bool | 本地渠道偏好、共享渠道及注册配置；当前登录账号共享渠道由服务端统一开启 |
+| `storage_mode` / `video_reference_input_mode` | string | 公开存储模式及视频参考输入模式 |
+| `allow_user_provider` / `allow_user_global_provider` | bool | 存储偏好标记，不替代环境变量的对象存储配置 |
+| `created_at` / `updated_at` | string | 创建及最近保存时间 |
+
+### public_model_options
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `model` | string | 主键，公开列表中的模型名 |
+| `position` | number | 显示顺序 |
+
+渠道公开信息由私有渠道实时生成，不重复保存公开渠道 JSON。
+
+### model_prices
+
+模型计量价格主表；未出现的模型是未定价，不代表免费。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `model` | string | 主键，实际调用模型名 |
+| `type` | string | `text` / `image` / `video` / `audio` |
+| `position` | number | 价格显示顺序 |
+| `reserve_credits` | number | 预冻结点数 |
+| `input_credits` / `output_credits` / `cached_input_credits` | bigint | 文本输入、输出、缓存单价，点/百万 Token |
+| `audio_credits` | number | 音频成功请求单价 |
+| `video_unit` / `video_token_field` | string | 视频计费单位及明确的 Token 字段 |
+
+### image_price_tiers / video_price_tiers
+
+| 表 | 联合主键 | 其他字段 |
+| --- | --- | --- |
+| `image_price_tiers` | `model, size, quality` | `credits` 点/张，`position` 档位顺序 |
+| `video_price_tiers` | `model, size, audio` | `credits` 按主表的视频单位计价，`position` 档位顺序 |
+
+公开配置按模型、价格、提示词、访问控制分别保存，只更新本组列和子表；私有配置单独保存。单例配置行串行化公开组的并发写入，读取使用一致性快照，价格及档位在同一事务提交，不会出现新价格配旧档位。价格保存不会改模型列表、提示词、注册开关或私有渠道；移除档位及显式 false、0 均会保存。计费订单仍使用自己的价格快照。
+
+不读取、不迁移旧 `settings.public` JSON，也不在启动时清理历史行。切换新版后需重新填写并保存公开配置和模型价格。
+
 ### settings
 
-系统配置表，只保存两行数据：`public` 放前端可读取的公开配置，`private` 放仅后端和管理员可读取的私有配置，配置值都用 JSON。
+只读写 `private` 配置行，继续以 JSON 保存私有配置。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `key` | string | 主键：`public`、`private` |
-| `value` | json | 配置内容 |
-| `created_at` | string | 创建时间 |
-| `updated_at` | string | 更新时间 |
+| `key` | string | 主键，当前仅使用 `private` |
+| `value` | json | 私有配置内容 |
+| `created_at` / `updated_at` | string | 创建及最近保存时间 |
 
-`public.value` 常放前端展示和可公开读取的配置，例如模型列表、登录开关等。  
-`private.value` 常放后台模型渠道密钥、提示词同步与日志配置。对象存储读取环境变量，不通过管理页面修改。
-
-当前系统设置接口会按后端结构体序列化和反序列化已知字段；数据库 JSON 中额外存在的旧字段会被忽略。
-
-`public.value` 当前字段：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `modelChannel` | object | 模型渠道公开配置组 |
-| `auth` | object | 公开登录配置 |
-
-`modelChannel` 当前字段：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `availableModels` | string[] | 系统可用模型列表 |
-| `modelCosts` | object[] | 模型算力点配置 |
-| `defaultModel` | string | 默认模型 |
-| `defaultImageModel` | string | 默认图片模型 |
-| `defaultVideoModel` | string | 默认视频模型 |
-| `defaultTextModel` | string | 默认文本模型 |
-| `systemPrompt` | string | 系统提示词 |
-| `allowCustomChannel` | bool | 保留的本地渠道偏好开关；不能绕过登录账号的全局模型启用校验和后台私有渠道 |
-
-`modelCosts` 每项字段：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `model` | string | 模型名称 |
-| `credits` | number | 每次后端模型接口调用前预扣的算力点，未配置默认不扣除 |
-
+保存后端渠道密钥、提示词同步与日志配置。对象存储读取环境变量，不通过管理页面修改；公开 HTTP 配置对象的结构见 `system-settings.md`。
 
 `private.value` 当前字段：
 
@@ -492,15 +522,17 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 ### credit_logs
 
-用户算力点变更流水表。当前记录后台手动调整、模型调用预扣和模型调用失败返还。
+用户算力点变更流水表，记录后台调整、冻结、解除冻结、实际消费及失败退款。余额、冻结额、订单状态和流水在同一数据库事务中更新；`related_id` 关联计费订单，重复终态不重复记账。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | string | 主键 |
 | `user_id` | string | 关联用户 ID |
-| `type` | string | 类型：`admin_adjust`、`ai_consume`、`ai_refund` |
-| `amount` | number | 本次变动数量，增加为正，扣减为负 |
-| `balance` | number | 变动后的用户算力点余额 |
+| `type` | string | 类型：`admin_adjust`、`ai_freeze`、`ai_unfreeze`、`ai_consume`、`ai_refund` |
+| `amount` | number | 本次总余额变动，冻结及退款解冻为 0，消费为负数 |
+| `balance` | number | 变动后的用户总余额 |
+| `frozen_change` | number | 本次冻结额变化，冻结为正，解冻为负 |
+| `frozen_balance` | number | 变动后的冻结余额 |
 | `related_id` | string | 关联业务 ID，可为空 |
 | `remark` | string | 备注 |
 | `extra` | json | 扩展信息 |
@@ -511,13 +543,37 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | 值 | 说明 |
 | --- | --- |
 | `admin_adjust` | 后台手动调整 |
-| `ai_consume` | 调用后端模型接口消费 |
-| `ai_refund` | 后端模型接口调用失败返还 |
+| `ai_freeze` | 调用前冻结可用余额，总余额不变 |
+| `ai_unfreeze` | 结算时解除预冻结 |
+| `ai_consume` | 按快照价格与实际用量消费 |
+| `ai_refund` | 确认失败或管理员核对后解除冻结，不额外增加总余额 |
+
+### billing_charges
+
+模型调用计费订单。价格和请求规格在预授权时固定，不保存提示词、媒体内容或渠道凭据；以订单主键和用户行锁串行化结算，避免重复回调或并发产生双扣、双退。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 计费订单主键 |
+| `user_id` | string | 用户 ID，索引 |
+| `model` / `type` | string | 模型调用 ID 与 text/image/video/audio 类型 |
+| `endpoint` | string | 调用入口，区别普通调用、工作流和 Agent 内部推理 |
+| `status` | string | reserved / awaiting_usage / awaiting_payment / settled / refunded，索引 |
+| `reserved_credits` | number | 冻结点数 |
+| `actual_credits` | number | 实际应付点数；待补款时保留已确认的费用，不代表已扣款 |
+| `pricing_json` | text | `ModelCost` 价格快照 |
+| `request_json` | text | 仅含尺寸、质量、音频档位、数量和预计时长等计价规格 |
+| `usage_json` | text | 供应商确认或管理员核对的 Token、图片张数、视频实际时长/规格 |
+| `reason` | text | 待核对、退款及人工处理依据 |
+| `created_at` / `updated_at` | string | 创建及最近变更时间 |
+
+`awaiting_usage` 和 `awaiting_payment` 保留冻结，预授权不会自动过期释放。管理员可带原因补录真实用量、重试原用量结算或确认失败后解冻；已结算和已退款订单保持终态，不能通过重复处理修改已完成金额。用户余额调整不得低于冻结额，存在待补款订单时禁止新共享调用。
+
 
 
 ## 全局模型与个人默认偏好
 
-- `ai_models` 保存管理员配置的全局模型 ID、显示名称、类型、Provider、启用状态、排序和 Capabilities JSON；全局启用或禁用对新注册用户、现有用户和管理员一致生效。
+- `ai_models` 保存管理员配置的全局模型 ID、显示名称、类型、Provider、启用状态、排序、Capabilities JSON 和上下文窗口 `context_window_tokens`；全局启用或禁用对新注册用户、现有用户和管理员一致生效。
 - `user_ai_models` 仅保存个人四类默认模型偏好，不保存 `is_enabled` 或权限状态；`user_id` 与 `ai_model_id` 组成唯一约束，不冗余保存模型 ID 字符串。它不是模型可用目录，没有记录不会阻止使用全局已启用模型。
 - 保存个人默认模型时可直接建立所需偏好记录，无需预先授权；默认模型必须全局启用且类型匹配，同一用户每种类型最多一个默认值，不同类型互不影响。读取个人配置时从这些默认标记恢复四类偏好；默认偏好不能让已全局禁用的模型继续可用。
 - 模型请求由后端按模型 ID 从私有渠道中选择匹配模型，用户默认偏好不参与权限判断；渠道 API Key 不会返回给浏览器。计费、限流及账号登录和禁用规则保持不变。

@@ -1,10 +1,12 @@
 import axios from "axios";
+import { authenticatedFetch } from "@/services/api/request";
 
 import { isMiniMaxChannel, miniMaxModels } from "@/lib/minimax-video";
 import { dataUrlToFile } from "@/lib/image-utils";
 import { isMimoChannel, mimoModels } from "@/lib/mimo-tts";
 import { dataUrlToGeminiInlineData, geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, isGeminiConfig, normalizeGeminiBaseUrl } from "@/lib/gemini";
-import { imageToDataUrl, resolveImageUrl } from "@/services/image-storage";
+import { imageToDataUrl, resolveImageReferenceInput } from "@/services/image-storage";
+import { stableStorageMedia } from "@/lib/storage-media";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
@@ -475,22 +477,9 @@ export function aiApiUrl(config: AiConfig, path: string) {
     return buildApiUrl(channel?.baseUrl || config.baseUrl, path);
 }
 
-export function aiHeaders(config: AiConfig, contentType?: string) {
-    const token = useUserStore.getState().token;
-    if (config.channelMode === "remote" && !token) throw new Error("请先登录后再使用云端渠道");
-    if (config.channelMode === "remote") {
-        return {
-            Authorization: `Bearer ${token}`,
-            ...(contentType ? { "Content-Type": contentType } : {}),
-        };
-    }
-    if (token) {
-        return {
-            Authorization: `Bearer ${token}`,
-            ...(contentType ? { "Content-Type": contentType } : {}),
-        };
-    }
-    throw new Error("请先登录后再使用 AI 服务");
+export function aiHeaders(_config: AiConfig, contentType?: string) {
+    const token = useUserStore.getState().requireLogin();
+    return { Authorization: `Bearer ${token}`, ...(contentType ? { "Content-Type": contentType } : {}) };
 }
 
 export function refreshRemoteUser(config: AiConfig) {
@@ -502,7 +491,7 @@ async function writeLocalAICallLog(config: AiConfig, endpoint: string, startedAt
     const token = useUserStore.getState().token;
     if (!token) return;
     const channel = publicChannelForActiveModel(config);
-    await fetch("/api/v1/ai-logs", {
+    await authenticatedFetch("/api/v1/ai-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -522,6 +511,7 @@ async function writeLocalAICallLog(config: AiConfig, endpoint: string, startedAt
 }
 
 function stringifyLogPayload(value: unknown) {
+    value = stableStorageMedia(value);
     if (typeof value === "string") return value;
     try {
         const cloned = JSON.parse(JSON.stringify(value)) as unknown;
@@ -592,7 +582,7 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
             () =>
                 requestWithTransientRetry(() =>
                     withTimeout(params.timeoutSeconds, (signal) =>
-                        fetch(aiApiUrl(config, "/images/generations"), {
+                        authenticatedFetch(aiApiUrl(config, "/images/generations"), {
                             method: "POST",
                             headers: aiHeaders(config, "application/json"),
                             body: JSON.stringify(body),
@@ -629,7 +619,7 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(aiApiUrl(config, "/images/generations"), {
+                    authenticatedFetch(aiApiUrl(config, "/images/generations"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -667,7 +657,7 @@ async function requestGrokImageEditSingle(config: AiConfig, prompt: string, refe
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(aiApiUrl(config, "/images/edits"), {
+                    authenticatedFetch(aiApiUrl(config, "/images/edits"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -711,7 +701,7 @@ async function requestImageEditSingle(config: AiConfig, prompt: string, referenc
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(aiApiUrl(config, "/images/edits"), {
+                    authenticatedFetch(aiApiUrl(config, "/images/edits"), {
                         method: "POST",
                         headers: aiHeaders(config),
                         body: formData,
@@ -790,7 +780,7 @@ async function requestResponsesSingle(config: AiConfig, prompt: string, inputIma
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(aiApiUrl(config, "/responses"), {
+                    authenticatedFetch(aiApiUrl(config, "/responses"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -815,7 +805,7 @@ async function requestChatImagesSingle(config: AiConfig, prompt: string, inputIm
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(aiApiUrl(config, "/chat/completions"), {
+                    authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -914,7 +904,7 @@ export async function createCanvasImageTask(config: AiConfig & { seedIndex?: num
     }
     const params = createImageRequestParams({ ...config, count: "1" });
     const request = await createCanvasImageTaskRequest({ ...config, count: "1" }, prompt, references, params, options);
-    const response = await fetch("/api/v1/canvas/image-tasks", request);
+    const response = await authenticatedFetch("/api/v1/canvas/image-tasks", request);
     if (!response.ok) {
         const error = await fetchErrorDetail(response, "图片任务创建失败");
         throw new ImageRequestError(error.message, error.detail);
@@ -926,9 +916,8 @@ export async function createCanvasImageTask(config: AiConfig & { seedIndex?: num
 }
 
 export async function pollCanvasImageTaskStatus(taskId: string): Promise<CanvasImageTask> {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再使用云端渠道");
-    const response = await fetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(taskId)}`, {
+    const token = useUserStore.getState().requireLogin();
+    const response = await authenticatedFetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(taskId)}`, {
         headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) {
@@ -937,6 +926,7 @@ export async function pollCanvasImageTaskStatus(taskId: string): Promise<CanvasI
     }
     const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
     if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "读取图片任务失败", payload);
+    if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
     return payload.data;
 }
 
@@ -958,12 +948,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
     if (references.length && isAgnesImageModel(config.model)) {
         const imageUrls = await Promise.all(
             references.map(async (ref) => {
-                const resolvedUrl = await resolveImageUrl(ref.storageKey, "");
-                for (const url of [ref.dataUrl, ref.url, resolvedUrl]) {
-                    const publicUrl = publicHttpUrl(url);
-                    if (publicUrl) return publicUrl;
-                }
-                return imageToDataUrl(ref);
+                return resolveImageReferenceInput(ref, "url");
             }),
         );
         const body: Record<string, unknown> = {
@@ -1060,7 +1045,7 @@ export async function requestImageQuestion(config: AiConfig, messages: ChatCompl
 
     try {
         await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-            const response = await fetch(aiApiUrl(config, "/chat/completions"), {
+            const response = await authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
                 method: "POST",
                 headers: {
                     ...aiHeaders(config, "application/json"),
@@ -1101,7 +1086,7 @@ async function requestResponsesText(config: AiConfig, messages: ChatCompletionMe
     const instructions = [configuredSystemPrompt, explicitSystemPrompt].filter(Boolean).join("\n\n");
     let answer = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-        const response = await fetch(aiApiUrl(config, "/responses"), {
+        const response = await authenticatedFetch(aiApiUrl(config, "/responses"), {
             method: "POST",
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
@@ -1155,7 +1140,7 @@ export async function requestStructuredText(config: AiConfig, messages: ChatComp
 async function requestChatStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
     let responseText = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-        const response = await fetch(aiApiUrl(config, "/chat/completions"), {
+        const response = await authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
             method: "POST",
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
@@ -1184,7 +1169,7 @@ async function requestResponsesStructuredText(config: AiConfig, messages: ChatCo
     const configuredSystemPrompt = (config.systemPrompts.text || config.systemPrompt).trim();
     let responseText = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-        const response = await fetch(aiApiUrl(config, "/responses"), {
+        const response = await authenticatedFetch(aiApiUrl(config, "/responses"), {
             method: "POST",
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
@@ -1258,7 +1243,7 @@ async function requestGeminiImageSingle(config: AiConfig, prompt: string, refere
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(proxy ? `/api/v1${references.length ? "/images/edits" : "/images/generations"}` : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "generateContent"), {
+                    authenticatedFetch(proxy ? `/api/v1${references.length ? "/images/edits" : "/images/generations"}` : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "generateContent"), {
                         method: "POST",
                         headers: proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config),
                         body: JSON.stringify(nativeBody),
@@ -1368,7 +1353,7 @@ async function requestGeminiText(config: AiConfig, messages: ChatCompletionMessa
     const body = await createGeminiTextBody(config, withSystemMessage(config, messages), responseFormat);
     const proxy = usesAccountProxy(config);
     const channel = publicChannelForActiveModel(config);
-    const response = await fetch(proxy ? "/api/v1/chat/completions" : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "streamGenerateContent"), {
+    const response = await authenticatedFetch(proxy ? "/api/v1/chat/completions" : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "streamGenerateContent"), {
         method: "POST",
         headers: proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config),
         body: JSON.stringify(proxy ? body : withoutModel(body)),
@@ -1428,7 +1413,7 @@ async function fetchGeminiModels(baseUrl: string, apiKey: string) {
     do {
         const url = new URL(`${normalizeGeminiBaseUrl(baseUrl)}/v1beta/models`);
         if (pageToken) url.searchParams.set("pageToken", pageToken);
-        const response = await fetch(url, { headers: { "x-goog-api-key": apiKey } });
+        const response = await authenticatedFetch(url, { headers: { "x-goog-api-key": apiKey } });
         if (!response.ok) throw new Error(geminiErrorMessage(await response.json().catch(() => ({})), `读取模型失败（${response.status}）`));
         const payload = (await response.json()) as { models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>; nextPageToken?: string };
         for (const item of payload.models || []) {
@@ -1484,17 +1469,6 @@ function applyAgnesImageSize(body: Record<string, unknown>, config: AiConfig, pa
     body.ratio = normalizeAgnesImage21Ratio(config.size);
 }
 
-function publicHttpUrl(value?: string) {
-    if (!value || value.startsWith("blob:") || value.startsWith("data:")) return "";
-    try {
-        const url = new URL(value, typeof window === "undefined" ? undefined : window.location.origin);
-        if (!["http:", "https:"].includes(url.protocol)) return "";
-        if (["localhost", "127.0.0.1", "::1"].includes(url.hostname)) return "";
-        return url.href;
-    } catch {
-        return "";
-    }
-}
 
 async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], params: ImageRequestParams): Promise<GeneratedImage[]> {
     const mime = IMAGE_MIME;
@@ -1502,12 +1476,7 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
     // 获取所有参考图的公共 HTTP 链接或降级为 base64 数组，完美对齐 extra_body.image
     const imageUrls = await Promise.all(
         references.map(async (ref) => {
-            const resolvedUrl = await resolveImageUrl(ref.storageKey, "");
-            for (const url of [ref.dataUrl, ref.url, resolvedUrl]) {
-                const publicUrl = publicHttpUrl(url);
-                if (publicUrl) return publicUrl;
-            }
-            return imageToDataUrl(ref);
+            return resolveImageReferenceInput(ref, "url");
         }),
     );
 
@@ -1528,7 +1497,7 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    fetch(aiApiUrl(config, "/images/generations"), {
+                    authenticatedFetch(aiApiUrl(config, "/images/generations"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -1547,7 +1516,7 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
 export async function listCanvasImageTasks(config: AiConfig, sources: Array<"image-workbench" | "workflow" | "canvas"> = []) {
     if (!usesAccountProxy(config)) return [];
     const query = sources.length ? `?${sources.map((source) => `source=${encodeURIComponent(source)}`).join("&")}` : "";
-    const response = await fetch(`/api/v1/canvas/image-tasks${query}`, {
+    const response = await authenticatedFetch(`/api/v1/canvas/image-tasks${query}`, {
         headers: aiHeaders(config),
     });
     if (!response.ok) {
@@ -1562,7 +1531,7 @@ export async function listCanvasImageTasks(config: AiConfig, sources: Array<"ima
 export async function batchCanvasImageTaskStatus(config: AiConfig, ids: string[]) {
     const taskIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
     if (!usesAccountProxy(config) || !taskIds.length) return [];
-    const response = await fetch("/api/v1/canvas/image-tasks/status", {
+    const response = await authenticatedFetch("/api/v1/canvas/image-tasks/status", {
         method: "POST",
         headers: aiHeaders(config, "application/json"),
         body: JSON.stringify({ ids: taskIds }),
@@ -1578,7 +1547,7 @@ export async function batchCanvasImageTaskStatus(config: AiConfig, ids: string[]
 
 export async function deleteCanvasImageTask(config: AiConfig, task?: CanvasImageTask | null) {
     if (!usesAccountProxy(config) || !task?.id) return;
-    const response = await fetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(task.id)}`, {
+    const response = await authenticatedFetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(task.id)}`, {
         method: "DELETE",
         headers: aiHeaders(config),
     });

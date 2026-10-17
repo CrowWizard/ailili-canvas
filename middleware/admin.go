@@ -10,10 +10,47 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// APIAuth is default-deny, including API paths added by future route groups.
+func APIAuth(c *gin.Context) {
+	path := c.Request.URL.Path
+	if path != "/api" && !strings.HasPrefix(path, "/api/") {
+		c.Next()
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	if publicAuthRoute(c.Request.Method, path) {
+		if c.Request.Method == http.MethodPost && !service.CookieWriteOriginAllowed(c.Request) {
+			handler.FailWithStatus(c.Writer, http.StatusForbidden, "不允许跨站修改请求")
+			c.Abort()
+			return
+		}
+		c.Next()
+		return
+	}
+	UserAuth(c)
+}
+
+func publicAuthRoute(method, path string) bool {
+	switch method {
+	case http.MethodGet:
+		return path == "/api/health" || path == "/api/health/live" || path == "/api/health/ready" || path == "/api/auth/options"
+	case http.MethodPost:
+		return path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/admin/login" || path == "/api/auth/logout"
+	}
+	return false
+}
+
 func AdminAuth(c *gin.Context) {
-	user, ok := authUser(c)
-	if !ok || user.Role != model.UserRoleAdmin {
-		handler.FailWithStatus(c.Writer, http.StatusUnauthorized, "未登录或权限不足")
+	user, ok := service.UserFromContext(c.Request.Context())
+	if !ok {
+		user, ok = authUser(c)
+	}
+	if !ok {
+		rejectAuthentication(c)
+		return
+	}
+	if user.Role != model.UserRoleAdmin {
+		handler.FailWithStatus(c.Writer, http.StatusForbidden, "需要管理员权限")
 		c.Abort()
 		return
 	}
@@ -23,20 +60,23 @@ func AdminAuth(c *gin.Context) {
 
 func UserAuth(c *gin.Context) {
 	user, ok := authUser(c)
-	if !ok || user.Role == model.UserRoleGuest {
-		handler.FailWithStatus(c.Writer, http.StatusUnauthorized, "未登录或权限不足")
+	if !ok {
+		rejectAuthentication(c)
+		return
+	}
+	if strings.TrimSpace(c.GetHeader("Authorization")) == "" && !service.CookieWriteOriginAllowed(c.Request) {
+		handler.FailWithStatus(c.Writer, http.StatusForbidden, "不允许跨站修改请求")
 		c.Abort()
 		return
 	}
-	c.Request = c.Request.WithContext(service.WithUser(c.Request.Context(), user))
+	c.Request = c.Request.WithContext(service.WithUserSession(c.Request.Context(), user, service.RequestAuthToken(c.Request)))
 	c.Next()
 }
 
-func OptionalAuth(c *gin.Context) {
-	if user, ok := authUser(c); ok {
-		c.Request = c.Request.WithContext(service.WithUser(c.Request.Context(), user))
-	}
-	c.Next()
+func rejectAuthentication(c *gin.Context) {
+	service.ClearAuthCookies(c.Writer, c.Request)
+	handler.FailWithStatus(c.Writer, http.StatusUnauthorized, "请先登录")
+	c.Abort()
 }
 
 func NotFoundJSON(c *gin.Context) {
@@ -44,7 +84,7 @@ func NotFoundJSON(c *gin.Context) {
 }
 
 func authUser(c *gin.Context) (model.AuthUser, bool) {
-	token := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
+	token := service.RequestAuthToken(c.Request)
 	if strings.TrimSpace(token) == "" {
 		return model.AuthUser{}, false
 	}

@@ -6,9 +6,8 @@ import { App, Button } from "antd";
 import { Download, FileUp, Plus } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { getErrorMessage } from "@/lib/error-message";
 import { readZip } from "@/lib/zip";
-import { setMediaBlob } from "@/services/file-storage";
-import { setImageBlob } from "@/services/image-storage";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -17,7 +16,7 @@ import { CanvasProjectCard } from "./components/canvas-project-card";
 import type { CanvasExportFile } from "./export-types";
 import { useCanvasStore } from "./stores/use-canvas-store";
 import { useCanvasUiStore } from "./stores/use-canvas-ui-store";
-import { exportCanvasProjects } from "./utils/canvas-export";
+import { exportCanvasProjects, restoreCanvasArchiveMedia } from "./utils/canvas-export";
 import CanvasClientPage from "./[id]/canvas-client-page";
 
 export default function CanvasPage() {
@@ -41,6 +40,7 @@ function CanvasProjectList() {
     const inputRef = useRef<HTMLInputElement>(null);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
     const loadUsage = useStorageUsageStore((state) => state.load);
     const projects = useCanvasStore((state) => state.projects);
     const createProject = useCanvasStore((state) => state.createProject);
@@ -49,8 +49,8 @@ function CanvasProjectList() {
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
 
     useEffect(() => {
-        if (hydrated && token) void loadUsage();
-    }, [hydrated, token, loadUsage]);
+        if (hydrated && token && userId) void loadUsage();
+    }, [hydrated, token, userId, loadUsage]);
 
     const enterProject = (id: string) => router.push(`/canvas?id=${encodeURIComponent(id)}`);
     const createAndEnter = () => enterProject(createProject(`无限画布 ${projects.length + 1}`));
@@ -61,20 +61,11 @@ function CanvasProjectList() {
             const projectFile = zip.get("projects.json");
             if (!projectFile) throw new Error("missing projects.json");
             const data = JSON.parse(await projectFile.text()) as CanvasExportFile;
-            await Promise.all(
-                data.projects.flatMap((project) =>
-                    project.files.map(async (item) => {
-                        const blob = zip.get(item.path);
-                        if (!blob) return;
-                        const typedBlob = blob.type ? blob : blob.slice(0, blob.size, item.mimeType);
-                        await (item.storageKey.startsWith("image:") ? setImageBlob(item.storageKey, typedBlob) : setMediaBlob(item.storageKey, typedBlob));
-                    }),
-                ),
-            );
-            data.projects.forEach((item) => importProject(item.project));
+            const projects = await restoreCanvasArchiveMedia(data, zip);
+            projects.forEach((project) => importProject(project));
             message.success(`已导入 ${data.projects.length} 个画布`);
-        } catch {
-            message.error("导入失败，请选择有效的画布压缩包");
+        } catch (error) {
+            message.error(getErrorMessage(error, "导入失败，请选择有效的画布压缩包"));
         } finally {
             if (inputRef.current) inputRef.current.value = "";
         }

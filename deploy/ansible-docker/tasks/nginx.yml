@@ -1,0 +1,67 @@
+---
+- name: 确定本部署管理的独立 Nginx 站点
+  ansible.builtin.set_fact:
+    canvas_nginx_sites: "{{ [{'src': 'nginx.conf.j2', 'dest': '/etc/nginx/conf.d/infinite-canvas-docker.conf'}] + ([{'src': 'newapi.conf.j2', 'dest': '/etc/nginx/conf.d/infinite-canvas-newapi.conf'}] if canvas_newapi_domain | default('') | length > 0 else []) }}"
+
+- name: 检查本部署原有站点配置
+  ansible.builtin.stat:
+    path: "{{ item.dest }}"
+  loop: "{{ canvas_nginx_sites }}"
+  register: canvas_nginx_prior
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: 写入并验证本部署独立站点
+  block:
+    - name: 写入画布和可选的 NewAPI 站点
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+      loop: "{{ canvas_nginx_sites }}"
+      register: canvas_nginx_configs
+      loop_control:
+        label: "{{ item.dest }}"
+      notify: Reload Nginx
+
+    - name: 使用完整现有配置检查 Nginx
+      ansible.builtin.command: nginx -t
+      changed_when: false
+  rescue:
+    - name: 配置无效时恢复本部署原有站点
+      ansible.builtin.copy:
+        src: "{{ item.backup_file }}"
+        dest: "{{ item.item.dest }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0644'
+      loop: "{{ canvas_nginx_configs.results | default([]) }}"
+      when: item.backup_file is defined
+      loop_control:
+        label: "{{ item.item.dest }}"
+
+    - name: 配置无效时移除本次新建的站点
+      ansible.builtin.file:
+        path: "{{ item.item.dest }}"
+        state: absent
+      loop: "{{ canvas_nginx_prior.results }}"
+      when: not item.stat.exists
+      loop_control:
+        label: "{{ item.item.dest }}"
+
+    - name: 保留运行站点并终止本次发布
+      ansible.builtin.fail:
+        msg: 新站点未通过 nginx -t，已撤回本部署配置，未重载其他站点。
+
+- name: 启用主机已有 Nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: 应用通过检查的站点配置
+  ansible.builtin.meta: flush_handlers

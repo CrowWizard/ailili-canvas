@@ -29,18 +29,13 @@ func CreateCanvasAgentSession(item model.CanvasAssistantSession) (model.CanvasAs
 	return item, db.Create(&item).Error
 }
 
-func GetCanvasAgentSession(id, userID, guestHash string) (model.CanvasAssistantSession, bool, error) {
+func GetCanvasAgentSession(id, userID string) (model.CanvasAssistantSession, bool, error) {
 	db, err := DB()
 	if err != nil {
 		return model.CanvasAssistantSession{}, false, err
 	}
 	var item model.CanvasAssistantSession
-	q := db.Where("id = ?", strings.TrimSpace(id))
-	if strings.TrimSpace(userID) != "" {
-		q = q.Where("user_id = ?", strings.TrimSpace(userID))
-	} else {
-		q = q.Where("guest_token_hash = ?", strings.TrimSpace(guestHash))
-	}
+	q := db.Where("id = ? AND user_id = ? AND user_id <> ''", strings.TrimSpace(id), strings.TrimSpace(userID))
 	err = q.First(&item).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return model.CanvasAssistantSession{}, false, nil
@@ -48,17 +43,12 @@ func GetCanvasAgentSession(id, userID, guestHash string) (model.CanvasAssistantS
 	return item, err == nil, err
 }
 
-func ListCanvasAgentSessions(userID, guestHash string, local *bool, projectID string) ([]model.CanvasAssistantSession, error) {
+func ListCanvasAgentSessions(userID string, local *bool, projectID string) ([]model.CanvasAssistantSession, error) {
 	db, err := DB()
 	if err != nil {
 		return nil, err
 	}
-	q := db.Model(&model.CanvasAssistantSession{})
-	if strings.TrimSpace(userID) != "" {
-		q = q.Where("user_id = ?", strings.TrimSpace(userID))
-	} else {
-		q = q.Where("guest_token_hash = ?", strings.TrimSpace(guestHash))
-	}
+	q := db.Model(&model.CanvasAssistantSession{}).Where("user_id = ? AND user_id <> ''", strings.TrimSpace(userID))
 	if local != nil {
 		q = q.Where("local = ?", *local)
 	}
@@ -81,17 +71,12 @@ func SaveCanvasAgentSession(item model.CanvasAssistantSession) error {
 	}).Error
 }
 
-func DeleteCanvasAgentSession(id, userID, guestHash string) error {
+func DeleteCanvasAgentSession(id, userID string) error {
 	db, err := DB()
 	if err != nil {
 		return err
 	}
-	q := db.Where("id = ?", strings.TrimSpace(id))
-	if strings.TrimSpace(userID) != "" {
-		q = q.Where("user_id = ?", strings.TrimSpace(userID))
-	} else {
-		q = q.Where("guest_token_hash = ?", strings.TrimSpace(guestHash))
-	}
+	q := db.Where("id = ? AND user_id = ? AND user_id <> ''", strings.TrimSpace(id), strings.TrimSpace(userID))
 	return q.Delete(&model.CanvasAssistantSession{}).Error
 }
 
@@ -112,18 +97,13 @@ func CreateCanvasAgentRun(item model.CanvasAgentRun) (model.CanvasAgentRun, erro
 	return item, db.Create(&item).Error
 }
 
-func GetCanvasAgentRun(id, userID, guestHash string) (model.CanvasAgentRun, bool, error) {
+func GetCanvasAgentRun(id, userID string) (model.CanvasAgentRun, bool, error) {
 	db, err := DB()
 	if err != nil {
 		return model.CanvasAgentRun{}, false, err
 	}
 	var item model.CanvasAgentRun
-	q := db.Where("id = ?", strings.TrimSpace(id))
-	if strings.TrimSpace(userID) != "" {
-		q = q.Where("user_id = ?", strings.TrimSpace(userID))
-	} else {
-		q = q.Where("guest_token_hash = ?", strings.TrimSpace(guestHash))
-	}
+	q := db.Where("id = ? AND user_id = ? AND user_id <> ''", strings.TrimSpace(id), strings.TrimSpace(userID))
 	err = q.First(&item).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return model.CanvasAgentRun{}, false, nil
@@ -160,46 +140,6 @@ func ListCanvasAgentEvents(runID string, after int64) ([]model.CanvasAgentEvent,
 	var items []model.CanvasAgentEvent
 	err = db.Where("run_id = ? AND id > ?", strings.TrimSpace(runID), after).Order("id ASC").Find(&items).Error
 	return items, err
-}
-
-func CreateCanvasAgentGuest(item model.CanvasAgentGuest) error {
-	db, err := DB()
-	if err != nil {
-		return err
-	}
-	return db.Create(&item).Error
-}
-func GetCanvasAgentGuest(hash string) (model.CanvasAgentGuest, bool, error) {
-	db, err := DB()
-	if err != nil {
-		return model.CanvasAgentGuest{}, false, err
-	}
-	var item model.CanvasAgentGuest
-	err = db.Where("token_hash = ? AND expires_at > ?", strings.TrimSpace(hash), time.Now().UTC().Format(time.RFC3339Nano)).First(&item).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.CanvasAgentGuest{}, false, nil
-	}
-	return item, err == nil, err
-}
-func DeleteExpiredCanvasAgentGuests(now string) error {
-	db, err := DB()
-	if err != nil {
-		return err
-	}
-	return db.Where("expires_at <= ?", now).Delete(&model.CanvasAgentGuest{}).Error
-}
-func MarkCanvasAgentRunCancel(id, userID, guestHash, updatedAt string) error {
-	db, err := DB()
-	if err != nil {
-		return err
-	}
-	q := db.Model(&model.CanvasAgentRun{}).Where("id = ? AND status IN ?", id, []string{"running", "waiting", "interrupted"})
-	if userID != "" {
-		q = q.Where("user_id = ?", userID)
-	} else {
-		q = q.Where("guest_token_hash = ?", guestHash)
-	}
-	return q.Updates(map[string]any{"cancel_requested": true, "updated_at": updatedAt}).Error
 }
 
 func ClaimCanvasAgentRun(run model.CanvasAgentRun, skills []string, refs []map[string]any) (model.CanvasAgentRun, model.CanvasAssistantSession, error) {

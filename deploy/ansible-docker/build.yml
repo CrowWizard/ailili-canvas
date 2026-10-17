@@ -1,0 +1,116 @@
+---
+- name: 在控制机打包 Docker API 源码和静态前端
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars_files:
+    - defaults.yml
+  environment:
+    LC_ALL: C
+    TZ: UTC
+  tasks:
+    - name: 检查目标镜像架构
+      ansible.builtin.assert:
+        that: canvas_arch in ['amd64', 'arm64']
+        fail_msg: canvas_arch 仅支持 amd64 或 arm64。
+
+    - name: 创建本地发布产物目录
+      ansible.builtin.file:
+        path: "{{ canvas_artifact_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: 安装前端锁定依赖
+      ansible.builtin.command:
+        argv: [bun, install, --frozen-lockfile]
+        chdir: "{{ canvas_repo_dir }}/web"
+
+    - name: 导出静态前端
+      ansible.builtin.command:
+        argv: [bun, run, build]
+        chdir: "{{ canvas_repo_dir }}/web"
+      environment:
+        NEXT_TELEMETRY_DISABLED: "1"
+
+    - name: 确认静态导出入口存在
+      ansible.builtin.stat:
+        path: "{{ canvas_repo_dir }}/web/out/index.html"
+      register: canvas_export_index
+
+    - name: 确认前端生成可发布文件
+      ansible.builtin.assert:
+        that: canvas_export_index.stat.isreg | default(false)
+        fail_msg: 前端构建必须生成 web/out/index.html 静态导出。
+
+    - name: 枚举允许打包的 Go 源文件
+      ansible.builtin.find:
+        paths: "{{ (canvas_repo_dir | realpath) ~ '/' ~ item }}"
+        patterns: ['*.go']
+        excludes: ['*_test.go']
+        file_type: file
+        recurse: true
+        follow: false
+      loop: [config, handler, middleware, model, repository, router, service]
+      register: canvas_go_sources
+
+    - name: 枚举 Go 内嵌提示词资源
+      ansible.builtin.find:
+        paths: "{{ canvas_repo_dir | realpath }}/service/agent-prompts"
+        patterns: ['*.txt']
+        file_type: file
+        recurse: true
+        follow: false
+      register: canvas_prompt_sources
+
+    - name: 整理显式源码归档清单
+      ansible.builtin.set_fact:
+        canvas_source_paths: >-
+          {{ ((canvas_go_sources.results | map(attribute='files') | flatten)
+              + canvas_prompt_sources.files)
+              | map(attribute='path')
+              | map('regex_replace', '^' ~ (canvas_repo_dir | realpath | regex_escape) ~ '/', '')
+              | sort | list }}
+
+    - name: 打包独立 API Docker 构建上下文
+      ansible.builtin.command:
+        argv: >-
+          {{ ['tar', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner',
+              '--mode=u=rwX,go=rX', '--transform=s,^deploy/ansible-docker/Dockerfile.api$,Dockerfile.api,',
+              '-czf', (canvas_artifact_dir | realpath) ~ '/api-source.tar.gz',
+              '-C', canvas_repo_dir | realpath,
+              'go.mod', 'go.sum', 'main.go', 'VERSION', 'CHANGELOG.md',
+              'deploy/ansible-docker/Dockerfile.api'] + canvas_source_paths }}
+
+    - name: 打包静态前端文件
+      ansible.builtin.command:
+        argv:
+          - tar
+          - --sort=name
+          - --mtime=@0
+          - --owner=0
+          - --group=0
+          - --numeric-owner
+          - --mode=u=rwX,go=rX
+          - -czf
+          - "{{ canvas_artifact_dir | realpath }}/web.tar.gz"
+          - -C
+          - "{{ canvas_repo_dir | realpath }}/web/out"
+          - .
+
+    - name: 计算发布归档摘要
+      ansible.builtin.stat:
+        path: "{{ canvas_artifact_dir }}/{{ item }}"
+        checksum_algorithm: sha256
+      loop: [api-source.tar.gz, web.tar.gz]
+      register: canvas_built_artifacts
+
+    - name: 保存可回放的产物清单
+      ansible.builtin.copy:
+        dest: "{{ canvas_artifact_dir }}/manifest.json"
+        mode: "0644"
+        content: >-
+          {{ {'format_version': 1,
+              'arch': canvas_arch,
+              'source_sha256': canvas_built_artifacts.results[0].stat.checksum,
+              'web_sha256': canvas_built_artifacts.results[1].stat.checksum} | to_nice_json }}

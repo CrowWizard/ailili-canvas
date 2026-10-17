@@ -1,10 +1,11 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { DeleteOutlined, EyeOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { App, Button, Card, Flex, Form, Input, InputNumber, Modal, Space, Switch, Table, Tag, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
-import { deleteAdminAICallLogs, fetchAdminAICallLogs, fetchAdminSettings, saveAdminSettings, type AdminAICallLog } from "@/services/api/admin";
+import { deleteAdminAICallLogs, fetchAdminAICallLogs, fetchAdminSettings, saveAdminPrivateSettings, type AdminAICallLog } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 
 export default function AdminAICallLogsPage() {
@@ -30,7 +31,7 @@ export default function AdminAICallLogsPage() {
             setLogs(result.items);
             setTotal(result.total);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取 AI 调用日志失败");
+            message.error(getErrorMessage(error, "读取 AI 调用日志失败"));
         } finally {
             setLoading(false);
         }
@@ -56,7 +57,7 @@ export default function AdminAICallLogsPage() {
             setPage(1);
             await loadLogs();
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "清理 AI 调用日志失败");
+            message.error(getErrorMessage(error, "清理 AI 调用日志失败"));
         } finally {
             setClearing(false);
         }
@@ -69,20 +70,17 @@ export default function AdminAICallLogsPage() {
         setSavingLocalDirectReport(true);
         try {
             const settings = await fetchAdminSettings(token);
-            await saveAdminSettings(token, {
-                ...settings,
-                private: {
-                    ...settings.private,
-                    aiLog: {
-                        ...settings.private.aiLog,
-                        localDirectReportEnabled: checked,
-                    },
+            await saveAdminPrivateSettings(token, {
+                ...settings.private,
+                aiLog: {
+                    ...settings.private.aiLog,
+                    localDirectReportEnabled: checked,
                 },
             });
             message.success(checked ? "已开启本地直连日志上报" : "已关闭本地直连日志上报");
         } catch (error) {
             setLocalDirectReportEnabled(previous);
-            message.error(error instanceof Error ? error.message : "保存本地直连日志设置失败");
+            message.error(getErrorMessage(error, "保存本地直连日志设置失败"));
         } finally {
             setSavingLocalDirectReport(false);
         }

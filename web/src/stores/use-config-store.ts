@@ -400,19 +400,22 @@ export const useConfigStore = create<ConfigStore>()(
                     },
                 })),
             loadPublicSettings: async () => {
+                const { token, user, sessionVersion } = useUserStore.getState();
+                if (!token || !user?.id || user.role === "guest") return;
                 if (get().isPublicSettingsLoading) return;
                 set({ isPublicSettingsLoading: true });
                 try {
-                    set({ publicSettings: await apiGet<AdminPublicSettings>("/api/settings") });
+                    const settings = await apiGet<AdminPublicSettings>("/api/settings", undefined, token);
+                    if (useUserStore.getState().sessionVersion === sessionVersion) set({ publicSettings: settings });
                 } finally {
-                    set({ isPublicSettingsLoading: false });
+                    if (useUserStore.getState().sessionVersion === sessionVersion) set({ isPublicSettingsLoading: false });
                 }
             },
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
             openConfigDialog: (shouldPromptContinue = false) => set({ isConfigOpen: true, shouldPromptContinue }),
             resetAccountConfig: () => {
                 skipNextConfigPersist = true;
-                set({ config: defaultConfig, isModelDirectoryReady: false });
+                set({ config: defaultConfig, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false });
             },
             hydrateAccountConfig: async (token, userId) => {
                 if (!isCurrentUserSession(token, userId)) return;

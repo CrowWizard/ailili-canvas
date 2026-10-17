@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { ReloadOutlined } from "@ant-design/icons";
 import { App, Button, Checkbox, Flex, Input, Modal, Space, Tabs, Typography } from "antd";
 import { useMemo, useState } from "react";
@@ -50,7 +51,7 @@ export function ChannelModelSelectorModal({ models, sourceModels = [], onCancel,
             setActiveTab("new");
             message.success(`已获取 ${fetchedModels.length} 个模型，请选择后确认`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取模型失败");
+            message.error(getErrorMessage(error, "读取模型失败"));
         } finally {
             setFetching(false);
         }

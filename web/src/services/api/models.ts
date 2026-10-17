@@ -9,6 +9,7 @@ export type AIModel = {
     enabled: boolean;
     sortOrder: number;
     capabilities: string;
+    contextWindowTokens: number;
 
     isDefaultText?: boolean;
 };

@@ -1,4 +1,5 @@
 "use client";
+import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { memo, useRef, useState, type PointerEvent } from "react";
 import { Button, Modal } from "antd";
@@ -20,7 +21,7 @@ const getBannerAngle = (offset: number) => offset === 0 ? 0 : offset < 0 ? 12 : 
 const getBannerTransform = (offset: number) => `perspective(900px) rotateY(${getBannerAngle(offset)}deg)`;
 
 const AnimatedBannerImage = memo(function AnimatedBannerImage({ src, alt }: { src: string; alt: string }) {
-    return <img src={src} alt={alt} draggable={false} decoding="async" className="block h-full w-full select-none rounded-[inherit] object-cover" />;
+    return <ControlledImage src={src} alt={alt} draggable={false} decoding="async" className="block h-full w-full select-none rounded-[inherit] object-cover" />;
 });
 
 export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: { banners: HomeBanner[] }) {
@@ -212,7 +213,7 @@ export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: 
                 ))}
             </div>
             <Modal open={Boolean(activeVideoUrl)} footer={null} centered width={960} destroyOnHidden onCancel={() => setActiveVideoUrl("")}>
-                {activeVideoUrl ? <video key={activeVideoUrl} src={activeVideoUrl} controls autoPlay playsInline className="max-h-[78vh] w-full bg-black object-contain" /> : null}
+                {activeVideoUrl ? <ControlledVideo key={activeVideoUrl} src={activeVideoUrl} controls autoPlay playsInline className="max-h-[78vh] w-full bg-black object-contain" /> : null}
             </Modal>
         </>
     );

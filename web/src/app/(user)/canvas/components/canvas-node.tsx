@@ -1,5 +1,7 @@
 "use client";
+import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
+import { getErrorMessage } from "@/lib/error-message";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
@@ -8,7 +10,7 @@ import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, Maximize2, Music2
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { resolveMediaUrl } from "@/services/file-storage";
+import { stableStorageMediaUrl } from "@/lib/storage-media";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
@@ -441,10 +443,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                         onToggleBatch?.(data.id);
                         return;
                     }
-                    if ((isCanvasImageNodeType(data.type) && hasImageContent) || (data.type === CanvasNodeType.Video && hasVideoContent)) {
+                    if ((isCanvasImageNodeType(data.type) && hasImageContent) || hasVideoContent) {
                         event.preventDefault();
                         event.stopPropagation();
-                        if (data.type === CanvasNodeType.Video && event.target instanceof HTMLVideoElement) event.target.pause();
+                        if (hasVideoContent && event.target instanceof HTMLVideoElement) event.target.pause();
                         onViewImage?.(data);
                         return;
                     }
@@ -601,7 +603,7 @@ function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, the
         <BatchFrame batchCount={visibleCount} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-3xl" style={{ background: theme.node.fill }}>
                 {node?.metadata?.content ? (
-                    <img src={node.metadata.content} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
+                    <ControlledImage src={node.metadata.content} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
                 ) : (
                     <div className="text-xs opacity-55" style={{ color: theme.node.muted }}>
                         拖入图片
@@ -632,9 +634,9 @@ function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBa
         <BatchFrame batchCount={Math.max(batchCount, 1)} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl" style={{ background: theme.node.fill, color: theme.node.text }}>
                 {node?.metadata?.thumbnailUrl ? (
-                    <img src={node.metadata.thumbnailUrl} alt="视频序列首帧" className="pointer-events-none block h-full w-full object-cover opacity-80" />
+                    <ControlledImage src={node.metadata.thumbnailUrl} alt="视频序列首帧" className="pointer-events-none block h-full w-full object-cover opacity-80" />
                 ) : node?.metadata?.content ? (
-                    <video src={node.metadata.content} muted playsInline className="pointer-events-none block h-full w-full object-cover opacity-75" />
+                    <ControlledVideo src={node.metadata.content} muted playsInline className="pointer-events-none block h-full w-full object-cover opacity-75" />
                 ) : (
                     <Video className="size-10 opacity-45" />
                 )}
@@ -741,9 +743,10 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
         <div className="flex max-w-[280px] flex-col items-center gap-3 px-5 text-center">
             {node.metadata?.errorDetails ? (
                 <p className="m-0 text-xs leading-5" style={{ color: theme.node.text }}>
-                    {node.metadata.errorDetails}
+                    {getErrorMessage(node.metadata.errorDetails, "生成失败")}
                 </p>
             ) : null}
+            {node.metadata?.errorDetails ? <details className="max-w-full text-left text-xs" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}><summary className="cursor-pointer" style={{ color: theme.node.muted }}>查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{node.metadata.errorDetails}</pre></details> : null}
             <button
                 type="button"
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition hover:scale-[1.02]"
@@ -880,19 +883,8 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
     const [isPlaying, setIsPlaying] = useState(false);
     const [mediaDurationMs, setMediaDurationMs] = useState(0);
     const [currentTime, setCurrentTime] = useState(0);
-    const [src, setSrc] = useState(node.metadata?.content || "");
+    const src = node.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node.metadata?.storageKey, node.metadata?.content || "");
     const seekingRef = useRef(false);
-    useEffect(() => {
-        let cancelled = false;
-        const fallback = node.metadata?.content || "";
-        setSrc(fallback);
-        void resolveMediaUrl(node.metadata?.storageKey, fallback).then((url) => {
-            if (!cancelled) setSrc(url || fallback);
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [node.metadata?.storageKey, node.metadata?.content]);
     const togglePlayback = () => {
         const video = videoRef.current;
         if (!video) return;
@@ -918,7 +910,7 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.placeholder }}>
                 <Video className="size-7 opacity-35" />
-                <span className="text-sm">空视频节点</span>
+                <span className="text-sm">{node.metadata?.storageKey || node.metadata?.content ? "正在加载视频..." : "空视频节点"}</span>
             </div>
         );
     const controlStyle = { background: theme.toolbar.panel, color: theme.toolbar.item };
@@ -931,27 +923,25 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
     const duration = mediaDurationMs / 1000;
     return (
         <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-black">
-            <video
-                key={src}
-                ref={videoRef}
-                src={src}
-                tabIndex={-1}
-                playsInline
-                className="h-full w-full object-contain outline-none"
-                onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
-                onTimeUpdate={(event) => {
-                    if (!seekingRef.current) setCurrentTime(event.currentTarget.currentTime);
-                }}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                onKeyDown={(event) => {
-                    if (isSelected && event.code === "Space") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        togglePlayback();
-                    }
-                }}
-            />
+            <ControlledVideo key={src}
+            ref={videoRef}
+            src={src}
+            tabIndex={-1}
+            playsInline
+            className="h-full w-full object-contain outline-none"
+            onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
+            onTimeUpdate={(event) => {
+                if (!seekingRef.current) setCurrentTime(event.currentTarget.currentTime);
+            }}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
+            onKeyDown={(event) => {
+                if (isSelected && event.code === "Space") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    togglePlayback();
+                }
+            }} />
             {mediaDurationMs > 0 ? (
                 <span className="pointer-events-none absolute left-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>
                     {new Date(mediaDurationMs).toISOString().slice(mediaDurationMs >= 3_600_000 ? 11 : 14, 19)}
@@ -1100,22 +1090,12 @@ function VideoComposeContent({ node, theme, composeSources = [], onCompose, onMo
 }
 
 function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
-    const [src, setSrc] = useState(node.metadata?.content || "");
-    useEffect(() => {
-        let cancelled = false;
-        const fallback = node.metadata?.content || "";
-        void resolveMediaUrl(node.metadata?.storageKey, fallback).then((url) => {
-            if (!cancelled) setSrc(url || fallback);
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [node.metadata?.storageKey, node.metadata?.content]);
+    const src = node.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node.metadata?.storageKey, node.metadata?.content || "");
     if (!src)
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2" style={{ color: theme.node.placeholder }}>
                 <Music2 className="size-7 opacity-35" />
-                <span className="text-sm">空音频节点</span>
+                <span className="text-sm">{node.metadata?.storageKey || node.metadata?.content ? "正在加载音频..." : "空音频节点"}</span>
             </div>
         );
     return (
@@ -1124,7 +1104,7 @@ function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
                 <Music2 className="size-4 shrink-0" />
                 <span className="truncate">{node.title || "音频"}</span>
             </div>
-            <audio src={src} controls className="w-full" data-canvas-no-zoom />
+            <ControlledAudio src={src} controls className="w-full" data-canvas-no-zoom />
         </div>
     );
 }
@@ -1157,13 +1137,11 @@ function ImageContent({
         <BatchFrame batchCount={isBatchRoot ? batchCount : 0} batchExpanded={batchExpanded} batchOpening={batchOpening} batchRecovering={batchRecovering} onToggleBatch={onToggleBatch}>
             <div className="h-full w-full overflow-hidden rounded-3xl">
                 {media ?? (
-                    <img
-                        src={node.metadata!.content!}
-                        alt={node.title}
-                        draggable={false}
-                        onDragStart={(event) => event.preventDefault()}
-                        className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`}
-                    />
+                    <ControlledImage src={node.metadata!.content!}
+                    alt={node.title}
+                    draggable={false}
+                    onDragStart={(event) => event.preventDefault()}
+                    className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`} />
                 )}
             </div>
             {isBatchRoot ? (

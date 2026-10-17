@@ -3,6 +3,7 @@
 import localforage from "localforage";
 
 import { useUserStore } from "@/stores/use-user-store";
+import { stableStorageMedia } from "@/lib/storage-media";
 
 const DATABASE_NAME = "infinite-canvas";
 
@@ -28,12 +29,13 @@ export function getUserLocalForage(storeName: string, userId = getCurrentUserId(
 }
 
 export function createUserScopedLocalForage(storeName: string) {
+    const storage = () => getUserLocalForage(storeName);
     return {
-        getItem: <T>(key: string) => getUserLocalForage(storeName).getItem<T>(key),
-        setItem: <T>(key: string, value: T) => getUserLocalForage(storeName).setItem<T>(key, value),
-        removeItem: (key: string) => getUserLocalForage(storeName).removeItem(key),
-        clear: () => getUserLocalForage(storeName).clear(),
-        keys: () => getUserLocalForage(storeName).keys(),
-        iterate: <T, U>(iterator: (value: T, key: string, iterationNumber: number) => U | void) => getUserLocalForage(storeName).iterate<T, U>(iterator),
+        getItem: async <T>(key: string) => stableStorageMedia(await storage().getItem<T>(key)),
+        setItem: <T>(key: string, value: T) => storage().setItem<T>(key, stableStorageMedia(value)),
+        removeItem: (key: string) => storage().removeItem(key),
+        clear: () => storage().clear(),
+        keys: () => storage().keys(),
+        iterate: <T, U>(iterator: (value: T, key: string, iterationNumber: number) => U | void) => storage().iterate<T, U>(iterator),
     };
 }

@@ -16,7 +16,9 @@ import { exportCanvasProjects } from "../utils/canvas-export";
 export function CanvasProjectCard({ project }: { project: CanvasProject }) {
 
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const exclusiveBytes = useStorageUsageStore((state) => state.usage?.projects?.find((item) => item.id === project.id)?.exclusiveBytes || 0);
+    const exclusiveBytes = useStorageUsageStore((state) => state.usage ? state.usage.projects.find((item) => item.id === project.id)?.exclusiveBytes || 0 : undefined);
+    const storageError = useStorageUsageStore((state) => state.error);
+    const storageLoading = useStorageUsageStore((state) => state.loading);
     const renameProject = useCanvasStore((state) => state.renameProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const editingId = useCanvasUiStore((state) => state.editingProjectId);
@@ -59,7 +61,7 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
                     >
                         <h2 className="truncate text-xl font-semibold">{project.title}</h2>
                         <p className="mt-3 text-sm leading-6" style={{ color: theme.node.muted }}>
-                            {project.nodes.length} 个节点 · {project.connections.length} 条连线 · {formatBytes(exclusiveBytes) || "0 B"}
+                            {project.nodes.length} 个节点 · {project.connections.length} 条连线 · {exclusiveBytes !== undefined ? formatBytes(exclusiveBytes) || "0 B" : storageError ? "云存储加载失败" : storageLoading ? "云存储加载中…" : "云存储未加载"}
                         </p>
                     </button>
                 )}

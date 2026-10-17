@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
@@ -13,7 +14,6 @@ export function useAdminCreditLogs() {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const token = useUserStore((state) => state.token);
-    const clearSession = useUserStore((state) => state.clearSession);
     const [keyword, setKeyword] = useState("");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(defaultPageSize);
@@ -31,7 +31,7 @@ export function useAdminCreditLogs() {
             await queryClient.invalidateQueries({ queryKey: ["admin", "credit-logs"] });
             message.success(log.id ? "日志已保存" : "日志已新增");
         },
-        onError: (error) => message.error(error instanceof Error ? error.message : "保存失败"),
+        onError: (error) => message.error(getErrorMessage(error, "保存失败")),
     });
 
     const deleteMutation = useMutation({
@@ -40,16 +40,15 @@ export function useAdminCreditLogs() {
             await queryClient.invalidateQueries({ queryKey: ["admin", "credit-logs"] });
             message.success("日志已删除");
         },
-        onError: (error) => message.error(error instanceof Error ? error.message : "删除失败"),
+        onError: (error) => message.error(getErrorMessage(error, "删除失败")),
     });
 
     useEffect(() => {
         if (query.isError) {
-            const errorMessage = query.error instanceof Error ? query.error.message : "读取日志失败";
-            message.error(errorMessage);
-            if (errorMessage.includes("未登录") || errorMessage.includes("权限不足") || errorMessage.includes("登录状态无效")) clearSession();
+            const errorMessage = getErrorMessage(query.error, "读取日志失败");
+            message.error(getErrorMessage(errorMessage));
         }
-    }, [clearSession, message, query.error, query.isError]);
+    }, [message, query.error, query.isError]);
 
     const updateFilters = (next: Partial<{ keyword: string; page: number; pageSize: number }>) => {
         const queryState = { keyword, page, pageSize, ...next };

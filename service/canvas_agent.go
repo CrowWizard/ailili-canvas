@@ -2,9 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -17,7 +14,7 @@ import (
 	"github.com/CrowWizard/canvas/repository"
 )
 
-const canvasAgentGuestTTL = 24 * time.Hour
+const canvasAgentLocalTTL = 24 * time.Hour
 
 type AgentRunSnapshot struct {
 	ID        string                      `json:"id"`
@@ -48,8 +45,7 @@ type CanvasAssistantSessionView struct {
 	ExpiresAt      string           `json:"expiresAt,omitempty"`
 }
 type CanvasAgentPrincipal struct {
-	UserID         string
-	GuestTokenHash string
+	UserID string
 }
 type canvasAgentRun struct {
 	mu             sync.Mutex
@@ -128,49 +124,14 @@ func CloseCanvasAgentRuntime(ctx context.Context) error {
 	}
 	return nil
 }
-func hashCanvasAgentToken(token string) string {
-	h := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(h[:])
-}
-func NewCanvasAgentGuest() (string, string, error) {
-	b := make([]byte, 32)
-	if _, e := rand.Read(b); e != nil {
-		return "", "", e
-	}
-	token := hex.EncodeToString(b)
-	expires := time.Now().UTC().Add(canvasAgentGuestTTL).Format(time.RFC3339Nano)
-	e := repository.CreateCanvasAgentGuest(model.CanvasAgentGuest{TokenHash: hashCanvasAgentToken(token), CreatedAt: agentNow(), ExpiresAt: expires})
-	return token, expires, e
-}
-func ResolveCanvasAgentGuest(token string) (CanvasAgentPrincipal, bool, error) {
-	if len(strings.TrimSpace(token)) != 64 {
-		return CanvasAgentPrincipal{}, false, nil
-	}
-	hash := hashCanvasAgentToken(token)
-	_, ok, e := repository.GetCanvasAgentGuest(hash)
-	return CanvasAgentPrincipal{GuestTokenHash: hash}, ok, e
-}
 func checkAgentPrincipal(p CanvasAgentPrincipal) error {
-	if p.UserID != "" {
-		return nil
-	}
-	if p.GuestTokenHash == "" {
-		return errors.New("请先登录或获取临时工作区令牌")
-	}
-	_, ok, e := repository.GetCanvasAgentGuest(p.GuestTokenHash)
-	if e != nil {
-		return e
-	}
-	if !ok {
-		return errors.New("临时工作区已过期")
+	if strings.TrimSpace(p.UserID) == "" {
+		return errors.New("请先登录")
 	}
 	return nil
 }
 func agentScope(p CanvasAgentPrincipal) string {
-	if p.UserID != "" {
-		return "user:" + p.UserID
-	}
-	return "guest:" + p.GuestTokenHash
+	return "user:" + p.UserID
 }
 
 func CanvasAgentSessionView(x model.CanvasAssistantSession) CanvasAssistantSessionView {
@@ -187,7 +148,7 @@ func ListCanvasAgentSessionViews(p CanvasAgentPrincipal, projectID string, local
 	if e := checkAgentPrincipal(p); e != nil {
 		return nil, e
 	}
-	xs, e := repository.ListCanvasAgentSessions(p.UserID, p.GuestTokenHash, local, projectID)
+	xs, e := repository.ListCanvasAgentSessions(p.UserID, local, projectID)
 	if e != nil {
 		return nil, e
 	}
@@ -213,7 +174,10 @@ func checkAgentSessionScope(p CanvasAgentPrincipal, s model.CanvasAssistantSessi
 	return nil
 }
 func getAgentSession(p CanvasAgentPrincipal, id string) (model.CanvasAssistantSession, error) {
-	s, ok, e := repository.GetCanvasAgentSession(id, p.UserID, p.GuestTokenHash)
+	if e := checkAgentPrincipal(p); e != nil {
+		return model.CanvasAssistantSession{}, e
+	}
+	s, ok, e := repository.GetCanvasAgentSession(id, p.UserID)
 	if e != nil {
 		return s, e
 	}
@@ -235,9 +199,6 @@ func CreateCanvasAgentSession(p CanvasAgentPrincipal, projectID string, local bo
 		return CanvasAssistantSessionView{}, errors.New("缺少画布项目")
 	}
 	if !local {
-		if p.UserID == "" {
-			return CanvasAssistantSessionView{}, errors.New("临时工作区仅支持本地画布")
-		}
 		if _, e := loadAgentSyncedProject(p.UserID, projectID); e != nil {
 			return CanvasAssistantSessionView{}, e
 		}
@@ -248,16 +209,9 @@ func CreateCanvasAgentSession(p CanvasAgentPrincipal, projectID string, local bo
 	}
 	expires := ""
 	if local {
-		expires = time.Now().UTC().Add(canvasAgentGuestTTL).Format(time.RFC3339Nano)
-		if p.GuestTokenHash != "" {
-			g, _, e := repository.GetCanvasAgentGuest(p.GuestTokenHash)
-			if e != nil {
-				return CanvasAssistantSessionView{}, e
-			}
-			expires = g.ExpiresAt
-		}
+		expires = time.Now().UTC().Add(canvasAgentLocalTTL).Format(time.RFC3339Nano)
 	}
-	s, e := repository.CreateCanvasAgentSession(model.CanvasAssistantSession{UserID: p.UserID, GuestTokenHash: p.GuestTokenHash, ProjectID: projectID, Local: local, Title: title, Messages: "[]", ActiveSkillIDs: "[]", AgentState: agentJSON(agentInitialState()), CreatedAt: agentNow(), UpdatedAt: agentNow(), ExpiresAt: expires})
+	s, e := repository.CreateCanvasAgentSession(model.CanvasAssistantSession{UserID: p.UserID, ProjectID: projectID, Local: local, Title: title, Messages: "[]", ActiveSkillIDs: "[]", AgentState: agentJSON(agentInitialState()), CreatedAt: agentNow(), UpdatedAt: agentNow(), ExpiresAt: expires})
 	return CanvasAgentSessionView(s), e
 }
 func RenameCanvasAgentSession(p CanvasAgentPrincipal, id, title string) (CanvasAssistantSessionView, error) {
@@ -286,7 +240,7 @@ func DeleteCanvasAgentSessionForPrincipal(p CanvasAgentPrincipal, id string) err
 			return e
 		}
 	}
-	return repository.DeleteCanvasAgentSession(s.ID, p.UserID, p.GuestTokenHash)
+	return repository.DeleteCanvasAgentSession(s.ID, p.UserID)
 }
 
 func loadAgentSyncedProject(userID, projectID string) (map[string]any, error) {
@@ -321,7 +275,10 @@ func snapshotFromRun(x model.CanvasAgentRun) AgentRunSnapshot {
 	return AgentRunSnapshot{ID: x.ID, SessionID: x.SessionID, Status: x.Status, Text: x.Text, Blocks: blocks, Plan: plan, Activity: x.Activity, Error: x.Error, Project: agentObject(x.Project), State: agentObject(x.State), Approval: a, EventID: x.EventID}
 }
 func getAgentRun(p CanvasAgentPrincipal, id string) (model.CanvasAgentRun, model.CanvasAssistantSession, error) {
-	x, ok, e := repository.GetCanvasAgentRun(id, p.UserID, p.GuestTokenHash)
+	if e := checkAgentPrincipal(p); e != nil {
+		return model.CanvasAgentRun{}, model.CanvasAssistantSession{}, e
+	}
+	x, ok, e := repository.GetCanvasAgentRun(id, p.UserID)
 	if e != nil {
 		return x, model.CanvasAssistantSession{}, e
 	}
@@ -381,7 +338,7 @@ func StartCanvasAgentRun(ctx context.Context, p CanvasAgentPrincipal, sessionID 
 		return AgentRunSnapshot{}, errors.New("工作区类型与会话不一致")
 	}
 	if sess.ActiveRunID != "" {
-		if active, ok, e := repository.GetCanvasAgentRun(sess.ActiveRunID, p.UserID, p.GuestTokenHash); e != nil {
+		if active, ok, e := repository.GetCanvasAgentRun(sess.ActiveRunID, p.UserID); e != nil {
 			return AgentRunSnapshot{}, e
 		} else if ok && !agentTerminal(active.Status) {
 			return AgentRunSnapshot{}, errors.New("会话已有运行中的任务")
@@ -424,17 +381,14 @@ func StartCanvasAgentRun(ctx context.Context, p CanvasAgentPrincipal, sessionID 
 		}
 		displayRefs = append(displayRefs, safe)
 	}
-	user := model.AuthUser{Role: model.UserRoleGuest}
-	if p.UserID != "" {
-		u, ok, e := repository.GetUserByID(p.UserID)
-		if e != nil {
-			return AgentRunSnapshot{}, e
-		}
-		if !ok || u.Status != model.UserStatusActive {
-			return AgentRunSnapshot{}, errors.New("账号不可用")
-		}
-		user = model.PublicUser(u)
+	u, ok, e := repository.GetUserByID(p.UserID)
+	if e != nil {
+		return AgentRunSnapshot{}, e
 	}
+	if !ok || (u.Status != "" && u.Status != model.UserStatusActive) || (u.Role != model.UserRoleUser && u.Role != model.UserRoleAdmin) {
+		return AgentRunSnapshot{}, errors.New("账号不可用")
+	}
+	user := model.PublicUser(u)
 	exec := &AgentExecution{User: user, SessionID: sess.ID, Local: sess.Local, Project: project, State: agentObject(sess.AgentState), Config: cfg, SelectedNodeIDs: req.SelectedNodeIDs}
 	skillPrompt, e := BuildAgentSkillPrompt(ctx, exec, req.SkillIDs)
 	if e != nil {
@@ -444,19 +398,12 @@ func StartCanvasAgentRun(ctx context.Context, p CanvasAgentPrincipal, sessionID 
 	if e != nil {
 		return AgentRunSnapshot{}, e
 	}
-	run := model.CanvasAgentRun{SessionID: sess.ID, UserID: p.UserID, GuestTokenHash: p.GuestTokenHash, ProjectID: sess.ProjectID, Status: "running", Prompt: req.Prompt, Project: agentJSON(project), State: agentJSON(exec.State), CreatedAt: agentNow(), UpdatedAt: agentNow()}
+	run := model.CanvasAgentRun{SessionID: sess.ID, UserID: p.UserID, ProjectID: sess.ProjectID, Status: "running", Prompt: req.Prompt, Project: agentJSON(project), State: agentJSON(exec.State), CreatedAt: agentNow(), UpdatedAt: agentNow()}
 	run, sess, e = repository.ClaimCanvasAgentRun(run, req.SkillIDs, displayRefs)
 	if e != nil {
 		return AgentRunSnapshot{}, e
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	if p.GuestTokenHash != "" {
-		expires, _ := time.Parse(time.RFC3339Nano, sess.ExpiresAt)
-		var deadlineCancel context.CancelFunc
-		runCtx, deadlineCancel = context.WithDeadline(runCtx, expires)
-		baseCancel := cancel
-		cancel = func() { baseCancel(); deadlineCancel() }
-	}
 	id := identity.Identity{TenantID: "infinite-canvas", UserID: agentScope(p), SessionID: sess.ID}
 	cr := &canvasAgentRun{run: run, session: sess, cancel: cancel, done: make(chan struct{}), identity: id}
 	canvasAgentRuntime.runs[run.ID] = cr

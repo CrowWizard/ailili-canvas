@@ -3,6 +3,7 @@ import type { UserWebDAVStorageProvider } from "@/services/image-storage";
 
 export type RegisteredStorageObject = {
     url: string;
+    expiresAt?: string;
     storageKey: string;
     bytes: number;
     mimeType: string;
@@ -11,7 +12,8 @@ export type RegisteredStorageObject = {
 export type StorageObjectInfo = {
     id: string;
     objectKey: string;
-    publicUrl: string;
+    url: string;
+    expiresAt: string;
     mimeType: string;
     bytes: number;
     direct: boolean;
@@ -84,6 +86,12 @@ export type StorageCleanupResult = {
 
 export function getStorageObjectInfo(id: string) {
     return apiGet<StorageObjectInfo>(`/api/files/${encodeURIComponent(id)}`);
+}
+
+export type StorageMediaAccess = { url: string; expiresAt: string };
+
+export function getStorageObjectAccess(id: string, purpose: "browser" | "upstream" = "browser") {
+    return apiGet<StorageMediaAccess>(`/api/files/${encodeURIComponent(id)}/access`, { purpose });
 }
 
 export function registerDirectStorageObject(token: string, payload: { provider: UserWebDAVStorageProvider; objectKey: string; mimeType: string; bytes: number }) {

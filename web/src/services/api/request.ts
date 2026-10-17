@@ -1,4 +1,8 @@
-import axios from "axios";
+import axios, { type InternalAxiosRequestConfig } from "axios";
+import { LoginRequiredError, StaleSessionError } from "@/lib/auth-required";
+import { getErrorMessage } from "@/lib/error-message";
+import { restoreLatestAuthCookie } from "@/services/api/auth";
+import { syncUserSession, useUserStore } from "@/stores/use-user-store";
 
 const API_REQUEST_TIMEOUT_MS = 8_000;
 
@@ -9,6 +13,9 @@ type ApiResponse<T> = {
     data: T;
     msg: string;
 };
+
+type RequestSession = { token: string; sessionId: string; version: number; prompt: boolean; refreshesCookie: boolean };
+type AuthenticatedAxiosConfig = InternalAxiosRequestConfig & { appAuthSession?: RequestSession };
 
 export class ApiRequestError extends Error {
     status: number;
@@ -22,6 +29,98 @@ export class ApiRequestError extends Error {
         this.code = code;
         this.data = data;
     }
+}
+
+function applicationApiPath(input: string | URL) {
+    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const url = new URL(input, origin);
+    return url.origin === origin && (url.pathname === "/api" || url.pathname.startsWith("/api/")) ? url.pathname : null;
+}
+
+function isPublicApi(path: string, method: string) {
+    if (method === "GET") return ["/api/health", "/api/health/live", "/api/health/ready", "/api/auth/options"].includes(path);
+    return method === "POST" && ["/api/auth/login", "/api/auth/register", "/api/admin/login", "/api/auth/logout"].includes(path);
+}
+
+function requestSession(path: string, authorization: string | null): RequestSession {
+    syncUserSession();
+    const state = useUserStore.getState();
+    if (!state.token && path !== "/api/auth/me") state.requireLogin();
+    if (authorization && authorization !== `Bearer ${state.token}`) throw new StaleSessionError();
+    // The restoration request validates a persisted token before a real user is available.
+    const restoring = path === "/api/auth/me" && Boolean(authorization && state.token) && !state.user;
+    const token = restoring ? state.token : state.requireLogin();
+    const current = useUserStore.getState();
+    return { token, sessionId: current.sessionId, version: current.sessionVersion, prompt: !restoring, refreshesCookie: path === "/api/auth/me" };
+}
+
+async function handleUnauthorized(session: RequestSession | undefined) {
+    if (!session) return;
+    syncUserSession();
+    const state = useUserStore.getState();
+    if (state.token !== session.token || state.sessionId !== session.sessionId || state.sessionVersion !== session.version) {
+        await restoreLatestAuthCookie().catch((error) => console.warn("认证 cookie 校正失败", error));
+        throw new StaleSessionError();
+    }
+    state.clearSession();
+    if (session.prompt) useUserStore.getState().requestLogin();
+}
+
+async function rejectStaleResponse(session: RequestSession | undefined) {
+    if (!session) return;
+    syncUserSession();
+    const current = useUserStore.getState();
+    if (current.token !== session.token || current.sessionId !== session.sessionId || current.sessionVersion !== session.version) {
+        if (session.refreshesCookie) await restoreLatestAuthCookie().catch((error) => console.warn("认证 cookie 校正失败", error));
+        throw new StaleSessionError();
+    }
+}
+
+const sharedAxios = axios as typeof axios & { canvasAuthInterceptors?: { request: number; response: number } };
+if (sharedAxios.canvasAuthInterceptors) {
+    axios.interceptors.request.eject(sharedAxios.canvasAuthInterceptors.request);
+    axios.interceptors.response.eject(sharedAxios.canvasAuthInterceptors.response);
+}
+
+// Register on the shared instance so existing axios AI calls use the same boundary.
+const requestInterceptor = axios.interceptors.request.use((config: AuthenticatedAxiosConfig) => {
+    const path = applicationApiPath(axios.getUri(config));
+    if (!path || isPublicApi(path, (config.method || "GET").toUpperCase())) return config;
+    const authorization = config.headers.get("Authorization");
+    const session = requestSession(path, typeof authorization === "string" ? authorization : null);
+    config.headers.set("Authorization", `Bearer ${session.token}`);
+    config.appAuthSession = session;
+    return config;
+});
+const responseInterceptor = axios.interceptors.response.use(
+    async (response) => {
+        const config = response.config as AuthenticatedAxiosConfig;
+        if (response.status === 401) await handleUnauthorized(config.appAuthSession);
+        else if (response.status >= 200 && response.status < 300) await rejectStaleResponse(config.appAuthSession);
+        return response;
+    },
+    async (error: unknown) => {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+            const config = error.config as AuthenticatedAxiosConfig | undefined;
+            await handleUnauthorized(config?.appAuthSession);
+        }
+        return Promise.reject(error);
+    },
+);
+sharedAxios.canvasAuthInterceptors = { request: requestInterceptor, response: responseInterceptor };
+
+export async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const request = typeof Request !== "undefined" && input instanceof Request ? input : undefined;
+    const path = applicationApiPath(request ? request.url : String(input));
+    const method = (init?.method || request?.method || "GET").toUpperCase();
+    if (!path || isPublicApi(path, method)) return fetch(input, init);
+    const headers = new Headers(init?.headers ?? request?.headers);
+    const session = requestSession(path, headers.get("Authorization"));
+    headers.set("Authorization", `Bearer ${session.token}`);
+    const response = await fetch(input, { ...init, headers });
+    if (response.status === 401) await handleUnauthorized(session);
+    else if (response.ok) await rejectStaleResponse(session);
+    return response;
 }
 
 export function compactApiParams(params: ApiParams) {
@@ -39,12 +138,7 @@ export function serializeApiParams(params?: ApiParams) {
 }
 
 export async function apiGet<T>(url: string, params?: ApiParams, token?: string) {
-    return apiRequest<T>({
-        url,
-        method: "GET",
-        params: params || undefined,
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
+    return apiRequest<T>({ url, method: "GET", params, headers: token ? { Authorization: `Bearer ${token}` } : undefined });
 }
 
 export async function apiPost<T>(url: string, body?: unknown, token?: string) {
@@ -52,45 +146,37 @@ export async function apiPost<T>(url: string, body?: unknown, token?: string) {
         url,
         method: "POST",
         data: body ?? {},
-        headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });
 }
 
 export async function apiDelete<T>(url: string, token?: string) {
-    return apiRequest<T>({
-        url,
-        method: "DELETE",
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
+    return apiRequest<T>({ url, method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : undefined });
 }
 
 async function apiRequest<T>(config: { url: string; method: "GET" | "POST" | "DELETE"; params?: ApiParams; data?: unknown; headers?: Record<string, string> }) {
     let response;
     try {
         response = await axios.request<ApiResponse<T>>({
-            url: config.url,
-            method: config.method,
-            params: config.params,
+            ...config,
             paramsSerializer: { serialize: (params) => serializeApiParams(params as ApiParams).toString() },
-            data: config.data,
-            headers: config.headers,
             timeout: API_REQUEST_TIMEOUT_MS,
             validateStatus: () => true,
         });
-    } catch {
-        throw new Error("接口连接失败，请确认后端服务已启动");
+    } catch (error) {
+        if (error instanceof LoginRequiredError || error instanceof StaleSessionError) throw error;
+        console.error("接口连接失败", error);
+        throw new Error(getErrorMessage(error, "接口连接失败，请检查网络和服务地址"), { cause: error });
     }
 
     const result = response.data;
     if (!result || typeof result !== "object") {
-        throw new Error(response.status === 404 ? "接口不存在，请确认后端服务已启动" : "接口返回异常，请稍后重试");
+        throw new ApiRequestError(response.status === 404 ? "接口不存在，请确认后端服务已启动" : "接口返回异常，请稍后重试", response.status, response.status, null);
     }
 
     const payload = result as ApiResponse<T>;
     if (response.status < 200 || response.status >= 300 || payload.code !== 0) {
+        console.error("接口请求失败", { url: config.url, status: response.status, payload });
         throw new ApiRequestError(payload.msg || "请求失败", response.status, payload.code, payload.data);
     }
 

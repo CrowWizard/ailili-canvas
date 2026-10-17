@@ -1,0 +1,59 @@
+import { apiGet, apiPost, compactApiParams } from "@/services/api/request";
+
+export type ModelType = "text" | "image" | "video" | "audio";
+export type ModelPrice = {
+    model: string;
+    type: ModelType;
+    reserveCredits: number;
+    text?: { inputCredits: number; outputCredits: number; cachedInputCredits: number };
+    image?: { rules: { size: string; quality: string; credits: number }[] };
+    video?: { unit: "second" | "request" | "token"; tokenField?: "output" | "total"; rules: { size: string; audio: "any" | "on" | "off"; credits: number }[] };
+    audio?: { credits: number };
+};
+
+export type BillingUsage = {
+    reported: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    totalTokens: number;
+    images: number;
+    outputTokensReported: boolean;
+    totalTokensReported: boolean;
+    durationMillis: number;
+    size: string;
+    quality: string;
+    audio: string;
+};
+export type BillingStatus = "reserved" | "awaiting_usage" | "awaiting_payment" | "settled" | "refunded";
+export type BillingCharge = {
+    id: string;
+    userId: string;
+    model: string;
+    type: ModelType;
+    endpoint: string;
+    status: BillingStatus;
+    reservedCredits: number;
+    actualCredits: number;
+    pricing: string;
+    request: string;
+    usage: string;
+    reason: string;
+    createdAt: string;
+    updatedAt: string;
+};
+export type BillingListResponse = { items: BillingCharge[]; total: number };
+export type BillingQuery = { keyword?: string; status?: BillingStatus; page?: number; pageSize?: number };
+export type ResolveBillingInput = { action: "settle" | "refund"; usage?: BillingUsage; reason: string };
+
+export function fetchAdminBilling(token: string, query: BillingQuery = {}) {
+    return apiGet<BillingListResponse>("/api/admin/billing", compactApiParams(query), token);
+}
+
+export function resolveAdminBilling(token: string, id: string, input: ResolveBillingInput) {
+    return apiPost<BillingCharge>(`/api/admin/billing/${encodeURIComponent(id)}/resolve`, input, token);
+}
+
+export function fetchUserBilling(token: string, query: BillingQuery = {}) {
+    return apiGet<BillingListResponse>("/api/v1/billing", compactApiParams(query), token);
+}

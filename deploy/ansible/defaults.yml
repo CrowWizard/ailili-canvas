@@ -23,3 +23,5 @@ canvas_storage_url: "{{ 'https' if canvas_tls else 'http' }}://{{ canvas_storage
 canvas_certificate_dir: /etc/letsencrypt/live/infinite-canvas
 canvas_minio_version: RELEASE.2025-10-15T17-29-55Z
 canvas_mc_version: RELEASE.2025-08-13T08-35-41Z
+canvas_media_browser_ttl_seconds: 1800
+canvas_media_upstream_ttl_seconds: 7200

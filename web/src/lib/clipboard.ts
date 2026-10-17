@@ -6,6 +6,7 @@ export async function readClipboardBlobs(mimePrefix: string): Promise<Blob[]> {
     try {
         items = await navigator.clipboard.read();
     } catch (error) {
+        console.error("读取剪贴板失败", error);
         if (error instanceof DOMException && error.name === "NotAllowedError") throw new Error("浏览器未授予剪贴板读取权限，请在地址栏允许剪贴板访问后重试");
         throw new Error(error instanceof Error ? `读取剪贴板失败：${error.message}` : "读取剪贴板失败");
     }

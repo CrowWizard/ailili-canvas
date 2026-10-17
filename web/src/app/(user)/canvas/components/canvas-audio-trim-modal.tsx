@@ -1,4 +1,5 @@
 "use client";
+import { ControlledAudio } from "@/components/controlled-media";
 
 import { useEffect, useRef, useState } from "react";
 import { Button, Modal, Slider } from "antd";
@@ -72,25 +73,23 @@ export function CanvasAudioTrimModal({
             }
         >
             <div className="space-y-4 pt-1" style={{ color: theme.node.text }}>
-                <audio
-                    ref={audioRef}
-                    src={src}
-                    className="hidden"
-                    onLoadedMetadata={(event) => {
-                        const next = Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : duration;
-                        setDuration(Math.max(MIN_TRIM_SECONDS, next));
-                        setRange((current) => [current[0], current[1] > 0 ? Math.min(current[1], next) : next]);
-                    }}
-                    onTimeUpdate={(event) => {
-                        if (event.currentTarget.currentTime >= range[1] - 0.02) {
-                            event.currentTarget.pause();
-                            setPlaying(false);
-                        }
-                    }}
-                    onEnded={() => setPlaying(false)}
-                    onPause={() => setPlaying(false)}
-                    onPlay={() => setPlaying(true)}
-                />
+                <ControlledAudio ref={audioRef}
+                src={src}
+                className="hidden"
+                onLoadedMetadata={(event) => {
+                    const next = Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : duration;
+                    setDuration(Math.max(MIN_TRIM_SECONDS, next));
+                    setRange((current) => [current[0], current[1] > 0 ? Math.min(current[1], next) : next]);
+                }}
+                onTimeUpdate={(event) => {
+                    if (event.currentTarget.currentTime >= range[1] - 0.02) {
+                        event.currentTarget.pause();
+                        setPlaying(false);
+                    }
+                }}
+                onEnded={() => setPlaying(false)}
+                onPause={() => setPlaying(false)}
+                onPlay={() => setPlaying(true)} />
                 <Slider
                     range
                     min={0}

@@ -26,6 +26,9 @@ func SaveAdminAIModel(input model.AIModel) (model.AIModel, error) {
 	default:
 		return input, errors.New("模型类型无效")
 	}
+	if input.ModelType == model.AIModelTypeText && input.ContextWindowTokens < 4096 {
+		return input, safeMessageError{message: "文本模型的上下文窗口必须为不小于 4096 的整数"}
+	}
 	if input.Capabilities == "" {
 		input.Capabilities = "{}"
 	}

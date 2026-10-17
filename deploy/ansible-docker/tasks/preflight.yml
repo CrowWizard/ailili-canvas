@@ -1,0 +1,56 @@
+---
+- name: 检查单机系统与目标架构
+  ansible.builtin.assert:
+    that:
+      - groups['canvas'] | length == 1
+      - ansible_facts.os_family == 'Debian'
+      - canvas_arch == {'x86_64':'amd64', 'aarch64':'arm64'}.get(ansible_facts.architecture, '')
+      - canvas_project_name is match('^[a-z0-9][a-z0-9-]+$')
+      - canvas_silo_bucket is match('^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$')
+      - canvas_db_name is match('^[a-z][a-z0-9_]*$')
+      - canvas_db_user is match('^[a-z][a-z0-9_]*$')
+      - canvas_public_url is match('^https?://[^/]+$')
+      - canvas_api_host_port | int != canvas_nginx_port | int
+      - canvas_silo_host_port | int != canvas_api_host_port | int
+      - canvas_media_browser_ttl_seconds | string is match('^[0-9]+$')
+      - canvas_media_browser_ttl_seconds | int >= 1 and canvas_media_browser_ttl_seconds | int <= 86400
+      - canvas_media_upstream_ttl_seconds | string is match('^[0-9]+$')
+      - canvas_media_upstream_ttl_seconds | int >= 1 and canvas_media_upstream_ttl_seconds | int <= 604800
+    fail_msg: 该入口要求独立的 Debian/Ubuntu 单机 Docker Compose 项目及有效的公网同源地址。
+
+- name: 检查 SSH 和应用密钥已安全加载
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.env', 'CANVES_PASSWORD') | length > 0
+      - canvas_db_password is match('^[A-Za-z0-9]{32,}$')
+      - canvas_redis_password is match('^[A-Za-z0-9]{32,}$')
+      - canvas_silo_root_password is match('^[A-Za-z0-9]{32,}$')
+      - canvas_silo_secret_key is match('^[A-Za-z0-9]{32,}$')
+      - canvas_admin_password is match('^[A-Za-z0-9]{32,}$')
+      - canvas_jwt_secret is match('^[A-Za-z0-9]{32,}$')
+      - canvas_credential_key is match('^[A-Za-z0-9+/]{43}$')
+      - (canvas_credential_key ~ '=') | b64decode(encoding='latin-1') | length == 32
+    fail_msg: 请 source ~/.bashrc 并 export CANVES_PASSWORD，且保留本目录 .secrets.yml。
+  no_log: true
+
+- name: 确认 Docker Engine 可用
+  ansible.builtin.command: docker version
+  changed_when: false
+
+- name: 确认 Docker Compose v2 可用
+  ansible.builtin.command: docker compose version --short
+  changed_when: false
+
+- name: 确认 Docker 服务随系统启动
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: 创建本项目独立安装目录
+  ansible.builtin.file:
+    path: "{{ canvas_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'

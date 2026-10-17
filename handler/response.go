@@ -2,11 +2,13 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/service"
 )
 
 type response struct {
@@ -34,6 +36,10 @@ func writeJSONWithStatus(w http.ResponseWriter, status int, value any) {
 }
 
 func FailError(w http.ResponseWriter, err error) {
+	if errors.Is(err, service.ErrMediaForbidden) || errors.Is(err, service.ErrMediaTicketExpired) || errors.Is(err, service.ErrMediaAuthentication) {
+		failMediaAccess(w, err)
+		return
+	}
 	log.Printf("request failed: %v", err)
 	if safe, ok := err.(interface{ SafeMessage() string }); ok {
 		Fail(w, safe.SafeMessage())

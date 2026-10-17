@@ -1,0 +1,65 @@
+---
+- name: Provision isolated Docker dependencies
+  become: true
+  become_user: root
+  vars:
+    _canvas_compose_argv:
+      - docker
+      - compose
+      - --project-name
+      - "{{ canvas_project_name }}"
+      - --project-directory
+      - "{{ canvas_root }}"
+      - --file
+      - "{{ canvas_root }}/compose.yml"
+  block:
+    - name: Validate dependency credentials without disclosing them
+      ansible.builtin.assert:
+        that:
+          - canvas_db_password | default('') | length > 0
+          - canvas_redis_password | default('') | length > 0
+          - canvas_silo_root_password | default('') | length >= 8
+          - canvas_silo_secret_key | default('') | length >= 8
+          - canvas_silo_root_user | length > 0
+          - canvas_silo_access_key | length >= 3
+          - canvas_silo_access_key != canvas_silo_root_user
+          - canvas_silo_secret_key != canvas_silo_root_password
+        fail_msg: Database, cache and distinct Silo application credentials must be configured.
+      no_log: true
+      diff: false
+
+    - name: Create the dedicated Compose project directory
+      ansible.builtin.file:
+        path: "{{ canvas_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install private dependency environment files
+      ansible.builtin.template:
+        src: "{{ item }}.env.j2"
+        dest: "{{ canvas_root }}/{{ item }}.env"
+        owner: root
+        group: root
+        mode: '0600'
+      loop:
+        - postgres
+        - redis
+        - silo
+      no_log: true
+      diff: false
+
+    - name: Install isolated Compose service definitions
+      ansible.builtin.template:
+        src: compose.yml.j2
+        dest: "{{ canvas_root }}/compose.yml"
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Start only this project's persistent dependencies and wait for health
+      ansible.builtin.command:
+        argv: "{{ _canvas_compose_argv + ['up', '--detach', '--wait', '--wait-timeout', '180', 'postgres', 'redis', 'silo'] }}"
+      no_log: true
+      diff: false

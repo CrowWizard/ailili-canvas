@@ -5,7 +5,6 @@ import "encoding/json"
 type SettingKey string
 
 const (
-	SettingKeyPublic  SettingKey = "public"
 	SettingKeyPrivate SettingKey = "private"
 
 	StorageProviderTypeS3     = "s3"
@@ -27,10 +26,15 @@ type ModelChannel struct {
 	TextAPIMode string   `json:"textApiMode,omitempty"`
 }
 
-// ModelCost 模型算力点配置。
+// ModelCost 保存模型的计量规则，未配置的模型不可发起共享渠道调用。
 type ModelCost struct {
-	Model   string `json:"model"`
-	Credits int    `json:"credits"`
+	Model          string             `json:"model"`
+	Type           AIModelType        `json:"type"`
+	ReserveCredits int                `json:"reserveCredits"`
+	Text           *TextModelPrice    `json:"text,omitempty"`
+	Image          *ImageModelPrice   `json:"image,omitempty"`
+	Video          *VideoModelPrice   `json:"video,omitempty"`
+	Audio          *RequestModelPrice `json:"audio,omitempty"`
 }
 
 // PublicModelChannelSetting 公开模型渠道配置。
@@ -89,11 +93,11 @@ type PublicAuthSetting struct {
 
 // PrivateSetting 私有配置。
 type PrivateSetting struct {
-	Channels   []ModelChannel        `json:"channels"`
-	PromptSync PromptSyncSetting     `json:"promptSync"`
-	AILog      AILogSetting          `json:"aiLog"`
+	Channels   []ModelChannel    `json:"channels"`
+	PromptSync PromptSyncSetting `json:"promptSync"`
+	AILog      AILogSetting      `json:"aiLog"`
 
-	Storage    PrivateStorageSetting `json:"storage"`
+	Storage PrivateStorageSetting `json:"storage"`
 }
 
 type AILogSetting struct {
@@ -149,7 +153,6 @@ type PromptSyncSetting struct {
 	Enabled *bool  `json:"enabled"`
 	Cron    string `json:"cron"`
 }
-
 
 // Setting 系统配置。
 type Setting struct {

@@ -40,6 +40,10 @@ func Register(w http.ResponseWriter, r *http.Request) {
 		FailError(w, err)
 		return
 	}
+	if err := service.SetAuthCookie(w, r, session.Token); err != nil {
+		FailError(w, err)
+		return
+	}
 	OK(w, session)
 }
 
@@ -48,6 +52,10 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&request)
 	session, err := service.Login(request.Username, request.Password)
 	if err != nil {
+		FailError(w, err)
+		return
+	}
+	if err := service.SetAuthCookie(w, r, session.Token); err != nil {
 		FailError(w, err)
 		return
 	}
@@ -63,18 +71,42 @@ func AdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if session.User.Role != model.UserRoleAdmin {
-		Fail(w, "需要管理员权限")
+		FailWithStatus(w, http.StatusForbidden, "需要管理员权限")
+		return
+	}
+	if err := service.SetAuthCookie(w, r, session.Token); err != nil {
+		FailError(w, err)
 		return
 	}
 	OK(w, session)
 }
 
 func CurrentUser(w http.ResponseWriter, r *http.Request) {
-	if user, ok := service.UserFromContext(r.Context()); ok {
+	if user, ok := service.UserFromContext(r.Context()); ok && user.ID != "" && (user.Role == model.UserRoleUser || user.Role == model.UserRoleAdmin) {
+		if err := service.SetAuthCookie(w, r, service.RequestAuthToken(r)); err != nil {
+			service.ClearAuthCookies(w, r)
+			FailWithStatus(w, http.StatusUnauthorized, "登录状态无效，请重新登录")
+			return
+		}
 		OK(w, user)
 		return
 	}
-	OK(w, service.GuestUser())
+	service.ClearAuthCookies(w, r)
+	FailWithStatus(w, http.StatusUnauthorized, "请先登录")
+}
+
+func AuthOptions(w http.ResponseWriter, r *http.Request) {
+	options, err := service.AuthOptions()
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, options)
+}
+
+func Logout(w http.ResponseWriter, r *http.Request) {
+	service.ClearAuthCookies(w, r)
+	OK(w, true)
 }
 
 func AdminUsers(w http.ResponseWriter, r *http.Request) {

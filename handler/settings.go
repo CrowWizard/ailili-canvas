@@ -32,10 +32,35 @@ func AdminSettings(w http.ResponseWriter, r *http.Request) {
 	OK(w, settings)
 }
 
-func AdminSaveSettings(w http.ResponseWriter, r *http.Request) {
-	var settings model.Settings
-	_ = json.NewDecoder(r.Body).Decode(&settings)
-	result, err := service.SaveSettings(settings)
+func AdminSavePrivateSettings(w http.ResponseWriter, r *http.Request) {
+	adminSaveSettingsPart(w, r, service.SavePrivateSettings)
+}
+
+func AdminSavePublicModels(w http.ResponseWriter, r *http.Request) {
+	adminSaveSettingsPart(w, r, service.SavePublicModels)
+}
+
+func AdminSavePublicPrices(w http.ResponseWriter, r *http.Request) {
+	adminSaveSettingsPart(w, r, service.SavePublicPrices)
+}
+
+func AdminSavePublicPrompts(w http.ResponseWriter, r *http.Request) {
+	adminSaveSettingsPart(w, r, service.SavePublicPrompts)
+}
+
+func AdminSavePublicAccess(w http.ResponseWriter, r *http.Request) {
+	adminSaveSettingsPart(w, r, service.SavePublicAccess)
+}
+
+func adminSaveSettingsPart[T any](w http.ResponseWriter, r *http.Request, save func(T) (T, error)) {
+	var input T
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		Fail(w, "配置参数无效")
+		return
+	}
+	result, err := save(input)
 	if err != nil {
 		FailError(w, err)
 		return

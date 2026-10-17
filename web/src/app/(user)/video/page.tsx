@@ -1,5 +1,7 @@
 "use client";
+import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
 import axios from "axios";
+import { getErrorMessage } from "@/lib/error-message";
 
 import {
     AlertCircle,
@@ -48,8 +50,9 @@ import { isWan3VideoModel } from "@/lib/wan3-video";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
 import { readClipboardBlobs } from "@/lib/clipboard";
 import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
-import { deleteStoredMedia, downloadRemoteMedia, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer } from "@/services/file-storage";
-import { deleteStoredImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
+import { deleteStoredMedia, downloadRemoteMedia, resolveMediaSource, uploadMediaFile, uploadRemoteMediaToServer } from "@/services/file-storage";
+import { stableStorageMedia, stableStorageMediaUrl } from "@/lib/storage-media";
+import { deleteStoredImages, resolveImageSource, uploadImage } from "@/services/image-storage";
 import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGenerationLogs } from "@/services/api/generation-logs";
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -369,7 +372,8 @@ export default function VideoPage() {
             updateElementReferences(elementIndex, (value) => [...value, ...filtered]);
             if (filtered.length) message.success(`已上传 ${filtered.length} 个元素资源`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "元素资源上传失败");
+            console.error("元素资源上传失败", error);
+            message.error(getErrorMessage(error, "元素资源上传失败"));
         } finally {
             hideLoading?.();
         }
@@ -393,7 +397,8 @@ export default function VideoPage() {
             updateElementReferences(elementIndex, (value) => [...value, ...next]);
             message.success(`已读取 ${next.length} 个元素图片`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
+            console.error("读取剪贴板图片失败", error);
+            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
         }
     };
 
@@ -444,7 +449,8 @@ export default function VideoPage() {
             setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, SEEDANCE_REFERENCE_LIMITS.audios));
             if (nextReferences.length) message.success(`已上传 ${nextReferences.length} 张参考图`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "参考素材上传失败");
+            console.error("参考素材上传失败", error);
+            message.error(getErrorMessage(error, "参考素材上传失败"));
         } finally {
             hideLoading?.();
         }
@@ -466,7 +472,8 @@ export default function VideoPage() {
             const next = { id: nanoid(), name: file.name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
             slot === "first" ? setFirstFrame(next) : setLastFrame(next);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "首尾帧上传失败");
+            console.error("首尾帧上传失败", error);
+            message.error(getErrorMessage(error, "首尾帧上传失败"));
         } finally {
             hideLoading();
         }
@@ -519,7 +526,8 @@ export default function VideoPage() {
             setReferences((value) => [...value, ...nextReferences].slice(0, referenceImageLimit));
             message.success(`已读取 ${nextReferences.length} 张参考图`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
+            console.error("读取剪贴板图片失败", error);
+            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
         }
     };
     const setFrameFromClipboard = async (slot: "first" | "last") => {
@@ -543,7 +551,8 @@ export default function VideoPage() {
                 hideLoading();
             }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取剪贴板图片失败");
+            console.error("读取剪贴板图片失败", error);
+            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
         }
     };
 
@@ -604,7 +613,7 @@ export default function VideoPage() {
         try {
             await deleteStoredImages([reference.storageKey]);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "参考图文件删除失败");
+            message.error(getErrorMessage(error, "参考图文件删除失败"));
         }
     };
 
@@ -615,7 +624,7 @@ export default function VideoPage() {
         try {
             await deleteStoredImages([reference.storageKey]);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "首尾帧文件删除失败");
+            message.error(getErrorMessage(error, "首尾帧文件删除失败"));
         }
     };
 
@@ -626,7 +635,7 @@ export default function VideoPage() {
         try {
             await deleteStoredMedia([reference.storageKey]);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "参考视频文件删除失败");
+            message.error(getErrorMessage(error, "参考视频文件删除失败"));
         }
     };
 
@@ -637,7 +646,7 @@ export default function VideoPage() {
         try {
             await deleteStoredMedia([reference.storageKey]);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "参考音频文件删除失败");
+            message.error(getErrorMessage(error, "参考音频文件删除失败"));
         }
     };
 
@@ -678,7 +687,7 @@ export default function VideoPage() {
         modelValue?: string;
     } = {}) => {
         if (!token) {
-            message.warning("请先登录后再生成视频");
+            useUserStore.getState().requestLogin();
             return null;
         }
         const text = normalizeSubmittedText(promptText).trim();
@@ -879,15 +888,10 @@ export default function VideoPage() {
     const downloadVideo = async (video: GeneratedVideo) => {
         const hideLoading = message.loading("正在下载视频...", 0);
         try {
-            const url = video.storageKey ? await safeResolveMediaUrl(video.storageKey, video.url) : video.url;
-            try {
-                saveAs(await downloadRemoteMedia(url), `video-${video.id.slice(-8)}.mp4`);
-            } catch (error) {
-                if (!video.storageKey || url === video.url) throw error;
-                saveAs(await downloadRemoteMedia(video.url), `video-${video.id.slice(-8)}.mp4`);
-            }
+            const url = await resolveMediaSource(video.storageKey, video.url);
+            saveAs(await downloadRemoteMedia(url), `video-${video.id.slice(-8)}.mp4`);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "视频下载失败");
+            message.error(getErrorMessage(error, "视频下载失败"));
         } finally {
             hideLoading();
         }
@@ -911,7 +915,7 @@ export default function VideoPage() {
                 durationMs: uploaded.durationMs || video.durationMs,
             };
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "视频同步失败");
+            message.error(getErrorMessage(error, "视频同步失败"));
             return null;
         } finally {
             hideLoading();
@@ -1169,7 +1173,7 @@ export default function VideoPage() {
                     return;
                 }
                 const video = videoFromTaskResponse(task, durationMs);
-                let storedVideo = video.storageKey.startsWith("server:") ? { ...video, url: await safeResolveMediaUrl(video.storageKey, video.url) } : video;
+                let storedVideo = stableStorageMedia(video);
                 if (!storedVideo.storageKey.startsWith("server:")) {
                     try {
                         const recovered = await recoverVideoMedia({
@@ -1928,7 +1932,7 @@ function FrameReferenceSlot({ label, reference, compact, onUpload, onRemove }: {
         <div className={`group relative flex min-w-0 items-center justify-center overflow-hidden rounded-md border border-stone-200 bg-stone-50 text-xs text-stone-500 dark:border-stone-800 dark:bg-stone-900 ${compact ? "h-12" : "h-20"}`}>
             {reference ? (
                 <>
-                    <img src={reference.url || reference.dataUrl} alt={reference.name} className="size-full object-cover" />
+                    <ControlledImage src={reference.url || reference.dataUrl} alt={reference.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>
                     <span className="absolute inset-x-1 bottom-1 truncate rounded bg-black/60 px-1 py-0.5 text-[10px] text-white">{reference.name}</span>
                     <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={onRemove} aria-label={`移除${label}`}>
@@ -1952,7 +1956,7 @@ function ReferenceImageStrip({ references, compact = false, onRemoveReference, o
         >
             {references.map((item, index) => (
                 <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800`}>
-                    <img src={item.url || item.dataUrl} alt={item.name} className="size-full object-cover" />
+                    <ControlledImage src={item.url || item.dataUrl} alt={item.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{seedanceReferenceLabel("image", index)}</span>
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
                     <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
@@ -1984,7 +1988,7 @@ function ReferenceVideoStrip({
         >
             {references.map((item, index) => (
                 <div key={item.id} className={`${compact ? "h-12 w-20" : "h-20 w-32"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 bg-black dark:border-stone-800`}>
-                    <video src={item.url} className="size-full object-cover" muted preload="metadata" />
+                    <ControlledVideo src={item.url} className="size-full object-cover" muted preload="metadata" />
                     <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{seedanceReferenceLabel("video", index)}</span>
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
                     <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考视频">
@@ -2009,7 +2013,7 @@ function ReferenceAudioStrip({ references, compact = false, onRemoveReference, o
                         <span className="shrink-0 rounded bg-stone-200 px-1 text-[10px] text-stone-700 dark:bg-stone-800 dark:text-stone-200">{seedanceReferenceLabel("audio", index)}</span>
                         <span className="truncate">{item.name}</span>
                     </div>
-                    {!compact ? <audio src={item.url} controls className="h-8 w-full" preload="metadata" /> : null}
+                    {!compact ? <ControlledAudio src={item.url} controls className="h-8 w-full" preload="metadata" /> : null}
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
                     <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考音频">
                         <Trash2 className="size-3.5" />
@@ -2310,24 +2314,7 @@ function HistoryIcon() {
     return <History className="size-4 shrink-0 text-stone-400" />;
 }
 function WorkbenchVideo({ video, className }: { video: GeneratedVideo; className: string }) {
-    const [sources, setSources] = useState<string[]>([video.url]);
-    const [sourceIndex, setSourceIndex] = useState(0);
-
-    useEffect(() => {
-        let active = true;
-        setSources([video.url]);
-        setSourceIndex(0);
-        void (video.storageKey ? safeResolveMediaUrl(video.storageKey, video.url) : Promise.resolve(video.url)).then((resolved) => {
-            if (!active || !resolved || resolved === video.url) return;
-            setSources((current) => Array.from(new Set([resolved, ...current])));
-        });
-        return () => {
-            active = false;
-        };
-    }, [video.storageKey, video.url]);
-
-    const src = sources[sourceIndex] || video.url;
-    return <video key={src} src={src} controls preload="metadata" className={className} onError={() => setSourceIndex((current) => Math.min(current + 1, sources.length - 1))} />;
+    return <ControlledVideo storageKey={video.storageKey} src={stableStorageMediaUrl(video.storageKey, video.url)} controls preload="metadata" className={className} />;
 }
 
 function ResultVideoCard({
@@ -2406,7 +2393,7 @@ function FailedVideoCard({ result, error, onCopyPrompt, onPreview, onRetry }: { 
                 <AlertCircle className="size-7 text-red-500" />
                 <div className="text-sm font-medium text-red-600 dark:text-red-300">生成失败</div>
                 <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-red-500 dark:!text-red-300">
-                    {error}
+                    {getErrorMessage(error, "生成失败")}
                 </Typography.Paragraph>
             </div>
             <TaskInfo item={result} error={error} onCopyPrompt={onCopyPrompt} />
@@ -2479,7 +2466,7 @@ function HistoryLogCard({
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-red-500">
                         <AlertCircle className="size-7" />
-                        <span>{log.error || "没有可显示的视频"}</span>
+                        <span>{log.error ? getErrorMessage(log.error, "生成失败") : "没有可显示的视频"}</span>
                     </div>
                 )}
                 <ReferenceThumbnailOverlay references={log.references} className="bottom-1.5 right-1.5" />
@@ -2505,7 +2492,7 @@ function HistoryLogCard({
                 </div>
                 {log.error ? (
                     <div className="flex items-start justify-between gap-2 rounded-md bg-red-100 px-2 py-1 text-red-600 dark:bg-red-950/40 dark:text-red-300">
-                        <span className="line-clamp-2 min-w-0">{log.error}</span>
+                        <span className="line-clamp-2 min-w-0">{getErrorMessage(log.error, "生成失败")}</span>
                         <Button size="small" type="text" className="!h-auto !p-0 text-xs" onClick={() => setDetailOpen(true)}>
                             详情
                         </Button>
@@ -2600,7 +2587,7 @@ function TaskInfo({ item, error, onCopyPrompt }: { item: GenerationResult; error
                 <Tag className="m-0">数量 {item.taskCount || 1}</Tag>
                 {item.durationMs ? <Tag className="m-0">{formatDuration(item.durationMs)}</Tag> : null}
             </div>
-            {error ? <div className="rounded-md bg-red-100 px-2 py-1.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">{error}</div> : null}
+            {error ? <div className="rounded-md bg-red-100 px-2 py-1.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(error, "生成失败")}</div> : null}
         </div>
     );
 }
@@ -2611,7 +2598,7 @@ function ReferenceThumbnailOverlay({ references, className = "" }: { references?
     return (
         <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-black/55 p-1 shadow-sm backdrop-blur ${className}`}>
             {visibleReferences.map((item) => (
-                <img key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-white/60 object-cover" />
+                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-white/60 object-cover" />
             ))}
             {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-white">+{(references || []).length - visibleReferences.length}</span> : null}
         </div>
@@ -3171,44 +3158,30 @@ async function normalizeLogsSafely(logs: Array<Partial<GenerationLog>>) {
     return normalized.filter((log): log is GenerationLog => Boolean(log));
 }
 
-async function safeResolveMediaUrl(storageKey: string, fallback: string) {
-    try {
-        return await resolveMediaUrl(storageKey, fallback);
-    } catch {
-        return fallback;
-    }
-}
 
-async function safeResolveImageUrl(storageKey: string | undefined, fallback: string) {
-    try {
-        return await resolveImageUrl(storageKey, fallback);
-    } catch {
-        return fallback;
-    }
-}
 
 async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog> {
-    const video = log.video?.storageKey ? { ...log.video, url: await safeResolveMediaUrl(log.video.storageKey, log.video.url) } : log.video;
+    const video = log.video?.storageKey ? { ...log.video, url: await resolveMediaSource(log.video.storageKey, log.video.url) } : log.video;
     const videoReferences = await Promise.all(
         (log.videoReferences || []).map(async (item) => ({
             ...item,
-            url: item.storageKey ? await safeResolveMediaUrl(item.storageKey, item.url) : item.url,
+            url: item.storageKey ? await resolveMediaSource(item.storageKey, item.url) : item.url,
         })),
     );
     const audioReferences = await Promise.all(
         (log.audioReferences || []).map(async (item) => ({
             ...item,
-            url: item.storageKey ? await safeResolveMediaUrl(item.storageKey, item.url) : item.url,
+            url: item.storageKey ? await resolveMediaSource(item.storageKey, item.url) : item.url,
         })),
     );
     const references = await Promise.all(
         (log.references || []).map(async (item) => ({
             ...item,
-            dataUrl: item.url || (await safeResolveImageUrl(item.storageKey, item.dataUrl)),
+            dataUrl: await resolveImageSource(item.storageKey, item.url || item.dataUrl),
         })),
     );
-    const firstFrame = log.firstFrame ? { ...log.firstFrame, dataUrl: log.firstFrame.url || (await safeResolveImageUrl(log.firstFrame.storageKey, log.firstFrame.dataUrl)) } : null;
-    const lastFrame = log.lastFrame ? { ...log.lastFrame, dataUrl: log.lastFrame.url || (await safeResolveImageUrl(log.lastFrame.storageKey, log.lastFrame.dataUrl)) } : null;
+    const firstFrame = log.firstFrame ? { ...log.firstFrame, dataUrl: await resolveImageSource(log.firstFrame.storageKey, log.firstFrame.url || log.firstFrame.dataUrl) } : null;
+    const lastFrame = log.lastFrame ? { ...log.lastFrame, dataUrl: await resolveImageSource(log.lastFrame.storageKey, log.lastFrame.url || log.lastFrame.dataUrl) } : null;
     const config = normalizeLogConfig(log);
     return {
         id: log.id || nanoid(),

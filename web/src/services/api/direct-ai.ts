@@ -1,5 +1,6 @@
 import { useUserStore } from "@/stores/use-user-store";
 import type { AiConfig, DirectAIProvider } from "@/stores/use-config-store";
+import { authenticatedFetch } from "@/services/api/request";
 
 type DirectRequestBody = Record<string, unknown> | FormData;
 type DirectImageResponse = { created?: number; data: Array<{ url?: string; b64_json?: string }> };
@@ -62,12 +63,11 @@ function withModel(body: DirectRequestBody, model: string): DirectRequestBody {
 }
 
 async function requestProxy(config: AiConfig, path: string, body?: DirectRequestBody, timeoutMs?: number): Promise<unknown> {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再使用 AI 服务");
+    const token = useUserStore.getState().requireLogin();
     const controller = new AbortController();
     const timeout = timeoutMs ? window.setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
-        const response = await fetch(`/api/v1${path}`, {
+        const response = await authenticatedFetch(`/api/v1${path}`, {
             method: body === undefined ? "GET" : "POST",
             headers: {
                 Authorization: `Bearer ${token}`,

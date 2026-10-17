@@ -4,9 +4,11 @@ import { useMemo, useState } from "react";
 import { ArrowUp, Brain, Check, FolderOpen, ImageIcon, Menu, Sparkles, Square, Upload, Video, X } from "lucide-react";
 import { Button, Dropdown, Input, List, Popover, Switch, Tabs } from "antd";
 
+import { ModelPicker } from "@/components/model-picker";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { useEffectiveConfig } from "@/stores/use-config-store";
+import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
+import { useUserStore } from "@/stores/use-user-store";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference } from "../types";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
@@ -57,6 +59,13 @@ export function CanvasAssistantComposer({
 }: CanvasAssistantComposerProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const effectiveConfig = useEffectiveConfig();
+    const token = useUserStore((state) => state.token);
+    const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
+    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const textModel = agentConfig.textModel || effectiveConfig.textModel || effectiveConfig.model;
+    const textChannelId = agentConfig.textModel ? agentConfig.textChannelId || "" : effectiveConfig.textChannelId || effectiveConfig.activeChannelId;
+    const textModelUnavailable = Boolean(token && directoryReady && textModel && !effectiveConfig.textModels.includes(textModel));
+    const textConfig = useMemo(() => ({ ...effectiveConfig, model: textModel, textModel, activeChannelId: textChannelId, textChannelId }), [effectiveConfig, textChannelId, textModel]);
     const imageConfig = useMemo(() => ({ ...effectiveConfig, quality: agentConfig.imageQuality, size: agentConfig.imageSize }), [agentConfig.imageQuality, agentConfig.imageSize, effectiveConfig]);
     const videoConfig = useMemo(() => ({ ...effectiveConfig, vquality: agentConfig.videoQuality, size: agentConfig.videoSize }), [agentConfig.videoQuality, agentConfig.videoSize, effectiveConfig]);
     const promptReferences = useMemo(() => {
@@ -75,6 +84,30 @@ export function CanvasAssistantComposer({
     return (
         <div className="px-3 pb-3" onWheelCapture={(event) => event.stopPropagation()}>
             <div className="rounded-2xl border px-3 pb-3 pt-3" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
+                <div className="mb-3 flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 text-xs" style={{ color: theme.node.muted }}>文本模型</span>
+                    {token ? (
+                        <ModelPicker
+                            className="!h-8 !min-w-0 !flex-1 !rounded-md !px-2 !text-xs !shadow-none"
+                            config={textConfig}
+                            value={textModel}
+                            channelId={textChannelId}
+                            capability="text"
+                            disabled={isRunning}
+                            fullWidth
+                            onChange={(model, channelId) => {
+                                if (!isRunning) onAgentConfigChange({ textModel: model, textChannelId: channelId || "" });
+                            }}
+                            onMissingConfig={() => openConfigDialog(true)}
+                        />
+                    ) : (
+                        <Button type="text" className="!h-8 !min-w-0 !flex-1 !rounded-md !text-xs" onClick={() => useUserStore.getState().requestLogin()}>
+                            登录后选择模型
+                        </Button>
+                    )}
+                    <span className="shrink-0 text-[11px]" style={{ color: theme.node.muted }}>{isRunning ? "运行中锁定" : "仅当前画布"}</span>
+                </div>
+                {textModelUnavailable ? <div role="alert" className="mb-3 text-xs leading-5 text-[var(--destructive)]">当前文本模型「{textModel}」已停用或移除，请重新选择。</div> : null}
                 <CanvasPromptChipInput
                     value={prompt}
                     references={promptReferences}
@@ -165,7 +198,7 @@ export function CanvasAssistantComposer({
                         type="primary"
                         shape="circle"
                         className="!size-10 !min-w-10"
-                        disabled={!isRunning && !prompt.trim()}
+                        disabled={!isRunning && (!prompt.trim() || textModelUnavailable || Boolean(token && !textModel))}
                         onClick={() => (isRunning ? onStop?.() : void submit())}
                         aria-label={isRunning ? "停止" : "发送"}
                         icon={isRunning ? <Square className="size-4 fill-current" /> : <ArrowUp className="size-4" />}

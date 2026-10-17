@@ -1,4 +1,5 @@
 import type { ReferenceImage } from "@/types/image";
+import { resolveStorageMediaUrl } from "@/services/media-access";
 
 export function formatBytes(bytes: number) {
     if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -39,7 +40,8 @@ export function readFileAsDataUrl(file: File) {
     });
 }
 
-export function readImageMeta(dataUrl: string) {
+export async function readImageMeta(dataUrl: string) {
+    dataUrl = await resolveStorageMediaUrl(undefined, dataUrl);
     return new Promise<{ width: number; height: number; mimeType: string }>((resolve) => {
         const image = new Image();
         const done = () => resolve({ width: image.naturalWidth || 1024, height: image.naturalHeight || 1024, mimeType: dataUrl.match(/^data:([^;]+)/)?.[1] || "image/png" });

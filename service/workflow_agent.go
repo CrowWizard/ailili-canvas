@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -36,19 +37,6 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 		return WorkflowAgentDraftResponse{}, err
 	}
 
-	credits, _ := ModelCost(modelName)
-	chargedCredits := request.ChannelMode != "local"
-	if chargedCredits {
-		if err := ConsumeUserCredits(user.ID, modelName, credits, "/workflows/agent-draft"); err != nil {
-			return WorkflowAgentDraftResponse{}, err
-		}
-	}
-	refundCredits := func() {
-		if chargedCredits {
-			_ = RefundUserCredits(user.ID, modelName, credits, "/workflows/agent-draft")
-		}
-	}
-
 	messages := workflowAgentMessages(prompt, request.References)
 	body, _ := json.Marshal(map[string]any{
 		"model":       modelName,
@@ -73,20 +61,25 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		refundCredits()
 		return WorkflowAgentDraftResponse{}, err
 	}
 	SetModelChannelAuthHeader(httpRequest, channel)
 	httpRequest.Header.Set("Content-Type", "application/json")
 	if err := PrepareStreamingTextRequest(httpRequest, channel, upstreamPath); err != nil {
-		refundCredits()
 		return WorkflowAgentDraftResponse{}, err
 	}
-
-	client := &http.Client{Timeout: time.Duration(maxInt(channel.Timeout, 600)) * time.Second}
-	response, err := client.Do(httpRequest)
-	if err != nil {
-		refundCredits()
+	var billing *ModelBilling
+	if request.ChannelMode != "local" {
+		billing, err = BeginModelBilling(user.ID, modelName, "/workflows/agent-draft", body, "application/json")
+		if err != nil {
+			return WorkflowAgentDraftResponse{}, err
+		}
+	}
+	logResult := func(status int, responseBody []byte, callErr error) {
+		errorText := ""
+		if callErr != nil {
+			errorText = callErr.Error()
+		}
 		SaveAICallLog(AICallLogInput{
 			UserID:          user.ID,
 			UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
@@ -95,40 +88,41 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 			Model:           modelName,
 			ChannelID:       channel.ID,
 			ChannelName:     channel.Name,
-			Status:          0,
+			Status:          status,
 			DurationMs:      time.Since(startedAt).Milliseconds(),
-			Credits:         credits,
+			Credits:         billing.Credits(),
 			RequestBody:     requestLogBody,
-			Error:           err.Error(),
+			ResponseBody:    string(responseBody),
+			Error:           errorText,
 		})
+	}
+
+	client := &http.Client{Timeout: time.Duration(maxInt(channel.Timeout, 600)) * time.Second}
+	response, err := client.Do(httpRequest)
+	if err != nil {
+		err = errors.Join(err, billing.Hold("workflow inference transport failed"))
+		logResult(0, nil, err)
 		return WorkflowAgentDraftResponse{}, err
 	}
 	defer response.Body.Close()
 
 	var responseBody []byte
 	if response.StatusCode >= http.StatusBadRequest {
-		responseBody, _ = io.ReadAll(response.Body)
-		err = readChannelError(string(responseBody), "工作流 Agent 请求失败")
+		responseBody, err = io.ReadAll(response.Body)
+		err = errors.Join(readChannelError(string(responseBody), "工作流 Agent 请求失败"), err, billing.Refund("provider rejected workflow inference"))
+		logResult(response.StatusCode, responseBody, err)
+		return WorkflowAgentDraftResponse{}, err
 	} else {
 		responseBody, err = ReadStreamingTextResponse(response, channel, upstreamPath)
 	}
 	if err != nil {
-		refundCredits()
-		SaveAICallLog(AICallLogInput{
-			UserID:          user.ID,
-			UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
-			Endpoint:        "/workflows/agent-draft",
-			Method:          http.MethodPost,
-			Model:           modelName,
-			ChannelID:       channel.ID,
-			ChannelName:     channel.Name,
-			Status:          response.StatusCode,
-			DurationMs:      time.Since(startedAt).Milliseconds(),
-			Credits:         credits,
-			RequestBody:     requestLogBody,
-			ResponseBody:    string(responseBody),
-			Error:           err.Error(),
-		})
+		err = finalizeAgentInferenceFailure(billing, err)
+		logResult(response.StatusCode, responseBody, err)
+		return WorkflowAgentDraftResponse{}, err
+	}
+	// A valid provider completion is billable even if its draft needs local validation.
+	if err = billing.SettleResponse(responseBody, "application/json"); err != nil {
+		logResult(response.StatusCode, responseBody, err)
 		return WorkflowAgentDraftResponse{}, err
 	}
 
@@ -138,39 +132,11 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 	}
 	draft, warnings, err := normalizeWorkflowDraft(content, request.Scope)
 	if err != nil {
-		refundCredits()
-		SaveAICallLog(AICallLogInput{
-			UserID:          user.ID,
-			UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
-			Endpoint:        "/workflows/agent-draft",
-			Method:          http.MethodPost,
-			Model:           modelName,
-			ChannelID:       channel.ID,
-			ChannelName:     channel.Name,
-			Status:          response.StatusCode,
-			DurationMs:      time.Since(startedAt).Milliseconds(),
-			Credits:         credits,
-			RequestBody:     requestLogBody,
-			ResponseBody:    string(responseBody),
-			Error:           err.Error(),
-		})
+		logResult(response.StatusCode, responseBody, err)
 		return WorkflowAgentDraftResponse{}, err
 	}
 
-	SaveAICallLog(AICallLogInput{
-		UserID:          user.ID,
-		UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
-		Endpoint:        "/workflows/agent-draft",
-		Method:          http.MethodPost,
-		Model:           modelName,
-		ChannelID:       channel.ID,
-		ChannelName:     channel.Name,
-		Status:          response.StatusCode,
-		DurationMs:      time.Since(startedAt).Milliseconds(),
-		Credits:         credits,
-		RequestBody:     requestLogBody,
-		ResponseBody:    string(responseBody),
-	})
+	logResult(response.StatusCode, responseBody, nil)
 	return WorkflowAgentDraftResponse{Draft: draft, Warnings: warnings, Model: modelName}, nil
 }
 

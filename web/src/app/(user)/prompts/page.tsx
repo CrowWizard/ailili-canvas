@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { FolderPlus, Search } from "lucide-react";
 import { type UIEvent, useEffect, useState } from "react";
 import { App, Button, Empty, Input, Spin, Tag } from "antd";
@@ -25,7 +26,7 @@ export default function PromptsPage() {
 
     useEffect(() => {
         if (query.isError) {
-            message.error(query.error instanceof Error ? query.error.message : "获取提示词失败");
+            message.error(getErrorMessage(query.error, "获取提示词失败"));
         }
     }, [message, query.error, query.isError]);
 

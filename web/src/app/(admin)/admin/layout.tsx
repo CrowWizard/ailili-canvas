@@ -1,9 +1,9 @@
 "use client";
 
 import { AuditOutlined, FileTextOutlined, HomeOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
-import { Button, Flex, Layout, Menu, Typography, theme } from "antd";
+import { Button, Flex, Layout, Menu, Result, Typography, theme } from "antd";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 
@@ -24,12 +24,12 @@ const adminMenus = [
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
     const { token: antToken } = theme.useToken();
-    const router = useRouter();
     const pathname = usePathname();
     const token = useUserStore((state) => state.token);
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
     const logout = useUserStore((state) => state.clearSession);
+    const requestLogin = useUserStore((state) => state.requestLogin);
     const activeKey = pathname.startsWith("/admin/settings")
         ? "/admin/settings"
         : pathname.startsWith("/admin/assets")
@@ -64,20 +64,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     : "用户管理";
 
     useEffect(() => {
-        if (!isReady) return;
-        if (!token) {
-            router.replace("/login?redirect=/admin");
-            return;
-        }
-        if (user?.role !== "admin") {
-            router.replace("/");
-        }
-    }, [isReady, router, token, user?.role]);
+        if (isReady && (!token || !user?.id)) requestLogin();
+    }, [isReady, requestLogin, token, user?.id]);
 
     if (!isReady || !token || user?.role !== "admin") {
         return (
             <div style={{ display: "flex", minHeight: "100vh", alignItems: "center", justifyContent: "center", background: antToken.colorBgLayout }}>
-                <span />
+                {!isReady ? null : <Result status={user ? "403" : "info"} title={user ? "没有管理权限" : "请先登录"} subTitle={user ? "当前账号无法访问管理后台。" : "登录后才能访问管理后台。"} extra={<Flex justify="center" gap={12}>{!user ? <Button type="primary" onClick={requestLogin}>登录</Button> : null}<Link href="/canvas"><Button>返回画布</Button></Link></Flex>} />}
             </div>
         );
     }

@@ -47,6 +47,8 @@ type VideoTaskCreateInput struct {
 	ErrorDetail     string
 	RequestBody     string
 	ResponseBody    string
+	BillingID       string
+	BillingUsage    *model.BillingUsage
 	Credits         int
 }
 
@@ -60,6 +62,7 @@ type VideoTaskPollUpdate struct {
 	Error        string
 	ErrorDetail  string
 	ResponseBody string
+	BillingUsage *model.BillingUsage
 }
 
 type VideoTaskPollFunc func(model.VideoTask) (VideoTaskPollUpdate, error)
@@ -83,6 +86,7 @@ func CreateVideoTask(input VideoTaskCreateInput) (model.VideoTask, error) {
 		UpstreamTaskID:  strings.TrimSpace(input.UpstreamTaskID),
 		UpstreamVideoID: strings.TrimSpace(input.UpstreamVideoID),
 		Status:          status,
+		ProviderStatus:  status,
 		Progress:        clampProgress(input.Progress),
 		Seconds:         strings.TrimSpace(input.Seconds),
 		Size:            strings.TrimSpace(input.Size),
@@ -92,19 +96,36 @@ func CreateVideoTask(input VideoTaskCreateInput) (model.VideoTask, error) {
 		RequestBody:     input.RequestBody,
 		ResponseBody:    input.ResponseBody,
 		LastResponse:    input.ResponseBody,
+		BillingID:       strings.TrimSpace(input.BillingID),
 		Credits:         input.Credits,
 		CreatedAt:       current,
 		UpdatedAt:       current,
 	}
+	if input.BillingUsage != nil {
+		usage, err := json.Marshal(input.BillingUsage)
+		if err != nil {
+			return task, err
+		}
+		task.BillingUsageJSON = string(usage)
+	}
 	if IsCompletedVideoTaskStatus(task.Status) || task.VideoURL != "" {
 		task.Status = "completed"
+		task.ProviderStatus = "completed"
 		task.Progress = 100
 		task.CompletedAt = current
 	} else if IsFailedVideoTaskStatus(task.Status) || task.Error != "" {
 		task.Status = "failed"
+		task.ProviderStatus = "failed"
 		task.CompletedAt = current
 	}
+	if task.ProviderStatus == "completed" && task.VideoURL == "" {
+		task.Status = "processing"
+		task.CompletedAt = ""
+	}
 	saved, err := repository.SaveVideoTask(task)
+	if err == nil {
+		saved = finalizeVideoTaskBilling(saved)
+	}
 	if err == nil && !IsCompletedVideoTaskStatus(saved.Status) && !IsFailedVideoTaskStatus(saved.Status) {
 		WakeVideoTaskPoller()
 	}
@@ -116,6 +137,7 @@ func GetUserVideoTask(userID string, id string) (model.VideoTask, bool, error) {
 	if err != nil || !found {
 		return task, found, err
 	}
+	task = finalizeVideoTaskBilling(task)
 	stored, persistErr := EnsureVideoTaskStored(task)
 	if persistErr != nil {
 		return task, true, nil
@@ -246,7 +268,16 @@ func runVideoTaskPoller() {
 				lastCleanupAt = current
 			}
 			for _, task := range tasks {
-				if AgentMediaManagedVideoTask(task.ID) { continue }
+				outcome := firstVideoTaskValue(task.ProviderStatus, task.Status)
+				if IsCompletedVideoTaskStatus(outcome) || IsFailedVideoTaskStatus(outcome) {
+					finalizeVideoTaskBilling(task)
+					if IsFailedVideoTaskStatus(task.Status) || task.VideoURL != "" {
+						continue
+					}
+				}
+				if AgentMediaManagedVideoTask(task.ID) {
+					continue
+				}
 				if _, loaded := inFlight.LoadOrStore(task.ID, true); loaded {
 					continue
 				}
@@ -281,11 +312,27 @@ func waitForNextVideoTaskPoll() {
 }
 
 func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) error {
+	latest, found, err := repository.GetVideoTask(task.ID)
+	if err != nil {
+		return err
+	}
+	if found {
+		task = latest
+		if IsFailedVideoTaskStatus(task.Status) {
+			finalizeVideoTaskBilling(task)
+			return nil
+		}
+		if IsCompletedVideoTaskStatus(firstVideoTaskValue(task.ProviderStatus, task.Status)) {
+			update.Status = "completed"
+			update.Error = ""
+		}
+	}
 	current := now()
 	task.Status = NormalizeVideoTaskStatus(firstVideoTaskValue(update.Status, task.Status))
 	if task.Status == "" {
 		task.Status = "processing"
 	}
+	task.ProviderStatus = NormalizeVideoTaskStatus(firstVideoTaskValue(update.Status, task.ProviderStatus, task.Status))
 	if update.Progress > 0 || task.Progress == 0 {
 		task.Progress = clampProgress(update.Progress)
 	}
@@ -310,22 +357,70 @@ func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) e
 	if update.ResponseBody != "" {
 		task.LastResponse = update.ResponseBody
 	}
+	if update.BillingUsage != nil && (update.BillingUsage.Reported || task.BillingUsageJSON == "") {
+		usage, err := json.Marshal(update.BillingUsage)
+		if err != nil {
+			return err
+		}
+		task.BillingUsageJSON = string(usage)
+	}
 	task.UpdatedAt = current
 	task.LastPolledAt = videoTaskTime(time.Now())
 	if task.VideoURL != "" {
 		task.Status = "completed"
+		task.ProviderStatus = "completed"
 		task.Progress = 100
 		task.CompletedAt = current
 		task.Error = ""
 		task.ErrorDetail = ""
 	} else if IsCompletedVideoTaskStatus(task.Status) {
+		task.ProviderStatus = "completed"
 		task.Status = "processing"
 	} else if task.Error != "" || IsFailedVideoTaskStatus(task.Status) {
 		task.Status = "failed"
+		task.ProviderStatus = "failed"
 		task.CompletedAt = current
 	}
-	_, err := repository.SaveVideoTask(task)
+	saved, err := repository.SaveVideoTask(task)
+	if err == nil {
+		finalizeVideoTaskBilling(saved)
+	}
 	return err
+}
+
+// Billing follows the provider outcome, not local downloading/storage success.
+// Repeated final events reuse the persisted charge and its immutable snapshot.
+func finalizeVideoTaskBilling(task model.VideoTask) model.VideoTask {
+	outcome := firstVideoTaskValue(task.ProviderStatus, task.Status)
+	if task.BillingID == "" || (!IsCompletedVideoTaskStatus(outcome) && !IsFailedVideoTaskStatus(outcome)) {
+		return task
+	}
+	billing, err := LoadModelBilling(task.BillingID)
+	if err != nil {
+		log.Printf("load video billing failed task=%s err=%v", task.ID, err)
+		return task
+	}
+	if IsFailedVideoTaskStatus(outcome) {
+		err = billing.Refund(firstVideoTaskValue(task.Error, "视频供应商明确报告任务失败"))
+	} else {
+		var usage model.BillingUsage
+		if task.BillingUsageJSON != "" {
+			if decodeErr := json.Unmarshal([]byte(task.BillingUsageJSON), &usage); decodeErr != nil {
+				err = billing.Hold("视频用量记录无效，需要管理员核对")
+				log.Printf("decode video billing usage failed task=%s err=%v", task.ID, decodeErr)
+				return task
+			}
+		}
+		err = billing.Settle(usage)
+	}
+	if err != nil {
+		log.Printf("finalize video billing pending task=%s billing=%s err=%v", task.ID, task.BillingID, err)
+	}
+	task.Credits = billing.Credits()
+	if err := repository.UpdateVideoTaskBillingCredits(task.ID, task.Credits); err != nil {
+		log.Printf("save video billing credits failed task=%s err=%v", task.ID, err)
+	}
+	return task
 }
 
 func NormalizeVideoTaskStatus(status string) string {

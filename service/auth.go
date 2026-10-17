@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"errors"
 	"log"
 	"strings"
@@ -46,6 +45,15 @@ func EnsureDefaultAdmin() error {
 		UpdatedAt: now(),
 	})
 	return err
+}
+
+func AuthOptions() (map[string]bool, error) {
+	settings, err := repository.GetPublicAuthSettings()
+	if err != nil {
+		return nil, err
+	}
+	allowRegister := settings.AllowRegister
+	return map[string]bool{"allowRegister": allowRegister == nil || *allowRegister}, nil
 }
 
 func Register(username string, password string) (model.AuthSession, error) {
@@ -98,8 +106,8 @@ func Login(username string, password string) (model.AuthSession, error) {
 	if !ok || bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password)) != nil {
 		return model.AuthSession{}, safeMessageError{message: "用户名或密码错误"}
 	}
-	if user.Status == model.UserStatusBan {
-		return model.AuthSession{}, safeMessageError{message: "账号已被禁用"}
+	if (user.Status != "" && user.Status != model.UserStatusActive) || (user.Role != model.UserRoleUser && user.Role != model.UserRoleAdmin) {
+		return model.AuthSession{}, safeMessageError{message: "账号不可用或已被禁用"}
 	}
 	normalizeUserDefaults(&user)
 	user.LastLoginAt = now()
@@ -114,11 +122,8 @@ func Login(username string, password string) (model.AuthSession, error) {
 func ParseToken(tokenText string) (TokenClaims, error) {
 	claims := TokenClaims{}
 	token, err := jwt.ParseWithClaims(tokenText, &claims, func(token *jwt.Token) (any, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errors.New("登录状态无效")
-		}
 		return []byte(config.Cfg.JWTSecret), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil || !token.Valid {
 		return TokenClaims{}, errors.New("登录状态无效")
 	}
@@ -127,14 +132,14 @@ func ParseToken(tokenText string) (TokenClaims, error) {
 
 func CurrentAuthUser(tokenText string) (model.AuthUser, bool) {
 	claims, err := ParseToken(tokenText)
-	if err != nil {
+	if err != nil || strings.TrimSpace(claims.UserID) == "" {
 		return model.AuthUser{}, false
 	}
 	user, ok, err := repository.GetUserByID(claims.UserID)
 	if err != nil || !ok {
 		return model.AuthUser{}, false
 	}
-	if user.Status == model.UserStatusBan {
+	if (user.Status != "" && user.Status != model.UserStatusActive) || (user.Role != model.UserRoleUser && user.Role != model.UserRoleAdmin) {
 		return model.AuthUser{}, false
 	}
 	return model.PublicUser(user), true
@@ -183,6 +188,7 @@ func SaveUser(user model.User, password string) (model.User, error) {
 		user.Password = saved.Password
 		user.AvatarURL = saved.AvatarURL
 		user.Credits = saved.Credits
+		user.FrozenCredits = saved.FrozenCredits
 		user.Extra = saved.Extra
 		if user.AffCode == "" {
 			user.AffCode = saved.AffCode
@@ -210,80 +216,9 @@ func SaveUser(user model.User, password string) (model.User, error) {
 }
 
 func AdjustUserCredits(id string, credits int) (model.User, error) {
-	user, ok, err := repository.GetUserByID(id)
-	if err != nil || !ok {
-		if err != nil {
-			return user, err
-		}
-		return user, safeMessageError{message: "用户不存在"}
-	}
-	oldCredits := user.Credits
-	user.Credits = credits
-	user.UpdatedAt = now()
-	user, err = repository.SaveUser(user)
-	if err == nil && oldCredits != credits {
-		_, err = repository.SaveCreditLog(model.CreditLog{
-			ID:        newID("credit"),
-			UserID:    user.ID,
-			Type:      model.CreditLogTypeAdminAdjust,
-			Amount:    credits - oldCredits,
-			Balance:   credits,
-			Remark:    "后台手动调整",
-			CreatedAt: now(),
-		})
-	}
+	user, err := repository.AdjustUserCredits(strings.TrimSpace(id), credits, now())
 	user.Password = ""
-	return user, err
-}
-
-func ConsumeUserCredits(userID string, modelName string, credits int, path string) error {
-	if credits <= 0 {
-		return nil
-	}
-	user, ok, err := repository.ConsumeUserCredits(userID, credits, now())
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return safeMessageError{message: "算力点不足"}
-	}
-	extra, _ := json.Marshal(map[string]string{"model": modelName, "path": path})
-	_, err = repository.SaveCreditLog(model.CreditLog{
-		ID:        newID("credit"),
-		UserID:    userID,
-		Type:      model.CreditLogTypeAIConsume,
-		Amount:    -credits,
-		Balance:   user.Credits,
-		Remark:    "调用模型 " + modelName,
-		Extra:     string(extra),
-		CreatedAt: now(),
-	})
-	return err
-}
-
-func RefundUserCredits(userID string, modelName string, credits int, path string) error {
-	if credits <= 0 {
-		return nil
-	}
-	user, ok, err := repository.RefundUserCredits(userID, credits, now())
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return safeMessageError{message: "用户不存在"}
-	}
-	extra, _ := json.Marshal(map[string]string{"model": modelName, "path": path})
-	_, err = repository.SaveCreditLog(model.CreditLog{
-		ID:        newID("credit"),
-		UserID:    userID,
-		Type:      model.CreditLogTypeAIRefund,
-		Amount:    credits,
-		Balance:   user.Credits,
-		Remark:    "模型调用失败返还 " + modelName,
-		Extra:     string(extra),
-		CreatedAt: now(),
-	})
-	return err
+	return user, billingServiceError(err)
 }
 
 func ListCreditLogs(q model.Query) (model.CreditLogList, error) {
@@ -308,10 +243,6 @@ func DeleteCreditLog(id string) error {
 
 func DeleteUser(id string) error {
 	return repository.DeleteUser(id)
-}
-
-func GuestUser() model.AuthUser {
-	return model.AuthUser{ID: "", Username: "guest", Role: model.UserRoleGuest}
 }
 
 func newSession(user model.User) (model.AuthSession, error) {

@@ -13,9 +13,9 @@
 1. 清除 PostgreSQL 14 服务端、客户端及指向它们的两个旧元包，保留 PostgreSQL 16；先模拟 APT 操作，拒绝新版本安装或其他软件包删除，不执行 autoremove。仅在旧数据目录不存在时清理残留目录、日志和失败单元缓存；若出现旧数据则停止，要求先人工确认。
 2. 在现有 `5433` 实例创建 `infinite_canvas` 角色和同名数据库，角色拥有该库但不是超级用户；表由应用首次启动创建。
 3. 保留 Redis 原有配置，应用使用 `redis://127.0.0.1:6379/0`。
-4. 通过已有 `myminio` 别名创建 `infinite-canvas` Bucket、独立应用账户和 Bucket 范围权限，只公开对象读取，不开放匿名列目录或写入。
+4. 通过已有 `myminio` 别名创建 `infinite-canvas` Bucket、独立应用账户和 Bucket 范围权限；Bucket 保持私有，不开放匿名读取、列目录或写入。
 5. 安装 FFmpeg、ffprobe 及 Ansible 数据库管理依赖，发布到 `/opt/infinite-canvas` 并启用 `infinite-canvas-api.service`。
-6. Nginx `82` 提供页面、`/api/` 和 `/infinite-canvas/` 对象代理。对象代理保留 URI 和包含端口的 Host，使预签名 PUT 和公开媒体链接与页面同源，不需要修改共享 Silo 的 CORS。
+6. Nginx `82` 提供页面和 API；媒体经鉴权后交由 `internal` 代理读取私有 Silo，对象路径只开放签名 PUT/OPTIONS，保留签名 Host 与 URI。
 7. 仅添加本应用的 IPv4/IPv6 规则：允许 `82`，拒绝非回环接口访问 `8080`；通过 `infinite-canvas-firewall.service` 开机恢复，不启用 UFW、不清空现有规则、不改变其他端口策略。
 
 控制机准备 Ansible Core 2.19 和 `requirements.yml` 中的集合，将主机填入已忽略的 `inventory.ini`，再复制 `existing.vars.example.yml` 为 `existing.vars.yml`。其中四个密码/密钥分别使用 `openssl rand -hex 32`，凭据加密密钥使用 `openssl rand -base64 32 | tr -d '=\n'`；生成一次并固定保存，然后用 Ansible Vault 加密。
@@ -31,7 +31,7 @@ ansible-playbook -i inventory.ini existing.yml --vault-password-file deployment.
 
 此入口复用 `build.yml` 生成的 `.deploy-artifacts/linux-<架构>/canvas` 和 `web.tar.gz`。本次部署使用现有 Linux 二进制和 `web/out` 打包产物，没有在目标机编译。固定配置按 `defaults.yml`、`existing-defaults.yml`、私密 `existing.vars.yml` 顺序覆盖。
 
-支持分步执行 `--tags postgres14`、`dependencies`、`database`、`redis`、`storage`、`firewall`、`application`、`nginx` 和 `verify`。验收任务从控制机检查公网就绪状态和 `8080` 隔离，实际用 FFmpeg 生成 PNG，经应用申请预签名、上传、登记和匿名下载，核对 SHA-256 后删除验收对象；还检查匿名列桶和写入均被拒绝。
+支持分步执行 `--tags postgres14`、`dependencies`、`database`、`redis`、`storage`、`firewall`、`application`、`nginx` 和 `verify`。验收从控制机检查公网就绪状态和 `8080` 隔离，实际生成 PNG、预签名上传、登记，以当前会话及浏览器票据下载核对 SHA-256，再验证无需 Cookie 的上游票据、Range/ETag，以及旧链接和源站匿名读取拒绝；最终删除验收对象。
 
 访问地址为 `http://<主机IP>:82`。该入口是 HTTP，不申请证书；正式公网使用仍建议配置 HTTPS。真实 AI 生成需要另外配置后台私有渠道和启用模型。服务和端口规则设置了开机自启，但部署不会为了验证而重启共享服务器。
 
@@ -78,7 +78,7 @@ ansible-playbook -i inventory.ini site.yml --ask-vault-pass --ask-become-pass
 
 ARM64 目标机两条命令都追加 `-e canvas_arch=arm64`。构建产物位于根目录 `.deploy-artifacts/linux-<架构>/`，包括 `canvas`、`web.tar.gz`、`minio` 和 `mc`。构建任务可用 `--tags app` 或 `--tags minio` 单独运行；运行构建会更新本地 `web/out`，请勿把它当作线上正在使用的静态目录。
 
-首次 HTTPS 部署先启动 HTTP 验证站点，再由 Certbot 获取覆盖两个域名的证书，最后启用 HTTPS 和续期定时器。内网试用时可以在 `vars.yml` 设置 `canvas_tls: false`；此时站点和公开媒体地址都使用 HTTP，不应传输生产凭据。配置不自动修改 DNS，也不覆盖其他站点配置。
+首次 HTTPS 部署先启动 HTTP 验证站点，再由 Certbot 获取覆盖两个域名的证书，最后启用 HTTPS 和续期定时器。内网试用可设置 `canvas_tls: false`，此时站点、上传和限时媒体入口均使用 HTTP，不应传输生产凭据。配置不自动修改 DNS，也不覆盖其他站点配置。
 
 默认目录及服务：
 
@@ -97,10 +97,10 @@ ARM64 目标机两条命令都追加 `-e canvas_arch=arm64`。构建产物位于
 ### 安全边界和验收
 
 - MinIO API 和控制台只监听本机，控制台不经 Nginx 暴露；临时管理可使用 SSH 隧道。应用使用独立的 Bucket 用户，不使用 MinIO 管理账号。
-- 对象策略只公开 `GetObject`，不公开 Bucket 列表；持有媒体 URL 的人可读取对应媒体。这是当前外部 AI 拉取媒体所需的访问模型，不是私有素材访问控制。
+- Bucket 禁止匿名读取；应用验证创建者、管理员或正式目录发布权限，再由 Nginx 传输文件。浏览器票据绑定当前登录，上游导出票据无需 Cookie、独立过期，但每次仍检查签发账号及对象权限。
 - CORS 仅允许画布域名，通过 MinIO 服务端配置处理；存储代理保留原始 Host，避免破坏预签名 PUT。
 - Go API 本身仍监听 `:8080`。默认 UFW 阻止外部访问；如果设置 `canvas_manage_firewall: false`，必须自行配置等效防火墙或安全组。
-- 部署末尾检查依赖就绪状态。还需人工验证登录、画布保存、浏览器跨域上传、媒体公开读取、Agent 流式响应和真实 AI 生成；首次登录后配置后台私有模型渠道及启用模型。
+- 部署末尾检查依赖就绪与真实媒体上传/受控读取。仍需人工验收画布保存、实际浏览器续期、Agent 流式响应和真实 AI 生成；首次登录后配置后台私有模型渠道及启用模型。
 - 更新前备份 PostgreSQL、Redis、MinIO 数据及加密变量。单机部署不是高可用，也不会自动执行数据备份或数据库降级回滚。
 
 ```bash
@@ -219,10 +219,15 @@ STORAGE_BUCKET=infinite-canvas
 STORAGE_ACCESS_KEY=请替换
 STORAGE_SECRET_KEY=请替换
 STORAGE_USE_PATH_STYLE=true
+PUBLIC_BASE_URL=https://your-domain.com
+MEDIA_BROWSER_TTL_SECONDS=1800
+MEDIA_UPSTREAM_TTL_SECONDS=7200
 STORAGE_PUBLIC_BASE_URL=https://storage.example.com/infinite-canvas
 ```
 
-`STORAGE_ENDPOINT` 供后端访问，`STORAGE_PRESIGN_ENDPOINT` 供浏览器 PUT，`STORAGE_PUBLIC_BASE_URL` 供浏览器和上游 AI 读取。配置 Bucket CORS 允许页面来源的 PUT 及 `Content-Type`，公开链接必须可读取媒体。对象存储统一由环境变量管理，不在后台或个人设置填写。
+`STORAGE_ENDPOINT` 供内部服务及 Nginx 读取，`STORAGE_PRESIGN_ENDPOINT` 仅供浏览器签名 PUT；Bucket CORS 允许页面来源的 PUT 及 `Content-Type`。`PUBLIC_BASE_URL` 必须是上游可访问的应用根地址；`STORAGE_PUBLIC_BASE_URL` 仅识别历史对象 URL，不再提供公开读取出口。对象存储统一由环境变量管理。
+
+浏览器从 `/api/files/:id/content?ticket=...` 读取，上游从 `/media/files/:id/content?ticket=...` 读取；Go 只鉴权，Nginx 内部代理文件体。默认浏览器票据 1800 秒、上游票据 7200 秒，可分别配置为 `1..86400`、`1..604800` 秒；也可用 Ansible 变量 `canvas_media_browser_ttl_seconds`、`canvas_media_upstream_ttl_seconds`。媒体为 `private, no-cache`，保留 Range/ETag；不能保留一年公开 `immutable` 缓存。切换必须同步发布前端、API、Nginx 与私有 Bucket 策略；已被第三方下载或缓存的历史字节无法追回。接口及错误码见[私有媒体访问](backend/api-response.md#私有媒体访问)。
 
 当前启动还要求持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`。使用 `openssl rand -base64 32 | tr -d '=\n'` 生成无填充 Base64 并写入 `.env`，后续重启保持同一值；此密钥只供服务端使用，不得返回浏览器或记录到日志，不能把它当作用户 NewAPI Token 配置。
 
@@ -391,37 +396,23 @@ sudo apt update
 sudo apt install -y nginx
 ```
 
-创建站点配置：
+站点必须使用[完整 Nginx 模板](../deploy/ansible/templates/nginx.conf.j2)，不要沿用只转发 `/api/` 的旧简化配置，否则 `X-Accel-Redirect` 没有对应的内部传输入口。推荐直接使用前述 Ansible 部署入口渲染并安装；共享端口模式使用[同源模板](../deploy/ansible/templates/nginx-existing.conf.j2)。
 
-```bash
-sudo nano /etc/nginx/sites-available/infinite-canvas
-```
+手工维护配置时，完整渲染模板中的以下变量，再保存为 `/etc/nginx/sites-available/infinite-canvas`；保留模板开头的 `map` 和 `log_format`，它们位于 Nginx `http` 上下文：
 
-内容如下，将 `your-domain.com` 替换为实际域名：
+| 模板变量 | 本说明的示例值 |
+| --- | --- |
+| `canvas_domain` | `your-domain.com` |
+| `canvas_storage_domain` | `storage.example.com` |
+| `canvas_root` | `/opt/infinite-canvas` |
+| `canvas_minio_bucket` | `infinite-canvas` |
+| `canvas_tls_active` | 首次签证书前为 `false`，证书可用后为 `true` |
+| `canvas_certificate_dir` | HTTPS 时填写包含两个域名的证书目录 |
 
-```nginx
-server {
-    listen 80;
-    server_name your-domain.com;
+手动部署的静态目录为 `/opt/infinite-canvas/web/out`，将模板中的 `root {{ canvas_root }}/current/web` 调整为此目录；Ansible 发布则保留 `current/web`。本说明的 MinIO 端点是 `127.0.0.1:9000`，如更换端点，必须同时修改内部代理目标及允许的签名 Host，不接受客户端任意指定上游地址。
 
-    root /opt/infinite-canvas/web/out;
-    index index.html;
-    client_max_body_size 100m;
+应用域名同时提供 `/api/`、`/media/files/` 和仅内部可用的 `/_protected_storage/`；存储域名只开放桶路径的 PUT/OPTIONS，GET/HEAD 必须拒绝。源站 Bucket 也必须私有，且 `8080/9000/9001` 不可从公网绕过 Nginx。访问日志只记录 `$uri`，不记录含票据的完整查询串。
 
-    location /api/ {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-
-    location / {
-        try_files $uri $uri.html $uri/ /404.html;
-    }
-}
-```
 
 启用并检查：
 
@@ -552,7 +543,7 @@ sudo chown -R 你的Linux用户名:你的Linux用户名 data
 - API Key 是否有效。
 - 模型名称是否正确。
 - 服务器是否能访问第三方 AI 服务。
-- `STORAGE_PRESIGN_ENDPOINT` 是否可由浏览器访问，`STORAGE_PUBLIC_BASE_URL` 是否为上游服务可以访问的公网地址。
+- `STORAGE_PRESIGN_ENDPOINT` 是否可由浏览器上传；`PUBLIC_BASE_URL` 是否为上游可访问的应用根地址，且 `/media/files/` 和内部 S3 代理配置完整。
 - 参考媒体是否能被火山等上游服务访问。
 
 ### 登录或访客 Agent 会话异常
@@ -572,5 +563,5 @@ sudo chown -R 你的Linux用户名:你的Linux用户名 data
 - Go API 和 Next.js 尽量只监听 `127.0.0.1`，通过 Nginx 对外提供访问。
 - 定期备份 `data/` 目录或外部数据库。
 - 不要把 `.env` 提交到 Git。
-- 访客画布 Agent 的 BYOK 配置保存在浏览器 localforage，执行时交给服务端；本轮凭据不写入会话或 Harbor 存储。生产环境应通过 HTTPS 访问。登录账号统一使用后台私有渠道，不配置或同步用户级 NewAPI Token。
+- 画布、Agent 和业务 API 均要求真实账号，前端不再提供访客本地编辑。浏览器缓存按账号隔离，登录账号使用后台私有渠道，不配置或同步用户级 NewAPI Token。生产环境应通过 HTTPS 访问，不能以隐藏前端按钮代替服务端鉴权。
 - Docker 静态资源路径仍属于待验证事项，本说明不对 Docker 部署作承诺。

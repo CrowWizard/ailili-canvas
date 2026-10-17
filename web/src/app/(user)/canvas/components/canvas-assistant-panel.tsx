@@ -1,12 +1,12 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, History, Bot, PanelRightClose, Pencil, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
-import { Button, Input, Modal, Tooltip, theme as antdTheme } from "antd";
+import { ArrowDown, History, Bot, PanelRightClose, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Button, Input, Modal, Tooltip, message as antdMessage, theme as antdTheme } from "antd";
 import { motion } from "motion/react";
 import { nanoid } from "nanoid";
-import localforage from "localforage";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { getErrorMessage } from "@/lib/error-message";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { type AgentSkill } from "@/services/api/agent-skills";
@@ -18,7 +18,6 @@ import {
     cancelCanvasAgentRun,
     createCanvasAgentSession,
     deleteCanvasAgentSession,
-    getCanvasAgentGuestToken,
     getCanvasAgentRun,
     isTerminalAgentRunStatus,
     listCanvasAgentSessions,
@@ -28,7 +27,7 @@ import {
     type AgentEvent,
     type AgentRunSnapshot,
 } from "@/services/api/canvas-agent";
-import { useEffectiveConfig } from "@/stores/use-config-store";
+import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useCanvasStore, type CanvasProject } from "../stores/use-canvas-store";
 import { type CanvasAgentConfig, type CanvasAssistantMessage, type CanvasAssistantReference, type CanvasAssistantSession, type CanvasNodeData } from "../types";
 import { assistantReferenceContentFromNode, buildAllCanvasResourceReferences, type CanvasResourceReference } from "../utils/canvas-resource-references";
@@ -39,9 +38,6 @@ import { CanvasAssistantProcess } from "./canvas-assistant-process";
 
 const PANEL_MOTION_MS = 500;
 const PANEL_MOTION_SECONDS = PANEL_MOTION_MS / 1000;
-const BYOK_STORAGE_KEY = "infinite-canvas:guest-agent-byok";
-const EMPTY_BYOK = { baseUrl: "", apiKey: "", textModel: "", imageModel: "", videoModel: "", audioModel: "" };
-const BYOK_FIELDS = { baseUrl: "接口地址", textModel: "文本模型", imageModel: "图片模型", videoModel: "视频模型", audioModel: "音频模型" };
 
 type CanvasAssistantPanelProps = {
     nodes: CanvasNodeData[];
@@ -98,6 +94,8 @@ export function CanvasAssistantPanel({
     const { token: uiToken } = antdTheme.useToken();
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
+    const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
     const flushProjectSave = useCanvasStore((state) => state.flushProjectSave);
     const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
     const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
@@ -124,9 +122,6 @@ export function CanvasAssistantPanel({
     const consumedReferenceNodeClickVersionRef = useRef(0);
     const [view, setView] = useState<"chat" | "history">("chat");
     const [prompt, setPrompt] = useState("");
-    const [byok, setByok] = useState(EMPTY_BYOK);
-    const [byokOpen, setByokOpen] = useState(false);
-    useEffect(() => { if (!token) void localforage.getItem<typeof EMPTY_BYOK>(BYOK_STORAGE_KEY).then((saved) => { if (saved) setByok(saved); }); }, [token]);
     const [checkedChatIds, setCheckedChatIds] = useState<string[]>([]);
     const [deleteChatIds, setDeleteChatIds] = useState<string[]>([]);
     const [closing, setClosing] = useState(false);
@@ -147,16 +142,17 @@ export function CanvasAssistantPanel({
 
     const [skillsReady, setSkillsReady] = useState(false);
     useEffect(() => {
+        if (!token || !userId) { setSkillsReady(true); return; }
         void loadSkills(token || undefined)
             .catch(() => undefined)
             .finally(() => setSkillsReady(true));
-    }, [loadSkills, token]);
+    }, [loadSkills, token, userId]);
     useEffect(() => {
+        if (!token || !userId) return;
         let cancelled = false;
         void (async () => {
             try {
-                const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-                const auth = { token: token || undefined, guestToken: guestToken || undefined };
+                const auth = { token };
                 const serverSessions = await listCanvasAgentSessions(project.id, localWorkspace, auth);
                 if (cancelled || controllersRef.current.size) return;
                 if (serverSessions.length) {
@@ -173,14 +169,14 @@ export function CanvasAssistantPanel({
         return () => {
             cancelled = true;
         };
-    }, [localWorkspace, project.id, token]);
+    }, [localWorkspace, project.id, token, userId]);
     const recoverableRunKey = useMemo(() => sessions.map((session) => `${session.id}:${session.activeRunId || ""}:${session.lastRunId || ""}:${session.messages.filter((message) => message.runId).map((message) => message.runId).join(",")}`).join("|"), [sessions]);
 
     useEffect(
         () => () => {
             for (const controller of controllersRef.current) controller.abort();
         },
-        [],
+        [token, userId],
     );
 
     const activeSession = safeSessions.find((session) => session.id === resolvedActiveSessionId) || safeSessions[0] || null;
@@ -284,8 +280,8 @@ export function CanvasAssistantPanel({
             commitSessions(next, currentActiveSessionId && ids.includes(currentActiveSessionId) ? next[0].id : currentActiveSessionId);
         }
         void (async () => {
-            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-            const auth = { token: token || undefined, guestToken: guestToken || undefined };
+            if (!token || !userId) return;
+            const auth = { token };
             const results = await Promise.all(ids.filter((id) => !id.startsWith("local-")).map(async (id) => ({ id, ok: await deleteCanvasAgentSession(id, auth).then(() => true).catch(() => false) })));
             if (results.some((item) => !item.ok)) {
                 const restored = await listCanvasAgentSessions(project.id, localWorkspace, auth).catch(() => null);
@@ -302,6 +298,7 @@ export function CanvasAssistantPanel({
     };
 
     const applyRunSnapshot = useCallback((sessionId: string, assistantId: string, snapshot: AgentRunSnapshot) => {
+        if (useUserStore.getState().token !== token || useUserStore.getState().user?.id !== userId) return false;
         if (snapshot.sessionId !== sessionId) return false;
         const session = sessionsRef.current.find((item) => item.id === sessionId);
         const message = session?.messages.find((item) => item.id === assistantId && item.role === "assistant");
@@ -325,9 +322,10 @@ export function CanvasAssistantPanel({
             setPendingDelete(null);
         }
         return true;
-    }, [updateSession]);
+    }, [token, userId, updateSession]);
 
     const applyRunEvent = useCallback((sessionId: string, assistantId: string, runId: string, event: AgentEvent) => {
+        if (useUserStore.getState().token !== token || useUserStore.getState().user?.id !== userId) return;
         if (event.kind === "snapshot" || event.kind === "done") {
             if (event.data.id === runId) applyRunSnapshot(sessionId, assistantId, event.data);
             return;
@@ -350,13 +348,13 @@ export function CanvasAssistantPanel({
             if (event.data.project) onProjectSnapshotRef.current(event.data.project);
             if (event.data.state) updateSession(sessionId, (current) => current.activeRunId === runId ? { ...current, agentState: event.data.state! } : current);
         }
-    }, [applyRunSnapshot, updateMessage, updateSession]);
+    }, [applyRunSnapshot, token, userId, updateMessage, updateSession]);
 
     useEffect(() => {
+        if (!token || !userId) return;
         let cancelled = false;
         void (async () => {
-            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-            const auth = { token: token || undefined, guestToken: guestToken || undefined };
+            const auth = { token };
             const runs = sessionsRef.current.flatMap((session) => session.messages.flatMap((message) => {
                 if (message.role !== "assistant" || !message.runId) return [];
                 const pending = message.status === "thinking" || message.status === "running" || message.status === "waiting" || runHasPendingMedia({ blocks: message.blocks || [], plan: message.plan || [] });
@@ -375,14 +373,19 @@ export function CanvasAssistantPanel({
             }));
         })().catch(() => undefined);
         return () => { cancelled = true; };
-    }, [applyRunSnapshot, localWorkspace, project.id, recoverableRunKey, token]);
+    }, [applyRunSnapshot, localWorkspace, project.id, recoverableRunKey, token, userId]);
 
 
     const sendMessage = async (rawText: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[]) => {
         const text = normalizeSubmittedText(rawText);
         const session = sessionsRef.current.find((item) => item.id === activeSessionIdRef.current) || createSession();
         if (!text.trim() || session.messages.some((item) => item.role === "assistant" && (item.status === "thinking" || item.status === "running" || item.status === "waiting"))) return;
-        if (!token && (!byok.baseUrl || !byok.apiKey || !byok.textModel)) { setByokOpen(true); return; }
+        if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
+        const textModel = (agentConfig.textModel || effectiveConfig.textModel || effectiveConfig.model).trim();
+        if (!textModel || (directoryReady && !effectiveConfig.textModels.includes(textModel))) {
+            antdMessage.error(textModel ? "当前文本模型已停用或移除，请重新选择" : "请先选择文本模型");
+            return;
+        }
         if (!sessionsRef.current.some((item) => item.id === session.id)) commitSessions([session, ...sessionsRef.current], session.id);
         const references = savedReferences || composerReferences;
         const skillIds = [...(savedSkillIds || activeSkillIds)];
@@ -396,15 +399,15 @@ export function CanvasAssistantPanel({
         setPrompt("");
         setComposerReferenceIds([]);
         setRemovedReferenceIds(new Set(selectedNodeIds));
-        const requestConfig = token ? { ...effectiveConfig, model: effectiveConfig.textModel || effectiveConfig.model, activeChannelId: effectiveConfig.textChannelId || effectiveConfig.activeChannelId, textChannelId: effectiveConfig.textChannelId } : { ...effectiveConfig, ...byok, model: byok.textModel, channelMode: "local" as const, activeChannelId: "byok", textChannelId: "byok", imageChannelId: "byok", videoChannelId: "byok", audioChannelId: "byok", channels: [], localChannels: [] };
+        const textChannelId = agentConfig.textModel ? agentConfig.textChannelId || "" : effectiveConfig.textChannelId || effectiveConfig.activeChannelId;
+        const requestConfig = { ...effectiveConfig, ...agentConfig, model: textModel, textModel, activeChannelId: textChannelId, textChannelId };
         const controller = new AbortController();
         controllersRef.current.add(controller);
         const request = { sessionId: session.id, assistantId, runId: undefined as string | undefined, stopRequested: false };
         requestsRef.current.set(assistantId, request);
         let targetSessionId = session.id;
         try {
-            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-            const auth = { token: token || undefined, guestToken: guestToken || undefined };
+            const auth = { token };
             const flushedProject = await flushProjectSave(project.id);
             const latestProject = flushedProject || useCanvasStore.getState().projects.find((item) => item.id === project.id) || project;
             let serverSession = session;
@@ -426,7 +429,7 @@ export function CanvasAssistantPanel({
                     project: latestProject,
                     revision: latestProject.flowRevision,
                     state: serverSession.agentState,
-                    config: { ...requestConfig, ...agentConfig, imageQuality: agentConfig.imageQuality, imageSize: agentConfig.imageSize, videoQuality: agentConfig.videoQuality, videoSize: agentConfig.videoSize },
+                    config: requestConfig,
                 },
                 auth,
             );
@@ -459,7 +462,10 @@ export function CanvasAssistantPanel({
                 await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
             }
         } catch (error) {
-            if (!controller.signal.aborted) updateSession(targetSessionId, (current) => ({ ...current, messages: current.messages.map((message) => message.id === assistantId ? appendRequestError(message, error instanceof Error ? error.message : "Agent 执行失败") : message) }));
+            if (!controller.signal.aborted) {
+                console.error("Canvas agent run request failed", error);
+                updateSession(targetSessionId, (current) => ({ ...current, messages: current.messages.map((message) => message.id === assistantId ? appendRequestError(message, getErrorMessage(error, "Agent 执行失败，请稍后重试")) : message) }));
+            }
         } finally {
             if (request.runId) liveRunIdsRef.current.delete(request.runId);
             requestsRef.current.delete(assistantId);
@@ -513,8 +519,7 @@ export function CanvasAssistantPanel({
         updateMessage(session.id, assistant.id, { activity: "正在停止执行" });
         void (async () => {
             try {
-                const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-                const snapshot = await cancelCanvasAgentRun(runId, { token: token || undefined, guestToken: guestToken || undefined });
+                const snapshot = await cancelCanvasAgentRun(runId, { token });
                 applyRunSnapshot(session.id, assistant.id, snapshot);
             } catch {
                 updateMessage(session.id, assistant.id, { activity: "停止请求未送达，仍在同步执行进度" });
@@ -528,8 +533,7 @@ export function CanvasAssistantPanel({
         pendingApprovalRef.current = null;
         setPendingDelete(null);
         void (async () => {
-            const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-            const snapshot = await approveCanvasAgentRun(approval.runId, approval.token, approved, { token: token || undefined, guestToken: guestToken || undefined });
+            const snapshot = await approveCanvasAgentRun(approval.runId, approval.token, approved, { token });
             const session = sessionsRef.current.find((item) => item.messages.some((message) => message.role === "assistant" && message.runId === approval.runId));
             const assistant = session?.messages.find((message) => message.role === "assistant" && message.runId === approval.runId);
             if (session && assistant) applyRunSnapshot(session.id, assistant.id, snapshot);
@@ -581,7 +585,6 @@ export function CanvasAssistantPanel({
                         {view === "history" ? "历史记录" : "创作 Agent"}
                     </div>
                     <div className="flex items-center gap-1">
-                        {!token ? <Tooltip title="访客渠道配置"><Button aria-label="访客渠道配置" type="text" shape="circle" style={iconButtonStyle} icon={<Settings2 className="size-4" />} onClick={() => setByokOpen(true)} /></Tooltip> : null}
                         {view === "history" ? (
                             <>
                                 <Tooltip title="删除选中">
@@ -644,8 +647,7 @@ export function CanvasAssistantPanel({
                                 if (!nextTitle) return;
                                 updateSession(id, (session) => ({ ...session, title: nextTitle, updatedAt: new Date().toISOString() }));
                                 void (async () => {
-                                    const guestToken = localWorkspace ? await getCanvasAgentGuestToken() : undefined;
-                                    await renameCanvasAgentSession(id, nextTitle, { token: token || undefined, guestToken: guestToken || undefined }).catch(() => undefined);
+                                    if (token && userId) await renameCanvasAgentSession(id, nextTitle, { token }).catch(() => undefined);
                                 })();
                             }}
                             onDelete={(id) => setDeleteChatIds([id])}
@@ -710,13 +712,6 @@ export function CanvasAssistantPanel({
                     </>
                 ) : null}
 
-                <Modal title="访客渠道配置" open={byokOpen} centered okText="保存" cancelText="取消" onCancel={() => setByokOpen(false)} onOk={() => { void localforage.setItem(BYOK_STORAGE_KEY, byok).then(() => setByokOpen(false)); }}>
-                    <p className="mb-4 text-sm opacity-60">配置保存在本浏览器；执行时将接口地址与 API Key 交给服务端，仅用于本轮请求。</p>
-                    <div className="space-y-3">
-                        {(Object.entries(BYOK_FIELDS) as [keyof typeof BYOK_FIELDS, string][]).map(([field, label]) => <label key={field} className="block text-sm"><span className="mb-1 block">{label}</span><Input aria-label={label} value={byok[field]} onChange={(event) => setByok((current) => ({ ...current, [field]: event.target.value.trim() }))} placeholder={field === "baseUrl" ? "https://api.example.com/v1" : label} /></label>)}
-                        <label className="block text-sm"><span className="mb-1 block">API Key</span><Input.Password aria-label="API Key" value={byok.apiKey} onChange={(event) => setByok((current) => ({ ...current, apiKey: event.target.value.trim() }))} /></label>
-                    </div>
-                </Modal>
 
                 <Modal
                     title="删除对话记录？"

@@ -2,7 +2,6 @@
 
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
-import { usePathname } from "next/navigation";
 import { App } from "antd";
 
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
@@ -10,42 +9,38 @@ import { fetchModelDirectory } from "@/services/api/models";
 import { fetchUserConfig } from "@/services/api/user-config";
 import { defaultUserStorageProvider, defaultUserWebDAVStorageProvider, saveUserStorageProvider, saveUserWebDAVStorageProvider } from "@/services/image-storage";
 import { useConfigStore, type AiConfig } from "@/stores/use-config-store";
-import { useUserStore } from "@/stores/use-user-store";
+import { startUserSessionSync, useUserStore } from "@/stores/use-user-store";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
     const handledConfigParams = useRef(false);
-    const pathname = usePathname();
     const token = useUserStore((state) => state.token);
     const user = useUserStore((state) => state.user);
-    const hydrateUser = useUserStore((state) => state.hydrateUser);
-    const loadPublicSettings = useConfigStore((state) => state.loadPublicSettings);
     const resetAccountConfig = useConfigStore((state) => state.resetAccountConfig);
     const hydrateAccountConfig = useConfigStore((state) => state.hydrateAccountConfig);
-    const publicSettings = useConfigStore((state) => state.publicSettings);
+    const loadPublicSettings = useConfigStore((state) => state.loadPublicSettings);
     const channelMode = useConfigStore((state) => state.config.channelMode);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
-    const isLoginPage = pathname === "/login" || pathname === "/admin/login";
     const adminRemoteTokenRef = useRef("");
 
-    useEffect(() => {
-        void loadPublicSettings();
-    }, [loadPublicSettings]);
-
-    useEffect(() => {
-        if (!isLoginPage) void hydrateUser();
-    }, [hydrateUser, isLoginPage]);
+    useEffect(() => startUserSessionSync(), []);
 
     useEffect(() => {
         resetAccountConfig();
-        if (!token || !user?.id) return;
-        void hydrateAccountConfig(token, user.id);
-    }, [hydrateAccountConfig, resetAccountConfig, token, user?.id]);
+        if (!token || !user?.id || user.role === "guest") return;
+        const userId = user.id;
+        let cancelled = false;
+        void hydrateAccountConfig(token, userId).then(() => {
+            if (!cancelled && isCurrentUserSession(token, userId)) return loadPublicSettings();
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [hydrateAccountConfig, loadPublicSettings, resetAccountConfig, token, user?.id, user?.role]);
 
     useEffect(() => {
-        if (!token || !user?.id || adminRemoteTokenRef.current === token) return;
+        if (!token || !user?.id) { adminRemoteTokenRef.current = ""; return; }
+        if (adminRemoteTokenRef.current === token) return;
         const userId = user.id;
         adminRemoteTokenRef.current = token;
         if (channelMode !== "remote") updateConfig("channelMode", "remote");
@@ -95,7 +90,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         const searchParams = new URLSearchParams(window.location.search);
         const hasLocalChannelParams = Boolean(searchParams.get("baseUrl") || searchParams.get("baseurl") || searchParams.get("apiKey") || searchParams.get("apikey"));
         if (!hasLocalChannelParams) return;
-        if (!publicSettings) return;
         handledConfigParams.current = true;
         searchParams.delete("baseUrl");
         searchParams.delete("baseurl");
@@ -104,7 +98,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         window.history.replaceState(null, "", `${window.location.pathname}${searchParams.size ? `?${searchParams}` : ""}${window.location.hash}`);
         openConfigDialog(false);
         message.info("当前仅支持使用云端渠道，URL 中的本地渠道参数已忽略");
-    }, [message, openConfigDialog, publicSettings, updateConfig]);
+    }, [message, openConfigDialog, updateConfig]);
 
     return <>{children}</>;
 

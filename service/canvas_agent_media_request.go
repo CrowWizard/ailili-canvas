@@ -148,17 +148,13 @@ func (job agentMediaJob) referenceValue(ctx context.Context, metadata map[string
 	content := agentMediaString(metadata["content"])
 	if strings.HasPrefix(key, "server:") {
 		id := strings.TrimPrefix(key, "server:")
-		object, err := StorageObjectInfo(id)
+		object, err := ReadableStorageObject(WithUser(ctx, job.exec.User), id)
 		if err != nil {
 			return "", err
 		}
-		if object.CreatedBy != job.exec.User.ID {
-			return "", errors.New("无权读取参考素材")
-		}
 		if job.kind == "video" && MediaIsAPIMartChannel(job.channel, agentMediaString(job.config["model"])) && !strings.HasPrefix(object.MimeType, "image/") {
-			if strings.HasPrefix(object.PublicURL, "https://") || strings.HasPrefix(object.PublicURL, "http://") {
-				return object.PublicURL, nil
-			}
+			access, err := IssueStorageObjectAccess(WithUser(ctx, job.exec.User), id, "upstream")
+			return access.URL, err
 		}
 		stored, err := DownloadStorageObject(id, "")
 		if err != nil {
@@ -180,6 +176,9 @@ func (job agentMediaJob) referenceValue(ctx context.Context, metadata map[string
 	if strings.HasPrefix(content, "data:") {
 		return content, nil
 	}
+	var accessErr error
+	content, accessErr = ResolveUpstreamMediaURL(WithUser(ctx, job.exec.User), content)
+	if accessErr != nil { return "", accessErr }
 	parsed, err := url.Parse(content)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
 		return "", errors.New("参考素材地址不可由服务端读取")

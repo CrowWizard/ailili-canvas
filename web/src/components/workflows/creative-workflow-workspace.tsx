@@ -1,9 +1,13 @@
 "use client";
+import { ControlledImage, ControlledPreviewImage } from "@/components/controlled-media";
 
-import { App, Button, Checkbox, Empty, Image, Input, Modal, Select, Space, Switch, Tag, Typography } from "antd";
+import { getErrorMessage } from "@/lib/error-message";
+import { App, Button, Checkbox, Empty, Input, Modal, Select, Space, Switch, Tag, Typography } from "antd";
 import { AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, Download, Edit3, FilePlus2, Globe2, Layers3, LoaderCircle, LockKeyhole, Play, Plus, Sparkles, Trash2, WandSparkles } from "lucide-react";
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
+import { downloadRemoteMedia } from "@/services/file-storage";
+import { stableStorageMedia, stableStorageMediaUrl } from "@/lib/storage-media";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { createUserScopedLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
@@ -215,6 +219,13 @@ export function CreativeWorkflowWorkspace({
     onWorkflowTaskFailure?: (task: WorkflowExternalTaskFailure) => void;
 } = {}) {
     const { message, modal } = App.useApp();
+    const downloadWorkflowImage = async (url: string, filename: string) => {
+        try {
+            saveAs(await downloadRemoteMedia(url), filename);
+        } catch (error) {
+            message.error(getErrorMessage(error, "图片下载失败"));
+        }
+    };
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
@@ -382,7 +393,7 @@ export function CreativeWorkflowWorkspace({
             try {
                 await deleteStoredImages([reference.storageKey]);
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "参考图文件删除失败");
+                message.error(getErrorMessage(error, "参考图文件删除失败"));
             }
         }
     };
@@ -405,7 +416,7 @@ export function CreativeWorkflowWorkspace({
             try {
                 await deleteStoredImages([reference.storageKey]);
             } catch (error) {
-                message.error(error instanceof Error ? error.message : "参考图文件删除失败");
+                message.error(getErrorMessage(error, "参考图文件删除失败"));
             }
         }
     };
@@ -416,7 +427,7 @@ export function CreativeWorkflowWorkspace({
             .map((item) => item.storageKey)
             .filter((key): key is string => Boolean(key));
         setAgentReferences([]);
-        if (keys.length) await deleteStoredImages(keys).catch((error) => message.error(error instanceof Error ? error.message : "参考图文件删除失败"));
+        if (keys.length) await deleteStoredImages(keys).catch((error) => message.error(getErrorMessage(error, "参考图文件删除失败")));
     };
 
     const insertWorkflowAsset = (payload: InsertAssetPayload) => {
@@ -550,7 +561,7 @@ export function CreativeWorkflowWorkspace({
             return;
         }
         if (!token) {
-            message.warning("请先登录后使用工作流创建 Agent");
+            useUserStore.getState().requestLogin();
             return;
         }
         setAgentLoading(true);
@@ -578,7 +589,7 @@ export function CreativeWorkflowWorkspace({
             setAgentDraft(normalizeAgentDraft(result.draft, effectiveConfig, agentScope));
             setAgentWarnings(result.warnings || []);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "工作流 Agent 生成失败");
+            message.error(getErrorMessage(error, "工作流 Agent 生成失败"));
         } finally {
             setAgentLoading(false);
         }
@@ -627,7 +638,7 @@ export function CreativeWorkflowWorkspace({
                 }, 0);
             }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "多图提示词生成失败");
+            message.error(getErrorMessage(error, "多图提示词生成失败"));
         } finally {
             setSeriesDraftLoading(false);
         }
@@ -831,7 +842,7 @@ export function CreativeWorkflowWorkspace({
             if (seriesDraftId) updateSeriesDraft(seriesDraftId, { status: "failed", error: messageText });
             setWorkflowTasks((value) => value.map((task) => (task.id === taskId ? { ...task, status: "failed", endedAt: Date.now(), durationMs: Date.now() - startedAt, error: messageText } : task)));
             onWorkflowTaskFailure?.({ taskId, error: messageText, durationMs: Date.now() - startedAt, endedAt: Date.now() });
-            message.error(messageText);
+            message.error(getErrorMessage(messageText));
             return;
         }
         message.success(`已创建 ${createdCount} 个工作流图片任务`);
@@ -966,7 +977,7 @@ export function CreativeWorkflowWorkspace({
                 ),
             );
             onWorkflowTaskFailure?.({ taskId, error: messageText, durationMs: finishedAt - startedAt, endedAt: finishedAt });
-            message.error(messageText);
+            message.error(getErrorMessage(messageText));
         }
     };
 
@@ -1028,7 +1039,7 @@ export function CreativeWorkflowWorkspace({
                         </div>
                         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                             {workflowTasks.map((task) => (
-                                <WorkflowTaskCard key={task.id} task={task} now={now} onCopyPrompt={() => void navigator.clipboard.writeText(task.prompt)} onDownload={(image, index) => saveAs(image.imageUrl, `workflow-task-${index + 1}.png`)} />
+                                <WorkflowTaskCard key={task.id} task={task} now={now} onCopyPrompt={() => void navigator.clipboard.writeText(task.prompt)} onDownload={(image, index) => void downloadWorkflowImage(image.imageUrl, `workflow-task-${index + 1}.png`)} />
                             ))}
                         </div>
                     </section>
@@ -1044,7 +1055,7 @@ export function CreativeWorkflowWorkspace({
                         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
                             {runResults.map((result, index) => (
                                 <div key={result.id} className="overflow-hidden rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
-                                    <Image src={result.imageUrl} alt={result.workflowName} className="aspect-[4/3] object-cover" />
+                                    <ControlledPreviewImage src={result.imageUrl} alt={result.workflowName} className="aspect-[4/3] object-cover" />
                                     <div className="space-y-1 p-2 text-xs">
                                         <div className="line-clamp-1 font-medium">{result.workflowName}</div>
                                         <div className="flex flex-wrap gap-1 text-stone-500">
@@ -1056,7 +1067,7 @@ export function CreativeWorkflowWorkspace({
                                         </div>
                                         <div className="flex justify-end gap-1">
                                             <Button size="small" icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard.writeText(result.prompt)} />
-                                            <Button size="small" icon={<Download className="size-3.5" />} onClick={() => saveAs(result.imageUrl, `workflow-${index + 1}.png`)} />
+                                            <Button size="small" icon={<Download className="size-3.5" />} onClick={() => void downloadWorkflowImage(result.imageUrl, `workflow-${index + 1}.png`)} />
                                         </div>
                                     </div>
                                 </div>
@@ -1175,7 +1186,7 @@ export function CreativeWorkflowWorkspace({
                                 <div className="mt-3 grid grid-cols-5 gap-2">
                                     {agentReferences.map((image) => (
                                         <div key={image.id} className="group relative overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
-                                            <img src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
+                                            <ControlledImage src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
                                             <button
                                                 type="button"
                                                 className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-black/65 text-white opacity-0 transition group-hover:opacity-100"
@@ -1268,7 +1279,7 @@ export function CreativeWorkflowWorkspace({
                                     <div className="mt-3 grid grid-cols-4 gap-2">
                                         {workflowReferences.map((image) => (
                                             <div key={image.id} className="group relative overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
-                                                <img src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
+                                                <ControlledImage src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
                                                 <button
                                                     type="button"
                                                     className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-black/65 text-white opacity-0 transition group-hover:opacity-100"
@@ -1456,12 +1467,12 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
                             ))}
                     </div>
                 ) : null}
-                {task.error ? <div className="rounded-md bg-red-100 px-2.5 py-2 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-300">{task.error}</div> : null}
+                {task.error ? <div className="rounded-md bg-red-100 px-2.5 py-2 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(task.error, "工作流执行失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{task.error}</pre></details></div> : null}
                 {task.images.length ? (
                     <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                         {task.images.map((image, index) => (
                             <div key={image.id} className="overflow-hidden rounded-md border border-stone-200 bg-stone-100 dark:border-stone-800 dark:bg-stone-950">
-                                <Image src={image.imageUrl} alt={`${task.workflowName} ${index + 1}`} className="aspect-[4/3] object-cover" />
+                                <ControlledPreviewImage src={image.imageUrl} alt={`${task.workflowName} ${index + 1}`} className="aspect-[4/3] object-cover" />
                                 <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[10px] text-stone-500">
                                     <span className="truncate">
                                         {image.width}x{image.height} · {formatBytes(image.bytes)}
@@ -1526,7 +1537,7 @@ function SeriesPromptDraftCard({
                 </div>
             </div>
             <Input.TextArea value={draft.prompt} autoSize={{ minRows: 3, maxRows: 7 }} onChange={(event) => onChange({ prompt: event.target.value, status: draft.status === "success" ? "draft" : draft.status })} />
-            {draft.error ? <div className="mt-2 rounded-md bg-red-100 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-300">{draft.error}</div> : null}
+            {draft.error ? <div className="mt-2 rounded-md bg-red-100 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(draft.error, "生成失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{draft.error}</pre></details></div> : null}
         </article>
     );
 }
@@ -2180,11 +2191,8 @@ async function ensureWorkflowCategory(name: string) {
 }
 
 function serializeHistoryLog(log: ImageHistoryLog): ImageHistoryLog {
-    return {
-        ...log,
-        images: log.images.map((image) => ({ ...image, dataUrl: image.dataUrl?.startsWith("http") ? image.dataUrl : "" })),
-        thumbnails: log.images.map((image) => (image.dataUrl?.startsWith("http") ? image.dataUrl : "")),
-    };
+    const images = log.images.map((image) => ({ ...image, dataUrl: image.storageKey ? stableStorageMediaUrl(image.storageKey, image.dataUrl) : /^(https?:|\/(?:api|media)\/files\/)/.test(image.dataUrl) ? image.dataUrl : "" }));
+    return stableStorageMedia({ ...log, images, thumbnails: images.map((image) => image.dataUrl) });
 }
 
 function isDisposableReferenceFile(reference: ReferenceImage) {

@@ -1,0 +1,123 @@
+---
+- name: 检查两域名及 ACME HTTP 入口
+  ansible.builtin.assert:
+    that:
+      - canvas_domain | default('') | lower is match('^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$')
+      - canvas_newapi_domain | default('') | lower is match('^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$')
+      - canvas_domain | default('') | lower != canvas_newapi_domain | default('') | lower
+      - canvas_nginx_port | int == 80
+      - canvas_acme_webroot is match('^/')
+    fail_msg: HTTPS 要求两个不同的完整域名（不能使用 IP），且 Nginx HTTP 入口必须为 80 端口，ACME webroot 必须为绝对路径。
+
+- name: 安装系统 Certbot
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: 创建独立 ACME challenge 目录
+  ansible.builtin.file:
+    path: "{{ canvas_acme_webroot }}/.well-known/acme-challenge"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: 检查两域名已有证书链
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ item }}/fullchain.pem"
+    follow: true
+  loop: "{{ [canvas_domain, canvas_newapi_domain] }}"
+  register: canvas_tls_existing_chains
+
+- name: 检查两域名已有私钥文件
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ item }}/privkey.pem"
+    follow: true
+    get_checksum: false
+    get_mime: false
+  loop: "{{ [canvas_domain, canvas_newapi_domain] }}"
+  register: canvas_tls_existing_keys
+
+- name: 根据现有完整证书保留 HTTPS 启动状态
+  ansible.builtin.set_fact:
+    canvas_tls_active: "{{ canvas_tls_existing_chains.results[0].stat.exists and canvas_tls_existing_keys.results[0].stat.exists }}"
+    canvas_newapi_tls_active: "{{ canvas_tls_existing_chains.results[1].stat.exists and canvas_tls_existing_keys.results[1].stat.exists }}"
+
+# nginx.yml 必须在返回前验证并重载两个站点，让 HTTP-01 无需停止 Nginx。
+- name: 发布 HTTP challenge 并保留已经存在的 HTTPS
+  ansible.builtin.include_tasks: nginx.yml
+
+# 每域使用独立 cert-name；不执行全局 renew，不修改其他站点的 lineage。
+- name: 通过现有 Nginx 为两域分别申请或按需续期证书
+  ansible.builtin.command:
+    argv: >-
+      {{ ['certbot', 'certonly', '--webroot',
+          '--webroot-path', canvas_acme_webroot,
+          '--non-interactive', '--agree-tos', '--keep-until-expiring',
+          '--cert-name', item, '--domains', item]
+         + (['--email', canvas_acme_email | trim]
+            if canvas_acme_email | default('') | trim | length > 0
+            else ['--register-unsafely-without-email']) }}
+  environment:
+    LC_ALL: C
+  loop: "{{ [canvas_domain, canvas_newapi_domain] }}"
+  register: canvas_tls_certbot
+  changed_when: "'Certificate not yet due for renewal' not in canvas_tls_certbot.stdout"
+
+- name: 确认签发后的证书链与私钥均已落盘
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ item.0 }}/{{ item.1 }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+  loop: "{{ [canvas_domain, canvas_newapi_domain] | product(['fullchain.pem', 'privkey.pem']) | list }}"
+  register: canvas_tls_issued_files
+
+- name: 拒绝在证书文件缺失时声明 HTTPS 可用
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg | default(false)
+    fail_msg: Certbot 未生成完整证书和私钥，停止 HTTPS 发布。
+  loop: "{{ canvas_tls_issued_files.results }}"
+  loop_control:
+    label: "{{ item.item.0 }}/{{ item.item.1 }}"
+
+- name: 开启两域 HTTPS 配置
+  ansible.builtin.set_fact:
+    canvas_tls_active: true
+    canvas_newapi_tls_active: true
+
+- name: 验证并发布两域最终 HTTPS 站点
+  ansible.builtin.include_tasks: nginx.yml
+
+- name: 创建 Certbot 续期成功钩子目录
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: 安装仅服务本项目两条 lineage 的安全 Nginx 重载钩子
+  ansible.builtin.copy:
+    dest: /etc/letsencrypt/renewal-hooks/deploy/infinite-canvas-docker-nginx
+    owner: root
+    group: root
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      case "${RENEWED_LINEAGE:-}" in
+        /etc/letsencrypt/live/{{ canvas_domain }}|/etc/letsencrypt/live/{{ canvas_newapi_domain }})
+          /usr/sbin/nginx -t && /usr/bin/systemctl reload nginx
+          ;;
+      esac
+
+- name: 启用系统 Certbot 自动续期定时器
+  ansible.builtin.systemd_service:
+    name: certbot.timer
+    enabled: true
+    state: started

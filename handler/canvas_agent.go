@@ -9,19 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/service"
 )
 
 func canvasAgentPrincipal(w http.ResponseWriter, r *http.Request) (service.CanvasAgentPrincipal, bool) {
-	if user, ok := service.UserFromContext(r.Context()); ok && user.ID != "" {
+	if user, ok := service.UserFromContext(r.Context()); ok && user.ID != "" && (user.Role == model.UserRoleUser || user.Role == model.UserRoleAdmin) {
 		return service.CanvasAgentPrincipal{UserID: user.ID}, true
 	}
-	p, ok, e := service.ResolveCanvasAgentGuest(r.Header.Get("X-Agent-Guest-Token"))
-	if e != nil || !ok {
-		FailWithStatus(w, http.StatusUnauthorized, "请先登录或获取有效临时工作区令牌")
-		return p, false
-	}
-	return p, true
+	FailWithStatus(w, http.StatusUnauthorized, "请先登录")
+	return service.CanvasAgentPrincipal{}, false
 }
 func decodeCanvasAgent(w http.ResponseWriter, r *http.Request, value any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 24*1024*1024)
@@ -43,14 +40,6 @@ func failCanvasAgent(w http.ResponseWriter, e error) {
 		return
 	}
 	FailWithStatus(w, http.StatusBadRequest, e.Error())
-}
-func CanvasAgentGuest(w http.ResponseWriter, r *http.Request) {
-	token, expires, e := service.NewCanvasAgentGuest()
-	if e != nil {
-		FailWithStatus(w, http.StatusServiceUnavailable, "临时工作区暂不可用")
-		return
-	}
-	OK(w, map[string]any{"token": token, "expiresAt": expires})
 }
 func CanvasAgentSessions(w http.ResponseWriter, r *http.Request) {
 	p, ok := canvasAgentPrincipal(w, r)

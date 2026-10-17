@@ -15,6 +15,18 @@ import (
 
 const textResponseLimit = 16 * 1024 * 1024
 
+type definiteTextFailureError struct{ message string }
+
+func (e *definiteTextFailureError) Error() string { return e.message }
+
+// IsDefiniteTextFailure reports an authoritative provider rejection, not a
+// transport interruption, truncated response, or invalid protocol payload.
+func IsDefiniteTextFailure(err error) bool {
+	var failure *definiteTextFailureError
+	var termination *textResponseTerminationError
+	return errors.As(err, &failure) || errors.As(err, &termination)
+}
+
 type textResponseTerminationError struct {
 	status string
 	reason string
@@ -180,7 +192,7 @@ func readStreamingTextBody(body io.Reader, protocol string, progress func() erro
 
 func validateTextResponse(payload map[string]any, protocol string) error {
 	if payload["error"] != nil {
-		return errors.New("text provider reported inference failure")
+		return &definiteTextFailureError{message: "text provider reported inference failure"}
 	}
 	switch protocol {
 	case "responses":
@@ -206,7 +218,7 @@ func validateTextResponse(payload map[string]any, protocol string) error {
 	case "gemini":
 		feedback, _ := payload["promptFeedback"].(map[string]any)
 		if reason := agentString(feedback["blockReason"]); reason != "" && reason != "BLOCK_REASON_UNSPECIFIED" {
-			return errors.New("Gemini inference blocked")
+			return &definiteTextFailureError{message: "Gemini inference blocked"}
 		}
 		candidates, _ := payload["candidates"].([]any)
 		if len(candidates) == 0 {
@@ -233,7 +245,7 @@ func validateTextResponse(payload map[string]any, protocol string) error {
 				return errors.New("text inference missing finish reason")
 			}
 			if choice["finish_reason"] == "content_filter" {
-				return errors.New("text inference blocked by content filter")
+				return &definiteTextFailureError{message: "text inference blocked by content filter"}
 			}
 			message, ok := choice["message"].(map[string]any)
 			if !ok {
@@ -261,8 +273,10 @@ func validateGeminiFinish(reason string) error {
 		return nil
 	case "", "FINISH_REASON_UNSPECIFIED":
 		return errors.New("Gemini stream ended before completion")
+	case "SAFETY", "RECITATION", "LANGUAGE", "OTHER", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_OTHER", "NO_IMAGE", "IMAGE_RECITATION", "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS", "MISSING_THOUGHT_SIGNATURE":
+		return &definiteTextFailureError{message: "Gemini inference blocked or failed"}
 	default:
-		return errors.New("Gemini inference blocked or failed")
+		return errors.New("Gemini inference returned unknown finish reason")
 	}
 }
 
@@ -290,7 +304,7 @@ func (s *textStreamState) accept(raw []byte) error {
 		return errors.New("invalid text stream event")
 	}
 	if event["error"] != nil {
-		return errors.New("text provider stream reported inference failure")
+		return &definiteTextFailureError{message: "text provider stream reported inference failure"}
 	}
 	if s.done {
 		return errors.New("text stream data arrived after completion")
@@ -617,7 +631,7 @@ func (s *textStreamState) acceptResponses(event map[string]any) error {
 func (s *textStreamState) acceptGemini(event map[string]any) error {
 	feedback, _ := event["promptFeedback"].(map[string]any)
 	if reason := agentString(feedback["blockReason"]); reason != "" && reason != "BLOCK_REASON_UNSPECIFIED" {
-		return errors.New("Gemini inference blocked")
+		return &definiteTextFailureError{message: "Gemini inference blocked"}
 	}
 	for key, value := range event {
 		if key != "candidates" {

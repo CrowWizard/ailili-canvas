@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { Check, Search } from "lucide-react";
 import { type UIEvent, useEffect, useState } from "react";
 import { App, Empty, Input, Modal, Spin, Tag } from "antd";
@@ -25,7 +26,7 @@ export function PromptSelectDialog({ open, onOpenChange, onSelect }: { open: boo
     };
 
     useEffect(() => {
-        if (query.isError) message.error(query.error instanceof Error ? query.error.message : "获取提示词失败");
+        if (query.isError) message.error(getErrorMessage(query.error, "获取提示词失败"));
     }, [message, query.error, query.isError]);
 
     const handleListScroll = (event: UIEvent<HTMLDivElement>) => {

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { nanoid } from "nanoid";
+import { authenticatedFetch } from "@/services/api/request";
 
 import { audioMimeType, isGlmTtsModel, normalizeAudioFormatValue, normalizeAudioSpeedValue, normalizeAudioVoiceValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
 import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed, type GrokTtsVoice } from "@/lib/grok-tts";
@@ -7,6 +8,7 @@ import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoic
 import { geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiPcmBase64ToWav, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
 import { resolveMediaUrl, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
+import { fetchStorageMedia } from "@/services/media-access";
 import { buildApiUrl, channelIdForActiveModel, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceAudio } from "@/types/media";
@@ -45,8 +47,7 @@ function aiApiUrl(config: AiConfig, path: string) {
 }
 
 function aiHeaders(config: AiConfig) {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再使用 AI 服务");
+    const token = useUserStore.getState().requireLogin();
     return {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -136,7 +137,7 @@ export async function createCanvasAudioTask(config: AiConfig, prompt: string, op
         };
     }
 
-    const response = await fetch("/api/v1/canvas/audio-tasks", {
+    const response = await authenticatedFetch("/api/v1/canvas/audio-tasks", {
         method: "POST",
         headers: aiHeaders(config),
         body: JSON.stringify({
@@ -156,14 +157,14 @@ export async function createCanvasAudioTask(config: AiConfig, prompt: string, op
 }
 
 export async function pollCanvasAudioTaskStatus(taskId: string): Promise<CanvasAudioTask> {
-    const token = useUserStore.getState().token;
-    if (!token) throw new Error("请先登录后再使用云端渠道");
-    const response = await fetch(`/api/v1/canvas/audio-tasks/${encodeURIComponent(taskId)}`, {
+    const token = useUserStore.getState().requireLogin();
+    const response = await authenticatedFetch(`/api/v1/canvas/audio-tasks/${encodeURIComponent(taskId)}`, {
         headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) throw new Error(await readFetchError(response, "读取音频任务失败"));
     const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasAudioTask };
     if (payload.code !== 0 || !payload.data) throw new Error(payload.msg || "读取音频任务失败");
+    if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
     return payload.data;
 }
 
@@ -267,7 +268,7 @@ async function referenceAudioDataUrl(referenceAudio?: ReferenceAudio) {
     if (!referenceAudio) throw new Error("请连接并选择参考音频节点");
     const url = await resolveMediaUrl(referenceAudio.storageKey, referenceAudio.url);
     if (!url) throw new Error("参考音频不可用");
-    const response = await fetch(url);
+    const response = await fetchStorageMedia(url);
     if (!response.ok) throw new Error(`读取参考音频失败（${response.status}）`);
     const blob = await response.blob();
     const mimeType = normalizeCloneMimeType(blob.type) || normalizeCloneMimeType(referenceAudio.type);
@@ -308,7 +309,7 @@ function decodeMiMoAudio(payload: MiMoAudioResponse, format: string) {
 
 function assertAudioConfig(_config: AiConfig, model: string) {
     if (!model) throw new Error("请先配置音频模型");
-    if (!useUserStore.getState().token) throw new Error("请先登录后再使用 AI 服务");
+    useUserStore.getState().requireLogin();
 }
 
 async function assertAudioBlob(blob: Blob) {

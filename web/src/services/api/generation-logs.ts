@@ -1,11 +1,12 @@
 import { apiDelete, apiGet, apiPost } from "@/services/api/request";
+import { stableStorageMedia } from "@/lib/storage-media";
 
 export async function fetchVideoGenerationLogs<T>(token: string) {
-    return apiGet<T[]>("/api/v1/generation-logs/videos", undefined, token);
+    return stableStorageMedia(await apiGet<T[]>("/api/v1/generation-logs/videos", undefined, token));
 }
 
 export async function saveVideoGenerationLogs<T>(token: string, logs: T[]) {
-    return apiPost<T[]>("/api/v1/generation-logs/videos", { logs }, token);
+    return apiPost<T[]>("/api/v1/generation-logs/videos", stableStorageMedia({ logs }), token);
 }
 
 export async function deleteVideoGenerationLog(token: string, id: string) {
@@ -17,11 +18,11 @@ export async function deleteVideoGenerationLogs(token: string, ids: string[]) {
 }
 
 export async function fetchImageGenerationLogs<T>(token: string) {
-    return apiGet<T[]>("/api/v1/generation-logs/images", undefined, token);
+    return stableStorageMedia(await apiGet<T[]>("/api/v1/generation-logs/images", undefined, token));
 }
 
 export async function saveImageGenerationLogs<T>(token: string, logs: T[]) {
-    return apiPost<T[]>("/api/v1/generation-logs/images", { logs }, token);
+    return apiPost<T[]>("/api/v1/generation-logs/images", stableStorageMedia({ logs }), token);
 }
 
 export async function deleteImageGenerationLogs(token: string, ids: string[]) {

@@ -44,7 +44,10 @@ export default function AdminUsersPage() {
 
     const saveCredits = async () => {
         if (!editingUser?.id) return;
-        await adjustCredits(editingUser.id, form.getFieldValue("credits") || 0);
+        await form.validateFields(["credits"]);
+        const updated = await adjustCredits(editingUser.id, form.getFieldValue("credits"));
+        setEditingUser(updated);
+        form.setFieldsValue(updated);
     };
 
     const columns: ProColumns<AdminUser>[] = [
@@ -81,8 +84,8 @@ export default function AdminUsersPage() {
         {
             title: "算力点",
             dataIndex: "credits",
-            width: 100,
-            render: (_, item) => <Typography.Text>{item.credits}</Typography.Text>,
+            width: 180,
+            render: (_, item) => <Space direction="vertical" size={0}><Typography.Text>总额 {item.credits}</Typography.Text><Typography.Text type="secondary">冻结 {item.frozenCredits ?? 0} · 可用 {item.credits - (item.frozenCredits ?? 0)}</Typography.Text></Space>,
         },
 
         {
@@ -221,10 +224,10 @@ export default function AdminUsersPage() {
                             <Typography.Text strong>算力点调整</Typography.Text>
                             <Row gutter={14}>
                                 <Col span={12}>
-                                    <Form.Item label="算力点">
+                                    <Form.Item label={`总余额（冻结 ${editingUser.frozenCredits ?? 0} 点，调整后不能低于冻结额）`}>
                                         <Space.Compact style={{ width: "100%" }}>
-                                            <Form.Item name="credits" noStyle>
-                                                <InputNumber min={0} precision={0} style={{ width: "100%" }} />
+                                            <Form.Item name="credits" noStyle rules={[{ required: true, type: "integer", min: editingUser.frozenCredits ?? 0, message: "总余额不能低于冻结额" }]}>
+                                                <InputNumber min={editingUser.frozenCredits ?? 0} precision={0} style={{ width: "100%" }} />
                                             </Form.Item>
                                             <Button onClick={() => void saveCredits()}>调整</Button>
                                         </Space.Compact>

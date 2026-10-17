@@ -10,8 +10,9 @@ import (
 )
 
 func New() *gin.Engine {
-	router := gin.Default()
-	router.Use(middleware.RequestIDLogger())
+	router := gin.New()
+	router.Use(middleware.RequestIDLogger(), middleware.RequestRecovery())
+	router.Use(middleware.APIAuth)
 	router.RedirectTrailingSlash = false
 	_ = router.SetTrustedProxies(nil)
 	api := router.Group("/api")
@@ -26,15 +27,19 @@ func New() *gin.Engine {
 	})
 	api.POST("/auth/login", gin.WrapF(handler.Login))
 	api.POST("/auth/register", gin.WrapF(handler.Register))
+	api.GET("/auth/options", gin.WrapF(handler.AuthOptions))
+	api.POST("/auth/logout", gin.WrapF(handler.Logout))
+	api.POST("/admin/login", gin.WrapF(handler.AdminLogin))
 
-	api.GET("/models", middleware.UserAuth, gin.WrapF(handler.ListModels))
-	api.GET("/auth/me", middleware.OptionalAuth, gin.WrapF(handler.CurrentUser))
+	api.GET("/models", gin.WrapF(handler.ListModels))
+	api.GET("/auth/me", gin.WrapF(handler.CurrentUser))
 	api.GET("/settings", gin.WrapF(handler.Settings))
 	api.GET("/agent-skills", gin.WrapF(handler.AgentSkills))
 	api.GET("/agent-skills/:id/file", func(c *gin.Context) {
 		handler.AgentSkillFile(c.Writer, c.Request, c.Param("id"))
 	})
 	api.GET("/storage/config", gin.WrapF(handler.StorageConfig))
+	api.POST("/media/extract-audio", gin.WrapF(handler.ExtractMediaAudio))
 
 	api.GET("/files/:id", func(c *gin.Context) {
 		handler.FileInfo(c.Writer, c.Request, c.Param("id"))
@@ -42,8 +47,19 @@ func New() *gin.Engine {
 	api.GET("/files/:id/content", func(c *gin.Context) {
 		handler.FileContent(c.Writer, c.Request, c.Param("id"))
 	})
-	api.POST("/ai/direct-request", middleware.UserAuth, gin.WrapF(handler.PrepareDirectAIRequest))
-	ai := api.Group("/ai", middleware.UserAuth)
+	api.HEAD("/files/:id/content", func(c *gin.Context) {
+		handler.FileContent(c.Writer, c.Request, c.Param("id"))
+	})
+	api.GET("/files/:id/access", func(c *gin.Context) {
+		handler.FileAccess(c.Writer, c.Request, c.Param("id"))
+	})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		router.Handle(method, "/media/files/:id/content", func(c *gin.Context) {
+			handler.UpstreamFileContent(c.Writer, c.Request, c.Param("id"))
+		})
+	}
+	api.POST("/ai/direct-request", gin.WrapF(handler.PrepareDirectAIRequest))
+	ai := api.Group("/ai")
 	ai.POST("/chat/completions", gin.WrapF(handler.AIChatCompletions))
 	ai.POST("/responses", gin.WrapF(handler.AIResponses))
 	ai.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
@@ -57,8 +73,7 @@ func New() *gin.Engine {
 	})
 	ai.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
 
-	agent := api.Group("/canvas/agent", middleware.OptionalAuth)
-	agent.POST("/guest", gin.WrapF(handler.CanvasAgentGuest))
+	agent := api.Group("/canvas/agent")
 	agent.GET("/sessions", gin.WrapF(handler.CanvasAgentSessions))
 	agent.POST("/sessions", gin.WrapF(handler.CanvasAgentCreateSession))
 	agent.PATCH("/sessions/:sessionId", func(c *gin.Context) {
@@ -83,7 +98,7 @@ func New() *gin.Engine {
 		handler.CanvasAgentApproveRun(c.Writer, c.Request, c.Param("runId"))
 	})
 
-	v1 := api.Group("/v1", middleware.UserAuth)
+	v1 := api.Group("/v1")
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
 	v1.GET("/agent-skills", gin.WrapF(handler.UserAgentSkills))
 	v1.GET("/agent-skills/:id/file", func(c *gin.Context) {
@@ -98,6 +113,7 @@ func New() *gin.Engine {
 	v1.POST("/chat/completions", gin.WrapF(handler.AIChatCompletions))
 	v1.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
 	v1.GET("/tts/voices", gin.WrapF(handler.AITTSVoices))
+	v1.GET("/billing", gin.WrapF(handler.UserBillingCharges))
 	v1.POST("/canvas/tasks/delete", gin.WrapF(handler.DeleteUserCanvasTasks))
 	v1.POST("/canvas/image-tasks", gin.WrapF(handler.CreateCanvasImageTask))
 	v1.GET("/canvas/image-tasks", gin.WrapF(handler.UserCanvasImageTasks))
@@ -182,9 +198,8 @@ func New() *gin.Engine {
 	v1.GET("/user-data/assets", gin.WrapF(handler.UserAssetData))
 	v1.POST("/user-data/assets", gin.WrapF(handler.SaveUserAssetData))
 	api.GET("/proxy-image", gin.WrapF(handler.ProxyImage))
-	api.GET("/prompts", middleware.OptionalAuth, gin.WrapF(handler.Prompts))
-	api.GET("/assets", middleware.OptionalAuth, gin.WrapF(handler.Assets))
-	api.POST("/admin/login", gin.WrapF(handler.AdminLogin))
+	api.GET("/prompts", gin.WrapF(handler.Prompts))
+	api.GET("/assets", gin.WrapF(handler.Assets))
 
 	admin := api.Group("/admin", middleware.AdminAuth)
 	admin.GET("/users", gin.WrapF(handler.AdminUsers))
@@ -201,6 +216,10 @@ func New() *gin.Engine {
 		handler.AdminDeleteModel(c.Writer, c.Request, c.Param("id"))
 	})
 	admin.GET("/credit-logs", gin.WrapF(handler.AdminCreditLogs))
+	admin.GET("/billing", gin.WrapF(handler.AdminBillingCharges))
+	admin.POST("/billing/:id/resolve", func(c *gin.Context) {
+		handler.AdminResolveBillingCharge(c.Writer, c.Request, c.Param("id"))
+	})
 	admin.POST("/credit-logs", gin.WrapF(handler.AdminSaveCreditLog))
 	admin.DELETE("/credit-logs/:id", func(c *gin.Context) {
 		handler.AdminDeleteCreditLog(c.Writer, c.Request, c.Param("id"))
@@ -208,7 +227,11 @@ func New() *gin.Engine {
 	admin.GET("/ai-logs", gin.WrapF(handler.AdminAICallLogs))
 	admin.DELETE("/ai-logs", gin.WrapF(handler.AdminDeleteAICallLogs))
 	admin.GET("/settings", gin.WrapF(handler.AdminSettings))
-	admin.POST("/settings", gin.WrapF(handler.AdminSaveSettings))
+	admin.POST("/settings/private", gin.WrapF(handler.AdminSavePrivateSettings))
+	admin.POST("/settings/public/models", gin.WrapF(handler.AdminSavePublicModels))
+	admin.POST("/settings/public/pricing", gin.WrapF(handler.AdminSavePublicPrices))
+	admin.POST("/settings/public/prompts", gin.WrapF(handler.AdminSavePublicPrompts))
+	admin.POST("/settings/public/access", gin.WrapF(handler.AdminSavePublicAccess))
 	admin.POST("/settings/channel-models", gin.WrapF(handler.AdminChannelModels))
 	admin.POST("/settings/channel-test", gin.WrapF(handler.AdminTestChannelModel))
 

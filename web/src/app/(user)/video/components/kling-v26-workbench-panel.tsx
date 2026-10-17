@@ -1,3 +1,4 @@
+import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 import { ArrowLeft, ArrowRight, Plus, BookOpen, ClipboardPaste, FolderPlus, Music2, PanelBottom, PanelLeft, Sparkles, Trash2, Upload, VideoIcon } from "lucide-react";
 import { App, Button, Input, Switch, Tag } from "antd";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -577,9 +578,9 @@ function KlingElementReferenceStrip({ references, onRemoveReference, onMoveRefer
             {references.map((item, index) => (
                 <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50 dark:border-stone-800 dark:bg-stone-900">
                     {item.kind === "image" ? (
-                        <img src={item.dataUrl || item.url} alt={item.name} className="size-full object-cover" />
+                        <ControlledImage src={item.dataUrl || item.url} alt={item.name} className="size-full object-cover" />
                     ) : item.kind === "video" ? (
-                        <video src={item.url} className="size-full object-cover" muted preload="metadata" />
+                        <ControlledVideo src={item.url} className="size-full object-cover" muted preload="metadata" />
                     ) : (
                         <div className="flex size-full flex-col items-center justify-center gap-1 px-1 text-center text-xs text-stone-500">
                             <Music2 className="size-5" />
@@ -614,7 +615,7 @@ function KlingReferenceImageStrip({
         <div className="hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden min-h-24 rounded-lg border border-dashed border-stone-300 p-2 pb-3 overscroll-x-contain dark:border-stone-700">
             {references.map((item, index) => (
                 <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
-                    <img src={item.dataUrl} alt={item.name} className="size-full object-cover" />
+                    <ControlledImage src={item.dataUrl} alt={item.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">
                         {TEXT.image}
                         {index + 1}

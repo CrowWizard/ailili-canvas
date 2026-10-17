@@ -1,5 +1,6 @@
 "use client";
 
+import { getErrorMessage } from "@/lib/error-message";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
@@ -14,7 +15,6 @@ export function useAdminPrompts() {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const token = useUserStore((state) => state.token);
-    const clearSession = useUserStore((state) => state.clearSession);
     const [keyword, setKeyword] = useState("");
     const [category, setCategory] = useState("");
     const [tag, setTag] = useState<string[]>([]);
@@ -43,7 +43,7 @@ export function useAdminPrompts() {
             message.success("远程提示词源已同步");
         },
         onError: (error) => {
-            message.error(error instanceof Error ? error.message : "同步失败");
+            message.error(getErrorMessage(error, "同步失败"));
         },
     });
 
@@ -55,7 +55,7 @@ export function useAdminPrompts() {
             message.success("全部远程提示词源已同步");
         },
         onError: (error) => {
-            message.error(error instanceof Error ? error.message : "同步失败");
+            message.error(getErrorMessage(error, "同步失败"));
         },
     });
 
@@ -67,7 +67,7 @@ export function useAdminPrompts() {
             message.success(prompt.id ? "提示词已保存" : "提示词已新增");
         },
         onError: (error) => {
-            message.error(error instanceof Error ? error.message : "保存失败");
+            message.error(getErrorMessage(error, "保存失败"));
         },
     });
 
@@ -79,7 +79,7 @@ export function useAdminPrompts() {
             message.success("提示词已删除");
         },
         onError: (error) => {
-            message.error(error instanceof Error ? error.message : "删除失败");
+            message.error(getErrorMessage(error, "删除失败"));
         },
     });
 
@@ -91,17 +91,16 @@ export function useAdminPrompts() {
             message.success("提示词已批量删除");
         },
         onError: (error) => {
-            message.error(error instanceof Error ? error.message : "批量删除失败");
+            message.error(getErrorMessage(error, "批量删除失败"));
         },
     });
 
     useEffect(() => {
         const error = categoriesQuery.error || promptsQuery.error;
         if (!error) return;
-        const errorMessage = error instanceof Error ? error.message : "读取提示词失败";
-        message.error(errorMessage);
-        if (errorMessage.includes("未登录") || errorMessage.includes("权限不足") || errorMessage.includes("登录状态无效")) clearSession();
-    }, [categoriesQuery.error, clearSession, message, promptsQuery.error]);
+        const errorMessage = getErrorMessage(error, "读取提示词失败");
+        message.error(getErrorMessage(errorMessage));
+    }, [categoriesQuery.error, message, promptsQuery.error]);
 
     const updateFilters = (next: Partial<{ keyword: string; category: string; tag: string[]; page: number; pageSize: number }>) => {
         const queryState = { keyword, category, tag, page, pageSize, ...next };

@@ -4,10 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -84,28 +83,12 @@ func canvasHarborConfig(exec *AgentExecution, ch model.ModelChannel, proxyURL, p
 	cfg.LLM.APIKey = proxyKey
 	cfg.LLM.BaseURL = proxyURL
 	cfg.LLM.Timeout = 10 * time.Minute
-	// This is an explicit operational input budget, not a claim about provider context capacity.
-	limit := 32768
-	if v := strings.TrimSpace(os.Getenv("CANVAS_AGENT_CONTEXT_WINDOW_TOKENS")); v != "" {
-		n, e := strconv.Atoi(v)
-		if e != nil || n < 4096 {
-			return nil, errors.New("CANVAS_AGENT_CONTEXT_WINDOW_TOKENS 必须至少为 4096")
-		}
-		limit = n
+	// Read the selected model on every run; browser configuration cannot supply the window.
+	limit, err := resolveAgentTextContextWindow(name, ch.ID == "byok")
+	if err != nil {
+		return nil, err
 	}
-	if v := strings.TrimSpace(os.Getenv("CANVAS_AGENT_MODEL_PROFILES")); v != "" {
-		var profiles map[string]config.LLMModelProfileConfig
-		if e := json.Unmarshal([]byte(v), &profiles); e != nil {
-			return nil, errors.New("CANVAS_AGENT_MODEL_PROFILES JSON 无效")
-		}
-		profile, ok := profiles[name]
-		if !ok || profile.ContextWindowTokens < 4096 {
-			return nil, errors.New("当前文本模型缺少有效 Harbor profile")
-		}
-		cfg.LLM.ModelProfiles = profiles
-	} else {
-		cfg.LLM.ModelProfiles = map[string]config.LLMModelProfileConfig{name: {ContextWindowTokens: limit, TokenEstimator: "chars_div_4", JSONSchemaMode: "native"}}
-	}
+	cfg.LLM.ModelProfiles = map[string]config.LLMModelProfileConfig{name: {ContextWindowTokens: limit, TokenEstimator: "chars_div_4", JSONSchemaMode: "native"}}
 	profile := cfg.LLM.ModelProfiles[name]
 	if enabled, ok := exec.Config["reasoningEnabled"].(bool); ok && !enabled {
 		// Omit unsupported disable controls; provider defaults remain authoritative.
@@ -115,13 +98,13 @@ func canvasHarborConfig(exec *AgentExecution, ch model.ModelChannel, proxyURL, p
 		case "off", "low", "medium", "high":
 			profile.ReasoningEffort = effort
 		default:
-			return nil, errors.New("当前 Harbor SDK 不支持该 reasoningEffort")
+			return nil, errors.New("当前模型不支持该推理强度设置")
 		}
 	}
 	switch profile.ReasoningEffort {
 	case "", "off", "low", "medium", "high":
 	default:
-		return nil, errors.New("Harbor 模型 profile 的 ReasoningEffort 无效")
+		return nil, errors.New("模型的推理强度配置无效")
 	}
 	cfg.LLM.ModelProfiles[name] = profile
 	cfg.LLM.NetworkDefaults.MaxRetries = 0
@@ -151,13 +134,15 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 	// Captured requests and configured provider credentials remain in memory only.
 	proxy, e := openCanvasAgentProviderProxy(ctx, exec, ch)
 	if e != nil {
-		r.finish("error", safeAgentRuntimeError(e, exec.Config, ch), "")
+		logCanvasAgentRuntimeFailure(exec, ch, nil, e)
+		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
 		return
 	}
 	defer proxy.Close()
 	cfg, e := canvasHarborConfig(exec, ch, proxy.URL, proxy.Key, skillPrompt)
 	if e != nil {
-		r.finish("error", safeAgentRuntimeError(e, exec.Config, ch), "")
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
+		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
 		return
 	}
 	protocolCorrections := 0
@@ -196,7 +181,8 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		if stack != nil {
 			_ = stack.Close(context.Background())
 		}
-		r.finish("error", safeAgentRuntimeError(e, exec.Config, ch), "")
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
+		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
 		return
 	}
 	defer func() {
@@ -207,6 +193,14 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		defer cancel()
 		_ = stack.Close(closeCtx)
 	}()
+	stack.LLM = newCanvasAgentDiagnosticClient(stack.LLM, exec, ch, cfg)
+	// Resolve the same concrete planner to preserve its request-context marker and rebuild closure.
+	stack.Planner, e = planner.Resolve(ctx, planner.ConfigFromOperator(cfg.Planner), planner.FactoryDeps{LLM: stack.LLM})
+	if e != nil {
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, fmt.Errorf("planner: %w", e))
+		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
+		return
+	}
 	stack.Executor = canvasAgentExecutor{delegate: stack.Executor}
 	stack.Compression = newCanvasAgentCompression(stack, cfg)
 	scope := artifacts.ArtifactScope{TenantID: r.identity.TenantID, UserID: r.identity.UserID, SessionID: r.identity.SessionID, TaskID: r.run.ID}
@@ -219,7 +213,8 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 	r.mu.Unlock()
 	sub, e := stack.Bus.Subscribe(ctx, events.Filter{Tenant: r.identity.TenantID, User: r.identity.UserID, Session: r.identity.SessionID, Types: []events.EventType{"tool.approval_requested"}})
 	if e != nil {
-		r.finish("error", safeAgentRuntimeError(e, exec.Config, ch), "")
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
+		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
 		return
 	}
 	defer sub.Cancel()
@@ -233,6 +228,7 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 			}
 			raw, e := json.Marshal(ev.Payload)
 			if e != nil {
+				logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
 				r.cancel()
 				return
 			}
@@ -241,6 +237,7 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 				PauseToken string
 			}
 			if e = json.Unmarshal(raw, &payload); e != nil {
+				logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
 				r.cancel()
 				return
 			}
@@ -248,6 +245,7 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 				continue
 			}
 			if payload.PauseToken == "" {
+				logCanvasAgentRuntimeFailure(exec, ch, cfg, errors.New("Harbor approval event missing pause token"))
 				r.cancel()
 				return
 			}
@@ -287,7 +285,8 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 	if e != nil {
 		sub.Cancel()
 		<-observerDone
-		r.finish("error", safeAgentRuntimeError(e, exec.Config, ch), "")
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
+		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
 		return
 	}
 	goal := req.Prompt + "\n\n当前画布事实：" + contextText
@@ -316,6 +315,7 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 	sub.Cancel()
 	<-observerDone
 	if e != nil {
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, e)
 		status := "error"
 		if ctx.Err() != nil {
 			status = "cancelled"
@@ -323,14 +323,15 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		if errors.Is(e, assemble.ErrRetainedContextUnsettled) {
 			status = "interrupted"
 		}
-		r.finish(status, safeAgentRuntimeError(e, exec.Config, ch), "")
+		r.finish(status, canvasAgentPublicError(e, exec.Config, ch), "")
 		return
 	}
 	status := "success"
 	message := ""
 	if env.FinishReason != string(planner.FinishGoal) {
 		status = "error"
-		message = "Harbor 执行终止：" + env.FinishReason
+		message = canvasAgentFinishMessage(env.FinishReason)
+		logCanvasAgentRuntimeFailure(exec, ch, cfg, fmt.Errorf("Harbor execution finished without goal: finishReason=%s", env.FinishReason))
 		if env.FinishReason == string(planner.FinishCancelled) {
 			status = "cancelled"
 		}

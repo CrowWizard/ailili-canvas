@@ -5,7 +5,8 @@ import { Cpu } from "lucide-react";
 
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { filterModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
+import { filterModelsByCapability, useConfigStore, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
+import { describeModelPrice } from "@/lib/model-pricing";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -16,12 +17,14 @@ type ModelPickerProps = {
     className?: string;
     fullWidth?: boolean;
     placeholder?: string;
+    disabled?: boolean;
     onMissingConfig?: () => void;
 };
 
-export function ModelPicker({ config, value, channelId, capability, onChange, className, fullWidth = false, placeholder = "选择模型", onMissingConfig }: ModelPickerProps) {
+export function ModelPicker({ config, value, channelId, capability, onChange, className, fullWidth = false, placeholder = "选择模型", disabled = false, onMissingConfig }: ModelPickerProps) {
     const pickerId = useId();
     const [open, setOpen] = useState(false);
+    const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const channelOptions = useMemo(() => {
         const baseModels = capability === "image" ? config.imageModels : capability === "video" ? config.videoModels : capability === "audio" ? config.audioModels : capability === "text" ? config.textModels : config.models;
         const remoteModels = value && !baseModels.includes(value) ? [...baseModels, value] : baseModels;
@@ -47,8 +50,12 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
     const currentValue = current && currentOption ? currentOption.key : "";
 
     useEffect(() => {
-        if (value && currentOption?.channelId && channelId !== currentOption.channelId) onChange(value, currentOption.channelId);
-    }, [channelId, currentOption?.channelId, onChange, value]);
+        if (!disabled && value && currentOption?.channelId && channelId !== currentOption.channelId) onChange(value, currentOption.channelId);
+    }, [channelId, currentOption?.channelId, disabled, onChange, value]);
+
+    useEffect(() => {
+        if (disabled) setOpen(false);
+    }, [disabled]);
 
     useEffect(() => {
         const closeOtherPicker = (event: Event) => {
@@ -60,9 +67,11 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
 
     return (
         <Select
+            disabled={disabled}
             open={open}
             value={current ? currentValue : ""}
             onOpenChange={(nextOpen) => {
+                if (disabled) return;
                 if (nextOpen && !options.length) {
                     onMissingConfig?.();
                     return;
@@ -72,7 +81,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
             }}
             onValueChange={(nextValue) => {
                 const option = options.find((item) => item.key === nextValue);
-                if (option) onChange(option.model, option.channelId);
+                if (!disabled && option) onChange(option.model, option.channelId);
             }}
         >
             <SelectTrigger
@@ -84,10 +93,11 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
                 )}
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
-                title={current || placeholder}
+                title={`${current || placeholder} · ${config.channelMode === "remote" ? describeModelPrice(modelCosts?.find((price) => price.model === current)) : "自有渠道，不扣平台算力点"}`}
             >
                 <ModelIcon model={current} />
                 <span className="canvas-model-picker-text min-w-0 flex-1 truncate text-left">{current || placeholder}</span>
+                {current && config.channelMode === "remote" ? <span className="shrink-0 text-[10px] opacity-60">{describeModelPrice(modelCosts?.find((price) => price.model === current)) === "未定价" ? "未定价" : "按量计费"}</span> : null}
             </SelectTrigger>
             <SelectContent
                 data-canvas-no-zoom
@@ -102,7 +112,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
                 {options.length ? (
                     options.map((option) => (
                         <SelectItem key={option.key} value={option.key} textValue={`${option.model} ${option.channelName}`}>
-                            <ModelLabel model={option.model} channelName={option.channelName} />
+                            <ModelLabel model={option.model} channelName={option.channelName} price={config.channelMode === "remote" ? describeModelPrice(modelCosts?.find((price) => price.model === option.model)) : "自有渠道，不扣平台算力点"} />
                         </SelectItem>
                     ))
                 ) : (
@@ -115,12 +125,11 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
     );
 }
 
-function ModelLabel({ model, channelName }: { model: string; channelName?: string }) {
+function ModelLabel({ model, channelName, price }: { model: string; channelName?: string; price: string }) {
     return (
-        <span className="flex min-w-0 items-center gap-2">
-            <ModelIcon model={model} />
-            <span className="truncate">{model}</span>
-            {channelName ? <span className="ml-auto max-w-24 shrink-0 truncate text-xs opacity-50">{channelName}</span> : null}
+        <span className="flex min-w-0 flex-col gap-1 py-0.5">
+            <span className="flex min-w-0 items-center gap-2"><ModelIcon model={model} /><span className="truncate">{model}</span>{channelName ? <span className="ml-auto max-w-24 shrink-0 truncate text-xs opacity-50">{channelName}</span> : null}</span>
+            <span className="whitespace-normal text-[11px] leading-relaxed opacity-60">{price}</span>
         </span>
     );
 }

@@ -150,8 +150,8 @@ export default function IndexPage() {
         }
         setSubmitting(true);
         const titles = new Set(useCanvasStore.getState().projects.map(({ title }) => title));
-        let title = "无限画布";
-        for (let i = 1; titles.has(title); i++) title = `无限画布 ${i}`;
+        let title = "灵犀画布";
+        for (let i = 1; titles.has(title); i++) title = `灵犀画布 ${i}`;
         const projectId = createProject(title, {
             agentConfig,
             pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)), skillIds: selectedSkillIds.slice(0, 5) },
@@ -162,7 +162,7 @@ export default function IndexPage() {
     const createBlankCanvas = () => {
         if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
         if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
-        const id = createProject(`无限画布 ${projects.length + 1}`);
+        const id = createProject(`灵犀画布 ${projects.length + 1}`);
         router.push(`/canvas?id=${encodeURIComponent(id)}`);
     };
 
@@ -197,7 +197,7 @@ export default function IndexPage() {
                 <section className={styles.section} aria-label="创作助手">
                     <div className="mb-3">
                         <h2 className="text-base font-medium">从一个想法开始创作</h2>
-                        <p className="mt-1 text-xs leading-5 text-muted-foreground">描述你的构想，结合素材与提示词，在无限画布中继续推演。</p>
+                        <p className="mt-1 text-xs leading-5 text-muted-foreground">描述你的构想，结合素材与提示词，在灵犀画布中继续推演。</p>
                     </div>
                     <div className="w-full">
                         <CanvasAssistantComposer

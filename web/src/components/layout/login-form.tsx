@@ -46,7 +46,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: (user: AuthUser) => void 
                 <span
                     className="mx-auto mb-4 block size-10 bg-current text-foreground"
                     style={{ mask: "url(/logo.svg) center / contain no-repeat", WebkitMask: "url(/logo.svg) center / contain no-repeat" }}
-                    aria-label="无限画布"
+                    aria-label="灵犀画布"
                 />
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">{isRegistering ? "注册账号" : "账号登录"}</h1>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">{isRegistering ? "创建本地账号，注册后自动登录。" : "登录后使用画布、素材和云端服务。"}</p>

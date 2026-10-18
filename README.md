@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="web/public/logo.svg" width="96" alt="infinite-canvas logo">
+  <img src="web/public/logo.svg" width="96" alt="灵犀画布 logo">
 </p>
 
-<h1 align="center">无限画布 (infinite-canvas)</h1>
+<h1 align="center">灵犀画布 (infinite-canvas)</h1>
 
 <p align="center">
   <a href="https://github.com/CrowWizard/ailili-canvas"><img src="https://img.shields.io/github/stars/CrowWizard/ailili-canvas?style=flat-square&logo=github" alt="GitHub stars"></a>
@@ -31,7 +31,7 @@
   </a>
 </p>
 
-无限画布是一款面向图片，视频，音频，全能创作的开源工作台。它把画布编排、AI 图片、视频、音频生成、参考图编辑、对话助手、提示词库和素材沉淀放在同一个界面里，适合用来探索视觉方案并连续迭代图片结果
+灵犀画布是一款面向图片，视频，音频，全能创作的开源工作台。它把画布编排、AI 图片、视频、音频生成、参考图编辑、对话助手、提示词库和素材沉淀放在同一个界面里，适合用来探索视觉方案并连续迭代图片结果
 
 ## 赞助商
 

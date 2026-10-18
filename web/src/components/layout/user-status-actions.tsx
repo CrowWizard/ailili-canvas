@@ -65,7 +65,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
         { key: "user", disabled: true, label: <span className="font-medium text-current">{userName}</span> },
         { key: "balance", disabled: true, label: <span className="text-xs tabular-nums">总额 {credits.toLocaleString()} · 冻结 {frozenCredits.toLocaleString()} · 可用 {availableCredits.toLocaleString()} 点</span> },
         { key: "storage", icon: <Cloud className="size-4" />, label: `云存储 ${storageError ? "加载失败" : storageLoading || usedBytes === undefined ? "加载中…" : formatBytes(usedBytes) || "0 B"}`, onClick: () => setStorageOpen(true) },
-        { key: "settings", icon: <Settings2 className="size-4" />, label: "用户设置", onClick: () => openConfigDialog(false) },
+        { key: "settings", icon: <Settings2 className="size-4" />, label: "模型配置", onClick: () => openConfigDialog(false) },
         { key: "skills", icon: <BookOpen className="size-4" />, label: "我的技能", onClick: () => setManageDialogOpen(true) },
         ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
         ...(onOpenShortcuts ? [{ key: "shortcuts", icon: <Keyboard className="size-4" />, label: "快捷键", onClick: onOpenShortcuts }] : []),

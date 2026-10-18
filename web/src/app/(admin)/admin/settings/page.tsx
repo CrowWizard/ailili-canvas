@@ -26,7 +26,7 @@ const jsonEditorTheme = EditorView.theme({
     ".cm-cursor": { borderLeftColor: "var(--ant-color-text)" },
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--ant-control-item-bg-active)" },
     ".cm-foldPlaceholder": { backgroundColor: "var(--ant-color-fill-quaternary)", border: "1px solid var(--ant-color-border)", color: "var(--ant-color-text-tertiary)" },
-    "&.cm-focused": { outline: "none" },
+    "&.cm-focused": { outline: "2px solid var(--ant-color-primary)", outlineOffset: "-2px" },
 });
 
 const emptySettings: AdminSettings = {
@@ -359,11 +359,12 @@ export default function AdminSettingsPage() {
     }
 
     return (
-        <main className="p-3 md:p-6">
+        <section className="admin-page">
             <Flex vertical gap={16}>
                 <Card variant="borderless">
                     <Flex justify="space-between" align="center" gap={16} wrap>
                         <Tabs
+                            style={{ minWidth: 0, maxWidth: "100%", flex: "1 1 360px" }}
                             activeKey={activeTab}
                             onChange={(key) => changeTab(key as SettingsTabKey)}
                             items={[
@@ -371,7 +372,7 @@ export default function AdminSettingsPage() {
                                 { key: "private", label: "私有配置（不会对外暴露）" },
                             ]}
                         />
-                        <Space>
+                        <Space wrap size={8}>
                             <Button icon={<ReloadOutlined />} loading={isLoading} onClick={() => void loadSettings()}>
                                 刷新
                             </Button>
@@ -393,7 +394,7 @@ export default function AdminSettingsPage() {
                             ]}
                         /> : <Typography.Text type="secondary">各组独立保存，只提交当前组；其他组未保存的修改会保留。</Typography.Text>}
                         {activeMode === "json" ? (
-                            <Space>
+                            <Space wrap size={8}>
                                 {jsonError ? (
                                     <Tag color="error">{jsonError}</Tag>
                                 ) : (
@@ -412,7 +413,7 @@ export default function AdminSettingsPage() {
 
                     {activeTab === "public" ? (
                         <Form form={form} layout="vertical" initialValues={emptySettings} requiredMark={false} disabled={Boolean(savingPublic[activePublicGroup])}>
-                            <Tabs activeKey={activePublicGroup} onChange={(key) => setActivePublicGroup(key as PublicGroup)} tabBarExtraContent={<Button type="primary" icon={<SaveOutlined />} loading={savingPublic[activePublicGroup]} disabled={isLoading} onClick={() => void savePublicGroup(activePublicGroup)}>保存{publicGroupLabels[activePublicGroup]}</Button>} items={[
+                            <Tabs className="admin-settings-tabs" activeKey={activePublicGroup} onChange={(key) => setActivePublicGroup(key as PublicGroup)} tabBarExtraContent={<Button type="primary" icon={<SaveOutlined />} loading={savingPublic[activePublicGroup]} disabled={isLoading} onClick={() => void savePublicGroup(activePublicGroup)}>保存{publicGroupLabels[activePublicGroup]}</Button>} items={[
                                 { key: "models", label: "模型与默认值", children: <Row gutter={16}>
                                     <Col span={24}>
                                         <Form.Item name={["public", "modelChannel", "availableModels"]} label="公开模型列表" extra="选项来自已启用的私有渠道；实际调用还需在模型管理中启用模型。">
@@ -478,7 +479,7 @@ export default function AdminSettingsPage() {
                                         </Col>
                                         <Col xs={24} md={6}>
                                             <Form.Item name={["private", "aiLog", "cleanup", "retentionDays"]} label="保留天数" extra="默认保留 14 天，超过后定时删除对应日期日志文件。">
-                                                <InputNumber min={1} precision={0} className="!w-full" />
+                                                <InputNumber min={1} precision={0} style={{ width: "100%" }} />
                                             </Form.Item>
                                         </Col>
                                         <Col xs={24} md={6}>
@@ -496,6 +497,8 @@ export default function AdminSettingsPage() {
                                 </Button>
                                 <Table
                                     rowKey="_rowKey"
+                                    size="small"
+                                    scroll={{ x: 1100 }}
                                     pagination={false}
                                     dataSource={channelTableData}
                                     columns={[
@@ -530,6 +533,7 @@ export default function AdminSettingsPage() {
                                                         danger
                                                         size="small"
                                                         icon={<DeleteOutlined />}
+                                                        aria-label="删除渠道"
                                                         onClick={() => {
                                                             const nextChannels = [...channels];
                                                             nextChannels.splice(item._index, 1);
@@ -561,6 +565,7 @@ export default function AdminSettingsPage() {
                     title={editingChannelIndex === null ? "新增渠道" : "编辑渠道"}
                     open={isChannelDrawerOpen}
                     size={560}
+                    styles={{ wrapper: { maxWidth: "100vw" }, body: { padding: 16 } }}
                     onClose={closeChannelDrawer}
                     extra={
                         <Space>
@@ -574,12 +579,12 @@ export default function AdminSettingsPage() {
                 >
                     <Form form={channelForm} layout="vertical" requiredMark={false} initialValues={emptyChannel}>
                         <Row gutter={16}>
-                            <Col span={12}>
+                            <Col xs={24} sm={12}>
                                 <Form.Item name="name" label="渠道名称" rules={[{ required: true, message: "请输入渠道名称" }]}>
                                     <Input />
                                 </Form.Item>
                             </Col>
-                            <Col span={12}>
+                            <Col xs={24} sm={12}>
                                 <Form.Item name="protocol" label="协议">
                                     <Select
                                         options={[
@@ -595,7 +600,7 @@ export default function AdminSettingsPage() {
                                     />
                                 </Form.Item>
                             </Col>
-                            <Col span={12}>
+                            <Col xs={24} sm={12}>
                                 <Form.Item name="textApiMode" label="文本模型接口">
                                     <Select
                                         options={[
@@ -605,17 +610,17 @@ export default function AdminSettingsPage() {
                                     />
                                 </Form.Item>
                             </Col>
-                            <Col span={12}>
+                            <Col xs={24} sm={12}>
                                 <Form.Item name="weight" label="权重">
-                                    <InputNumber min={1} step={1} className="!w-full" />
+                                    <InputNumber min={1} step={1} style={{ width: "100%" }} />
                                 </Form.Item>
                             </Col>
-                            <Col span={12}>
+                            <Col xs={24} sm={12}>
                                 <Form.Item name="timeout" label="请求超时（秒）" extra="用于后台代理请求、模型列表读取和渠道测试">
-                                    <InputNumber min={1} step={30} className="!w-full" />
+                                    <InputNumber min={1} step={30} style={{ width: "100%" }} />
                                 </Form.Item>
                             </Col>
-                            <Col span={12}>
+                            <Col xs={24} sm={12}>
                                 <Form.Item name="enabled" label="启用" valuePropName="checked">
                                     <Switch />
                                 </Form.Item>
@@ -624,10 +629,10 @@ export default function AdminSettingsPage() {
                                 <Form.Item
                                     name="baseUrl"
                                     label={
-                                        <span className="relative inline-flex items-center">
+                                        <span className="inline-flex flex-wrap items-center gap-2">
                                             接口地址
                                             {channelApiKeyUrl ? (
-                                                <span className="absolute left-full top-1/2 ml-2 -translate-y-1/2 whitespace-nowrap">
+                                                <span>
                                                     <Button type="primary" size="small" href={channelApiKeyUrl} target="_blank">
                                                         获取 API Key
                                                     </Button>
@@ -675,7 +680,7 @@ export default function AdminSettingsPage() {
                 ) : null}
                 <Modal
                     title={
-                        <Space>
+                        <Space wrap size={4}>
                             {testChannel?.name || "渠道"} 渠道的模型测试<Typography.Text type="secondary">共 {testChannel?.models.length || 0} 个模型</Typography.Text>
                         </Space>
                     }
@@ -683,7 +688,7 @@ export default function AdminSettingsPage() {
                     width={920}
                     onCancel={closeTestDialog}
                     footer={
-                        <Space>
+                        <Space wrap size={8}>
                             <Button onClick={closeTestDialog}>取消</Button>
                             <Button type="primary" disabled={!selectedTestModels.length || testingModels.length > 0} onClick={() => void batchTestModels()}>
                                 批量测试 {selectedTestModels.length} 个模型
@@ -697,8 +702,9 @@ export default function AdminSettingsPage() {
                         <Input.Search placeholder="搜索模型..." allowClear value={testKeyword} onChange={(event) => setTestKeyword(event.target.value)} />
                         <Table
                             rowKey="model"
+                            size="small"
                             pagination={false}
-                            scroll={{ y: 420 }}
+                            scroll={{ x: 720, y: 420 }}
                             dataSource={testModels.map((model) => ({ model }))}
                             rowSelection={{
                                 selectedRowKeys: selectedTestModels,
@@ -741,7 +747,7 @@ export default function AdminSettingsPage() {
                     </Flex>
                 </Modal>
             </Flex>
-        </main>
+        </section>
     );
 }
 

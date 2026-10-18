@@ -103,15 +103,15 @@ export function CanvasToolbar({
     const [tipX, setTipX] = useState(0);
     const [appearanceOpen, setAppearanceOpen] = useState(false);
     const [panelX, setPanelX] = useState(0);
-    const dockStyle = { background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item, boxShadow: colorTheme === "dark" ? "0 18px 45px rgba(0,0,0,.32)" : "0 16px 40px rgba(28,25,23,.12)" };
+    const dockStyle = { background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item, boxShadow: theme.overlay.shadow };
     const hoverStyle = { background: theme.toolbar.itemHover, color: theme.toolbar.activeText };
     const activeStyle = { background: theme.toolbar.activeBg, color: theme.toolbar.activeText };
     const tip = hovered ? toolLabel(hovered) : "";
 
     return (
-        <div className="pointer-events-none absolute bottom-5 z-50 flex justify-center" style={{ left: 300, right: 16 }}>
+        <div className="pointer-events-none absolute inset-x-4 bottom-20 z-50 flex justify-center lg:bottom-5 lg:left-[300px]">
             {tip ? <DockTip label={tip} x={tipX} theme={theme} /> : null}
-            <div ref={wrapRef} className="thin-scrollbar pointer-events-auto flex h-14 max-w-full items-center gap-1 overflow-x-auto rounded-xl border px-2 shadow-lg backdrop-blur [&>*]:shrink-0" style={dockStyle}>
+            <div ref={wrapRef} role="toolbar" aria-label="画布创作工具" className="thin-scrollbar pointer-events-auto flex h-14 max-w-full items-center gap-1 overflow-x-auto rounded-xl border px-2 [&>*]:shrink-0" style={dockStyle}>
                 <ToolbarButton
                     id={`tool-${canvasTool}`}
                     label={canvasTool === "select" ? "选择" : "移动"}
@@ -145,7 +145,7 @@ export function CanvasToolbar({
                 <ToolbarButton id="tool-video" label="视频" hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddVideo}>
                     <Video className="size-4.5" />
                 </ToolbarButton>
-                <ToolbarButton id="tool-video-compose" label="视频合成" showLabel hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddVideoCompose}>
+                <ToolbarButton id="tool-video-compose" label="视频合成" hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddVideoCompose}>
                     <Film className="size-4" />
                 </ToolbarButton>
                 <ToolbarButton id="tool-audio" label="音频" hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onAddAudio}>
@@ -213,8 +213,8 @@ export function CanvasToolbar({
 
             {appearanceOpen ? (
                 <div
-                    className="pointer-events-auto absolute bottom-[72px] z-30 w-[248px] -translate-x-1/2 rounded-xl border p-2.5 shadow-xl backdrop-blur"
-                    style={{ left: panelX || "50%", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
+                    className="pointer-events-auto absolute bottom-[72px] z-30 w-[248px] -translate-x-1/2 rounded-xl border p-2.5"
+                    style={{ left: panelX || "50%", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item, boxShadow: theme.overlay.shadow }}
                 >
                     <div className="px-1 pb-2 text-sm font-medium opacity-65">画布外观</div>
                     <div className="px-1 pb-1.5 text-[11px] font-medium opacity-50">主题模式</div>
@@ -277,7 +277,6 @@ export function CanvasToolbar({
 function ToolbarButton({
     id,
     label,
-    showLabel = false,
     active,
     hovered,
     activeStyle,
@@ -292,7 +291,6 @@ function ToolbarButton({
 }: {
     id: string;
     label: string;
-    showLabel?: boolean;
     active?: boolean;
     hovered: string | null;
     activeStyle?: CSSProperties;
@@ -311,9 +309,10 @@ function ToolbarButton({
         <Button
             type="text"
             aria-label={label}
-            className={showLabel ? "!h-8 !min-w-8 !px-2.5" : "!h-8 !w-8 !min-w-8 !p-0"}
+            aria-pressed={active === undefined ? undefined : active}
+            className="!h-8 !w-8 !min-w-8 !p-0"
             disabled={disabled}
-            style={active ? activeStyle : hovered === id && !disabled ? hoverStyle : { color: danger ? "#f87171" : theme.toolbar.item, opacity: disabled ? 0.35 : 1 }}
+            style={active ? activeStyle : hovered === id && !disabled ? hoverStyle : { color: danger ? theme.status.danger : theme.toolbar.item, opacity: disabled ? 0.35 : 1 }}
             icon={children}
             onMouseEnter={(event) => {
                 onHover(id);
@@ -321,9 +320,7 @@ function ToolbarButton({
             }}
             onMouseLeave={() => onHover(null)}
             onClick={onClick}
-        >
-            {showLabel ? "视频合成" : null}
-        </Button>
+        />
     );
 }
 
@@ -334,7 +331,7 @@ function Divider({ theme }: { theme: CanvasTheme }) {
 function CanvasThemeButton({ colorTheme, targetTheme, onThemeChange, children }: { colorTheme: CanvasColorTheme; targetTheme: CanvasColorTheme; onThemeChange: (theme: CanvasColorTheme) => void; children: ReactNode }) {
     const theme = canvasThemes[colorTheme];
     const active = colorTheme === targetTheme;
-    const activeStyle = colorTheme === "light" ? { background: "#111111", color: "#ffffff" } : { background: theme.toolbar.activeBg, color: theme.toolbar.activeText };
+    const activeStyle = { background: theme.toolbar.activeBg, color: theme.toolbar.activeText };
 
     return (
         <AnimatedThemeToggler
@@ -368,6 +365,7 @@ function toolLabel(id: string) {
     if (id === "tool-image-group-new") return "图片组";
     if (id === "tool-image") return "图片";
     if (id === "tool-video") return "视频";
+    if (id === "tool-video-compose") return "视频合成";
     if (id === "tool-audio") return "音频";
     if (id === "tool-panorama") return "全景图";
     if (id === "tool-director") return "导演台";

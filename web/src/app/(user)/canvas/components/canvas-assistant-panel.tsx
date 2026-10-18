@@ -2,8 +2,8 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, History, Bot, PanelRightClose, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { Button, Input, Modal, Tooltip, message as antdMessage, theme as antdTheme } from "antd";
-import { motion } from "motion/react";
+import { App, Button, Input, Modal, Tooltip, theme as antdTheme } from "antd";
+import { motion, useReducedMotion } from "motion/react";
 import { nanoid } from "nanoid";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { getErrorMessage } from "@/lib/error-message";
@@ -91,6 +91,8 @@ export function CanvasAssistantPanel({
     onInitialRequestConsumed,
 }: CanvasAssistantPanelProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const reducedMotion = useReducedMotion();
+    const { message: antdMessage } = App.useApp();
     const { token: uiToken } = antdTheme.useToken();
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
@@ -564,22 +566,22 @@ export function CanvasAssistantPanel({
 
     return (
         <motion.div
-            className="flex shrink-0"
-            initial={{ width: 0, opacity: 0 }}
+            className="flex max-w-[100vw] shrink-0"
+            initial={{ width: 0, opacity: reducedMotion ? 1 : 0 }}
             animate={{ width: closing ? 0 : width + 1, opacity: closing ? 0 : 1 }}
-            transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
             style={{ overflow: "clip", pointerEvents: closing ? "none" : undefined }}
         >
             <motion.aside
                 data-canvas-agent-panel
-                className="relative flex shrink-0 flex-col border-l"
-                initial={{ x: 48 }}
+                className="relative flex max-w-[100vw] shrink-0 flex-col border-l"
+                initial={{ x: reducedMotion ? 0 : 48 }}
                 animate={{ x: closing ? 28 : 0 }}
-                transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
                 style={{ width, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             >
                 <button type="button" className="absolute inset-y-0 left-0 z-40 w-4 -translate-x-1/2 cursor-col-resize" onMouseDown={startResize} aria-label="调整右侧面板宽度" />
-                <div className="flex items-center justify-between border-b p-3" style={{ borderColor: theme.node.stroke }}>
+                <div className="flex h-14 shrink-0 items-center justify-between border-b px-3" style={{ borderColor: theme.node.stroke }}>
                     <div className="flex items-center gap-2 text-sm font-medium">
                         <Bot className="size-4" />
                         {view === "history" ? "历史记录" : "创作 Agent"}
@@ -588,11 +590,12 @@ export function CanvasAssistantPanel({
                         {view === "history" ? (
                             <>
                                 <Tooltip title="删除选中">
-                                    <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<Trash2 className="size-4" />} disabled={!checkedChatIds.length} onClick={() => setDeleteChatIds(checkedChatIds)} />
+                                    <Button type="text" shape="circle" aria-label="删除选中对话" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<Trash2 className="size-4" />} disabled={!checkedChatIds.length} onClick={() => setDeleteChatIds(checkedChatIds)} />
                                 </Tooltip>
                                 <Tooltip title="删除全部">
                                     <Button
                                         type="text"
+                                        aria-label="删除全部对话"
                                         shape="circle"
                                         className="!h-8 !w-8 !min-w-8"
                                         style={iconButtonStyle}
@@ -604,11 +607,12 @@ export function CanvasAssistantPanel({
                             </>
                         ) : null}
                         <Tooltip title={view === "history" ? "返回对话" : "历史记录"}>
-                            <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<History className="size-4" />} onClick={() => setView(view === "history" ? "chat" : "history")} />
+                            <Button type="text" shape="circle" aria-label={view === "history" ? "返回对话" : "历史记录"} className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<History className="size-4" />} onClick={() => setView(view === "history" ? "chat" : "history")} />
                         </Tooltip>
                         <Tooltip title="新对话">
                             <Button
                                 type="text"
+                                aria-label="新对话"
                                 shape="circle"
                                 className="!h-8 !w-8 !min-w-8"
                                 style={iconButtonStyle}
@@ -621,7 +625,7 @@ export function CanvasAssistantPanel({
                             />
                         </Tooltip>
                         <Tooltip title="收起对话">
-                            <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<PanelRightClose className="size-4" />} onClick={collapse} />
+                            <Button type="text" shape="circle" aria-label="收起对话" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<PanelRightClose className="size-4" />} onClick={collapse} />
                         </Tooltip>
                     </div>
                 </div>
@@ -755,7 +759,7 @@ const AssistantMessages = memo(function AssistantMessages({ messages, skills, no
         <CanvasAssistantProcess key={message.id} message={message} nodes={nodes} onFocusNode={onFocusNode} onRetry={onRetry} retryDisabled={retryDisabled} />
     ) : (
         <div key={message.id} className="flex justify-end">
-            <div className="max-w-[88%] whitespace-pre-wrap rounded-2xl border px-3 py-2 text-sm leading-6" style={{ background: theme.toolbar.activeBg, borderColor: theme.node.stroke, color: theme.toolbar.activeText }}>
+            <div className="max-w-[88%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm leading-6" style={{ background: theme.toolbar.activeBg, color: theme.toolbar.activeText }}>
                 <UserMessageContent message={message} />
                 {message.skillIds?.length ? <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: theme.node.muted }}><span>本轮 Skill</span>{message.skillIds.map((id) => {
                     const skill = skills.find((item) => item.id === id);

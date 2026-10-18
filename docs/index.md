@@ -35,6 +35,7 @@
 
 - [待测试](progress/pending-test.md)
 - [TODO](progress/todo.md)
+- [前端视觉改造计划](progress/frontend-visual-plan.md)
 
 ## 说明
 

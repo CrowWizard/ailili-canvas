@@ -105,8 +105,8 @@ export function CanvasCameraControl({ value, onChange, buttonClassName }: Canvas
             overflowY: "auto",
             background: theme.toolbar.panel,
             border: "1px solid " + theme.toolbar.border,
-            borderRadius: 18,
-            boxShadow: "0 18px 54px rgba(28, 25, 23, 0.16)",
+            borderRadius: 12,
+            boxShadow: theme.overlay.shadow,
             color: theme.node.text,
         } as const
         : undefined;
@@ -217,7 +217,7 @@ export function CanvasCameraControl({ value, onChange, buttonClassName }: Canvas
                               </div>
                           </div>
                       </div>,
-                      document.body,
+                      buttonRef.current?.closest(".canvas-surface") || document.body,
                   )
                 : null}
         </>

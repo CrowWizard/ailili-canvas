@@ -2,7 +2,7 @@
 
 import { getErrorMessage } from "@/lib/error-message";
 import { DeleteOutlined, FolderOpenOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Button, List, Modal, Space, Table, Tabs, Tag, Typography, message } from "antd";
+import { App, Button, List, Modal, Space, Table, Tabs, Tag, Typography } from "antd";
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
 
 import { deleteUserAgentSkill, fetchSystemAgentSkills, fetchUserAgentSkills, saveUserAgentSkill, type AgentSkill, type AgentSkillFile } from "@/services/api/agent-skills";
@@ -61,6 +61,7 @@ async function discoverSkills(incoming: File[]): Promise<ImportedSkill[]> {
 }
 
 export function AgentSkillsManager({ active = true }: { active?: boolean }) {
+    const { message, modal } = App.useApp();
     const token = useUserStore((state) => state.token);
     const [skills, setSkills] = useState<AgentSkill[]>([]);
     const [systemSkills, setSystemSkills] = useState<AgentSkill[]>([]);
@@ -130,7 +131,7 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
     };
 
     const remove = (skill: AgentSkill) =>
-        Modal.confirm({
+        modal.confirm({
             title: `删除「${skill.name}」？`,
             content: "删除后不可恢复，附属文件也会一并删除。",
             okButtonProps: { danger: true },
@@ -161,14 +162,14 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
                         label: `个人 (${skills.length})`,
                         children: (
                             <>
-                                <div className="mb-5 rounded-lg border border-stone-200 p-3 text-sm text-stone-500 dark:border-stone-800">
-                                    <div className="font-medium text-stone-900 dark:text-stone-100">个人 Skill</div>
+                                <div className="mb-5 rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">
+                                    <div className="font-medium text-foreground">个人 Skill</div>
                                     <div className="mt-1">
                                         仅归你本人使用。导入根目录后，会自动识别每个包含 <Typography.Text code>SKILL.md</Typography.Text> 的子目录。
                                     </div>
                                 </div>
                                 <div
-                                    className={`mb-5 rounded-lg border-2 border-dashed p-8 text-center transition-colors ${dragging ? "border-primary bg-primary/5" : "border-stone-200 dark:border-stone-800"}`}
+                                    className={`mb-5 rounded-xl border-2 border-dashed p-6 text-center transition-colors ${dragging ? "border-primary bg-accent" : "border-border bg-muted"}`}
                                     onDragOver={(event) => {
                                         event.preventDefault();
                                         setDragging(true);

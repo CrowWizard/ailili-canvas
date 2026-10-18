@@ -41,7 +41,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { KlingV26WorkbenchPanel } from "@/app/(user)/video/components/kling-v26-workbench-panel";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { VideoSettingsPanel, normalizeVideoResolutionValue, normalizeVideoSizeValue, videoResolutionOptions, videoSizeForResolution, videoSizeOptions } from "@/components/video-settings-panel";
-import { canvasThemes } from "@/lib/canvas-theme";
+import { workspaceSettingsTheme } from "@/components/image-settings-panel";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { GROK_VIDEO_MAX_SECONDS, isGrokVideoModel } from "@/lib/grok-video";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
@@ -57,7 +57,6 @@ import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGeneratio
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { channelProtocolForConfig, useConfigStore, useEffectiveConfig, type AiConfig, type VideoElementItem, type VideoElementReference } from "@/stores/use-config-store";
-import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -1284,8 +1283,8 @@ export default function VideoPage() {
     };
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
-            <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 lg:grid-cols-[420px_minmax(0,1fr)]" : "relative flex flex-col"} min-h-0 flex-1 gap-3 overflow-y-auto p-3 lg:overflow-hidden`}>
+        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+            <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden" : "relative flex flex-col overflow-hidden"} min-h-0 flex-1 gap-3 p-3`}>
                 {workbenchLayout === "side" ? (
                     <>
                         {isKlingWorkbench ? (
@@ -1395,7 +1394,7 @@ export default function VideoPage() {
                 ) : (
                     <>
                         <ResultsPanel
-                            className="min-h-[360px] flex-1 pb-40 lg:pb-44"
+                            className="min-h-0 flex-1 overflow-y-auto"
                             results={results}
                             logs={logs}
                             pendingCount={pendingCount}
@@ -1631,8 +1630,8 @@ function WorkbenchPanel({
 
     if (layout === "bottom") {
         return (
-            <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-5 sm:bottom-7 sm:px-10 lg:px-16">
-                <div className="pointer-events-auto w-full max-w-5xl rounded-[24px] bg-white/65 p-4 shadow-[0_32px_100px_rgba(15,23,42,.22),0_10px_34px_rgba(15,23,42,.10)] ring-1 ring-white/50 backdrop-blur-2xl dark:bg-stone-950/60 dark:ring-white/10 dark:shadow-[0_34px_110px_rgba(0,0,0,.58)]">
+            <div className="z-40 flex shrink-0 justify-center">
+                <div className="pointer-events-auto max-h-[calc(100dvh-7rem)] w-full max-w-5xl overflow-y-auto rounded-2xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-3 text-[var(--workspace-ink)]">
                     <div className="flex flex-col gap-3">
                         <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
                             <Input.TextArea
@@ -1646,16 +1645,18 @@ function WorkbenchPanel({
                                 }}
                             />
                             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                                <Button title="清空输入" icon={<Trash2 className="size-4" />} onClick={onClearPrompt} />
-                                <Button title="提示词库" icon={<BookOpen className="size-4" />} onClick={onOpenPromptLibrary} />
-                                <Button title="我的素材" icon={<FolderPlus className="size-4" />} onClick={() => onOpenAssetPicker()} />
+                                <Button aria-label="清空输入" title="清空输入" icon={<Trash2 className="size-4" />} onClick={onClearPrompt} />
+                                <Button aria-label="提示词库" title="提示词库" icon={<BookOpen className="size-4" />} onClick={onOpenPromptLibrary} />
+                                <Button aria-label="我的素材" title="我的素材" icon={<FolderPlus className="size-4" />} onClick={() => onOpenAssetPicker()} />
                                 <Button
                                     title="参数配置"
-                                    className={`lg:hidden ${!bottomSettingsCollapsed ? "!border-sky-500/30 !bg-sky-500/10 !text-sky-500" : ""}`}
+                                    aria-label="参数配置"
+                                    aria-expanded={!bottomSettingsCollapsed}
+                                    className={`lg:hidden ${!bottomSettingsCollapsed ? "!border-[var(--workspace-border)] !bg-[var(--workspace-selected)] !text-[var(--workspace-ink)]" : ""}`}
                                     icon={<SlidersHorizontal className="size-4" />}
                                     onClick={() => setBottomSettingsCollapsed?.(!bottomSettingsCollapsed)}
                                 />
-                                <Button title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
+                                <Button aria-label="切换到侧边工作台" title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
                                 <Button type="primary" className="h-9 rounded-xl px-4 font-medium lg:!hidden" icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
                                     {pendingCount ? `${pendingCount} 生成中` : "开始创作"}
                                 </Button>
@@ -1663,7 +1664,7 @@ function WorkbenchPanel({
                         </div>
                         {klingBottom ? <Input.TextArea value={negativePrompt} onChange={(event) => onNegativePromptChange?.(event.target.value)} placeholder="负面提示词" autoSize={{ minRows: 1, maxRows: 3 }} className="rounded-2xl" /> : null}
                         <div className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${bottomSettingsGridClass} ${bottomSettingsCollapsed ? "hidden lg:grid" : "grid"}`}>
-                            <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+                            <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
                                 模型
                                 <ModelPicker
                                     config={config}
@@ -1736,7 +1737,7 @@ function WorkbenchPanel({
     }
 
     return (
-        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:min-h-0">
+        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] shadow-sm  lg:min-h-0">
             <div className="shrink-0 p-4 pb-3">
                 <WorkbenchHeader currentLayout={currentLayout} onLayoutChange={onLayoutChange} />
             </div>
@@ -1819,7 +1820,7 @@ function WorkbenchPanel({
                     <TaskCountControl value={taskCount} onChange={onTaskCountChange} />
                 </WorkbenchSection>
             </div>
-            <div className="shrink-0 border-t border-stone-200 p-4 dark:border-stone-800">
+            <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
                 <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
                     {pendingCount ? `生成中（${pendingCount}）` : "开始生成"}
                 </Button>
@@ -1831,8 +1832,8 @@ function WorkbenchPanel({
 function WorkbenchHeader({ currentLayout, onLayoutChange }: { currentLayout: WorkbenchLayout; onLayoutChange: (layout: WorkbenchLayout) => void }) {
     return (
         <div className="flex items-center justify-between gap-3">
-            <h1 className="text-2xl font-semibold text-stone-950 dark:text-stone-100">视频创作台</h1>
-            <div className="flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
+            <h1 className="text-lg font-semibold text-[var(--workspace-ink)] ">视频创作台</h1>
+            <div className="flex shrink-0 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] p-1  ">
                 <Button size="small" type={currentLayout === "side" ? "primary" : "text"} icon={<PanelLeft className="size-3.5" />} onClick={() => onLayoutChange("side")}>
                     侧边
                 </Button>
@@ -1846,12 +1847,12 @@ function WorkbenchHeader({ currentLayout, onLayoutChange }: { currentLayout: Wor
 
 function WorkbenchSection({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
     return (
-        <section className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
+        <section className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
             <div className="flex items-center gap-2 px-3 py-2">
                 <span className="text-sm font-medium">{title}</span>
                 {typeof count === "number" ? <Tag className="m-0 text-xs">{count}</Tag> : null}
             </div>
-            <div className="space-y-2 border-t border-stone-200 p-3 dark:border-stone-800">{children}</div>
+            <div className="space-y-2 border-t border-[var(--workspace-border)] p-3 ">{children}</div>
         </section>
     );
 }
@@ -1882,7 +1883,7 @@ function FrameReferenceStrip({
         );
     }
     return (
-        <div className={`grid grid-cols-2 gap-2 rounded-lg border border-dashed border-stone-300 p-2 dark:border-stone-700 ${compact ? "min-h-14" : "min-h-24"}`}>
+        <div className={`grid grid-cols-2 gap-2 rounded-lg border border-dashed border-[var(--workspace-border)] p-2  ${compact ? "min-h-14" : "min-h-24"}`}>
             <FrameReferenceSlot label="首帧" reference={firstFrame} compact={compact} onUpload={() => onUploadFrame("first")} onRemove={() => onRemoveFrame("first")} />
             <FrameReferenceSlot label="尾帧" reference={lastFrame} compact={compact} onUpload={() => onUploadFrame("last")} onRemove={() => onRemoveFrame("last")} />
         </div>
@@ -1907,9 +1908,9 @@ function FrameReferenceRow({
     onRemoveFrame: (slot: "first" | "last") => void;
 }) {
     return (
-        <div className="space-y-2 rounded-lg border border-dashed border-stone-300 p-2 dark:border-stone-700">
+        <div className="space-y-2 rounded-lg border border-dashed border-[var(--workspace-border)] p-2 ">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-stone-600 dark:text-stone-300">{label}</span>
+                <span className="text-xs font-medium text-[var(--workspace-muted)] ">{label}</span>
                 <div className="flex flex-wrap gap-1">
                     <Button size="small" icon={<ClipboardPaste className="size-3.5" />} onClick={() => onPasteFrame?.(slot)}>
                         读取剪贴板
@@ -1929,13 +1930,13 @@ function FrameReferenceRow({
 
 function FrameReferenceSlot({ label, reference, compact, onUpload, onRemove }: { label: string; reference: ReferenceImage | null; compact: boolean; onUpload: () => void; onRemove: () => void }) {
     return (
-        <div className={`group relative flex min-w-0 items-center justify-center overflow-hidden rounded-md border border-stone-200 bg-stone-50 text-xs text-stone-500 dark:border-stone-800 dark:bg-stone-900 ${compact ? "h-12" : "h-20"}`}>
+        <div className={`group relative flex min-w-0 items-center justify-center overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] text-xs text-[var(--workspace-muted)]   ${compact ? "h-12" : "h-20"}`}>
             {reference ? (
                 <>
                     <ControlledImage src={reference.url || reference.dataUrl} alt={reference.name} className="size-full object-cover" />
-                    <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{label}</span>
-                    <span className="absolute inset-x-1 bottom-1 truncate rounded bg-black/60 px-1 py-0.5 text-[10px] text-white">{reference.name}</span>
-                    <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={onRemove} aria-label={`移除${label}`}>
+                    <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">{label}</span>
+                    <span className="absolute inset-x-1 bottom-1 truncate rounded bg-[var(--workspace-surface)] px-1 py-0.5 text-[10px] text-[var(--workspace-ink)]">{reference.name}</span>
+                    <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={onRemove} aria-label={`移除${label}`}>
                         <Trash2 className="size-3.5" />
                     </button>
                 </>
@@ -1952,19 +1953,19 @@ function FrameReferenceSlot({ label, reference, compact, onUpload, onRemove }: {
 function ReferenceImageStrip({ references, compact = false, onRemoveReference, onMoveReference }: { references: ReferenceImage[]; compact?: boolean; onRemoveReference: (id: string) => void; onMoveReference: (index: number, offset: number) => void }) {
     return (
         <div
-            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-stone-300 p-2 overscroll-x-contain dark:border-stone-700 ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
+            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-[var(--workspace-border)] p-2 overscroll-x-contain  ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
         >
             {references.map((item, index) => (
-                <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800`}>
+                <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] `}>
                     <ControlledImage src={item.url || item.dataUrl} alt={item.name} className="size-full object-cover" />
-                    <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{seedanceReferenceLabel("image", index)}</span>
+                    <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">{seedanceReferenceLabel("image", index)}</span>
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
-                    <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
+                    <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
                         <Trash2 className="size-3.5" />
                     </button>
                 </div>
             ))}
-            {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">暂无参考图，最多 9 张</div> : null}
+            {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-[var(--workspace-muted)]">暂无参考图，最多 9 张</div> : null}
         </div>
     );
 }
@@ -1984,19 +1985,19 @@ function ReferenceVideoStrip({
 }) {
     return (
         <div
-            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-stone-300 p-2 overscroll-x-contain dark:border-stone-700 ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
+            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-[var(--workspace-border)] p-2 overscroll-x-contain  ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
         >
             {references.map((item, index) => (
-                <div key={item.id} className={`${compact ? "h-12 w-20" : "h-20 w-32"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 bg-black dark:border-stone-800`}>
+                <div key={item.id} className={`${compact ? "h-12 w-20" : "h-20 w-32"} group relative shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface)] `}>
                     <ControlledVideo src={item.url} className="size-full object-cover" muted preload="metadata" />
-                    <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{seedanceReferenceLabel("video", index)}</span>
+                    <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">{seedanceReferenceLabel("video", index)}</span>
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
-                    <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考视频">
+                    <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label="移除参考视频">
                         <Trash2 className="size-3.5" />
                     </button>
                 </div>
             ))}
-            {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">暂无参考视频，最多 {maxCount} 个</div> : null}
+            {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-[var(--workspace-muted)]">暂无参考视频，最多 {maxCount} 个</div> : null}
         </div>
     );
 }
@@ -2004,43 +2005,43 @@ function ReferenceVideoStrip({
 function ReferenceAudioStrip({ references, compact = false, onRemoveReference, onMoveReference }: { references: ReferenceAudio[]; compact?: boolean; onRemoveReference: (id: string) => void; onMoveReference: (index: number, offset: number) => void }) {
     return (
         <div
-            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-stone-300 p-2 overscroll-x-contain dark:border-stone-700 ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
+            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-[var(--workspace-border)] p-2 overscroll-x-contain  ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
         >
             {references.map((item, index) => (
-                <div key={item.id} className={`${compact ? "h-12 w-40" : "h-20 w-48"} group relative flex shrink-0 flex-col justify-center gap-2 rounded-md border border-stone-200 bg-stone-50 px-2 dark:border-stone-800 dark:bg-stone-900`}>
-                    <div className="flex min-w-0 items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+                <div key={item.id} className={`${compact ? "h-12 w-40" : "h-20 w-48"} group relative flex shrink-0 flex-col justify-center gap-2 rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] px-2  `}>
+                    <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--workspace-muted)] ">
                         <Music2 className="size-4 shrink-0" />
-                        <span className="shrink-0 rounded bg-stone-200 px-1 text-[10px] text-stone-700 dark:bg-stone-800 dark:text-stone-200">{seedanceReferenceLabel("audio", index)}</span>
+                        <span className="shrink-0 rounded bg-[var(--workspace-surface-muted)] px-1 text-[10px] text-[var(--workspace-ink)]  ">{seedanceReferenceLabel("audio", index)}</span>
                         <span className="truncate">{item.name}</span>
                     </div>
                     {!compact ? <ControlledAudio src={item.url} controls className="h-8 w-full" preload="metadata" /> : null}
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
-                    <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考音频">
+                    <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label="移除参考音频">
                         <Trash2 className="size-3.5" />
                     </button>
                 </div>
             ))}
-            {!references.length ? <div className="flex min-w-full items-center justify-center text-center text-sm text-stone-500">暂无参考音频，最多 3 个，mp3/wav，单个 15MB 内</div> : null}
+            {!references.length ? <div className="flex min-w-full items-center justify-center text-center text-sm text-[var(--workspace-muted)]">暂无参考音频，最多 3 个，mp3/wav，单个 15MB 内</div> : null}
         </div>
     );
 }
 
 function ReferenceQuickActions({ imageCount, videoCount, audioCount, onPasteReferences, onUploadReferences }: { imageCount: number; videoCount: number; audioCount: number; onPasteReferences: () => void; onUploadReferences: () => void }) {
     return (
-        <div className="flex h-11 items-center gap-1 rounded-xl border border-stone-200 bg-background px-2 dark:border-stone-800">
-            {imageCount || videoCount || audioCount ? <span className="min-w-7 text-xs text-stone-500">{imageCount + videoCount + audioCount} 个</span> : null}
-            <Button title="读取剪切板" size="small" type="text" icon={<ClipboardPaste className="size-3.5" />} onClick={onPasteReferences} />
-            <Button title="上传参考素材" size="small" type="text" icon={<Upload className="size-3.5" />} onClick={onUploadReferences} />
+        <div className="flex h-11 items-center gap-1 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-2 ">
+            {imageCount || videoCount || audioCount ? <span className="min-w-7 text-xs text-[var(--workspace-muted)]">{imageCount + videoCount + audioCount} 个</span> : null}
+            <Button aria-label="读取剪切板" title="读取剪切板" size="small" type="text" icon={<ClipboardPaste className="size-3.5" />} onClick={onPasteReferences} />
+            <Button aria-label="上传参考素材" title="上传参考素材" size="small" type="text" icon={<Upload className="size-3.5" />} onClick={onUploadReferences} />
         </div>
     );
 }
 
 function TaskCountControl({ value, onChange }: { value: number; onChange: (value: number) => void }) {
     return (
-        <label className="flex h-11 items-center gap-2 rounded-xl border border-stone-200 bg-background px-3 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+        <label className="flex h-11 items-center gap-2 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 text-xs text-[var(--workspace-muted)]  ">
             <span className="shrink-0">任务</span>
             <input
-                className="h-7 w-16 rounded-lg border border-stone-200 bg-background px-2 text-sm text-stone-900 outline-none dark:border-stone-800 dark:text-stone-100"
+                className="h-7 w-16 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-2 text-sm text-[var(--workspace-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)]  "
                 type="number"
                 min={1}
                 max={6}
@@ -2057,7 +2058,7 @@ function CharacterOrientationSetting({ value, onChange }: { value: string; onCha
         <WorkbenchSection title="角色朝向参考">
             <div className="grid grid-cols-2 gap-2.5">
                 {characterOrientationOptions.map((item) => (
-                    <button key={item.value} type="button" className={optionPillClass(current === item.value)} onClick={() => onChange(item.value)}>
+                    <button key={item.value} type="button" aria-pressed={current === item.value} className={optionPillClass(current === item.value)} onClick={() => onChange(item.value)}>
                         {item.label}
                     </button>
                 ))}
@@ -2068,16 +2069,16 @@ function CharacterOrientationSetting({ value, onChange }: { value: string; onCha
 
 function optionPillClass(active: boolean) {
     return [
-        "h-9 rounded-full border bg-transparent px-2 text-sm font-medium transition hover:opacity-80",
-        active ? "border-stone-950 text-stone-950 dark:border-stone-100 dark:text-stone-100" : "border-stone-200 text-stone-700 dark:border-stone-800 dark:text-stone-200",
+        "h-9 rounded-lg border px-2 text-sm font-medium transition-colors hover:bg-[var(--workspace-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]",
+        active ? "bg-[var(--workspace-selected)] border-[var(--workspace-ring)] text-[var(--workspace-ink)]  " : "border-[var(--workspace-border)] text-[var(--workspace-ink)]  ",
     ].join(" ");
 }
 
 function QuickSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
     return (
-        <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+        <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
             {label}
-            <select className="h-11 min-w-0 rounded-xl border border-stone-200 bg-background px-3 text-sm text-stone-900 outline-none dark:border-stone-800 dark:text-stone-100" value={value} onChange={(event) => onChange(event.target.value)}>
+            <select className="h-11 min-w-0 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 text-sm text-[var(--workspace-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)]  " value={value} onChange={(event) => onChange(event.target.value)}>
                 {options.map((item) => (
                     <option key={item.value} value={item.value}>
                         {item.label}
@@ -2090,10 +2091,10 @@ function QuickSelect({ label, value, options, onChange }: { label: string; value
 
 function QuickNumber({ label, value, min, max, onChange, clampOnChange = true }: { label: string; value: string; min: number; max: number; onChange: (value: string) => void; clampOnChange?: boolean }) {
     return (
-        <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+        <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
             {label}
             <input
-                className="h-11 min-w-0 rounded-xl border border-stone-200 bg-background px-3 text-sm text-stone-900 outline-none dark:border-stone-800 dark:text-stone-100"
+                className="h-11 min-w-0 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 text-sm text-[var(--workspace-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)]  "
                 type="number"
                 min={min}
                 max={max}
@@ -2153,9 +2154,9 @@ function KlingV26BottomSettings({ config, updateConfig, generateAudio, isKlingV3
 
 function QuickSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
     return (
-        <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+        <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
             {label}
-            <span className="flex h-11 items-center justify-center rounded-xl border border-stone-200 bg-background px-3 dark:border-stone-800">
+            <span className="flex h-11 items-center justify-center rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 ">
                 <Switch size="small" checked={checked} onChange={onChange} />
             </span>
         </label>
@@ -2163,7 +2164,7 @@ function QuickSwitch({ label, checked, onChange }: { label: string; checked: boo
 }
 
 function GenerationSettings({ config, model, updateConfig, openConfigDialog }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = workspaceSettingsTheme;
 
     return (
         <div className="space-y-3">
@@ -2240,15 +2241,15 @@ function ResultsPanel({
     const toggleVisibleLogs = () => onSelectedLogIdsChange(allSelected ? selectedLogIds.filter((id) => !visibleLogs.some((log) => log.id === id)) : Array.from(new Set([...selectedLogIds, ...visibleLogs.map((log) => log.id)])));
 
     return (
-        <section className={`thin-scrollbar rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto lg:p-5 ${className}`}>
-            <div className="mb-4 flex items-center justify-between gap-3">
+        <section className={`thin-scrollbar rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-4 shadow-sm  lg:min-h-0 lg:overflow-y-auto lg:p-5 ${className}`}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
                     <HistoryIcon />
-                    <h2 className="truncate text-xl font-semibold">全部成果</h2>
+                    <h2 className="truncate text-base font-semibold">全部成果</h2>
                     <Tag className="m-0">{totalCount}</Tag>
                     {pendingCount ? <Tag className="m-0 px-2 py-1">{pendingCount} 个生成中</Tag> : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <Button size="small" icon={<Plus className="size-3.5" />} onClick={onCreateSession}>
                         新建
                     </Button>
@@ -2301,8 +2302,8 @@ function ResultsPanel({
                     ))}
                 </div>
             ) : (
-                <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-stone-300 text-center dark:border-stone-700 lg:min-h-[560px]">
-                    <VideoIcon className="mb-4 size-11 text-stone-400" />
+                <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-[var(--workspace-border)] text-center  lg:min-h-[560px]">
+                    <VideoIcon className="mb-4 size-11 text-[var(--workspace-muted)]" />
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有生成视频" />
                 </div>
             )}
@@ -2311,7 +2312,7 @@ function ResultsPanel({
 }
 
 function HistoryIcon() {
-    return <History className="size-4 shrink-0 text-stone-400" />;
+    return <History className="size-4 shrink-0 text-[var(--workspace-muted)]" />;
 }
 function WorkbenchVideo({ video, className }: { video: GeneratedVideo; className: string }) {
     return <ControlledVideo storageKey={video.storageKey} src={stableStorageMediaUrl(video.storageKey, video.url)} controls preload="metadata" className={className} />;
@@ -2337,8 +2338,8 @@ function ResultVideoCard({
     onSaveAsset: (video: GeneratedVideo) => void;
 }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
-            <div className="relative aspect-video bg-black">
+        <div className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
+            <div className="relative aspect-video bg-[var(--workspace-surface)]">
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                     <VideoSourceTag video={video} />
                     <Tag className="m-0 text-[10px]" color="blue">
@@ -2358,22 +2359,22 @@ function PendingVideoCard({ result, now, onCopyPrompt }: { result: GenerationRes
     const progress = typeof result.progress === "number" ? Math.max(0, Math.min(100, Math.floor(result.progress))) : null;
     const durationMs = Math.max(0, now - result.createdAt);
     return (
-        <div className="overflow-hidden rounded-lg border border-dashed border-stone-300 bg-stone-50 dark:border-stone-700 dark:bg-stone-900">
+        <div className="overflow-hidden rounded-lg border border-dashed border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
             <div className="relative aspect-video">
-                <div className="absolute inset-0 opacity-60" style={{ backgroundImage: "radial-gradient(circle, rgba(120,113,108,0.35) 1.4px, transparent 1.6px)", backgroundSize: "16px 16px" }} />
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-stone-500 dark:text-stone-400">
+                <div className="absolute inset-0 opacity-60" style={{ backgroundImage: "radial-gradient(circle, var(--workspace-border) 1.4px, transparent 1.6px)", backgroundSize: "16px 16px" }} />
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-[var(--workspace-muted)] ">
                     <LoaderCircle className="size-6 animate-spin" />
-                    {progress !== null ? <span className="animate-pulse font-semibold text-sky-500">正在创作 {progress}%</span> : <span>生成中</span>}
-                    <span className="rounded-full bg-white/80 px-2 py-1 text-xs text-stone-600 shadow-sm dark:bg-stone-950/70 dark:text-stone-300">{formatDuration(durationMs)}</span>
+                    {progress !== null ? <span className="font-semibold text-[var(--ant-color-info)]">正在创作 {progress}%</span> : <span>生成中</span>}
+                    <span className="rounded-full bg-[var(--workspace-surface)] px-2 py-1 text-xs text-[var(--workspace-muted)] shadow-sm  ">{formatDuration(durationMs)}</span>
                 </div>
                 {progress !== null ? (
                     <div className="absolute inset-x-4 bottom-4 z-10 flex flex-col gap-1">
-                        <div className="flex items-center justify-between text-[10px] font-medium text-stone-500 dark:text-stone-400">
+                        <div className="flex items-center justify-between text-[10px] font-medium text-[var(--workspace-muted)] ">
                             <span>当前创作进度</span>
                             <span>{progress}%</span>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
-                            <div className="h-full rounded-full bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.5)] transition-all duration-300" style={{ width: `${progress}%` }} />
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--workspace-surface-muted)] ">
+                            <div className="h-full rounded-full bg-[var(--ant-color-info)] transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${progress}%` }} />
                         </div>
                     </div>
                 ) : null}
@@ -2387,17 +2388,17 @@ function FailedVideoCard({ result, error, onCopyPrompt, onPreview, onRetry }: { 
     const [detailOpen, setDetailOpen] = useState(false);
     const detail = result.errorDetail || error;
     return (
-        <div className="overflow-hidden rounded-lg border border-red-200 bg-red-50 dark:border-red-950 dark:bg-red-950/20">
+        <div className="overflow-hidden rounded-lg border border-[var(--ant-color-error-border)] bg-[var(--ant-color-error-bg)]  ">
             <div className="relative flex aspect-video flex-col items-center justify-center gap-3 p-5 text-center">
                 <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
-                <AlertCircle className="size-7 text-red-500" />
-                <div className="text-sm font-medium text-red-600 dark:text-red-300">生成失败</div>
-                <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-red-500 dark:!text-red-300">
+                <AlertCircle className="size-7 text-[var(--ant-color-error)]" />
+                <div className="text-sm font-medium text-[var(--ant-color-error)] ">生成失败</div>
+                <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--ant-color-error)] ">
                     {getErrorMessage(error, "生成失败")}
                 </Typography.Paragraph>
             </div>
             <TaskInfo item={result} error={error} onCopyPrompt={onCopyPrompt} />
-            <div className="flex justify-between gap-2 border-t border-red-200 p-3 dark:border-red-950">
+            <div className="flex justify-between gap-2 border-t border-[var(--ant-color-error-border)] p-3 ">
                 <Button size="small" onClick={onPreview}>
                     载入
                 </Button>
@@ -2411,7 +2412,7 @@ function FailedVideoCard({ result, error, onCopyPrompt, onPreview, onRetry }: { 
                 </div>
             </div>
             <Modal title="失败详情" open={detailOpen} width={760} onCancel={() => setDetailOpen(false)} footer={null}>
-                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-stone-950 p-3 text-xs text-stone-100">{detail}</pre>
+                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-[var(--workspace-surface-muted)] p-3 text-xs text-[var(--workspace-ink)]">{detail}</pre>
             </Modal>
         </div>
     );
@@ -2449,11 +2450,11 @@ function HistoryLogCard({
     const [expanded, setExpanded] = useState(false);
     const [detailOpen, setDetailOpen] = useState(false);
     return (
-        <div className={`overflow-hidden rounded-lg border bg-background dark:bg-stone-950 ${active ? "border-stone-900 dark:border-stone-100" : "border-stone-200 dark:border-stone-800"}`}>
-            <div className="relative aspect-video bg-stone-100 dark:bg-stone-900">
-                <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md bg-white/85 px-1.5 py-1 shadow-sm dark:bg-stone-950/80">
-                    <Checkbox checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
-                    <Button size="small" type="text" danger title="删除" className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
+        <div className={`overflow-hidden rounded-lg border bg-[var(--workspace-surface)]  ${active ? "border-[var(--workspace-ring)] " : "border-[var(--workspace-border)] "}`}>
+            <div className="relative aspect-video bg-[var(--workspace-surface-muted)] ">
+                <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] px-1.5 py-1 shadow-sm ">
+                    <Checkbox aria-label="选择生成记录" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
+                    <Button aria-label="删除" size="small" type="text" danger title="删除" className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                 </div>
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                     {log.video ? <VideoSourceTag video={log.video} /> : null}
@@ -2462,17 +2463,17 @@ function HistoryLogCard({
                     </Tag>
                 </div>
                 {log.video ? (
-                    <WorkbenchVideo video={log.video} className="size-full bg-black object-contain" />
+                    <WorkbenchVideo video={log.video} className="size-full bg-[var(--workspace-surface)] object-contain" />
                 ) : (
-                    <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-red-500">
+                    <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-[var(--ant-color-error)]">
                         <AlertCircle className="size-7" />
                         <span>{log.error ? getErrorMessage(log.error, "生成失败") : "没有可显示的视频"}</span>
                     </div>
                 )}
                 <ReferenceThumbnailOverlay references={log.references} className="bottom-1.5 right-1.5" />
             </div>
-            <div className="space-y-2 border-t border-stone-200 p-2.5 text-xs dark:border-stone-800">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-stone-700 dark:text-stone-200`}>{log.prompt}</div>
+            <div className="space-y-2 border-t border-[var(--workspace-border)] p-2.5 text-xs ">
+                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{log.prompt}</div>
                 <div className="flex items-center justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => void onCopyPrompt(log.prompt)}>
                         复制
@@ -2491,7 +2492,7 @@ function HistoryLogCard({
                     <Tag className="m-0 text-[10px]">{formatDuration(log.durationMs)}</Tag>
                 </div>
                 {log.error ? (
-                    <div className="flex items-start justify-between gap-2 rounded-md bg-red-100 px-2 py-1 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+                    <div className="flex items-start justify-between gap-2 rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1 text-[var(--ant-color-error)]  ">
                         <span className="line-clamp-2 min-w-0">{getErrorMessage(log.error, "生成失败")}</span>
                         <Button size="small" type="text" className="!h-auto !p-0 text-xs" onClick={() => setDetailOpen(true)}>
                             详情
@@ -2499,7 +2500,7 @@ function HistoryLogCard({
                     </div>
                 ) : null}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-stone-200 px-2.5 py-2 dark:border-stone-800">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
                 <div className="flex flex-wrap gap-1">
                     <Button size="small" onClick={onPreview}>
                         载入
@@ -2510,14 +2511,14 @@ function HistoryLogCard({
                 </div>
                 {log.video ? (
                     <div className="flex shrink-0 gap-1">
-                        <Button size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={isCloudVideo(log.video)} onClick={() => onSync(log.video!)} />
-                        <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => onSaveAsset(log.video!)} />
-                        <Button size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(log.video!)} />
+                        <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={isCloudVideo(log.video)} onClick={() => onSync(log.video!)} />
+                        <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => onSaveAsset(log.video!)} />
+                        <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(log.video!)} />
                     </div>
                 ) : null}
             </div>
             <Modal title="失败详情" open={detailOpen} width={760} onCancel={() => setDetailOpen(false)} footer={null}>
-                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-stone-950 p-3 text-xs text-stone-100">{log.errorDetail || log.error || "没有详情"}</pre>
+                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-[var(--workspace-surface-muted)] p-3 text-xs text-[var(--workspace-ink)]">{log.errorDetail || log.error || "没有详情"}</pre>
             </Modal>
         </div>
     );
@@ -2538,8 +2539,8 @@ function VideoMetaBar({
     onSaveAsset: (video: GeneratedVideo) => void;
 }) {
     return (
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-stone-200 px-2.5 py-2 dark:border-stone-800">
-            <div className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-1 text-[10px] text-stone-500 dark:text-stone-400">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
+            <div className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-1 text-[10px] text-[var(--workspace-muted)] ">
                 <span>
                     {video.width}x{video.height}
                 </span>
@@ -2547,9 +2548,9 @@ function VideoMetaBar({
                 <span>{formatDuration(video.durationMs)}</span>
             </div>
             <div className="flex shrink-0 gap-1">
-                <Button size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={isCloudVideo(video)} onClick={() => onSync(video)} />
-                <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => onSaveAsset(video)} />
-                <Button size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(video)} />
+                <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={isCloudVideo(video)} onClick={() => onSync(video)} />
+                <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => onSaveAsset(video)} />
+                <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(video)} />
             </div>
         </div>
     );
@@ -2566,9 +2567,9 @@ function VideoSourceTag({ video }: { video: GeneratedVideo }) {
 function TaskInfo({ item, error, onCopyPrompt }: { item: GenerationResult; error?: string; onCopyPrompt: (text: string) => void | Promise<void> }) {
     const [expanded, setExpanded] = useState(false);
     return (
-        <div className="space-y-2 border-t border-stone-200 px-3 py-2.5 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
-            <div className="rounded-md bg-stone-50 p-2 dark:bg-stone-900">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-stone-700 dark:text-stone-200`}>{item.prompt}</div>
+        <div className="space-y-2 border-t border-[var(--workspace-border)] px-3 py-2.5 text-xs text-[var(--workspace-muted)]  ">
+            <div className="rounded-md bg-[var(--workspace-surface-muted)] p-2 ">
+                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{item.prompt}</div>
                 <div className="mt-2 flex justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => void onCopyPrompt(item.prompt)}>
                         复制
@@ -2587,7 +2588,7 @@ function TaskInfo({ item, error, onCopyPrompt }: { item: GenerationResult; error
                 <Tag className="m-0">数量 {item.taskCount || 1}</Tag>
                 {item.durationMs ? <Tag className="m-0">{formatDuration(item.durationMs)}</Tag> : null}
             </div>
-            {error ? <div className="rounded-md bg-red-100 px-2 py-1.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(error, "生成失败")}</div> : null}
+            {error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1.5 text-[var(--ant-color-error)]  ">{getErrorMessage(error, "生成失败")}</div> : null}
         </div>
     );
 }
@@ -2596,11 +2597,11 @@ function ReferenceThumbnailOverlay({ references, className = "" }: { references?
     const visibleReferences = (references || []).filter((item) => Boolean(item.dataUrl)).slice(0, 3);
     if (!visibleReferences.length) return null;
     return (
-        <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-black/55 p-1 shadow-sm backdrop-blur ${className}`}>
+        <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] p-1 shadow-sm  ${className}`}>
             {visibleReferences.map((item) => (
-                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-white/60 object-cover" />
+                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-[var(--workspace-border)] object-cover" />
             ))}
-            {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-white">+{(references || []).length - visibleReferences.length}</span> : null}
+            {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-[var(--workspace-ink)]">+{(references || []).length - visibleReferences.length}</span> : null}
         </div>
     );
 }
@@ -3264,8 +3265,8 @@ function ReferenceOrderButtons({ index, total, onMove }: { index: number; total:
     if (total <= 1) return null;
     return (
         <div className="absolute inset-x-1 bottom-1 flex justify-between">
-            <Button size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !shadow-sm" icon={<ArrowLeft className="size-3" />} disabled={index <= 0} onClick={() => onMove(-1)} />
-            <Button size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !shadow-sm" icon={<ArrowRight className="size-3" />} disabled={index >= total - 1} onClick={() => onMove(1)} />
+            <Button aria-label="前移参考素材" size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-[var(--workspace-surface)] !p-0 !shadow-sm" icon={<ArrowLeft className="size-3" />} disabled={index <= 0} onClick={() => onMove(-1)} />
+            <Button aria-label="后移参考素材" size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-[var(--workspace-surface)] !p-0 !shadow-sm" icon={<ArrowRight className="size-3" />} disabled={index >= total - 1} onClick={() => onMove(1)} />
         </div>
     );
 }

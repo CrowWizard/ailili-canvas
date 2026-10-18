@@ -56,18 +56,23 @@ export function GrokTtsVoiceSelect({ config, model, value, onChange, enabled = t
     if (value && !options.some((item) => item.value === value)) options.unshift({ value, label: value });
 
     return (
-        <Select
-            className="w-full"
-            value={value || "eve"}
-            options={options}
-            loading={loading}
-            showSearch
-            optionFilterProp="label"
-            notFoundContent={loading ? "正在读取音色…" : error || "暂无可用音色"}
-            onOpenChange={(open) => {
-                if (open && error) setReload((value) => value + 1);
-            }}
-            onChange={onChange}
-        />
+        <div className="min-w-0 space-y-1.5">
+            <Select
+                aria-label="Grok 语音音色"
+                aria-invalid={Boolean(error)}
+                className="w-full"
+                value={value || "eve"}
+                options={options}
+                loading={loading}
+                showSearch
+                optionFilterProp="label"
+                notFoundContent={loading ? "正在读取音色…" : error || "暂无可用音色"}
+                onOpenChange={(open) => {
+                    if (open && error) setReload((value) => value + 1);
+                }}
+                onChange={onChange}
+            />
+            {error ? <p role="alert" className="m-0 break-words text-xs text-[var(--ant-color-error)]">{error}</p> : null}
+        </div>
     );
 }

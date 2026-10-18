@@ -99,8 +99,8 @@ export function CanvasNodePromptPanel({
     return (
         <div
             data-canvas-no-zoom
-            className="rounded-2xl border p-2.5 shadow-[0_16px_36px_rgba(0,0,0,.14)] backdrop-blur"
-            style={{ background: theme.toolbar.panel, borderColor: `color-mix(in srgb, ${theme.toolbar.border} 62%, transparent)`, color: theme.node.text }}
+            className="rounded-xl border p-2.5"
+            style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: theme.overlay.shadow }}
             onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();

@@ -239,8 +239,8 @@ export function CanvasNodeHoverToolbar({
     return (
         <>
             <div
-                className="absolute z-[70] flex h-9 -translate-x-1/2 -translate-y-full items-center justify-center gap-0.5 rounded-full border px-1.5 text-[13px] shadow-[0_8px_28px_rgba(0,0,0,.18)] backdrop-blur-md"
-                style={{ left, top, maxWidth: "min(800px, calc(100vw - 32px))", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item }}
+                className="absolute z-[70] flex h-9 -translate-x-1/2 -translate-y-full items-center justify-center gap-0.5 rounded-lg border px-1.5 text-[13px]"
+                style={{ left, top, maxWidth: "min(800px, calc(100vw - 32px))", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item, boxShadow: theme.overlay.shadow }}
                 onMouseEnter={() => onKeep(node.id)}
                 onMouseLeave={() => {
                     if (!imageToolSettingsOpen) onLeave();
@@ -347,7 +347,7 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
                             ) : null}
                             {imageBytes ? <InfoRow label="图片大小" value={formatBytes(imageBytes)} /> : null}
                             {node.metadata?.errorDetails ? (
-                                <div className="rounded-lg border p-3 text-red-400" style={{ borderColor: theme.node.stroke }}>
+                                <div className="rounded-lg border p-3" style={{ borderColor: theme.node.stroke, color: theme.status.danger }}>
                                     {getErrorMessage(node.metadata.errorDetails, "节点处理失败")}
                                 </div>
                             ) : null}
@@ -367,8 +367,8 @@ function ToolbarAction({ title, label, icon, onClick, showLabel, active = false,
     const hasText = showLabel && Boolean(label);
     return (
         <Tooltip title={title} placement="top" mouseEnterDelay={0.2}>
-            <button type="button" className={`group relative flex h-9 items-center whitespace-nowrap ${danger ? "text-red-500" : ""}`} onClick={onClick} aria-label={title}>
-                <span className={`flex h-7 items-center ${hasText ? "gap-1.5 px-2" : "w-7 justify-center"} rounded-md transition group-hover:bg-black/5 dark:group-hover:bg-white/10 ${active ? "bg-black/8 dark:bg-white/12" : ""}`}>
+            <button type="button" className={`group relative flex h-9 items-center whitespace-nowrap ${danger ? "text-[var(--canvas-danger)]" : ""}`} onClick={onClick} aria-label={title}>
+                <span className={`flex h-7 items-center ${hasText ? "gap-1.5 px-2" : "w-7 justify-center"} rounded-md transition group-hover:bg-[var(--canvas-hover)] ${active ? "bg-[var(--canvas-selected)]" : ""}`}>
                     {icon}
                     {hasText ? <span>{label}</span> : null}
                 </span>

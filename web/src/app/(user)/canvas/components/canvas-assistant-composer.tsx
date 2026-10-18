@@ -83,8 +83,8 @@ export function CanvasAssistantComposer({
 
     return (
         <div className="px-3 pb-3" onWheelCapture={(event) => event.stopPropagation()}>
-            <div className="rounded-2xl border px-3 pb-3 pt-3" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
-                <div className="mb-3 flex min-w-0 items-center gap-2">
+            <div className="rounded-xl border px-3 pb-2.5 pt-2.5 focus-within:ring-1 focus-within:ring-[var(--ring)]" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
+                <div className="mb-2.5 flex min-w-0 items-center gap-2">
                     <span className="shrink-0 text-xs" style={{ color: theme.node.muted }}>文本模型</span>
                     {token ? (
                         <ModelPicker
@@ -164,7 +164,7 @@ export function CanvasAssistantComposer({
                             placement="topLeft"
                             showCount={false}
                             buttonIcon={<ImageIcon className="size-3.5" />}
-                            buttonClassName="!h-8 !max-w-[116px] !justify-start !rounded-full !px-2.5"
+                            buttonClassName="!h-8 !max-w-[116px] !justify-start !rounded-md !px-2"
                             onConfigChange={(key, value) => {
                                 if (key === "quality") onAgentConfigChange({ imageQuality: value });
                                 else if (key === "size") onAgentConfigChange({ imageSize: value });
@@ -175,7 +175,7 @@ export function CanvasAssistantComposer({
                             placement="topLeft"
                             visualOnly
                             buttonIcon={<Video className="size-3.5" />}
-                            buttonClassName="!h-8 !max-w-[124px] !justify-start !rounded-full !px-2.5"
+                            buttonClassName="!h-8 !max-w-[124px] !justify-start !rounded-md !px-2"
                             onConfigChange={(key, value) => {
                                 if (key === "vquality") onAgentConfigChange({ videoQuality: value });
                                 else if (key === "size") onAgentConfigChange({ videoSize: value });
@@ -197,7 +197,7 @@ export function CanvasAssistantComposer({
                     <Button
                         type="primary"
                         shape="circle"
-                        className="!size-10 !min-w-10"
+                        className="!size-9 !min-w-9 !rounded-lg"
                         disabled={!isRunning && (!prompt.trim() || textModelUnavailable || Boolean(token && !textModel))}
                         onClick={() => (isRunning ? onStop?.() : void submit())}
                         aria-label={isRunning ? "停止" : "发送"}

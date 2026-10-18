@@ -35,7 +35,7 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
     };
 
     return <>
-        <Typography.Title level={5}>模型算力点</Typography.Title>
+        <Typography.Title level={5} style={{ marginTop: 0, fontSize: 14 }}>模型算力点</Typography.Title>
         <Typography.Paragraph type="secondary">按模型管理中的真实类型配置。未定价的模型不可调用；填写 0 才表示明确免费。实际用量合并后向上取整到整数点，预冻结不是固定费用或消费上限。</Typography.Paragraph>
         {catalog.isError ? <Typography.Paragraph type="danger">模型目录读取失败：{getErrorMessage(catalog.error, "请刷新重试")}</Typography.Paragraph> : null}
         <Table rowKey="model" pagination={false} size="small" loading={catalog.isLoading} dataSource={rows} scroll={{ x: 640 }} columns={[
@@ -71,10 +71,10 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
                     <Typography.Paragraph type="secondary">每张成功输出图像计费，失败图片和参考图不计费。尺寸与质量精确匹配；未传规格使用 auto，不是通配符。</Typography.Paragraph>
                     <Form.List name={["image", "rules"]}>{(fields, { add, remove }) => <>
                         {fields.map((field) => <Row gutter={12} key={field.key} align="top">
-                            <Col span={8}><Form.Item name={[field.name, "size"]} label="尺寸" rules={requiredRules}><Input placeholder="1024x1024 / 1:1 / auto" /></Form.Item></Col>
-                            <Col span={7}><Form.Item name={[field.name, "quality"]} label="质量" rules={requiredRules}><Input placeholder="high / standard / auto" /></Form.Item></Col>
-                            <Col span={7}><Form.Item name={[field.name, "credits"]} label="点/张" rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
-                            <Col span={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除图像档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
+                            <Col xs={24} sm={8}><Form.Item name={[field.name, "size"]} label="尺寸" rules={requiredRules}><Input placeholder="1024x1024 / 1:1 / auto" /></Form.Item></Col>
+                            <Col xs={12} sm={7}><Form.Item name={[field.name, "quality"]} label="质量" rules={requiredRules}><Input placeholder="high / standard / auto" /></Form.Item></Col>
+                            <Col xs={20} sm={7}><Form.Item name={[field.name, "credits"]} label="点/张" rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
+                            <Col xs={4} sm={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除图像档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
                         </Row>)}
                         <Button icon={<PlusOutlined />} onClick={() => add({ size: "auto", quality: "auto" })}>添加图像档位</Button>
                     </>}</Form.List>
@@ -87,10 +87,10 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
                     <Typography.Paragraph type="secondary">仅完成的视频结算；按秒支持毫秒精度。720p 与 1280x720 等价，音频档位优先精确匹配，其次使用“不限”。</Typography.Paragraph>
                     <Form.List name={["video", "rules"]}>{(fields, { add, remove }) => <>
                         {fields.map((field) => <Row gutter={12} key={field.key} align="top">
-                            <Col span={8}><Form.Item name={[field.name, "size"]} label="规格" rules={requiredRules}><Input placeholder="720p / 1080p / auto" /></Form.Item></Col>
-                            <Col span={7}><Form.Item name={[field.name, "audio"]} label="音频档位" rules={[{ required: true }]}><Select options={[{ value: "any", label: "不限音频" }, { value: "on", label: "有音频" }, { value: "off", label: "无音频" }]} /></Form.Item></Col>
-                            <Col span={7}><Form.Item name={[field.name, "credits"]} label={videoUnitLabels[videoUnit as keyof typeof videoUnitLabels] || "单价"} rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
-                            <Col span={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除视频档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
+                            <Col xs={24} sm={8}><Form.Item name={[field.name, "size"]} label="规格" rules={requiredRules}><Input placeholder="720p / 1080p / auto" /></Form.Item></Col>
+                            <Col xs={12} sm={7}><Form.Item name={[field.name, "audio"]} label="音频档位" rules={[{ required: true }]}><Select options={[{ value: "any", label: "不限音频" }, { value: "on", label: "有音频" }, { value: "off", label: "无音频" }]} /></Form.Item></Col>
+                            <Col xs={20} sm={7}><Form.Item name={[field.name, "credits"]} label={videoUnitLabels[videoUnit as keyof typeof videoUnitLabels] || "单价"} rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
+                            <Col xs={4} sm={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除视频档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
                         </Row>)}
                         <Button icon={<PlusOutlined />} onClick={() => add({ size: "720p", audio: "any" })}>添加视频档位</Button>
                     </>}</Form.List>

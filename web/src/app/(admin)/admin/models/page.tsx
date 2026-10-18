@@ -73,8 +73,9 @@ export default function AdminModelsPage() {
             render: (_, item) => [
                 <Button
                     key="edit"
-                    type="link"
+                    type="text"
                     icon={<EditOutlined />}
+                    size="small"
                     onClick={() => {
                         setEditing(item);
                         form.resetFields();
@@ -85,9 +86,10 @@ export default function AdminModelsPage() {
                 </Button>,
                 <Button
                     key="delete"
-                    type="link"
+                    type="text"
                     danger
                     icon={<DeleteOutlined />}
+                    size="small"
                     onClick={() =>
                         modal.confirm({
                             title: "删除模型",
@@ -114,14 +116,17 @@ export default function AdminModelsPage() {
     ];
 
     return (
-        <main style={{ padding: 24 }}>
+        <section className="admin-page">
             <ProTable<AdminAIModel>
                 rowKey="id"
                 loading={loading}
                 columns={columns}
                 dataSource={models}
                 search={false}
-                headerTitle="全局模型"
+                defaultSize="small"
+                scroll={{ x: 1100 }}
+                cardProps={{ variant: "borderless" }}
+                headerTitle={<Space><span>全局模型</span><Tag>{models.length} 个</Tag></Space>}
                 toolBarRender={() => [
                     <Button key="refresh" icon={<ReloadOutlined />} onClick={() => void load()}>
                         刷新
@@ -189,6 +194,6 @@ export default function AdminModelsPage() {
                     </Form.Item>
                 </Form>
             </Modal>
-        </main>
+        </section>
     );
 }

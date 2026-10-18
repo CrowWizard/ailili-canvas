@@ -85,8 +85,9 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
             }}
         >
             <SelectTrigger
+                aria-label={placeholder}
                 className={cn(
-                    "canvas-composer-model-picker h-8 w-fit max-w-full gap-2 rounded-full border border-input bg-transparent px-3 text-sm font-normal shadow-sm transition-colors",
+                    "canvas-composer-model-picker h-8 w-fit max-w-full gap-2 rounded-lg border border-input bg-popover px-3 text-sm font-normal text-popover-foreground shadow-none transition-colors",
                     fullWidth ? "w-full min-w-0 justify-start" : "min-w-[9rem] justify-start",
                     "data-[state=open]:border-ring data-[state=open]:ring-2 data-[state=open]:ring-ring/20",
                     className,
@@ -101,7 +102,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
             </SelectTrigger>
             <SelectContent
                 data-canvas-no-zoom
-                className="z-[1200] w-80 max-w-[calc(100vw-24px)] rounded-xl border border-border/70 bg-popover p-1 shadow-xl"
+                className="z-[1200] w-80 max-w-[calc(100vw-24px)] rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-0 data-open:animate-none data-closed:animate-none"
                 position="popper"
                 align="start"
                 side="bottom"
@@ -128,8 +129,8 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
 function ModelLabel({ model, channelName, price }: { model: string; channelName?: string; price: string }) {
     return (
         <span className="flex min-w-0 flex-col gap-1 py-0.5">
-            <span className="flex min-w-0 items-center gap-2"><ModelIcon model={model} /><span className="truncate">{model}</span>{channelName ? <span className="ml-auto max-w-24 shrink-0 truncate text-xs opacity-50">{channelName}</span> : null}</span>
-            <span className="whitespace-normal text-[11px] leading-relaxed opacity-60">{price}</span>
+            <span className="flex min-w-0 items-center gap-2"><ModelIcon model={model} /><span className="truncate">{model}</span>{channelName ? <span className="ml-auto max-w-24 shrink-0 truncate text-xs text-muted-foreground">{channelName}</span> : null}</span>
+            <span className="whitespace-normal text-xs leading-relaxed text-muted-foreground">{price}</span>
         </span>
     );
 }

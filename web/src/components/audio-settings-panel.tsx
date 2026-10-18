@@ -4,7 +4,7 @@ import { Select } from "antd";
 import { type ReactNode } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
-import { ImageSettingsTheme } from "@/components/image-settings-panel";
+import { ImageSettingsTheme, type SettingsPanelTheme } from "@/components/image-settings-panel";
 import {
     audioFormatOptions,
     audioSpeedLabel,
@@ -23,7 +23,6 @@ import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normaliz
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions, normalizeMimoTtsFormat, normalizeMimoTtsVoice } from "@/lib/mimo-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
-import { type CanvasTheme } from "@/lib/canvas-theme";
 import type { AiConfig } from "@/stores/use-config-store";
 
 const speedOptions = ["0.75", "1", "1.25", "1.5"];
@@ -48,7 +47,7 @@ export type AudioSettingKey =
 type AudioSettingsPanelProps = {
     config: AiConfig;
     onConfigChange: (key: AudioSettingKey, value: string) => void;
-    theme: CanvasTheme;
+    theme: SettingsPanelTheme;
     showTitle?: boolean;
     className?: string;
 };
@@ -74,7 +73,7 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
     );
 }
 
-function GeminiAudioSettings({ config, onConfigChange, theme }: { config: AiConfig; onConfigChange: AudioSettingsPanelProps["onConfigChange"]; theme: CanvasTheme }) {
+function GeminiAudioSettings({ config, onConfigChange, theme }: { config: AiConfig; onConfigChange: AudioSettingsPanelProps["onConfigChange"]; theme: SettingsPanelTheme }) {
     return (
         <SettingGroup title="声音" color={theme.node.muted}>
             <Select className="w-full" showSearch optionFilterProp="label" value={normalizeGeminiTtsVoice(config.geminiTtsVoice)} options={geminiTtsVoiceOptions} onChange={(value) => onConfigChange("geminiTtsVoice", value)} />
@@ -82,7 +81,7 @@ function GeminiAudioSettings({ config, onConfigChange, theme }: { config: AiConf
     );
 }
 
-function MiMoAudioSettings({ config, model, onConfigChange, theme }: { config: AiConfig; model: string; onConfigChange: AudioSettingsPanelProps["onConfigChange"]; theme: CanvasTheme }) {
+function MiMoAudioSettings({ config, model, onConfigChange, theme }: { config: AiConfig; model: string; onConfigChange: AudioSettingsPanelProps["onConfigChange"]; theme: SettingsPanelTheme }) {
     const format = normalizeMimoTtsFormat(config.mimoTtsFormat);
 
     return (
@@ -103,7 +102,7 @@ function MiMoAudioSettings({ config, model, onConfigChange, theme }: { config: A
                     <textarea
                         value={config.mimoVoiceDesignPrompt || ""}
                         placeholder="例如：年轻女性，声音清亮自然，有亲和力。"
-                        className="thin-scrollbar h-24 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none"
+                        className="thin-scrollbar h-24 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                         style={{ borderColor: theme.node.stroke, color: theme.node.text }}
                         onChange={(event) => onConfigChange("mimoVoiceDesignPrompt", event.target.value)}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -124,7 +123,7 @@ function MiMoAudioSettings({ config, model, onConfigChange, theme }: { config: A
                     <textarea
                         value={config.audioInstructions || ""}
                         placeholder="例如：语速轻快，语气兴奋，结尾略微上扬。"
-                        className="thin-scrollbar h-20 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none"
+                        className="thin-scrollbar h-20 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                         style={{ borderColor: theme.node.stroke, color: theme.node.text }}
                         onChange={(event) => onConfigChange("audioInstructions", event.target.value)}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -135,7 +134,7 @@ function MiMoAudioSettings({ config, model, onConfigChange, theme }: { config: A
     );
 }
 
-function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }: { config: AiConfig; model: string; glm: boolean; grok: boolean; onConfigChange: AudioSettingsPanelProps["onConfigChange"]; theme: CanvasTheme }) {
+function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }: { config: AiConfig; model: string; glm: boolean; grok: boolean; onConfigChange: AudioSettingsPanelProps["onConfigChange"]; theme: SettingsPanelTheme }) {
     const voice = glm ? normalizeGlmTtsVoice(config.glmTtsVoice) : grok ? config.grokTtsVoice || "eve" : normalizeAudioVoiceValue(config.audioVoice);
     const format = glm ? normalizeGlmTtsFormat(config.glmTtsFormat) : grok ? normalizeGrokTtsFormat(config.grokTtsFormat) : normalizeAudioFormatValue(config.audioFormat);
     const speed = glm ? normalizeGlmTtsSpeed(config.glmTtsSpeed) : grok ? normalizeGrokTtsSpeed(config.grokTtsSpeed) : normalizeAudioSpeedValue(config.audioSpeed);
@@ -184,6 +183,7 @@ function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }
                 </div>
                 <input
                     type="number"
+                    aria-label="语速"
                     min={glm ? 0.5 : grok ? 0.7 : 0.25}
                     max={glm ? 2 : grok ? 1.5 : 4}
                     step={0.05}
@@ -200,7 +200,7 @@ function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }
                     <textarea
                         value={config.audioInstructions || ""}
                         placeholder="例如：自然、温暖、适合旁白。"
-                        className="thin-scrollbar h-20 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none"
+                        className="thin-scrollbar h-20 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                         style={{ borderColor: theme.node.stroke, color: theme.node.text }}
                         onChange={(event) => onConfigChange("audioInstructions", event.target.value)}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -211,12 +211,13 @@ function AudioSpeechSettings({ config, model, glm, grok, onConfigChange, theme }
     );
 }
 
-function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
+function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: SettingsPanelTheme; onClick: () => void; children: ReactNode }) {
     return (
         <button
             type="button"
-            className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80"
-            style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            className="h-9 cursor-pointer rounded-lg border px-2 text-sm transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            aria-pressed={selected}
+            style={{ background: selected ? theme.toolbar.activeBg : theme.node.panel, borderColor: selected ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
         >

@@ -33,6 +33,8 @@ description: 业务接口统一响应结构与前端处理约定
 
 `POST /api/auth/logout` 无需已登录，清会话及旧匿名存储 cookie；前端同步清 token 和旧 Guest 令牌，不删除 IndexedDB 画布或素材。Cookie 业务写请求及公开认证 POST 拒绝非同源 Origin，无 Origin 的 CLI 请求仍可使用。受保护控制接口使用 `no-store`；媒体内容走下述私有票据入口，不再返回匿名 S3 读取地址。
 
+同源判定同时比较协议、主机和端口（省略端口按 HTTP 80／HTTPS 443 处理）。反向代理必须保留完整请求 Host，例如 `10.0.11.6:82`，使用 `proxy_set_header Host $http_host`，并覆盖 `X-Forwarded-Proto $scheme`；仅传 `$host` 会丢失非默认端口并误拒绝登录。修复代理配置，不通过删除浏览器 Origin 或接受任意 `X-Forwarded-Host` 来绕过校验。
+
 ## 私有媒体访问
 
 | 方法 | 路径 | 用途 |

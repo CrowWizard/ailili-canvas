@@ -101,9 +101,9 @@ export function ChannelModelSelectorModal({ models, sourceModels = [], onCancel,
         >
             <Flex vertical gap={14}>
                 <Flex gap={12} wrap>
-                    <Input.Search placeholder="搜索模型" allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ flex: "1 1 260px" }} />
-                    <Space.Compact style={{ flex: "1 1 320px" }}>
-                        <Input value={newModel} placeholder="输入模型名称" onChange={(event) => setNewModel(event.target.value)} onPressEnter={addModel} />
+                    <Input.Search aria-label="搜索渠道模型" placeholder="搜索模型" allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ flex: "1 1 260px" }} />
+                    <Space.Compact className="min-w-0 max-w-full flex-wrap" style={{ flex: "1 1 320px" }}>
+                        <Input aria-label="新增模型名称" value={newModel} placeholder="输入模型名称" onChange={(event) => setNewModel(event.target.value)} onPressEnter={addModel} />
                         <Button onClick={addModel}>增加模型</Button>
                         <Button icon={<ReloadOutlined />} loading={fetching} onClick={() => void fetchModels()}>
                             拉取模型列表
@@ -131,11 +131,11 @@ export function ChannelModelSelectorModal({ models, sourceModels = [], onCancel,
                         </Button>
                     </Space>
                 </Flex>
-                <div style={{ maxHeight: 420, overflowY: "auto", borderTop: "1px solid var(--ant-color-border-secondary)", paddingTop: 12 }}>
+                <div className="thin-scrollbar max-h-[min(420px,50dvh)] overflow-y-auto border-t border-[var(--ant-color-border-secondary)] pt-3">
                     {activeModels.length ? (
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: 24, rowGap: 12 }}>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                             {activeModels.map((model) => (
-                                <Checkbox key={model} checked={selected.includes(model)} onChange={(event) => toggleModel(model, event.target.checked)}>
+                                <Checkbox className="!m-0 min-w-0 rounded-lg border border-[var(--ant-color-border-secondary)] px-3 py-2" key={model} checked={selected.includes(model)} onChange={(event) => toggleModel(model, event.target.checked)}>
                                     <Typography.Text style={{ wordBreak: "break-all" }}>{model}</Typography.Text>
                                 </Checkbox>
                             ))}

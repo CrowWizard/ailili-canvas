@@ -3,7 +3,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Input, Slider, Switch } from "antd";
 
-import { ImageSettingsTheme } from "@/components/image-settings-panel";
+import { ImageSettingsTheme, type SettingsPanelTheme } from "@/components/image-settings-panel";
 import {
     boolConfig,
     isSeedance25Model,
@@ -18,7 +18,6 @@ import {
     seedanceRatioOptions,
     seedanceResolutionOptionsForModel,
 } from "@/lib/seedance-video";
-import { type CanvasTheme } from "@/lib/canvas-theme";
 import { COGVIDEOX3_DURATIONS, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import { GROK_VIDEO_MAX_SECONDS, isGrokVideoModel } from "@/lib/grok-video";
 import { channelIdForActiveModel, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
@@ -62,7 +61,7 @@ type VideoSettingsPanelProps = {
     config: AiConfig;
     modelName?: string;
     onConfigChange: (key: "vquality" | "size" | "videoSeconds" | "videoMode" | "videoNegativePrompt" | "videoGenerateAudio" | "videoWatermark", value: string) => void;
-    theme: CanvasTheme;
+    theme: SettingsPanelTheme;
     showTitle?: boolean;
     className?: string;
     hideNegativePrompt?: boolean;
@@ -185,8 +184,9 @@ function KlingV26VideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                             <button
                                 key={item.value}
                                 type="button"
-                                className="flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-full border bg-transparent px-2 text-xs leading-4 transition hover:opacity-80"
-                                style={{ borderColor: mode === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+                                className="flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-lg border bg-transparent px-2 text-xs leading-4 transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                                aria-pressed={mode === item.value}
+                                style={{ background: mode === item.value ? theme.toolbar.activeBg : theme.node.panel, borderColor: mode === item.value ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => onConfigChange("videoMode", item.value)}
                             >
@@ -202,8 +202,9 @@ function KlingV26VideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                             <button
                                 key={item.value}
                                 type="button"
-                                className="canvas-video-choice canvas-video-ratio-button canvas-video-ratio-button--meta h-12 cursor-pointer rounded-lg border bg-transparent px-1 text-[10px] transition hover:opacity-80"
-                                style={{ borderColor: ratio === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+                                className="canvas-video-choice canvas-video-ratio-button canvas-video-ratio-button--meta h-12 cursor-pointer rounded-lg border bg-transparent px-1 text-xs transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                                aria-pressed={ratio === item.value}
+                                style={{ background: ratio === item.value ? theme.toolbar.activeBg : theme.node.panel, borderColor: ratio === item.value ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => onConfigChange("size", item.value)}
                             >
@@ -268,8 +269,9 @@ function SeedanceVideoSettingsPanel({ config, modelName, onConfigChange, theme, 
                             <button
                                 key={item.value}
                                 type="button"
-                                className="canvas-video-choice canvas-video-ratio-button canvas-video-ratio-button--meta h-12 cursor-pointer rounded-lg border bg-transparent px-1 text-[10px] transition hover:opacity-80"
-                                style={{ borderColor: ratio === item.value ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+                                className="canvas-video-choice canvas-video-ratio-button canvas-video-ratio-button--meta h-12 cursor-pointer rounded-lg border bg-transparent px-1 text-xs transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                                aria-pressed={ratio === item.value}
+                                style={{ background: ratio === item.value ? theme.toolbar.activeBg : theme.node.panel, borderColor: ratio === item.value ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => onConfigChange("size", item.value)}
                             >
@@ -355,13 +357,14 @@ export function videoSizeOptions(resolution: string) {
     });
 }
 
-function OptionPill({ selected, disabled = false, theme, onClick, children }: { selected: boolean; disabled?: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
+function OptionPill({ selected, disabled = false, theme, onClick, children }: { selected: boolean; disabled?: boolean; theme: SettingsPanelTheme; onClick: () => void; children: ReactNode }) {
     return (
         <button
             type="button"
             disabled={disabled}
-            className="canvas-video-choice h-7 cursor-pointer rounded-full border px-2 text-[10px] transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-35"
-            style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            className="canvas-video-choice h-8 cursor-pointer rounded-lg border px-2 text-xs transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-35"
+            aria-pressed={selected}
+            style={{ background: selected ? theme.toolbar.activeBg : theme.node.panel, borderColor: selected ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
         >
@@ -381,13 +384,14 @@ function SettingGroup({ title, color, children }: { title: string; color: string
     );
 }
 
-function RatioOption({ label, ratio, selected, theme, onClick }: { label: string; ratio: string; selected: boolean; theme: CanvasTheme; onClick: () => void }) {
+function RatioOption({ label, ratio, selected, theme, onClick }: { label: string; ratio: string; selected: boolean; theme: SettingsPanelTheme; onClick: () => void }) {
     const preview = ratioPreview(ratio === "auto" ? "adaptive" : ratio);
     return (
         <button
             type="button"
-            className="canvas-video-choice canvas-video-ratio-button h-14 min-w-0 rounded-lg border bg-transparent text-[10px] transition hover:opacity-80"
-            style={{ borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            className="canvas-video-choice canvas-video-ratio-button h-14 min-w-0 rounded-lg border bg-transparent text-xs transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            aria-pressed={selected}
+            style={{ background: selected ? theme.toolbar.activeBg : theme.node.panel, borderColor: selected ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
         >
@@ -399,10 +403,11 @@ function RatioOption({ label, ratio, selected, theme, onClick }: { label: string
     );
 }
 
-function DurationSlider({ value, max, theme, onChange }: { value: number; max: number; theme: CanvasTheme; onChange: (value: number) => void }) {
+function DurationSlider({ value, max, theme, onChange }: { value: number; max: number; theme: SettingsPanelTheme; onChange: (value: number) => void }) {
     return (
         <div className="grid grid-cols-[1fr_auto] items-center gap-3">
             <Slider
+                ariaLabelForHandle="视频时长（秒）"
                 min={1}
                 max={max}
                 value={value}
@@ -425,7 +430,7 @@ function DurationSlider({ value, max, theme, onChange }: { value: number; max: n
     );
 }
 
-function BinaryChoice({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: CanvasTheme; onChange: (checked: boolean) => void }) {
+function BinaryChoice({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: SettingsPanelTheme; onChange: (checked: boolean) => void }) {
     return (
         <SettingGroup title={label} color={theme.node.muted}>
             <div className="grid grid-cols-2 gap-2">
@@ -440,12 +445,13 @@ function BinaryChoice({ label, checked, theme, onChange }: { label: string; chec
     );
 }
 
-function ConfigChoice({ selected, theme, onClick, children }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
+function ConfigChoice({ selected, theme, onClick, children }: { selected: boolean; theme: SettingsPanelTheme; onClick: () => void; children: ReactNode }) {
     return (
         <button
             type="button"
-            className="canvas-video-choice h-7 rounded-lg border text-[10px] transition hover:opacity-80"
-            style={{ borderColor: selected ? theme.node.text : theme.node.stroke, color: selected ? theme.node.text : theme.node.muted }}
+            className="canvas-video-choice h-8 rounded-lg border text-xs transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            aria-pressed={selected}
+            style={{ background: selected ? theme.toolbar.activeBg : theme.node.panel, borderColor: selected ? theme.node.activeStroke : theme.node.stroke, color: selected ? theme.node.text : theme.node.muted }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
         >
@@ -454,7 +460,7 @@ function ConfigChoice({ selected, theme, onClick, children }: { selected: boolea
     );
 }
 
-function NumberInput({ value, min, max, theme, className, onChange }: { value: string; min: number; max: number; theme: CanvasTheme; className?: string; onChange: (value: string) => void }) {
+function NumberInput({ value, min, max, theme, className, onChange }: { value: string; min: number; max: number; theme: SettingsPanelTheme; className?: string; onChange: (value: string) => void }) {
     const [draft, setDraft] = useState(value);
 
     useEffect(() => {
@@ -464,6 +470,7 @@ function NumberInput({ value, min, max, theme, className, onChange }: { value: s
     return (
         <input
             type="number"
+                aria-label="视频时长（秒）"
             min={min}
             max={max}
             className={className || "h-8 rounded-full border bg-transparent px-2 text-center text-xs outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"}
@@ -500,20 +507,20 @@ function ratioPreview(ratio: string) {
     return { width: 16, height: 9 };
 }
 
-function SwitchRow({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: CanvasTheme; onChange: (checked: boolean) => void }) {
+function SwitchRow({ label, checked, theme, onChange }: { label: string; checked: boolean; theme: SettingsPanelTheme; onChange: (checked: boolean) => void }) {
     return (
         <div className="flex h-8 items-center justify-between gap-3">
             <span className="text-xs" style={{ color: theme.node.text }}>
                 {label}
             </span>
             <span onMouseDown={(event) => event.stopPropagation()}>
-                <Switch size="small" checked={checked} onChange={onChange} />
+                <Switch aria-label={label} size="small" checked={checked} onChange={onChange} />
             </span>
         </div>
     );
 }
 
-function AudioGenerationSetting({ checked, hint, theme, onChange }: { checked: boolean; hint?: string; theme: CanvasTheme; onChange: (checked: boolean) => void }) {
+function AudioGenerationSetting({ checked, hint, theme, onChange }: { checked: boolean; hint?: string; theme: SettingsPanelTheme; onChange: (checked: boolean) => void }) {
     return (
         <SettingGroup title="音频生成" color={theme.node.muted}>
             <div className="grid gap-2 rounded-xl border p-2.5" style={{ borderColor: theme.node.stroke }}>

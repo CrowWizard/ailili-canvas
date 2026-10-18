@@ -2,7 +2,7 @@
 
 import { getErrorMessage } from "@/lib/error-message";
 import { DeleteOutlined, FolderOpenOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Button, Card, Modal, Space, Table, Tag, Typography, message } from "antd";
+import { App, Button, Card, Modal, Space, Table, Tag, Typography, theme } from "antd";
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
 
 import { useUserStore } from "@/stores/use-user-store";
@@ -75,6 +75,8 @@ async function discoverSkills(incoming: File[]): Promise<ImportedSkill[]> {
 
 export default function AdminAgentSkillsPage() {
     const token = useUserStore((state) => state.token);
+    const { message, modal } = App.useApp();
+    const { token: antToken } = theme.useToken();
     const [skills, setSkills] = useState<AdminAgentSkill[]>([]);
     const [loading, setLoading] = useState(false);
     const [dragging, setDragging] = useState(false);
@@ -139,7 +141,7 @@ export default function AdminAgentSkillsPage() {
     };
 
     const remove = (skill: AdminAgentSkill) =>
-        Modal.confirm({
+        modal.confirm({
             title: `删除「${skill.name}」？`,
             content: "删除后不可恢复，附属文件也会一并删除。",
             okButtonProps: { danger: true },
@@ -152,10 +154,13 @@ export default function AdminAgentSkillsPage() {
         });
 
     return (
+        <section className="admin-page">
         <Card
-            title="Agent Skill 管理"
+            variant="borderless"
+            styles={{ header: { flexWrap: "wrap", gap: 8, paddingBlock: 12 } }}
+            title={<Space><Typography.Text strong>系统 Skill</Typography.Text><Tag>{skills.length} 个</Tag></Space>}
             extra={
-                <Space>
+                <Space wrap size={8}>
                     <Button icon={<ReloadOutlined />} onClick={() => void load()}>
                         刷新
                     </Button>
@@ -166,7 +171,8 @@ export default function AdminAgentSkillsPage() {
             }
         >
             <div
-                className={`mb-5 rounded-lg border-2 border-dashed p-8 text-center transition-colors ${dragging ? "border-primary bg-primary/5" : "border-border"}`}
+                className="mb-4 rounded-md border border-dashed p-4 text-center"
+                style={{ borderColor: dragging ? antToken.colorText : antToken.colorBorder, background: dragging ? antToken.controlItemBgActive : antToken.colorFillQuaternary }}
                 onDragOver={(event) => {
                     event.preventDefault();
                     setDragging(true);
@@ -186,12 +192,15 @@ export default function AdminAgentSkillsPage() {
             <input ref={folderInputRef} type="file" multiple className="hidden" onChange={handleFolderChange} />
             <Table
                 rowKey="id"
+                size="small"
+                scroll={{ x: 760 }}
                 loading={loading}
                 dataSource={skills}
                 columns={[
                     {
                         title: "名称",
                         dataIndex: "name",
+                        width: 420,
                         render: (value: string, skill: AdminAgentSkill) => (
                             <Space direction="vertical" size={0}>
                                 <Typography.Text strong>{value}</Typography.Text>
@@ -199,12 +208,13 @@ export default function AdminAgentSkillsPage() {
                             </Space>
                         ),
                     },
-                    { title: "状态", dataIndex: "enabled", render: (value: boolean) => (value ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>) },
-                    { title: "排序", dataIndex: "sort" },
+                    { title: "状态", dataIndex: "enabled", width: 100, render: (value: boolean) => (value ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>) },
+                    { title: "排序", dataIndex: "sort", width: 80 },
                     {
                         title: "操作",
+                        width: 100,
                         render: (_: unknown, skill: AdminAgentSkill) => (
-                            <Button type="link" danger icon={<DeleteOutlined />} onClick={() => remove(skill)}>
+                            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => remove(skill)}>
                                 删除
                             </Button>
                         ),
@@ -215,7 +225,7 @@ export default function AdminAgentSkillsPage() {
                 <Typography.Paragraph type="secondary">将创建 {pendingImports.length} 个系统 Skill，并自动启用、按当前末尾顺序排列。</Typography.Paragraph>
                 <Space direction="vertical" style={{ width: "100%" }}>
                     {pendingImports.map((skill, index) => (
-                        <div key={`${skill.name}-${index}`} className="rounded border px-3 py-2">
+                        <div key={`${skill.name}-${index}`} className="rounded-md px-3 py-2" style={{ border: `1px solid ${antToken.colorBorderSecondary}`, overflowWrap: "anywhere" }}>
                             <Typography.Text strong>{skill.name}</Typography.Text>
                             {skill.description && <Typography.Text type="secondary"> · {skill.description}</Typography.Text>}
                             <br />
@@ -225,5 +235,6 @@ export default function AdminAgentSkillsPage() {
                 </Space>
             </Modal>
         </Card>
+        </section>
     );
 }

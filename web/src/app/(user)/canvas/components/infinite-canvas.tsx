@@ -20,7 +20,7 @@ type InfiniteCanvasProps = {
     children: React.ReactNode;
 };
 
-export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
+export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "dots", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const panState = useRef({
         isPanning: false,
@@ -242,7 +242,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
             onDragOver={(event) => event.preventDefault()}
             onDrop={onDrop}
         >
-            <CanvasGrid viewport={viewport} mode={backgroundMode} />
+            <CanvasGrid viewport={viewport} mode={backgroundMode} containerRef={containerRef} />
             <div
                 className="absolute origin-top-left"
                 style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`, "--canvas-inverse-scale": 1 / viewport.k } as React.CSSProperties}
@@ -253,25 +253,101 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     );
 }
 
-function CanvasGrid({ viewport, mode }: { viewport: ViewportTransform; mode: CanvasBackgroundMode }) {
+function CanvasGrid({ viewport, mode, containerRef }: { viewport: ViewportTransform; mode: CanvasBackgroundMode; containerRef: React.RefObject<HTMLDivElement | null> }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const highlightRef = useRef<HTMLDivElement | null>(null);
+    const pointerRef = useRef({ clientX: 0, clientY: 0, active: false });
+
+    useEffect(() => {
+        const container = containerRef.current;
+        const highlight = highlightRef.current;
+        if (mode !== "dots" || !container || !highlight) return;
+
+        let frame: number | null = null;
+        const updateHighlight = () => {
+            frame = null;
+            const pointer = pointerRef.current;
+            if (!pointer.active) return;
+            const rect = container.getBoundingClientRect();
+            const x = pointer.clientX - rect.left;
+            const y = pointer.clientY - rect.top;
+            highlight.style.setProperty("--dot-pointer-x", `${x}px`);
+            highlight.style.setProperty("--dot-pointer-y", `${y}px`);
+            highlight.style.opacity = x >= 0 && y >= 0 && x < rect.width && y < rect.height ? "1" : "0";
+        };
+        const scheduleHighlight = () => {
+            if (!pointerRef.current.active || frame !== null) return;
+            frame = requestAnimationFrame(updateHighlight);
+        };
+        const clearHighlight = () => {
+            pointerRef.current.active = false;
+            if (frame !== null) cancelAnimationFrame(frame);
+            frame = null;
+            highlight.style.opacity = "0";
+        };
+        const handlePointer = (event: PointerEvent) => {
+            if (event.pointerType !== "mouse") {
+                clearHighlight();
+                return;
+            }
+            const pointer = pointerRef.current;
+            pointer.clientX = event.clientX;
+            pointer.clientY = event.clientY;
+            pointer.active = true;
+            scheduleHighlight();
+        };
+        const observer = new ResizeObserver(scheduleHighlight);
+        observer.observe(container);
+        container.addEventListener("pointermove", handlePointer, { capture: true, passive: true });
+        container.addEventListener("pointerenter", handlePointer, { passive: true });
+        container.addEventListener("pointerleave", clearHighlight);
+        container.addEventListener("pointercancel", clearHighlight);
+        window.addEventListener("blur", clearHighlight);
+        window.addEventListener("resize", scheduleHighlight, { passive: true });
+        window.addEventListener("scroll", scheduleHighlight, { capture: true, passive: true });
+        return () => {
+            clearHighlight();
+            observer.disconnect();
+            container.removeEventListener("pointermove", handlePointer, true);
+            container.removeEventListener("pointerenter", handlePointer);
+            container.removeEventListener("pointerleave", clearHighlight);
+            container.removeEventListener("pointercancel", clearHighlight);
+            window.removeEventListener("blur", clearHighlight);
+            window.removeEventListener("resize", scheduleHighlight);
+            window.removeEventListener("scroll", scheduleHighlight, true);
+        };
+    }, [containerRef, mode]);
+
     if (mode === "blank") return null;
 
-    const gridSize = 48 * viewport.k;
+    const gridSize = mode === "dots" ? Math.max(8, 16 * viewport.k) : 48 * viewport.k;
     const x = viewport.x % gridSize;
     const y = viewport.y % gridSize;
-    const dotSize = viewport.k < 0.12 ? 0.8 : 1.15;
+    const dotSize = 0.65;
     const backgroundImage =
         mode === "dots" ? `radial-gradient(circle, ${theme.canvas.dot} ${dotSize}px, transparent ${dotSize + 0.2}px)` : `linear-gradient(${theme.canvas.line} 1px, transparent 1px), linear-gradient(90deg, ${theme.canvas.line} 1px, transparent 1px)`;
+    const gridStyle = {
+        backgroundSize: `${gridSize}px ${gridSize}px`,
+        backgroundPosition: `${x}px ${y}px`,
+    };
+    const highlightMask = "radial-gradient(circle 180px at var(--dot-pointer-x, -1000px) var(--dot-pointer-y, -1000px), #000 0%, rgba(0,0,0,.65) 30%, rgba(0,0,0,.2) 65%, transparent 100%)";
 
     return (
-        <div
-            className="pointer-events-none absolute inset-0 opacity-40"
-            style={{
-                backgroundImage,
-                backgroundSize: `${gridSize}px ${gridSize}px`,
-                backgroundPosition: `${x}px ${y}px`,
-            }}
-        />
+        <>
+            <div className="pointer-events-none absolute inset-0 opacity-40" style={{ ...gridStyle, backgroundImage }} />
+            {mode === "dots" && (
+                <div
+                    ref={highlightRef}
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                        ...gridStyle,
+                        opacity: 0,
+                        backgroundImage: `radial-gradient(circle, ${theme.canvas.dotHighlight} ${dotSize}px, transparent ${dotSize + 0.2}px)`,
+                        maskImage: highlightMask,
+                        WebkitMaskImage: highlightMask,
+                    }}
+                />
+            )}
+        </>
     );
 }

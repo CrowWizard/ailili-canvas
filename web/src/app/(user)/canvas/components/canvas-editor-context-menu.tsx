@@ -26,28 +26,28 @@ export function CanvasEditorContextMenu({ x, y, hasSelection, onCommand }: Canva
 
     return createPortal(
         <div
-            className="canvas-prompt-context-menu fixed z-[1200] w-44 rounded-lg border border-white/10 bg-[#19191b] p-1.5 text-[#f2f2f3] shadow-[0_14px_38px_rgba(0,0,0,.42)]"
-            style={{ left: Math.min(x, window.innerWidth - 184), top: Math.min(y, window.innerHeight - 150) }}
+            className="canvas-prompt-context-menu fixed z-[1200] w-44 rounded-lg border p-1.5"
+            style={{ left: Math.min(x, window.innerWidth - 184), top: Math.min(y, window.innerHeight - 150), background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text, boxShadow: theme.overlay.shadow }}
             onPointerDown={(event) => event.stopPropagation()}
         >
             {buttons.map((button, index) => (
                 <div key={button.command}>
-                    {index === 2 ? <div className="my-1.5 h-px bg-white/10" /> : null}
+                    {index === 2 ? <div className="my-1.5 h-px" style={{ background: theme.node.stroke }} /> : null}
                     <button
                         type="button"
                         disabled={button.disabled}
-                        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
+                        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-[var(--canvas-hover)] disabled:cursor-not-allowed disabled:opacity-35"
                         style={{ color: theme.node.text }}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => onCommand(button.command)}
                     >
                         {button.icon}
                         <span className="flex-1">{button.label}</span>
-                        <span className="text-[10px] text-white/35">{button.shortcut}</span>
+                        <span className="text-[10px]" style={{ color: theme.node.muted }}>{button.shortcut}</span>
                     </button>
                 </div>
             ))}
         </div>,
-        document.body,
+        document.querySelector<HTMLElement>(".canvas-surface") || document.body,
     );
 }

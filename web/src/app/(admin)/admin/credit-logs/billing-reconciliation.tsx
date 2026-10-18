@@ -3,7 +3,7 @@
 import { getErrorMessage } from "@/lib/error-message";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Col, Flex, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Col, Flex, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tag, Typography, theme } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 
@@ -18,6 +18,7 @@ type ResolutionForm = { reason: string; usage: Partial<BillingUsage> };
 export function BillingReconciliation() {
     const token = useUserStore((state) => state.token);
     const { message } = App.useApp();
+    const { token: antToken } = theme.useToken();
     const queryClient = useQueryClient();
     const [status, setStatus] = useState<BillingStatus | undefined>("awaiting_usage");
     const [keyword, setKeyword] = useState("");
@@ -90,19 +91,24 @@ export function BillingReconciliation() {
     };
 
     return <Flex vertical gap={16}>
+        <Card variant="borderless">
+        <Flex vertical gap={12}>
         <Typography.Paragraph type="secondary" style={{ margin: 0 }}>冻结只占用可用余额，不改变总余额。缺少用量、超时或余额不足会保留冻结；核对供应商结果后补录真实用量结算，或确认失败后退还。重试结算沿用原价格快照。</Typography.Paragraph>
-        <Flex gap={12} wrap align="center">
-            <Input.Search style={{ width: 320 }} allowClear placeholder="搜索账单 ID、用户 ID 或模型" onSearch={(value) => { setKeyword(value); setPage(1); }} />
+        <Flex gap={8} wrap align="center">
+            <Input.Search aria-label="搜索模型账单" style={{ width: 320, maxWidth: "100%" }} allowClear placeholder="搜索账单 ID、用户 ID 或模型" onSearch={(value) => { setKeyword(value); setPage(1); }} />
             <Select aria-label="账单状态" style={{ width: 180 }} allowClear placeholder="全部状态" value={status} options={Object.entries(statuses).map(([value, label]) => ({ value, label }))} onChange={(value) => { setStatus(value); setPage(1); }} />
             <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>刷新账单</Button>
         </Flex>
         {query.isError ? <Typography.Text type="danger">{getErrorMessage(query.error, "账单读取失败")}</Typography.Text> : null}
-        <Table<BillingCharge> rowKey="id" size="middle" loading={query.isLoading} dataSource={query.data?.items || []} scroll={{ x: 1100 }}
+        </Flex>
+        </Card>
+        <Card variant="borderless" title={<Space><Typography.Text strong>模型账单</Typography.Text><Tag>{query.data?.total || 0} 条</Tag></Space>}>
+        <Table<BillingCharge> rowKey="id" size="small" loading={query.isLoading} dataSource={query.data?.items || []} scroll={{ x: 1100 }}
             pagination={{ current: page, pageSize, total: query.data?.total || 0, showSizeChanger: true, showTotal: (total) => `共 ${total} 条`, onChange: (next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size); } }}
             expandable={{ expandedRowRender: (bill) => <Flex vertical gap={8}>
                 <Typography.Text copyable>账单 ID：{bill.id}</Typography.Text>
                 <Typography.Text>接口：{bill.endpoint}</Typography.Text>
-                {([{ label: "价格快照", value: bill.pricing }, { label: "请求规格", value: bill.request }, { label: "已知用量", value: bill.usage }] as const).map(({ label, value }) => <div key={label}><Typography.Text strong>{label}</Typography.Text><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "4px 0" }}>{value || "未报告"}</pre></div>)}
+                {([{ label: "价格快照", value: bill.pricing }, { label: "请求规格", value: bill.request }, { label: "已知用量", value: bill.usage }] as const).map(({ label, value }) => <div key={label}><Typography.Text strong>{label}</Typography.Text><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflow: "auto", margin: "4px 0", padding: 12, borderRadius: 6, border: `1px solid ${antToken.colorBorderSecondary}`, background: antToken.colorFillQuaternary, color: antToken.colorText, fontSize: 13, lineHeight: 1.6 }}>{value || "未报告"}</pre></div>)}
                 <Typography.Text type="secondary">原因：{bill.reason || "—"}</Typography.Text>
             </Flex> }}
             columns={[
@@ -117,16 +123,17 @@ export function BillingReconciliation() {
                     <Button size="small" danger onClick={() => startResolution(bill, "refund")}>退还冻结</Button>
                 </Space> : <Typography.Text type="secondary">已完成</Typography.Text> },
             ]} />
+        </Card>
         <Modal title={selected?.action === "refund" ? "确认退还冻结算力点" : "核对用量并结算"} open={Boolean(selected)} onCancel={() => setSelected(null)} onOk={() => void resolve()} confirmLoading={mutation.isPending} okText={selected?.action === "refund" ? "确认退还" : "确认结算"} okButtonProps={{ danger: selected?.action === "refund" }} cancelText="取消" width={680}>
             <Typography.Paragraph>模型：{selected?.bill.model} · 原预冻结：{selected?.bill.reservedCredits} 点</Typography.Paragraph>
             {selected?.action === "refund" ? <Typography.Paragraph type="warning">仅在确认失败或不应收费时退还。未明确失败的已完成请求应补录用量，不应直接退款。</Typography.Paragraph> : null}
             <Form form={form} layout="vertical">
                 {selected?.action === "settle" && selected.bill.status === "awaiting_payment" ? <Form.Item label="修正供应商用量" extra="关闭时直接重试已记录用量的结算；用户需先补足可用余额。"><Switch checked={editUsage} onChange={setEditUsage} /></Form.Item> : null}
                 {selected?.action === "settle" && editUsage ? <Row gutter={16}>
-                    {numericFields.map(({ name, label }) => <Col span={12} key={name}><Form.Item name={["usage", name]} label={label} rules={[{ required: true, type: "integer", min: 0, max: Number.MAX_SAFE_INTEGER, message: "请填真实非负整数用量，明确 0 也必须填写" }]}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>)}
+                    {numericFields.map(({ name, label }) => <Col xs={24} sm={12} key={name}><Form.Item name={["usage", name]} label={label} rules={[{ required: true, type: "integer", min: 0, max: Number.MAX_SAFE_INTEGER, message: "请填真实非负整数用量，明确 0 也必须填写" }]}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>)}
                     {selected.bill.type === "image" || selected.bill.type === "video" ? <>
-                        <Col span={12}><Form.Item name={["usage", "size"]} label="实际规格（沿用请求可留空）"><Input placeholder="720p / 1024x1024 / auto" /></Form.Item></Col>
-                        {selected.bill.type === "image" ? <Col span={12}><Form.Item name={["usage", "quality"]} label="实际质量"><Input placeholder="high / auto" /></Form.Item></Col> : <Col span={12}><Form.Item name={["usage", "audio"]} label="实际音频档位"><Select allowClear options={[{ value: "on", label: "有音频" }, { value: "off", label: "无音频" }, { value: "any", label: "不限音频" }]} /></Form.Item></Col>}
+                        <Col xs={24} sm={12}><Form.Item name={["usage", "size"]} label="实际规格（沿用请求可留空）"><Input placeholder="720p / 1024x1024 / auto" /></Form.Item></Col>
+                        {selected.bill.type === "image" ? <Col xs={24} sm={12}><Form.Item name={["usage", "quality"]} label="实际质量"><Input placeholder="high / auto" /></Form.Item></Col> : <Col xs={24} sm={12}><Form.Item name={["usage", "audio"]} label="实际音频档位"><Select allowClear options={[{ value: "on", label: "有音频" }, { value: "off", label: "无音频" }, { value: "any", label: "不限音频" }]} /></Form.Item></Col>}
                     </> : null}
                 </Row> : null}
                 <Form.Item name="reason" label="核对原因（留存审计）" rules={[{ required: true, whitespace: true, message: "请填写核对依据和处理原因" }]}><Input.TextArea rows={3} placeholder="供应商确认的结果、用量来源及处理原因" /></Form.Item>

@@ -6,6 +6,32 @@ import { ConfigProvider, Slider, Switch } from "antd";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import type { AiConfig } from "@/stores/use-config-store";
 
+export type SettingsPanelTheme = {
+    [K in "node" | "toolbar"]: { [P in keyof CanvasTheme[K]]: string };
+};
+
+export const workspaceSettingsTheme: SettingsPanelTheme = {
+    node: {
+        label: "var(--workspace-muted, var(--muted-foreground))",
+        fill: "var(--workspace-surface-muted, var(--muted))",
+        panel: "var(--workspace-surface, var(--background))",
+        stroke: "var(--workspace-border, var(--border))",
+        activeStroke: "var(--workspace-ring, var(--ring))",
+        placeholder: "var(--workspace-muted, var(--muted-foreground))",
+        text: "var(--workspace-ink, var(--foreground))",
+        muted: "var(--workspace-muted, var(--muted-foreground))",
+        faint: "var(--workspace-muted, var(--muted-foreground))",
+    },
+    toolbar: {
+        panel: "var(--workspace-surface, var(--background))",
+        border: "var(--workspace-border, var(--border))",
+        item: "var(--workspace-muted, var(--muted-foreground))",
+        itemHover: "var(--workspace-hover, var(--surface-hover))",
+        activeBg: "var(--workspace-selected, var(--surface-active))",
+        activeText: "var(--workspace-ink, var(--foreground))",
+    },
+};
+
 const qualityOptions = [
     { value: "auto", label: "自动" },
     { value: "high", label: "高" },
@@ -41,7 +67,7 @@ export const imageSizeOptions = aspectOptions.map((item) => ({
 type ImageSettingsPanelProps = {
     config: AiConfig;
     onConfigChange: (key: "quality" | "size" | "count", value: string) => void;
-    theme: CanvasTheme;
+    theme: SettingsPanelTheme;
     showTitle?: boolean;
     showSize?: boolean;
     showCount?: boolean;
@@ -100,7 +126,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                         16倍数对齐
                                     </span>
                                     <span title="输入完成后自动向上补成 16 的倍数" onMouseDown={(event) => event.stopPropagation()}>
-                                        <Switch size="small" checked={snapDimensionToStep} onChange={setSnapDimensionToStep} />
+                                        <Switch aria-label="尺寸按 16 倍数对齐" size="small" checked={snapDimensionToStep} onChange={setSnapDimensionToStep} />
                                     </span>
                                 </div>
                             </div>
@@ -117,8 +143,9 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                     <button
                                         key={item.value}
                                         type="button"
-                                        className="canvas-video-choice flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border bg-transparent px-1 text-[10px] transition hover:opacity-80"
-                                        style={{ borderColor: selectedAspect?.value === item.value ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
+                                        aria-pressed={selectedAspect?.value === item.value}
+                                        className="canvas-video-choice flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border px-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                                        style={{ borderColor: selectedAspect?.value === item.value ? theme.node.activeStroke : theme.node.stroke, background: selectedAspect?.value === item.value ? theme.toolbar.activeBg : theme.node.panel, color: theme.node.text }}
                                         onMouseDown={(event) => event.stopPropagation()}
                                         onClick={() => selectAspect(item.value)}
                                     >
@@ -141,7 +168,8 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     );
 }
 
-export function ImageSettingsTheme({ theme, children }: { theme: CanvasTheme; children: ReactNode }) {
+export function ImageSettingsTheme({ theme, children }: { theme: SettingsPanelTheme; children: ReactNode }) {
+    if (theme === workspaceSettingsTheme) return <>{children}</>;
     return (
         <ConfigProvider
             theme={{
@@ -162,12 +190,13 @@ export function imageSizeLabel(size: string) {
     return aspectOptions.find((item) => (item.size || item.value) === size || item.value === size)?.label || size;
 }
 
-function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
+function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: SettingsPanelTheme; onClick: () => void; children: ReactNode }) {
     return (
         <button
             type="button"
-            className="canvas-video-choice h-7 cursor-pointer rounded-full border px-2 text-[10px] transition hover:opacity-80"
-            style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
+            aria-pressed={selected}
+            className="canvas-video-choice h-8 cursor-pointer rounded-lg border px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            style={{ background: selected ? theme.toolbar.activeBg : theme.node.panel, borderColor: selected ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}
         >
@@ -176,7 +205,7 @@ function OptionPill({ selected, theme, onClick, children }: { selected: boolean;
     );
 }
 
-function DimensionInput({ prefix, value, disabled, theme, alignToStep, onChange }: { prefix: string; value: number; disabled: boolean; theme: CanvasTheme; alignToStep: boolean; onChange: (value: number | null) => void }) {
+function DimensionInput({ prefix, value, disabled, theme, alignToStep, onChange }: { prefix: string; value: number; disabled: boolean; theme: SettingsPanelTheme; alignToStep: boolean; onChange: (value: number | null) => void }) {
     const commit = (input: HTMLInputElement) => {
         const next = alignDimension(Math.max(1, Math.floor(Number(input.value) || value || 1024)), alignToStep);
         input.value = String(next);
@@ -190,9 +219,10 @@ function DimensionInput({ prefix, value, disabled, theme, alignToStep, onChange 
             </span>
             <input
                 type="number"
+                aria-label={prefix === "W" ? "图片宽度" : "图片高度"}
                 min={1}
                 disabled={disabled}
-                className="min-w-0 flex-1 bg-transparent px-2 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="min-w-0 flex-1 bg-transparent px-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 defaultValue={value || ""}
                 key={`${prefix}-${value}`}
                 onBlur={(event) => commit(event.currentTarget)}
@@ -205,7 +235,7 @@ function DimensionInput({ prefix, value, disabled, theme, alignToStep, onChange 
     );
 }
 
-function CountInput({ value, max, theme, onChange }: { value: number; max: number; theme: CanvasTheme; onChange: (value: number | null) => void }) {
+function CountInput({ value, max, theme, onChange }: { value: number; max: number; theme: SettingsPanelTheme; onChange: (value: number | null) => void }) {
     const [draft, setDraft] = useState(String(value));
 
     useEffect(() => {
@@ -216,9 +246,10 @@ function CountInput({ value, max, theme, onChange }: { value: number; max: numbe
         <label className="flex h-7 min-w-10 overflow-hidden rounded-md border text-xs" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
             <input
                 type="number"
+                aria-label="生成张数"
                 min={1}
                 max={max}
-                className="w-full min-w-0 bg-transparent px-1 text-center outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                className="w-full min-w-0 bg-transparent px-1 text-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 style={{ color: theme.node.text, WebkitTextFillColor: theme.node.text }}
                 value={draft}
                 onChange={(event) => {
@@ -238,10 +269,11 @@ function CountInput({ value, max, theme, onChange }: { value: number; max: numbe
     );
 }
 
-function ImageCountSlider({ value, max, theme, onChange }: { value: number; max: number; theme: CanvasTheme; onChange: (value: number) => void }) {
+function ImageCountSlider({ value, max, theme, onChange }: { value: number; max: number; theme: SettingsPanelTheme; onChange: (value: number) => void }) {
     return (
         <div className="grid grid-cols-[1fr_auto] items-center gap-3">
             <Slider
+                ariaLabelForHandle="生成图片张数"
                 min={1}
                 max={max}
                 value={value}

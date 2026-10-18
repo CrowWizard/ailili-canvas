@@ -119,13 +119,13 @@ export default function AdminPromptsPage() {
             render: (_, item) => (
                 <Space size={4}>
                     <Tooltip title="详情">
-                        <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => setDetailPrompt(item)} />
+                        <Button type="text" size="small" aria-label="查看提示词详情" icon={<EyeOutlined />} onClick={() => setDetailPrompt(item)} />
                     </Tooltip>
                     <Tooltip title="编辑">
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditingPrompt(item)} />
+                        <Button type="text" size="small" aria-label="编辑提示词" icon={<EditOutlined />} onClick={() => setEditingPrompt(item)} />
                     </Tooltip>
                     <Tooltip title="删除">
-                        <Button danger type="text" size="small" icon={<DeleteOutlined />} onClick={() => setDeletingPrompt(item)} />
+                        <Button danger type="text" size="small" aria-label="删除提示词" icon={<DeleteOutlined />} onClick={() => setDeletingPrompt(item)} />
                     </Tooltip>
                 </Space>
             ),
@@ -133,27 +133,27 @@ export default function AdminPromptsPage() {
     ];
 
     return (
-        <main style={{ padding: 24 }}>
+        <section className="admin-page">
             <Flex vertical gap={16}>
-                <Card variant="borderless">
+                <Card variant="borderless" className="admin-query">
                     <Form layout="vertical">
                         <Row gutter={16} align="bottom">
-                            <Col flex="360px">
+                            <Col xs={24} md={12} xl={8}>
                                 <Form.Item label="关键词">
-                                    <Input.Search value={keywordText} placeholder="搜索标题或提示词" allowClear enterButton={<SearchOutlined />} onSearch={() => searchPrompts(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
+                                    <Input.Search value={keywordText} placeholder="搜索标题或提示词" allowClear enterButton={<SearchOutlined aria-label="搜索提示词" />} onSearch={() => searchPrompts(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
                                 </Form.Item>
                             </Col>
-                            <Col flex="220px">
+                            <Col xs={24} sm={12} md={6} xl={5}>
                                 <Form.Item label="分组">
                                     <Select value={category} onChange={changeCategory} options={categoryOptions} />
                                 </Form.Item>
                             </Col>
-                            <Col flex="220px">
+                            <Col xs={24} sm={12} md={6} xl={5}>
                                 <Form.Item label="标签">
                                     <Select mode="multiple" allowClear maxTagCount="responsive" value={tag} onChange={changeTag} options={tagOptions} placeholder="全部标签" />
                                 </Form.Item>
                             </Col>
-                            <Col flex="none">
+                            <Col>
                                 <Form.Item>
                                     <Space>
                                         <Button
@@ -179,8 +179,9 @@ export default function AdminPromptsPage() {
                     dataSource={prompts}
                     loading={isLoading}
                     search={false}
-                    defaultSize="middle"
+                    defaultSize="small"
                     tableLayout="fixed"
+                    scroll={{ x: 900 }}
                     cardProps={{ variant: "borderless" }}
                     headerTitle={
                         <Space>
@@ -287,6 +288,8 @@ export default function AdminPromptsPage() {
             >
                 <Table
                     rowKey="category"
+                    size="small"
+                    scroll={{ x: 440 }}
                     dataSource={categories.filter((item) => item.remote)}
                     pagination={false}
                     columns={[
@@ -347,6 +350,6 @@ export default function AdminPromptsPage() {
             <Modal title="批量删除提示词" open={isBatchDeleteOpen} onCancel={() => setIsBatchDeleteOpen(false)} onOk={() => void batchDeletePrompts()} okText="删除" okButtonProps={{ danger: true }} cancelText="取消">
                 确定删除已选中的 {selectedPromptIds.length} 条提示词吗？删除后会从当前分类中删除。
             </Modal>
-        </main>
+        </section>
     );
 }

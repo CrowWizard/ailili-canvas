@@ -152,12 +152,6 @@
 }
 
 @layer utilities {
-    .app-page-background {
-        @apply bg-background text-foreground;
-        background-color: var(--page-background);
-        background-image: radial-gradient(var(--page-pattern) 1px, transparent 1px);
-        background-size: 16px 16px;
-    }
 
     .app-page-container {
         @apply mx-auto w-full max-w-6xl px-4 sm:px-6;
@@ -211,48 +205,58 @@
         margin: 0;
         border: 1px solid transparent;
         border-radius: 6px;
-        padding: 5px 10px;
-        color: #57534e;
-        font-size: 14px;
-        line-height: 1;
-        transition:
-            background 0.15s ease,
-            border-color 0.15s ease,
-            box-shadow 0.15s ease,
-            color 0.15s ease;
+        padding: 6px 10px;
+        color: var(--muted-foreground);
+        font-size: 13px;
+        line-height: 1.4;
+        transition: background-color 120ms ease, color 120ms ease;
     }
 
     .prompt-filter-tag.ant-tag-checkable:hover {
-        background: rgba(28, 25, 23, 0.06);
-        color: #1c1917;
+        background: var(--surface-hover);
+        color: var(--foreground);
     }
 
     .prompt-filter-tag.ant-tag-checkable.is-active,
     .prompt-filter-tag.ant-tag-checkable-checked {
-        background: #111111;
-        border-color: #111111;
-        color: #ffffff;
-        font-weight: 600;
+        background: var(--workspace-selected, var(--muted));
+        color: var(--foreground);
+        font-weight: 500;
     }
 
-    .dark .prompt-filter-tag.ant-tag-checkable {
-        color: #e7e5e4;
+    .prompt-filter-tag.ant-tag-checkable:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
     }
 
-    .dark .prompt-filter-tag.ant-tag-checkable:hover {
-        background: rgba(255, 255, 255, 0.1);
-        color: #ffffff;
+    .workspace-filter-button {
+        cursor: pointer;
+        border-radius: 6px;
+        padding: 6px 12px;
+        color: var(--muted-foreground);
+        font-size: 13px;
+        line-height: 1.5;
+        transition: background-color 120ms ease, color 120ms ease;
     }
 
-    .dark .prompt-filter-tag.ant-tag-checkable.is-active,
-    .dark .prompt-filter-tag.ant-tag-checkable-checked {
-        background: rgba(250, 250, 249, 0.96);
-        border-color: rgba(255, 255, 255, 0.88);
-        box-shadow:
-            0 0 0 1px rgba(255, 255, 255, 0.18),
-            0 6px 18px rgba(0, 0, 0, 0.22);
-        color: #0c0a09 !important;
-        font-weight: 700;
+    .workspace-filter-button:hover {
+        background: var(--surface-hover);
+        color: var(--foreground);
+    }
+
+    .workspace-filter-button:active {
+        background: var(--workspace-active);
+    }
+
+    .workspace-filter-button[aria-pressed="true"] {
+        background: var(--workspace-selected);
+        color: var(--foreground);
+        font-weight: 500;
+    }
+
+    .workspace-filter-button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
     }
 
     .thin-scrollbar {
@@ -586,4 +590,37 @@
 ::view-transition-new(root) {
     animation: none;
     mix-blend-mode: normal;
+}
+
+/* Explicitly opted-in workspace surfaces; existing pages keep their own theme. */
+.workspace-surface {
+    --background: var(--workspace-page);
+    --foreground: var(--workspace-ink);
+    --border: var(--workspace-border);
+    --card: var(--workspace-surface);
+    --card-foreground: var(--workspace-ink);
+    --popover: var(--workspace-surface);
+    --popover-foreground: var(--workspace-ink);
+    --primary: var(--workspace-ink);
+    --primary-foreground: var(--workspace-page);
+    --secondary: var(--workspace-surface-muted);
+    --secondary-foreground: var(--workspace-ink);
+    --accent: var(--workspace-selected);
+    --accent-foreground: var(--workspace-ink);
+    --input: var(--workspace-border);
+    --panel-background: var(--workspace-surface);
+    --page-background: var(--workspace-page);
+    --weak-foreground: var(--workspace-muted);
+    --muted: var(--workspace-surface-muted);
+    --muted-foreground: var(--workspace-muted);
+    --surface-hover: var(--workspace-hover);
+    --ring: var(--workspace-ring);
+    background: var(--workspace-page);
+    color: var(--workspace-ink);
+}
+
+.workspace-collection-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+    gap: 16px;
 }

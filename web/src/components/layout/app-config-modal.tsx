@@ -2,6 +2,7 @@
 
 import { getErrorMessage } from "@/lib/error-message";
 import { App, Button, Form, Input, Modal, Select } from "antd";
+import { FocusScope } from "@radix-ui/react-focus-scope";
 import { useEffect, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
@@ -115,12 +116,13 @@ export function AppConfigModal() {
                 title={
                     <div>
                         <div className="text-lg font-semibold">配置与用户偏好</div>
-                        <div className="mt-1 text-xs font-normal text-stone-500">模型、渠道和画布默认行为</div>
+                        <div className="mt-1 text-xs font-normal text-muted-foreground">模型、渠道和画布默认行为</div>
                     </div>
                 }
                 open={isConfigOpen}
                 width={960}
                 centered
+                modalRender={(panel) => isConfigOpen ? <FocusScope asChild loop onMountAutoFocus={(event) => event.preventDefault()} onUnmountAutoFocus={(event) => event.preventDefault()}>{panel}</FocusScope> : panel}
                 onCancel={() => setConfigDialogOpen(false)}
                 styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingRight: 18 } }}
                 footer={

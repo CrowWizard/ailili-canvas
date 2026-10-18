@@ -290,7 +290,7 @@ function MentionMenu({ textarea, references, activeIndex, theme, onSelect }: { t
     return createPortal(
         <div
             data-canvas-resource-mention-menu="true"
-            className="fixed z-[120] max-h-56 w-64 overflow-y-auto rounded-xl border p-1 shadow-2xl backdrop-blur-md"
+            className="fixed z-[120] max-h-56 w-64 overflow-y-auto rounded-lg border p-1 shadow-[var(--canvas-shadow)]"
             style={{ left, top, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
             onPointerDown={stopCanvasInteraction}
             onMouseDown={stopCanvasInteraction}
@@ -321,7 +321,7 @@ function MentionMenu({ textarea, references, activeIndex, theme, onSelect }: { t
                 </button>
             ))}
         </div>,
-        document.body,
+        textarea.closest(".canvas-surface") || document.body,
     );
 }
 

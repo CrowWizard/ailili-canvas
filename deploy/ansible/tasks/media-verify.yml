@@ -3,10 +3,26 @@
   no_log: true
   diff: false
   block:
+    - name: 确认跨站登录在进入认证前拒绝
+      ansible.builtin.uri:
+        url: "{{ canvas_public_url }}/api/auth/login"
+        method: POST
+        headers:
+          Origin: https://cross-origin.invalid
+        body_format: json
+        body: {}
+        status_code: 403
+        use_proxy: false
+      register: canvas_verify_cross_origin
+      failed_when: canvas_verify_cross_origin.json.code != 1
+      changed_when: false
+
     - name: 管理员通过应用入口登录
       ansible.builtin.uri:
         url: "{{ canvas_public_url }}/api/auth/login"
         method: POST
+        headers:
+          Origin: "{{ canvas_public_url }}"
         body_format: json
         body:
           username: "{{ canvas_admin_username }}"

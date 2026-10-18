@@ -398,6 +398,15 @@ sudo apt install -y nginx
 
 站点必须使用[完整 Nginx 模板](../deploy/ansible/templates/nginx.conf.j2)，不要沿用只转发 `/api/` 的旧简化配置，否则 `X-Accel-Redirect` 没有对应的内部传输入口。推荐直接使用前述 Ansible 部署入口渲染并安装；共享端口模式使用[同源模板](../deploy/ansible/templates/nginx-existing.conf.j2)。
 
+`/api/` 必须保留客户端的完整 Host（含非默认端口），并由 Nginx 覆盖协议头：
+
+```nginx
+proxy_set_header Host $http_host;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+不要把这里的 `$http_host` 改成会丢失端口的 `$host`：例如页面来源是 `http://10.0.11.6:82`，若后端只收到 `Host: 10.0.11.6`，登录、注册、登出及 Cookie 写操作会因端口不匹配返回 HTTP 403：`不允许跨站修改请求`。应修正代理，不删除 Origin、放宽同源校验或信任客户端伪造的转发头；内部对象存储仍保留模板中的签名 Host，不能套用此修改。
+
 手工维护配置时，完整渲染模板中的以下变量，再保存为 `/etc/nginx/sites-available/infinite-canvas`；保留模板开头的 `map` 和 `log_format`，它们位于 Nginx `http` 上下文：
 
 | 模板变量 | 本说明的示例值 |

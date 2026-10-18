@@ -34,8 +34,8 @@ function LoginContent() {
     }, [message, searchParams]);
 
     return (
-        <main className="flex h-full min-h-0 items-center justify-center overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] px-6 py-10 [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)]">
-            <section className="w-full max-w-[420px]">
+        <main className="flex h-full min-h-0 items-center justify-center overflow-y-auto bg-background px-5 py-10">
+            <section className="w-full max-w-[420px] rounded-2xl border border-border bg-card p-6 sm:p-8">
                 <LoginForm onSuccess={() => { router.replace(redirect); router.refresh(); }} />
             </section>
         </main>

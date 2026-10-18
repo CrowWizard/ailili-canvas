@@ -3,7 +3,7 @@ import { ControlledImage, ControlledVideo } from "@/components/controlled-media"
 
 import { getErrorMessage } from "@/lib/error-message";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, Globe2, Home, ImageIcon, Images, Layers3, List, Maximize, Menu, Bot, Music2, Pause, Play, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, Volume2, VolumeX, X } from "lucide-react";
@@ -337,7 +337,7 @@ function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: Pending
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     return (
         <div
-            className="absolute z-[120] w-[300px] rounded-[18px] border p-3 shadow-2xl backdrop-blur"
+            className="absolute z-[120] w-[300px] rounded-xl border p-3 shadow-[var(--canvas-shadow)]"
             data-connection-create-menu
             style={{ left: pending.position.x, top: pending.position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
@@ -347,7 +347,7 @@ function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: Pending
                 <span className="text-sm font-medium" style={{ color: theme.node.muted }}>
                     引用该节点生成
                 </span>
-                <button type="button" className="grid size-7 place-items-center rounded-lg text-base opacity-55 transition hover:bg-white/10 hover:opacity-100" onClick={onClose} aria-label="关闭">
+                <button type="button" className="grid size-7 place-items-center rounded-md text-base transition-colors hover:bg-[var(--canvas-hover)]" onClick={onClose} aria-label="关闭">
                     ×
                 </button>
             </div>
@@ -369,7 +369,7 @@ function ConnectionCreateOption({ theme, icon, title, description, onClick }: { 
     return (
         <button
             type="button"
-            className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-2xl px-3 text-left transition"
+            className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left transition-colors"
             style={{ color: theme.node.text }}
             onClick={onClick}
             onMouseEnter={(event) => (event.currentTarget.style.background = theme.node.fill)}
@@ -419,7 +419,7 @@ function NodeCreateMenu({
     return (
         <div
             ref={menuRef}
-            className="absolute z-[120] w-[300px] rounded-[18px] border p-3 shadow-2xl backdrop-blur"
+            className="absolute z-[120] w-[300px] rounded-xl border p-3 shadow-[var(--canvas-shadow)]"
             data-canvas-no-zoom
             style={{ left: position.x, top: position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -532,7 +532,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
     const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
     const [isMiniMapOpen, setIsMiniMapOpen] = useState(false);
-    const [backgroundMode, setBackgroundMode] = useState<CanvasBackgroundMode>("lines");
+    const [backgroundMode, setBackgroundMode] = useState<CanvasBackgroundMode>("dots");
     const [showImageInfo, setShowImageInfo] = useState(false);
     const [sidePanel, setSidePanel] = useState(() => DEFAULT_CANVAS_SIDE_PANEL);
     const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
@@ -4500,9 +4500,29 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     if (!projectLoaded) return <CanvasRefreshShell />;
+    const projectHeader = <CanvasProjectHeader
+        floating={!sidePanel.open}
+        title={currentProject?.title || "未命名画布"}
+        titleDraft={titleDraft}
+        isTitleEditing={titleEditing}
+        onTitleDraftChange={setTitleDraft}
+        onStartTitleEditing={startTitleEditing}
+        onFinishTitleEditing={finishTitleEditing}
+        onCancelTitleEditing={() => setTitleEditing(false)}
+        canUndo={historyState.canUndo}
+        canRedo={historyState.canRedo}
+        onHome={() => router.push("/")}
+        onProjects={() => window.location.assign("/canvas")}
+        onCreateProject={createAndOpenProject}
+        onDeleteProject={deleteCurrentProject}
+        onImportImage={() => handleUploadRequest()}
+        onUndo={undoCanvas}
+        onRedo={redoCanvas}
+    />;
     return (
         <main
-            className="flex h-full min-h-0 overflow-hidden"
+            className="relative flex h-full min-h-0 overflow-hidden"
+            aria-labelledby="canvas-editor-title"
             style={{ background: theme.canvas.background, color: theme.node.text }}
             onPointerDownCapture={(event) => {
                 const panel = document.querySelector("[data-canvas-agent-panel]");
@@ -4510,7 +4530,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (selection?.toString() && panel?.contains(selection.anchorNode) && !panel.contains(event.target as Node)) selection.removeAllRanges();
             }}
         >
+            <h1 id="canvas-editor-title" className="sr-only">{currentProject?.title || "未命名画布"}</h1>
             <CanvasSidePanel
+                header={sidePanel.open ? projectHeader : null}
+                onCollapse={() => setSidePanel((current) => ({ ...current, open: false }))}
                 nodes={nodes}
                 selectedNodeIds={selectedNodeIds}
                 open={sidePanel.open}
@@ -4525,26 +4548,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         draggedAssetPayloadRef.current = null;
                     }, 0);
                 }}
-                onInsertAsset={handleAssetInsert}
             />
             <section className="relative min-w-0 flex-1 overflow-hidden">
                 <CanvasTopBar
-                    title={currentProject?.title || "未命名画布"}
-                    titleDraft={titleDraft}
-                    isTitleEditing={titleEditing}
-                    onTitleDraftChange={setTitleDraft}
-                    onStartTitleEditing={startTitleEditing}
-                    onFinishTitleEditing={finishTitleEditing}
-                    onCancelTitleEditing={() => setTitleEditing(false)}
-                    canUndo={historyState.canUndo}
-                    canRedo={historyState.canRedo}
-                    onHome={() => router.push("/")}
-                    onProjects={() => window.location.assign("/canvas")}
-                    onCreateProject={createAndOpenProject}
-                    onDeleteProject={deleteCurrentProject}
-                    onImportImage={() => handleUploadRequest()}
-                    onUndo={undoCanvas}
-                    onRedo={redoCanvas}
+                    header={!sidePanel.open ? projectHeader : undefined}
                     assistantCollapsed={!agentPanel.open}
                     onExpandAssistant={() => {
                         setAssistantMounted(true);
@@ -4730,8 +4737,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     {referencePickerNodeId ? (
                         <button
                             type="button"
-                            className="absolute left-1/2 top-4 z-[90] -translate-x-1/2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg backdrop-blur"
-                            style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }}
+                            className="absolute left-1/2 top-4 z-[90] -translate-x-1/2 rounded-md px-4 py-2 text-sm font-medium"
+                            style={{ color: theme.node.text }}
                             onClick={exitNodeReferenceSelection}
                         >
                             从画布选择参考 · ESC 返回输入框
@@ -4898,7 +4905,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     }}
                 />
 
-                {isMiniMapOpen ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /> : null}
+                {isMiniMapOpen ? <div className={sidePanel.open ? "hidden lg:contents" : "contents"}><Minimap nodes={nodes} viewport={viewport} viewportSize={size} onViewportChange={setViewport} /></div> : null}
 
                 <CanvasZoomControls
                     scale={viewport.k}
@@ -4983,7 +4990,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
                 {pendingPanoramaImport ? (
                     <div
-                        className="fixed left-1/2 top-1/2 z-[130] w-56 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border shadow-xl backdrop-blur"
+                        className="fixed left-1/2 top-1/2 z-[130] w-56 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border shadow-[var(--canvas-shadow)]"
                         style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }}
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
@@ -5419,26 +5426,13 @@ function FullscreenPreview({
     );
 }
 
-function CanvasTopBar({
-    title,
-    titleDraft,
-    isTitleEditing,
-    onTitleDraftChange,
-    onStartTitleEditing,
-    onFinishTitleEditing,
-    onCancelTitleEditing,
-    canUndo,
-    canRedo,
-    onHome,
-    onProjects,
-    onCreateProject,
-    onDeleteProject,
-    onImportImage,
-    onUndo,
-    onRedo,
-    assistantCollapsed,
-    onExpandAssistant,
+function CanvasProjectHeader({
+    floating = false,
+    title, titleDraft, isTitleEditing, onTitleDraftChange, onStartTitleEditing,
+    onFinishTitleEditing, onCancelTitleEditing, canUndo, canRedo,
+    onHome, onProjects, onCreateProject, onDeleteProject, onImportImage, onUndo, onRedo,
 }: {
+    floating?: boolean;
     title: string;
     titleDraft: string;
     isTitleEditing: boolean;
@@ -5455,16 +5449,9 @@ function CanvasTopBar({
     onImportImage: () => void;
     onUndo: () => void;
     onRedo: () => void;
-    assistantCollapsed: boolean;
-    onExpandAssistant: () => void;
 }) {
-    const colorTheme = useThemeStore((state) => state.theme);
-    const theme = canvasThemes[colorTheme];
     const titleRef = useRef<HTMLDivElement>(null);
-    const accountRef = useRef<HTMLDivElement>(null);
-    const [shortcutsOpen, setShortcutsOpen] = useState(false);
-    const [accountOpen, setAccountOpen] = useState(false);
-
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
     useEffect(() => {
         if (!isTitleEditing) return;
         const close = (event: PointerEvent) => {
@@ -5473,6 +5460,64 @@ function CanvasTopBar({
         document.addEventListener("pointerdown", close, true);
         return () => document.removeEventListener("pointerdown", close, true);
     }, [isTitleEditing, onFinishTitleEditing]);
+
+    return (
+        <div className={floating ? "flex h-9 min-w-0 items-center gap-2 sm:gap-3" : "flex h-full min-w-0 items-center gap-2 px-3"} style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
+            <Dropdown trigger={["click"]} menu={{ items: [
+                { key: "home", icon: <Home className="size-4" />, label: "主页", onClick: onHome },
+                { key: "projects", icon: <Images className="size-4" />, label: "我的画布", onClick: onProjects },
+                { type: "divider" },
+                { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
+                { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },
+                { type: "divider" },
+                { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },
+                { type: "divider" },
+                { key: "undo", disabled: !canUndo, icon: <Undo2 className="size-4" />, label: <MenuLabel text="撤销" shortcut="⌘ Z" />, onClick: onUndo },
+                { key: "redo", disabled: !canRedo, icon: <Redo2 className="size-4" />, label: <MenuLabel text="重做" shortcut="⌘ ⇧ Z / ⌘ Y" />, onClick: onRedo },
+            ] }}>
+                <button type="button" aria-label="打开画布菜单" className={floating ? "grid size-9 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]" : "grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"}>
+                    <Menu className={floating ? "size-5" : "size-4"} aria-hidden />
+                </button>
+            </Dropdown>
+            <div ref={titleRef} className={floating ? "flex min-w-0 max-w-[280px] flex-1 items-center" : "flex min-w-0 flex-1 items-center text-xs"}>
+                {isTitleEditing ? (
+                    <input
+                        aria-label="画布名称"
+                        autoFocus
+                        value={titleDraft}
+                        onChange={(event) => onTitleDraftChange(event.target.value)}
+                        onBlur={onFinishTitleEditing}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter") onFinishTitleEditing();
+                            if (event.key === "Escape") onCancelTitleEditing();
+                        }}
+                        className={floating ? "min-w-0 flex-1 rounded-sm bg-transparent px-1 py-1 text-base font-semibold outline-none" : "min-w-0 flex-1 rounded-sm bg-transparent px-1 py-1 text-xs outline-none"}
+                    />
+                ) : (
+                    <button type="button" className={floating ? "min-w-0 flex-1 rounded-md px-1 py-1 text-left text-base font-semibold transition-colors hover:bg-[var(--canvas-hover)]" : "min-w-0 flex-1 rounded-sm px-1 py-1 text-left transition-colors hover:bg-[var(--canvas-hover)]"} onClick={onStartTitleEditing} title="点击修改画布名称">
+                        <span className="block truncate">{title}</span>
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function CanvasTopBar({
+    header,
+    assistantCollapsed,
+    onExpandAssistant,
+}: {
+    header?: ReactNode;
+    assistantCollapsed: boolean;
+    onExpandAssistant: () => void;
+}) {
+    const colorTheme = useThemeStore((state) => state.theme);
+    const theme = canvasThemes[colorTheme];
+    const accountRef = useRef<HTMLDivElement>(null);
+    const [shortcutsOpen, setShortcutsOpen] = useState(false);
+    const [accountOpen, setAccountOpen] = useState(false);
+
 
     useEffect(() => {
         if (!accountOpen) return;
@@ -5485,63 +5530,9 @@ function CanvasTopBar({
 
     return (
         <>
-            <div className="pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between px-4">
-                <div className="pointer-events-auto flex min-w-0 items-center gap-3">
-                    <Dropdown
-                        trigger={["click"]}
-                        menu={{
-                            items: [
-                                { key: "home", icon: <Home className="size-4" />, label: "主页", onClick: onHome },
-                                { key: "projects", icon: <Images className="size-4" />, label: "我的画布", onClick: onProjects },
-                                { type: "divider" },
-                                { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
-                                { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },
-                                { type: "divider" },
-                                { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },
-                                { type: "divider" },
-                                { key: "undo", disabled: !canUndo, icon: <Undo2 className="size-4" />, label: <MenuLabel text="撤销" shortcut="⌘ Z" />, onClick: onUndo },
-                                { key: "redo", disabled: !canRedo, icon: <Redo2 className="size-4" />, label: <MenuLabel text="重做" shortcut="⌘ ⇧ Z / ⌘ Y" />, onClick: onRedo },
-                            ],
-                        }}
-                    >
-                        <button
-                            type="button"
-                            className="grid size-9 place-items-center rounded-full transition hover:bg-[var(--canvas-hover)]"
-                            style={{ color: theme.node.text, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
-                            aria-label="打开画布菜单"
-                        >
-                            <Menu className="size-5" />
-                        </button>
-                    </Dropdown>
-
-                    <div ref={titleRef} className="flex min-w-0 items-center gap-2">
-                        {isTitleEditing ? (
-                            <input
-                                autoFocus
-                                value={titleDraft}
-                                onChange={(event) => onTitleDraftChange(event.target.value)}
-                                onBlur={onFinishTitleEditing}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Enter") onFinishTitleEditing();
-                                    if (event.key === "Escape") onCancelTitleEditing();
-                                }}
-                                className="max-w-[280px] bg-transparent p-0 text-left text-lg font-semibold tracking-normal outline-none"
-                                style={{ color: theme.node.text }}
-                            />
-                        ) : (
-                            <button
-                                type="button"
-                                className="max-w-[280px] truncate border-b border-dashed border-transparent text-left text-lg font-semibold tracking-normal transition hover:border-current"
-                                onDoubleClick={onStartTitleEditing}
-                                title="双击修改画布名称"
-                            >
-                                {title}
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                <div className="pointer-events-auto flex items-center gap-1.5">
+            <div className={header ? "canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-50 flex h-16 items-center justify-between gap-3 px-4" : "canvas-topbar pointer-events-none absolute right-2 top-2 z-50 hidden h-9 items-center sm:right-3 sm:top-3 lg:flex"}>
+                {header ? <div className="pointer-events-auto min-w-0 flex-1">{header}</div> : null}
+                <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
                     <UserStatusActions
                         variant="canvas"
                         accountOpen={accountOpen}
@@ -5558,12 +5549,13 @@ function CanvasTopBar({
                             <span className="h-6 w-px" style={{ background: theme.toolbar.border }} />
                             <Button
                                 type="text"
-                                className="!h-10 !rounded-xl !px-3 !font-medium"
-                                style={{ background: theme.toolbar.panel, color: theme.node.text, boxShadow: "0 10px 30px rgba(28,25,23,.10)" }}
-                                icon={<Bot className="size-4" />}
+                                aria-label="展开画布助手"
+                                title="展开画布助手"
+                                style={{ height: 36, paddingInline: 10, borderRadius: 6, fontWeight: 500, color: theme.node.text }}
+                                icon={<Bot className="size-4" aria-hidden />}
                                 onClick={onExpandAssistant}
                             >
-                                Agent
+                                <span className="hidden sm:inline">助手</span>
                             </Button>
                         </>
                     ) : null}
@@ -5606,8 +5598,8 @@ function Shortcut({ keys, value }: { keys: string[]; value: string }) {
                     <span key={`${key}-${index}`} className="flex items-center gap-1.5">
                         {index ? <span className="text-xs opacity-35">+</span> : null}
                         <kbd
-                            className="min-w-9 rounded-md border px-2.5 py-1.5 text-center text-xs font-medium leading-none shadow-[inset_0_-1px_0_rgba(0,0,0,.08),0_1px_2px_rgba(0,0,0,.06)]"
-                            style={{ borderColor: "rgba(120,113,108,.28)", background: "linear-gradient(#fff, rgba(245,245,244,.92))", color: "rgb(68,64,60)" }}
+                            className="min-w-9 rounded-md border px-2.5 py-1.5 text-center text-xs font-medium leading-none"
+                            style={{ borderColor: "var(--border)", background: "var(--canvas-panel)", color: "var(--canvas-ink)" }}
                         >
                             {key}
                         </kbd>

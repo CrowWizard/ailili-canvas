@@ -34,6 +34,7 @@
 ## 前端规范
 
 - 前端使用 Next.js App Router、React、TypeScript、Ant Design、Tailwind、Zustand。
+- 用户要求完整还原来源布局时，必须核对并迁移导航位置、外壳、折叠／移动行为、版心和滚动归属，不能仅换色或默认保留目标项目导航；来源源码可用时以最终 CSS 覆盖和实际组件为依据，保留本项目真实业务路由与回调。
 - 编写 Ant Design 相关代码时，参考 https://ant.design/llms-full.txt 理解组件 API、示例和设计规范，并优先结合项目当前 antd 版本与既有写法。
 - API 请求统一放在 `web/src/services/api/`。
 - 全局或跨页面状态优先放在 `web/src/stores/`。

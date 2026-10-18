@@ -102,10 +102,10 @@ export default function AdminUsersPage() {
             render: (_, item) => (
                 <Space size={4}>
                     <Tooltip title="编辑">
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditingUser(item)} />
+                        <Button type="text" size="small" aria-label="编辑用户" icon={<EditOutlined />} onClick={() => setEditingUser(item)} />
                     </Tooltip>
                     <Tooltip title="删除">
-                        <Button danger type="text" size="small" icon={<DeleteOutlined />} onClick={() => setDeletingUser(item)} />
+                        <Button danger type="text" size="small" aria-label="删除用户" icon={<DeleteOutlined />} onClick={() => setDeletingUser(item)} />
                     </Tooltip>
                 </Space>
             ),
@@ -113,24 +113,24 @@ export default function AdminUsersPage() {
     ];
 
     return (
-        <main style={{ padding: 24 }}>
+        <section className="admin-page">
             <Flex vertical gap={16}>
-                <Card variant="borderless">
+                <Card variant="borderless" className="admin-query">
                     <Form layout="vertical">
                         <Row gutter={16} align="bottom">
-                            <Col flex="360px">
+                            <Col xs={24} md={12} xl={8}>
                                 <Form.Item label="关键词">
                                     <Input.Search
                                         value={keywordText}
                                         placeholder="搜索用户名、昵称或邮箱"
                                         allowClear
-                                        enterButton={<SearchOutlined />}
+                                        enterButton={<SearchOutlined aria-label="搜索用户" />}
                                         onSearch={() => searchUsers(keywordText)}
                                         onChange={(event) => setKeywordText(event.target.value)}
                                     />
                                 </Form.Item>
                             </Col>
-                            <Col flex="none">
+                            <Col>
                                 <Form.Item>
                                     <Space>
                                         <Button
@@ -156,8 +156,9 @@ export default function AdminUsersPage() {
                     dataSource={users}
                     loading={isLoading}
                     search={false}
-                    defaultSize="middle"
+                    defaultSize="small"
                     tableLayout="fixed"
+                    scroll={{ x: 1050 }}
                     cardProps={{ variant: "borderless" }}
                     headerTitle={
                         <Space>
@@ -187,32 +188,32 @@ export default function AdminUsersPage() {
                 <Form form={form} layout="vertical" requiredMark={false}>
                     <Typography.Text strong>基础信息</Typography.Text>
                     <Row gutter={14}>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="username" label="用户名" rules={[{ required: true, message: "请输入用户名" }]}>
                                 <Input />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="password" label={editingUser?.id ? "新密码" : "密码"} rules={editingUser?.id ? [] : [{ required: true, message: "请输入密码" }]}>
                                 <Input.Password autoComplete="new-password" />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="displayName" label="昵称">
                                 <Input />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="email" label="邮箱">
                                 <Input />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="role" label="角色" rules={[{ required: true, message: "请选择角色" }]}>
                                 <Select options={roleOptions} />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
                                 <Select options={statusOptions} />
                             </Form.Item>
@@ -223,7 +224,7 @@ export default function AdminUsersPage() {
                             <Divider style={{ margin: "4px 0 16px" }} />
                             <Typography.Text strong>算力点调整</Typography.Text>
                             <Row gutter={14}>
-                                <Col span={12}>
+                                <Col xs={24} sm={18}>
                                     <Form.Item label={`总余额（冻结 ${editingUser.frozenCredits ?? 0} 点，调整后不能低于冻结额）`}>
                                         <Space.Compact style={{ width: "100%" }}>
                                             <Form.Item name="credits" noStyle rules={[{ required: true, type: "integer", min: editingUser.frozenCredits ?? 0, message: "总余额不能低于冻结额" }]}>
@@ -254,6 +255,6 @@ export default function AdminUsersPage() {
             >
                 确定删除「{deletingUser?.displayName || deletingUser?.username}」吗？删除后该账号将无法继续登录。
             </Modal>
-        </main>
+        </section>
     );
 }

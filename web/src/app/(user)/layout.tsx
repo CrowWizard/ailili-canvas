@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { Suspense, useEffect } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { AppTopNav } from "@/components/layout/app-top-nav";
+import { AppWorkspaceShell } from "@/components/layout/app-workspace-shell";
+import { WorkspacePage } from "@/components/layout/workspace-page";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { beginAccountSyncSession } from "@/services/account-sync-session";
 import { fetchUserConfig } from "@/services/api/user-config";
@@ -64,20 +66,18 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     }, [isReady, token, user?.id]);
 
     return (
-        <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-            <AppTopNav />
-            {isCanvasDetailPage ? <div className="h-16 shrink-0" aria-hidden="true" /> : null}
-            <div className="min-h-0 flex-1 overflow-hidden">
+        <Suspense fallback={<div className="h-dvh bg-background" aria-hidden />}>
+            <AppWorkspaceShell>
                 {isProtectedPage && (!isReady || !token || !user?.id) ? (
-                    <div className="flex h-full flex-col items-center justify-center gap-4 text-stone-500 dark:text-stone-400">
+                    <main className="flex h-full flex-col items-center justify-center gap-4 text-muted-foreground">
                         {!isReady ? <p>正在确认登录状态...</p> : <>
                             <p>请先登录后使用此功能。</p>
-                            <button type="button" className="rounded-md border border-stone-300 px-4 py-2 text-sm dark:border-stone-700" onClick={requestLogin}>登录以继续</button>
+                            <button type="button" className="rounded-xl border border-border px-4 py-2 text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={requestLogin}>登录以继续</button>
                             <Link href="/" className="text-sm underline underline-offset-4">返回首页</Link>
                         </>}
-                    </div>
-                ) : children}
-            </div>
-        </div>
+                    </main>
+                ) : pathname === "/canvas" || isCanvasDetailPage ? children : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills'].includes(pathname)}>{children}</WorkspacePage>}
+            </AppWorkspaceShell>
+        </Suspense>
     );
 }

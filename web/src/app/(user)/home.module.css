@@ -1,5 +1,5 @@
 .page { height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; background: var(--workspace-page); color: var(--workspace-ink); }
-.pageContent { width: 100%; padding: 64px 40px 72px; }
+.pageContent { width: 100%; padding: 0 40px 72px; }
 .hero { position: relative; display: grid; min-height: 160px; place-items: center; overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 12px; background-color: var(--workspace-surface-muted); background-image: radial-gradient(circle, color-mix(in srgb, var(--workspace-ink) 14%, transparent) .5px, transparent 1.5px); background-size: 18px 18px; }
 .createCanvas { display: flex; align-items: center; flex-direction: column; gap: 13px; padding: 12px; font-size: 16px; font-weight: 500; }
 .createIcon { display: grid; width: 88px; height: 52px; place-items: center; border: 1px solid var(--workspace-border); border-radius: 16px; background: var(--workspace-surface); box-shadow: 0 8px 20px color-mix(in srgb, var(--workspace-ink) 12%, transparent); transition: transform 180ms; }

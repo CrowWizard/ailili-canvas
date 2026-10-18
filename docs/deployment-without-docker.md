@@ -398,6 +398,8 @@ sudo apt install -y nginx
 
 站点必须使用[完整 Nginx 模板](../deploy/ansible/templates/nginx.conf.j2)，不要沿用只转发 `/api/` 的旧简化配置，否则 `X-Accel-Redirect` 没有对应的内部传输入口。推荐直接使用前述 Ansible 部署入口渲染并安装；共享端口模式使用[同源模板](../deploy/ansible/templates/nginx-existing.conf.j2)。
 
+图片“请求 200 但仍裂图”时，不能只看状态码或 `Content-Type`：应检查响应体确实是图片字节，而不是静态 `404.html`。旧站点缺少 `/_protected_storage/` 内部代理时，可能保留 API 的图片 MIME，却返回 HTML。同步完整模板后，验证真实图片解码、Range `206`、ETag `304`、匿名媒体 `401` 和外部访问内部路径 `404`；不要改为公开 Bucket 或用前端占位图掩盖代理故障。
+
 `/api/` 必须保留客户端的完整 Host（含非默认端口），并由 Nginx 覆盖协议头：
 
 ```nginx

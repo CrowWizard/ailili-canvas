@@ -44,13 +44,23 @@
 .sidebarContent[data-collapsed="true"] :is(.footerTools, .accountActions) { flex-direction: column; justify-content: center; }
 .stage { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
 .content { min-width: 0; min-height: 0; flex: 1; overflow: hidden; padding-top: 56px; }
+.content[data-home="true"] { padding-top: 0; }
+.homeHeader { display: flex; min-height: 64px; flex-shrink: 0; align-items: center; gap: 12px; padding: 12px 40px; }
+.homeAccount { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 12px; margin-left: auto; }
+.homeAccount .identity { max-width: 240px; gap: 2px; padding: 0; text-align: right; }
+.homeAccount .identity > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.homeMobileToggle { background: var(--workspace-surface); }
 .mobileToggle { position: absolute; z-index: 40; top: 12px; left: 12px; background: var(--workspace-surface); }
 .shell :is(a, button):focus-visible, .sidebarContent :is(a, button):focus-visible { outline: 2px solid var(--workspace-ring); outline-offset: -2px; }
 
 @media (min-width: 1024px) {
     .sidebar { display: flex; }
     .content { padding-top: 0; }
-    .mobileToggle { display: none; }
+    .mobileToggle, .homeMobileToggle { display: none; }
+}
+
+@media (max-width: 900px) {
+    .homeHeader { padding-inline: 20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

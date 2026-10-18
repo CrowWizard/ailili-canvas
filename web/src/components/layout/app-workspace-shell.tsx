@@ -37,6 +37,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const user = useUserStore((state) => state.user);
     const hydrated = useCanvasStore((state) => state.hydrated);
+    const isHome = pathname === "/";
     const fullscreen = /^\/canvas\/[^/]+/.test(pathname) || (pathname === "/canvas" && Boolean(projectId));
 
     useEffect(() => { void useWorkspaceStore.persist.rehydrate(); }, []);
@@ -51,6 +52,8 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         setMobileOpen(false);
         router.push(`/canvas?id=${encodeURIComponent(id)}`);
     };
+
+    const identity = user ? <div className={styles.identity}><span className="truncate" title={user.displayName || user.username}>{user.displayName || user.username}</span><span className="text-xs text-muted-foreground tabular-nums">{(user.availableCredits ?? user.credits - (user.frozenCredits ?? 0)).toLocaleString()} 可用算力点</span></div> : null;
 
     const sidebar = (compact: boolean) => <div className={styles.sidebarContent} data-collapsed={compact}>
         <div className={styles.brandRow}>
@@ -82,10 +85,10 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             </div>
         </nav>
         <footer className={styles.footer}>
-            {!compact && user ? <div className={styles.identity}><span className="truncate">{user.displayName || user.username}</span><span className="text-xs text-muted-foreground tabular-nums">{(user.availableCredits ?? user.credits - (user.frozenCredits ?? 0)).toLocaleString()} 可用算力点</span></div> : null}
+            {!isHome && !compact ? identity : null}
             <div className={styles.footerTools}>
                 <a href="https://github.com/CrowWizard/ailili-canvas" target="_blank" rel="noreferrer" className={styles.iconButton} aria-label="GitHub" title="GitHub"><GithubOutlined className="text-base" /></a>
-                <UserStatusActions showConfig={false} className={styles.accountActions} />
+                {!isHome ? <UserStatusActions showConfig={false} className={styles.accountActions} /> : null}
             </div>
         </footer>
     </div>;
@@ -94,8 +97,14 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         {fullscreen ? <div className="h-dvh min-h-0 overflow-hidden">{children}</div> : <div className={styles.shell} data-workspace-shell>
             <aside className={styles.sidebar} data-collapsed={collapsed} aria-label="工作区侧栏">{screens.lg ? sidebar(collapsed) : null}</aside>
             <div className={styles.stage} data-workspace-stage>
-                <button type="button" className={`${styles.iconButton} ${styles.mobileToggle}`} onClick={() => setMobileOpen(true)} aria-label="展开侧栏" aria-expanded={mobileOpen} aria-controls="workspace-mobile-navigation"><PanelLeftOpen className="size-4" /></button>
-                <div className={styles.content}>{children}</div>
+                {isHome ? <header className={styles.homeHeader} aria-label="账户与主题">
+                    <button type="button" className={`${styles.iconButton} ${styles.homeMobileToggle}`} onClick={() => setMobileOpen(true)} aria-label="展开侧栏" aria-expanded={mobileOpen} aria-controls="workspace-mobile-navigation"><PanelLeftOpen className="size-4" /></button>
+                    <div className={styles.homeAccount}>
+                        {identity}
+                        <UserStatusActions showConfig={false} />
+                    </div>
+                </header> : <button type="button" className={`${styles.iconButton} ${styles.mobileToggle}`} onClick={() => setMobileOpen(true)} aria-label="展开侧栏" aria-expanded={mobileOpen} aria-controls="workspace-mobile-navigation"><PanelLeftOpen className="size-4" /></button>}
+                <div className={styles.content} data-home={isHome}>{children}</div>
             </div>
             <Drawer title="工作区导航" placement="left" size="min(264px, calc(100vw - 58px))" open={mobileOpen && !screens.lg} onClose={() => setMobileOpen(false)} closable={false} styles={{ header: { display: "none" }, body: { padding: 0, background: "var(--workspace-navigation)" }, wrapper: { boxShadow: "none" } }} drawerRender={(panel) => <FocusScope asChild loop onMountAutoFocus={(event) => event.preventDefault()} onUnmountAutoFocus={(event) => event.preventDefault()}>{panel}</FocusScope>}>
                 <div id="workspace-mobile-navigation" className="h-full">{!screens.lg ? sidebar(false) : null}</div>

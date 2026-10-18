@@ -2,7 +2,7 @@
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Dropdown, Input, Pagination, Select, Spin, Tooltip } from "antd";
+import { Dropdown, Input, Pagination, Spin, Tooltip } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Clapperboard, FileText, Group, Image as ImageIcon, ListFilter, Music2, PanelLeftClose, Plus, Search, Settings2, Type, Video } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -154,7 +154,7 @@ export function CanvasSidePanel({ header, nodes, selectedNodeIds, open, width, o
                         <CanvasAssetsTab theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
                     )}
                 </div>
-                <div className="flex h-[76px] shrink-0 items-center justify-between px-2 text-xs" style={{ color: theme.node.muted }}>
+                <div className="flex h-[76px] shrink-0 items-center justify-between px-2 text-xs" style={{ color: theme.node.muted, boxShadow: `inset 0 1px 0 ${theme.toolbar.border}` }}>
                     <Tooltip title="收起左侧面板">
                         <button type="button" aria-label="收起左侧面板" onClick={onCollapse} className="grid size-9 place-items-center rounded-full transition-colors hover:bg-[var(--canvas-hover)]" style={{ color: theme.node.text, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
                             <PanelLeftClose className="size-5" aria-hidden />
@@ -181,6 +181,8 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
     const [searchOpen, setSearchOpen] = useState(false);
     const [typeFilter, setTypeFilter] = useState<string>("all");
     const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+    const searchActive = searchOpen || Boolean(keyword.trim());
+    const typeLabel = NODE_FILTER_OPTIONS.find((option) => option.value === typeFilter)?.label || "全部类型";
     const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
     const statusColors: Record<string, string> = { success: theme.status.success, loading: theme.status.warning, error: theme.status.danger };
     const statusLabels: Record<string, string> = { success: "已完成", loading: "进行中", error: "失败" };
@@ -215,18 +217,62 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
     }, [selectedNodeIds]);
 
     return (
-        <div className="flex h-full flex-col">
+        <div className="flex h-full min-w-0 flex-col">
             <div className="flex shrink-0 items-center gap-1 px-3 pb-2">
-                <button type="button" aria-label="搜索节点" aria-expanded={searchOpen} onClick={() => setSearchOpen((value) => !value)} className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]" style={{ color: theme.node.muted, background: searchOpen ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
-                    <Search className="size-3.5" />
-                </button>
-                <Select aria-label="筛选节点类型" size="small" variant="borderless" className="min-w-0 flex-1" popupMatchSelectWidth={false} value={typeFilter} onChange={setTypeFilter} options={NODE_FILTER_OPTIONS} />
+                {searchOpen ? (
+                    <Input
+                        autoFocus
+                        aria-label="搜索节点"
+                        size="small"
+                        allowClear
+                        className="min-w-0 flex-1"
+                        placeholder="搜索节点"
+                        value={keyword}
+                        onChange={(event) => setKeyword(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                                event.stopPropagation();
+                                setSearchOpen(false);
+                            }
+                        }}
+                    />
+                ) : (
+                    <span className="h-7 min-w-0 flex-1 truncate px-1 text-xs font-medium leading-7">{typeLabel}</span>
+                )}
+                <Tooltip title={searchOpen ? "收起节点搜索" : "搜索节点"}>
+                    <button
+                        type="button"
+                        aria-label="搜索节点"
+                        aria-expanded={searchOpen}
+                        aria-pressed={searchActive}
+                        onClick={() => setSearchOpen((value) => !value)}
+                        className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"
+                        style={{ color: searchActive ? theme.node.text : theme.node.muted, background: searchActive ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
+                    >
+                        <Search className="size-3.5" aria-hidden />
+                    </button>
+                </Tooltip>
+                <Dropdown
+                    trigger={["click"]}
+                    menu={{
+                        items: NODE_FILTER_OPTIONS.map((option) => ({ key: option.value, label: option.label })),
+                        selectable: true,
+                        selectedKeys: [typeFilter],
+                        onClick: ({ key }) => setTypeFilter(key),
+                    }}
+                >
+                    <button
+                        type="button"
+                        aria-label="筛选节点类型"
+                        aria-pressed={typeFilter !== "all"}
+                        title={`节点类型：${typeLabel}`}
+                        className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"
+                        style={{ color: typeFilter !== "all" ? theme.node.text : theme.node.muted, background: typeFilter !== "all" ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
+                    >
+                        <ListFilter className="size-3.5" aria-hidden />
+                    </button>
+                </Dropdown>
             </div>
-            {searchOpen ? (
-                <div className="shrink-0 px-3 pb-2">
-                    <Input autoFocus aria-label="搜索节点" size="small" allowClear placeholder="搜索节点" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-                </div>
-            ) : null}
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
                 {filtered.length ? (
                     <div className="space-y-1.5">

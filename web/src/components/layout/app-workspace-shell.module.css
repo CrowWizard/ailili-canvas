@@ -39,9 +39,14 @@
 .identity { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 2px 6px 12px; font-size: 13px; }
 .footerTools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
 .accountActions { flex-wrap: wrap; }
+.storageButton { display: flex; width: 100%; min-width: 0; min-height: 44px; align-items: center; gap: 10px; margin-bottom: 8px; border-radius: 6px; padding: 6px 10px; color: var(--workspace-ink); font-size: 13px; text-align: left; transition: background 120ms, color 120ms; }
+.storageButton:hover { background: var(--workspace-hover); color: var(--workspace-ink); }
+.storageCopy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; line-height: 18px; }
+.storageValue { overflow: hidden; color: var(--workspace-muted); font-size: 11px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
 .sidebarContent[data-collapsed="true"] .brandRow { justify-content: center; padding-inline: 8px; }
 .sidebarContent[data-collapsed="true"] .navigation { padding-inline: 9px; }
 .sidebarContent[data-collapsed="true"] :is(.navLink, .createButton) { justify-content: center; padding-inline: 0; }
+.sidebarContent[data-collapsed="true"] .storageButton { justify-content: center; padding-inline: 0; }
 .sidebarContent[data-collapsed="true"] :is(.footerTools, .accountActions) { flex-direction: column; justify-content: center; }
 .stage { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
 .content { min-width: 0; min-height: 0; flex: 1; overflow: hidden; padding-top: 56px; }

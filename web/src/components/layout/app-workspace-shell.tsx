@@ -3,15 +3,18 @@
 import { App, Drawer, Grid } from "antd";
 import { GithubOutlined } from "@ant-design/icons";
 import { FocusScope } from "@radix-ui/react-focus-scope";
-import { Home, Library, PanelLeftClose, PanelLeftOpen, Plus, Workflow } from "lucide-react";
+import { Cloud, Home, Library, PanelLeftClose, PanelLeftOpen, Plus, Workflow } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useCanvasStore } from "@/app/(user)/canvas/stores/use-canvas-store";
 import { AppConfigModal } from "@/components/layout/app-config-modal";
+import { StorageUsageModal } from "@/components/layout/storage-usage-modal";
+import { formatBytes } from "@/lib/image-utils";
 import { UserStatusActions } from "@/components/layout/user-status-actions";
 import { navigationTools } from "@/constant/navigation-tools";
+import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useWorkspaceStore } from "@/stores/use-workspace-store";
 import styles from "./app-workspace-shell.module.css";
@@ -30,6 +33,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
     const screens = Grid.useBreakpoint();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [storageOpen, setStorageOpen] = useState(false);
     const collapsed = useWorkspaceStore((state) => state.sidebarCollapsed);
     const setCollapsed = useWorkspaceStore((state) => state.setSidebarCollapsed);
     const user = useUserStore((state) => state.user);
@@ -79,7 +83,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             </div>
         </nav>
         <footer className={styles.footer}>
-            {!isHome && !compact ? identity : null}
+            <StorageSpaceButton compact={compact} onOpen={() => { setMobileOpen(false); setStorageOpen(true); }} />
             <div className={styles.footerTools}>
                 <a href="https://github.com/CrowWizard/ailili-canvas" target="_blank" rel="noreferrer" className={styles.iconButton} aria-label="GitHub" title="GitHub"><GithubOutlined className="text-base" /></a>
                 {!isHome ? <UserStatusActions showConfig={false} className={styles.accountActions} /> : null}
@@ -105,5 +109,27 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             </Drawer>
         </div>}
         <AppConfigModal />
+        <StorageUsageModal open={storageOpen && Boolean(user)} onClose={() => setStorageOpen(false)} />
     </>;
+}
+
+function StorageSpaceButton({ compact, onOpen }: { compact: boolean; onOpen: () => void }) {
+    const user = useUserStore((state) => state.user);
+    const requestLogin = useUserStore((state) => state.requestLogin);
+    const usage = useStorageUsageStore((state) => state.usage);
+    const loading = useStorageUsageStore((state) => state.loading);
+    const error = useStorageUsageStore((state) => state.error);
+    const load = useStorageUsageStore((state) => state.load);
+    useEffect(() => { void load(); }, [load, user]);
+    const value = !user ? "登录后查看" : error ? "加载失败" : loading || !usage ? "加载中…" : `已用 ${formatBytes(usage.usedBytes) || "0 B"}`;
+    const handleClick = () => {
+        if (!user) { requestLogin(); return; }
+        onOpen();
+    };
+    return (
+        <button type="button" className={styles.storageButton} onClick={handleClick} aria-label="存储空间" aria-haspopup="dialog" title={compact ? `存储空间：${value}` : undefined}>
+            <Cloud className="size-4 shrink-0" aria-hidden />
+            {!compact ? <span className={styles.storageCopy}><span>存储空间</span><span className={styles.storageValue} aria-live="polite">{value}</span></span> : null}
+        </button>
+    );
 }

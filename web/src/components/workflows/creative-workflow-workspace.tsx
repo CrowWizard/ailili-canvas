@@ -12,17 +12,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
-import { ImageSettingsPanel } from "@/components/image-settings-panel";
+import { ImageSettingsPanel, workspaceSettingsTheme, type SettingsPanelTheme } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
-import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { createCanvasImageTask, requestEdit, requestGeneration, requestImageQuestion, type CanvasImageTask } from "@/services/api/image";
 import { saveImageGenerationLogs } from "@/services/api/generation-logs";
 import { deleteUserWorkflow, draftUserWorkflow, fetchUserImageHistory, fetchUserWorkflows, saveUserWorkflow, syncUserImageHistory, type CreativeWorkflowRecord } from "@/services/api/user-config";
 import { deleteStoredImages, imageToDataUrl, uploadImage } from "@/services/image-storage";
 import { channelProtocolForConfig, defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
 
@@ -223,10 +222,10 @@ export function CreativeWorkflowWorkspace({
             message.error(getErrorMessage(error, "图片下载失败"));
         }
     };
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = workspaceSettingsTheme;
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
     const isUserReady = useUserStore((state) => state.isReady);
@@ -628,7 +627,7 @@ export function CreativeWorkflowWorkspace({
             const textChannelId = agentTextChannelId || effectiveConfig.textChannelId;
             const textConfig = { ...effectiveConfig, model: textModel, textModel, textChannelId, activeChannelId: textChannelId };
             if (!isAiConfigReady(textConfig, textModel)) {
-                openConfigDialog(true);
+                openUserSettings("models", true);
                 return;
             }
             const localChannel = null;
@@ -682,7 +681,7 @@ export function CreativeWorkflowWorkspace({
         const textConfig = { ...effectiveConfig, model: promptModel, textModel: promptModel, textChannelId: promptChannelId, activeChannelId: promptChannelId, systemPrompt: effectiveConfig.systemPrompts.workflow || effectiveConfig.systemPrompt };
         if (!isAiConfigReady(textConfig, promptModel)) {
             message.warning("请先完成文本模型配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return;
         }
         setSeriesDraftLoading(true);
@@ -782,7 +781,7 @@ export function CreativeWorkflowWorkspace({
         const runConfig = buildRunConfig(effectiveConfig, workflow.config, runtime);
         if (!isAiConfigReady(runConfig, model)) {
             message.warning("请先完成 API 配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return;
         }
 
@@ -1079,18 +1078,21 @@ export function CreativeWorkflowWorkspace({
         }
     };
 
+    const WorkspaceRoot = embedded ? "section" : "main";
+    const WorkspaceHeading = embedded ? "h2" : "h1";
+
     return (
-        <main className={`${embedded ? "h-full" : "h-full overflow-y-auto bg-stone-50 p-4 dark:bg-stone-950"} text-stone-950 dark:text-stone-50`}>
-            <div className={`${embedded ? "h-full overflow-y-auto p-4" : "mx-auto max-w-7xl"} flex flex-col gap-4`}>
+        <WorkspaceRoot aria-label="创作工作流" className="h-full min-h-0 overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+            <div className={`thin-scrollbar h-full min-h-0 overflow-y-auto p-4 ${embedded ? "" : "mx-auto max-w-7xl"} flex flex-col gap-4`}>
                 <section
-                    className={`${embedded ? "border-b border-stone-200 pb-4 dark:border-stone-800" : "rounded-lg border border-stone-200 bg-white/80 p-4 shadow-sm backdrop-blur dark:border-stone-800 dark:bg-stone-900/70"} flex flex-wrap items-center justify-between gap-3`}
+                    className={`${embedded ? "border-b border-[var(--workspace-border)] pb-4" : "rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-4"} flex flex-wrap items-center justify-between gap-3`}
                 >
                     <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-lg font-semibold">
+                        <WorkspaceHeading className="flex items-center gap-2 text-lg font-semibold">
                             <WandSparkles className="size-5" />
                             创作工作流
-                        </div>
-                        <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">{embedded ? "选择模板并启动任务，结果会写入生图历史。" : "把固定提示词和参数沉淀成模板，每次只填写变量即可批量复用。"}</p>
+                        </WorkspaceHeading>
+                        <p className="mt-1 text-sm text-[var(--workspace-muted)] ">{embedded ? "选择模板并启动任务，结果会写入生图历史。" : "把固定提示词和参数沉淀成模板，每次只填写变量即可批量复用。"}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Select className="w-36" value={workflowCategory} options={[{ value: "all", label: "全部分类" }, ...workflowCategories.map((category) => ({ value: category, label: category }))]} onChange={setWorkflowCategory} />
@@ -1112,8 +1114,8 @@ export function CreativeWorkflowWorkspace({
                         <WorkflowCard key={workflow.id} workflow={workflow} onRun={() => openRunner(workflow)} onEdit={() => setEditingWorkflow(workflow)} onCopy={() => void duplicateWorkflow(workflow)} onDelete={() => deleteWorkflow(workflow)} />
                     ))}
                     {!filteredWorkflows.length ? (
-                        <div className="col-span-full rounded-lg border border-dashed border-stone-300 bg-white/70 py-14 dark:border-stone-800 dark:bg-stone-900/60">
-                            {workflowLoading ? <div className="flex items-center justify-center gap-2 text-sm text-stone-500"><LoaderCircle className="size-4 animate-spin" />正在加载工作流</div> : workflowLoadError ? <div role="alert" className="flex items-center justify-center gap-2 px-4 text-sm text-red-500"><AlertCircle className="size-4 shrink-0" />工作流加载失败：{workflowLoadError}</div> : <Empty description="暂无工作流" />}
+                        <div className="col-span-full rounded-lg border border-dashed border-[var(--workspace-border)] bg-[var(--workspace-surface)] py-14  ">
+                            {workflowLoading ? <div className="flex items-center justify-center gap-2 text-sm text-[var(--workspace-muted)]"><LoaderCircle className="size-4 animate-spin" />正在加载工作流</div> : workflowLoadError ? <div role="alert" className="flex items-center justify-center gap-2 px-4 text-sm text-[var(--ant-color-error)]"><AlertCircle className="size-4 shrink-0" />工作流加载失败：{workflowLoadError}</div> : <Empty description="暂无工作流" />}
                         </div>
                     ) : null}
                 </section>
@@ -1152,11 +1154,11 @@ export function CreativeWorkflowWorkspace({
                         </div>
                         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
                             {runResults.map((result, index) => (
-                                <div key={result.id} className="overflow-hidden rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+                                <div key={result.id} className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)]  ">
                                     <ControlledPreviewImage src={result.imageUrl} alt={result.workflowName} className="aspect-[4/3] object-cover" />
                                     <div className="space-y-1 p-2 text-xs">
                                         <div className="line-clamp-1 font-medium">{result.workflowName}</div>
-                                        <div className="flex flex-wrap gap-1 text-stone-500">
+                                        <div className="flex flex-wrap gap-1 text-[var(--workspace-muted)]">
                                             <Tag className="m-0 text-[10px]">
                                                 {result.width}x{result.height}
                                             </Tag>
@@ -1164,8 +1166,8 @@ export function CreativeWorkflowWorkspace({
                                             <Tag className="m-0 text-[10px]">{formatDuration(result.durationMs)}</Tag>
                                         </div>
                                         <div className="flex justify-end gap-1">
-                                            <Button size="small" icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard.writeText(result.prompt)} />
-                                            <Button size="small" icon={<Download className="size-3.5" />} onClick={() => void downloadWorkflowImage(result.imageUrl, `workflow-${index + 1}.png`)} />
+                                            <Button aria-label="复制提示词" size="small" icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard.writeText(result.prompt)} />
+                                            <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => void downloadWorkflowImage(result.imageUrl, `workflow-${index + 1}.png`)} />
                                         </div>
                                     </div>
                                 </div>
@@ -1203,20 +1205,22 @@ export function CreativeWorkflowWorkspace({
                                             setAgentTextModel(model);
                                             setAgentTextChannelId(channelId || "");
                                         }}
-                                        onMissingConfig={() => openConfigDialog(true)}
+                                        onMissingConfig={() => openUserSettings("models", true)}
                                     />
                                 </div>
                                 <div
-                                    className="hidden min-w-0 max-w-[220px] truncate rounded-md border border-stone-300 px-2 py-1 text-xs text-stone-600 dark:border-stone-700 dark:text-stone-300 lg:block"
+                                    className="hidden min-w-0 max-w-[220px] truncate rounded-md border border-[var(--workspace-border)] px-2 py-1 text-xs text-[var(--workspace-muted)]   lg:block"
                                     title={`${agentModelInfo.channelName} · ${agentModelInfo.modelName}`}
                                 >
                                     {agentModelInfo.channelName}
                                 </div>
-                                <div className="inline-flex rounded-md border border-stone-300 p-0.5 dark:border-stone-700">
+                                <div className="inline-flex rounded-md border border-[var(--workspace-border)] p-0.5 ">
                                     <button
                                         type="button"
                                         title="个人工作流"
-                                        className={`inline-flex size-8 items-center justify-center rounded ${agentScope === "private" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500"}`}
+                                        aria-label="个人工作流"
+                                        aria-pressed={agentScope === "private"}
+                                        className={`inline-flex size-8 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] ${agentScope === "private" ? "bg-[var(--workspace-selected)] text-[var(--workspace-ink)]  " : "text-[var(--workspace-muted)]"}`}
                                         onClick={() => setAgentScope("private")}
                                     >
                                         <LockKeyhole className="size-4" />
@@ -1224,7 +1228,9 @@ export function CreativeWorkflowWorkspace({
                                     <button
                                         type="button"
                                         title="公开工作流"
-                                        className={`inline-flex size-8 items-center justify-center rounded ${agentScope === "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500"}`}
+                                        aria-label="公开工作流"
+                                        aria-pressed={agentScope === "public"}
+                                        className={`inline-flex size-8 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] ${agentScope === "public" ? "bg-[var(--workspace-selected)] text-[var(--workspace-ink)]  " : "text-[var(--workspace-muted)]"}`}
                                         onClick={() => setAgentScope("public")}
                                     >
                                         <Globe2 className="size-4" />
@@ -1244,7 +1250,7 @@ export function CreativeWorkflowWorkspace({
                                     setAgentTextModel(model);
                                     setAgentTextChannelId(channelId || "");
                                 }}
-                                onMissingConfig={() => openConfigDialog(true)}
+                                onMissingConfig={() => openUserSettings("models", true)}
                             />
                         </div>
                         <Input.TextArea
@@ -1253,11 +1259,11 @@ export function CreativeWorkflowWorkspace({
                             placeholder="例如：创建一个电商海报工作流，只需要输入产品名称、核心卖点、活动信息，固定商业摄影质感和营销文案结构。"
                             onChange={(event) => setAgentPrompt(event.target.value)}
                         />
-                        <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                        <div className="rounded-lg border border-[var(--workspace-border)] p-3 ">
                             <div className="flex items-center justify-between gap-3">
                                 <div>
                                     <div className="text-sm font-medium">参考图</div>
-                                    <div className="mt-1 text-xs text-stone-500">可上传样例图，作为创建工作流的视觉参考。</div>
+                                    <div className="mt-1 text-xs text-[var(--workspace-muted)]">可上传样例图，作为创建工作流的视觉参考。</div>
                                 </div>
                                 <div className="flex gap-2">
                                     <Button size="small" onClick={() => setAgentAssetPickerOpen(true)}>
@@ -1284,11 +1290,11 @@ export function CreativeWorkflowWorkspace({
                             {agentReferences.length ? (
                                 <div className="mt-3 grid grid-cols-5 gap-2">
                                     {agentReferences.map((image) => (
-                                        <div key={image.id} className="group relative overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
+                                        <div key={image.id} className="group relative overflow-hidden rounded-md border border-[var(--workspace-border)] ">
                                             <ControlledImage src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
                                             <button
                                                 type="button"
-                                                className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-black/65 text-white opacity-0 transition group-hover:opacity-100"
+                                                className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-[var(--workspace-surface)] text-[var(--workspace-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]"
                                                 onClick={() => void removeAgentReference(image.id)}
                                                 aria-label="删除参考图"
                                             >
@@ -1303,7 +1309,7 @@ export function CreativeWorkflowWorkspace({
                             生成工作流草稿
                         </Button>
                     </div>
-                    <aside className="space-y-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                    <aside className="space-y-3 rounded-lg border border-[var(--workspace-border)] p-3 ">
                         <div className="text-sm font-medium">草稿预览</div>
                         {agentDraft ? (
                             <>
@@ -1315,12 +1321,12 @@ export function CreativeWorkflowWorkspace({
                                         <Tag className="m-0">{agentDraft.scope === "public" ? "公开" : "个人"}</Tag>
                                     </div>
                                 </div>
-                                <p className="text-sm text-stone-500 dark:text-stone-400">{agentDraft.description || "暂无描述"}</p>
-                                <div className="max-h-60 overflow-y-auto rounded-md bg-stone-100 p-3 text-xs dark:bg-stone-950">
+                                <p className="text-sm text-[var(--workspace-muted)] ">{agentDraft.description || "暂无描述"}</p>
+                                <div className="max-h-60 overflow-y-auto rounded-md bg-[var(--workspace-surface-muted)] p-3 text-xs ">
                                     <div className="whitespace-pre-wrap">{agentDraft.config.promptTemplate}</div>
                                 </div>
                                 {agentWarnings.length ? (
-                                    <div className="space-y-1 text-xs text-amber-600 dark:text-amber-300">
+                                    <div className="space-y-1 text-xs text-[var(--ant-color-warning)] ">
                                         {agentWarnings.map((item) => (
                                             <div key={item}>{item}</div>
                                         ))}
@@ -1340,7 +1346,7 @@ export function CreativeWorkflowWorkspace({
                 {runningWorkflow ? (
                     <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
                         <div className="space-y-3">
-                            <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                            <div className="rounded-lg border border-[var(--workspace-border)] p-3 ">
                                 <div className="text-sm font-medium">变量输入</div>
                                 <div className="mt-3 space-y-3">
                                     {runningWorkflow.variables.map((variable) => (
@@ -1349,7 +1355,7 @@ export function CreativeWorkflowWorkspace({
                                     {!runningWorkflow.variables.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此工作流没有变量" /> : null}
                                 </div>
                             </div>
-                            <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                            <div className="rounded-lg border border-[var(--workspace-border)] p-3 ">
                                 <div className="flex items-center justify-between gap-3">
                                     <div className="text-sm font-medium">参考图</div>
                                     <div className="flex gap-2">
@@ -1377,11 +1383,11 @@ export function CreativeWorkflowWorkspace({
                                 {workflowReferences.length ? (
                                     <div className="mt-3 grid grid-cols-4 gap-2">
                                         {workflowReferences.map((image) => (
-                                            <div key={image.id} className="group relative overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
+                                            <div key={image.id} className="group relative overflow-hidden rounded-md border border-[var(--workspace-border)] ">
                                                 <ControlledImage src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
                                                 <button
                                                     type="button"
-                                                    className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-black/65 text-white opacity-0 transition group-hover:opacity-100"
+                                                    className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-[var(--workspace-surface)] text-[var(--workspace-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]"
                                                     onClick={() => void removeWorkflowReference(image.id)}
                                                     aria-label="删除参考图"
                                                 >
@@ -1391,7 +1397,7 @@ export function CreativeWorkflowWorkspace({
                                         ))}
                                     </div>
                                 ) : (
-                                    <div className="mt-3 rounded-md border border-dashed border-stone-300 py-5 text-center text-xs text-stone-500 dark:border-stone-800">未添加参考图</div>
+                                    <div className="mt-3 rounded-md border border-dashed border-[var(--workspace-border)] py-5 text-center text-xs text-[var(--workspace-muted)] ">未添加参考图</div>
                                 )}
                             </div>
                             <Button block type="primary" size="large" loading={seriesDraftLoading} icon={runningWorkflow.mode === "multi_image_series" ? <Layers3 className="size-4" /> : <Play className="size-4" />} onClick={() => void runWorkflow()}>
@@ -1399,16 +1405,16 @@ export function CreativeWorkflowWorkspace({
                             </Button>
                         </div>
                         <div className="space-y-3">
-                            <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                            <div className="rounded-lg border border-[var(--workspace-border)] p-3 ">
                                 <div className="mb-2 flex items-center justify-between">
                                     <span className="text-sm font-medium">生成提示词预览</span>
                                     <Button size="small" icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard.writeText(renderedPrompt)}>
                                         复制
                                     </Button>
                                 </div>
-                                <Typography.Paragraph className="!mb-0 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md bg-stone-100 p-3 text-sm dark:bg-stone-950">{renderedPrompt || "填写变量后会在这里预览最终提示词"}</Typography.Paragraph>
+                                <Typography.Paragraph className="!mb-0 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md bg-[var(--workspace-surface-muted)] p-3 text-sm ">{renderedPrompt || "填写变量后会在这里预览最终提示词"}</Typography.Paragraph>
                             </div>
-                            <div className="grid grid-cols-2 gap-2 text-xs text-stone-500 dark:text-stone-400">
+                            <div className="grid grid-cols-2 gap-2 text-xs text-[var(--workspace-muted)] ">
                                 <InfoPill label="模型" value={resolveWorkflowRuntime(runningWorkflow, effectiveConfig).model} />
                                 <InfoPill
                                     label="接口"
@@ -1421,7 +1427,7 @@ export function CreativeWorkflowWorkspace({
                                 />
                             </div>
                             {runningWorkflow.mode === "multi_image_series" ? (
-                                <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                                <div className="rounded-lg border border-[var(--workspace-border)] p-3 ">
                                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                         <div className="flex items-center gap-2 text-sm font-medium">
                                             <Layers3 className="size-4" />
@@ -1462,7 +1468,7 @@ export function CreativeWorkflowWorkspace({
                                             </div>
                                         </>
                                     ) : (
-                                        <div className="rounded-md border border-dashed border-stone-300 py-10 text-center text-sm text-stone-500 dark:border-stone-800">点击“生成提示词”后在这里审核每张图的提示词</div>
+                                        <div className="rounded-md border border-dashed border-[var(--workspace-border)] py-10 text-center text-sm text-[var(--workspace-muted)] ">点击“生成提示词”后在这里审核每张图的提示词</div>
                                     )}
                                 </div>
                             ) : null}
@@ -1472,15 +1478,15 @@ export function CreativeWorkflowWorkspace({
             </Modal>
             <AssetPickerModal open={agentAssetPickerOpen} defaultTab="my-assets" onInsert={insertAgentAsset} onClose={() => setAgentAssetPickerOpen(false)} />
             <AssetPickerModal open={workflowAssetPickerOpen} defaultTab="my-assets" onInsert={insertWorkflowAsset} onClose={() => setWorkflowAssetPickerOpen(false)} />
-        </main>
+        </WorkspaceRoot>
     );
 }
 
 function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow: CreativeWorkflow; onRun: () => void; onEdit: () => void; onCopy: () => void; onDelete: () => void }) {
     const editable = workflow.editable !== false;
     return (
-        <article className="group flex min-h-[220px] flex-col overflow-hidden rounded-lg border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-xl dark:border-stone-800 dark:bg-stone-900 dark:hover:border-stone-700">
-            <div className="h-1 bg-gradient-to-r from-stone-900 via-stone-500 to-stone-300 opacity-80 dark:from-stone-100 dark:via-stone-500 dark:to-stone-800" />
+        <article className="group flex min-h-[220px] flex-col overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] shadow-sm transition  hover:border-[var(--workspace-border)]    ">
+            <div className="h-px bg-[var(--workspace-border)]   " />
             <div className="flex flex-1 flex-col p-3.5">
                 <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -1500,16 +1506,16 @@ function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow:
                         运行
                     </Button>
                 </div>
-                <p className="mt-3 line-clamp-2 min-h-10 text-sm text-stone-500 dark:text-stone-400">{workflow.description || "暂无描述"}</p>
-                <div className="mt-3 rounded-md bg-stone-100/80 p-3 text-xs text-stone-600 dark:bg-stone-950/80 dark:text-stone-300">
+                <p className="mt-3 line-clamp-2 min-h-10 text-sm text-[var(--workspace-muted)] ">{workflow.description || "暂无描述"}</p>
+                <div className="mt-3 rounded-md bg-[var(--workspace-surface-muted)] p-3 text-xs text-[var(--workspace-muted)]  ">
                     <div className="line-clamp-5 whitespace-pre-wrap">{workflow.config.promptTemplate}</div>
                 </div>
-                <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-stone-500">
+                <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-[var(--workspace-muted)]">
                     <span>{workflow.lastRunAt ? `最近运行 ${formatDate(workflow.lastRunAt)}` : `创建于 ${formatDate(workflow.createdAt)}`}</span>
                     <div className="flex gap-1">
-                        <Button size="small" disabled={!editable} icon={<Edit3 className="size-3.5" />} onClick={onEdit} />
-                        <Button size="small" icon={<FilePlus2 className="size-3.5" />} onClick={onCopy} />
-                        <Button size="small" disabled={!editable} danger icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
+                        <Button aria-label="编辑工作流" size="small" disabled={!editable} icon={<Edit3 className="size-3.5" />} onClick={onEdit} />
+                        <Button aria-label="复制工作流" size="small" icon={<FilePlus2 className="size-3.5" />} onClick={onCopy} />
+                        <Button aria-label="删除" size="small" disabled={!editable} danger icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                     </div>
                 </div>
             </div>
@@ -1526,11 +1532,11 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
     }[task.status];
 
     return (
-        <article className="overflow-hidden rounded-lg border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
-            <div className="flex items-start justify-between gap-3 border-b border-stone-200 p-3 dark:border-stone-800">
+        <article className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)]  ">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--workspace-border)] p-3 ">
                 <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                        <span className="shrink-0 text-stone-500 dark:text-stone-400">{statusView.icon}</span>
+                        <span className="shrink-0 text-[var(--workspace-muted)] ">{statusView.icon}</span>
                         <div className="truncate font-medium">{task.workflowName}</div>
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1">
@@ -1546,7 +1552,7 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
                 </Button>
             </div>
             <div className="space-y-3 p-3">
-                <div className="line-clamp-2 whitespace-pre-wrap text-sm text-stone-600 dark:text-stone-300">{task.prompt}</div>
+                <div className="line-clamp-2 whitespace-pre-wrap text-sm text-[var(--workspace-muted)] ">{task.prompt}</div>
                 <div className="flex flex-wrap gap-1">
                     <Tag className="m-0 text-[10px]">{task.model}</Tag>
                     <Tag className="m-0 text-[10px]">{task.apiMode === "chat" ? "Chat" : task.apiMode === "responses" ? "Responses" : "Images"}</Tag>
@@ -1566,23 +1572,23 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
                             ))}
                     </div>
                 ) : null}
-                {task.error ? <div className="rounded-md bg-red-100 px-2.5 py-2 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(task.error, "工作流执行失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{task.error}</pre></details></div> : null}
+                {task.error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-2 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage(task.error, "工作流执行失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{task.error}</pre></details></div> : null}
                 {task.images.length ? (
                     <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                         {task.images.map((image, index) => (
-                            <div key={image.id} className="overflow-hidden rounded-md border border-stone-200 bg-stone-100 dark:border-stone-800 dark:bg-stone-950">
+                            <div key={image.id} className="overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
                                 <ControlledPreviewImage src={image.imageUrl} alt={`${task.workflowName} ${index + 1}`} className="aspect-[4/3] object-cover" />
-                                <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[10px] text-stone-500">
+                                <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[10px] text-[var(--workspace-muted)]">
                                     <span className="truncate">
                                         {image.width}x{image.height} · {formatBytes(image.bytes)}
                                     </span>
-                                    <Button size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} />
+                                    <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} />
                                 </div>
                             </div>
                         ))}
                     </div>
                 ) : task.status === "running" ? (
-                    <div className="flex h-28 items-center justify-center rounded-md border border-dashed border-stone-300 text-sm text-stone-500 dark:border-stone-800">生成中 {formatDuration(elapsedMs)}</div>
+                    <div className="flex h-28 items-center justify-center rounded-md border border-dashed border-[var(--workspace-border)] text-sm text-[var(--workspace-muted)] ">生成中 {formatDuration(elapsedMs)}</div>
                 ) : null}
             </div>
         </article>
@@ -1619,24 +1625,24 @@ function SeriesPromptDraftCard({
         failed: { label: "失败", color: "error" },
     }[draft.status];
     return (
-        <article className="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950">
+        <article className="rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] p-3  ">
             <div className="mb-2 flex items-center justify-between gap-2">
                 <Input value={draft.title} className="max-w-[280px]" placeholder={`第 ${index + 1} 张标题`} onChange={(event) => onChange({ title: event.target.value })} />
                 <div className="flex shrink-0 items-center gap-1">
                     <Tag className="m-0" color={statusView.color}>
                         {statusView.label}
                     </Tag>
-                    <Button size="small" icon={<Copy className="size-3.5" />} onClick={onCopy} />
-                    <Button size="small" disabled={isFirst} icon={<ArrowUp className="size-3.5" />} onClick={onMoveUp} />
-                    <Button size="small" disabled={isLast} icon={<ArrowDown className="size-3.5" />} onClick={onMoveDown} />
-                    <Button size="small" danger icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
+                    <Button aria-label="复制提示词" size="small" icon={<Copy className="size-3.5" />} onClick={onCopy} />
+                    <Button aria-label="上移提示词" size="small" disabled={isFirst} icon={<ArrowUp className="size-3.5" />} onClick={onMoveUp} />
+                    <Button aria-label="下移提示词" size="small" disabled={isLast} icon={<ArrowDown className="size-3.5" />} onClick={onMoveDown} />
+                    <Button aria-label="删除" size="small" danger icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                     <Button size="small" type="primary" loading={draft.status === "running"} disabled={draft.status === "success"} icon={<Play className="size-3.5" />} onClick={onGenerate}>
                         生成
                     </Button>
                 </div>
             </div>
             <Input.TextArea value={draft.prompt} autoSize={{ minRows: 3, maxRows: 7 }} onChange={(event) => onChange({ prompt: event.target.value, status: draft.status === "success" ? "draft" : draft.status })} />
-            {draft.error ? <div className="mt-2 rounded-md bg-red-100 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(draft.error, "生成失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{draft.error}</pre></details></div> : null}
+            {draft.error ? <div className="mt-2 rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-1.5 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage(draft.error, "生成失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{draft.error}</pre></details></div> : null}
         </article>
     );
 }
@@ -1655,7 +1661,7 @@ function WorkflowEditorModal({
     workflow: CreativeWorkflow | null;
     saving: boolean;
     modelConfig: AiConfig;
-    theme: CanvasTheme;
+    theme: SettingsPanelTheme;
     onChange: (workflow: CreativeWorkflow | null) => void;
     onCancel: () => void;
     onSave: (workflow: CreativeWorkflow) => void;
@@ -1671,14 +1677,16 @@ function WorkflowEditorModal({
         <Modal title={workflow.createdAt ? "编辑工作流" : "新建工作流"} open={open} width={1080} onCancel={onCancel} onOk={() => onSave(workflow)} confirmLoading={saving} okText="保存" cancelText="取消" destroyOnHidden>
             <div className="grid max-h-[72vh] gap-4 overflow-y-auto pr-1 lg:grid-cols-[minmax(0,1fr)_360px]">
                 <div className="space-y-4">
-                    <section className="space-y-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                    <section className="space-y-3 rounded-lg border border-[var(--workspace-border)] p-3 ">
                         <div className="flex items-center justify-between gap-3">
                             <div className="text-sm font-medium">基础信息</div>
-                            <div className="inline-flex rounded-md border border-stone-300 bg-transparent p-0.5 dark:border-stone-700">
+                            <div className="inline-flex rounded-md border border-[var(--workspace-border)] bg-transparent p-0.5 ">
                                 <button
                                     type="button"
                                     title="个人工作流"
-                                    className={`inline-flex size-8 items-center justify-center rounded transition ${workflow.scope !== "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"}`}
+                                    aria-label="个人工作流"
+                                    aria-pressed={workflow.scope !== "public"}
+                                    className={`inline-flex size-8 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] transition ${workflow.scope !== "public" ? "bg-[var(--workspace-selected)] text-[var(--workspace-ink)]  " : "text-[var(--workspace-muted)] hover:text-[var(--workspace-ink)]  "}`}
                                     onClick={() => patch({ scope: "private" })}
                                 >
                                     <LockKeyhole className="size-4" />
@@ -1686,7 +1694,9 @@ function WorkflowEditorModal({
                                 <button
                                     type="button"
                                     title="公开工作流"
-                                    className={`inline-flex size-8 items-center justify-center rounded transition ${workflow.scope === "public" ? "border border-stone-400 text-stone-950 dark:border-stone-500 dark:text-stone-50" : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"}`}
+                                    aria-label="公开工作流"
+                                    aria-pressed={workflow.scope === "public"}
+                                    className={`inline-flex size-8 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] transition ${workflow.scope === "public" ? "bg-[var(--workspace-selected)] text-[var(--workspace-ink)]  " : "text-[var(--workspace-muted)] hover:text-[var(--workspace-ink)]  "}`}
                                     onClick={() => patch({ scope: "public" })}
                                 >
                                     <Globe2 className="size-4" />
@@ -1698,7 +1708,7 @@ function WorkflowEditorModal({
                         <Select value={workflow.mode} options={workflowModeOptions} onChange={(mode) => patch({ mode })} />
                         <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} value={workflow.description} placeholder="适用场景说明" onChange={(event) => patch({ description: event.target.value })} />
                     </section>
-                    <section className="space-y-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                    <section className="space-y-3 rounded-lg border border-[var(--workspace-border)] p-3 ">
                         <div className="flex items-center justify-between">
                             <span className="text-sm font-medium">输入变量</span>
                             <Button size="small" icon={<Plus className="size-3.5" />} onClick={() => patch({ variables: [...workflow.variables, createVariable()] })}>
@@ -1707,7 +1717,7 @@ function WorkflowEditorModal({
                         </div>
                         <div className="space-y-2">
                             {workflow.variables.map((variable) => (
-                                <div key={variable.id} className="grid gap-2 rounded-md bg-stone-100 p-2 dark:bg-stone-950 lg:grid-cols-[1fr_1fr_120px_auto]">
+                                <div key={variable.id} className="grid gap-2 rounded-md bg-[var(--workspace-surface-muted)] p-2  lg:grid-cols-[1fr_1fr_120px_auto]">
                                     <Input value={variable.key} placeholder="变量名 product_name" onChange={(event) => patchVariable(variable.id, { key: event.target.value })} />
                                     <Input value={variable.label} placeholder="显示名称" onChange={(event) => patchVariable(variable.id, { label: event.target.value })} />
                                     <Select
@@ -1722,7 +1732,7 @@ function WorkflowEditorModal({
                                         <Checkbox checked={variable.required} onChange={(event) => patchVariable(variable.id, { required: event.target.checked })}>
                                             必填
                                         </Checkbox>
-                                        <Button danger size="small" icon={<Trash2 className="size-3.5" />} onClick={() => removeVariable(variable.id)} />
+                                        <Button aria-label="删除变量" danger size="small" icon={<Trash2 className="size-3.5" />} onClick={() => removeVariable(variable.id)} />
                                     </div>
                                     <div className="lg:col-span-4">
                                         <VariableEditorValueControls variable={variable} onChange={(next) => patchVariable(variable.id, next)} />
@@ -1731,14 +1741,14 @@ function WorkflowEditorModal({
                             ))}
                         </div>
                     </section>
-                    <section className="space-y-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                    <section className="space-y-3 rounded-lg border border-[var(--workspace-border)] p-3 ">
                         <div className="text-sm font-medium">提示词模板</div>
                         <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} value={workflow.config.systemPrompt} placeholder="系统提示词，可选" onChange={(event) => patchConfig({ systemPrompt: event.target.value })} />
                         <Input.TextArea autoSize={{ minRows: 7, maxRows: 14 }} value={workflow.config.promptTemplate} placeholder="用户提示词模板，使用 {{变量名}} 插入变量" onChange={(event) => patchConfig({ promptTemplate: event.target.value })} />
                         <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} value={workflow.config.negativePrompt} placeholder="负面约束，可选" onChange={(event) => patchConfig({ negativePrompt: event.target.value })} />
                     </section>
                 </div>
-                <aside className="space-y-3 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
+                <aside className="space-y-3 rounded-lg border border-[var(--workspace-border)] p-3 ">
                     <div className="text-sm font-medium">生成配置</div>
                     <ModelPicker
                         config={modelConfig}
@@ -1749,7 +1759,7 @@ function WorkflowEditorModal({
                         onChange={(value, channelId) => patchConfig({ imageModel: value, model: value, ...(channelId ? { imageChannelId: channelId } : {}) })}
                     />
                     {workflow.mode === "multi_image_series" ? (
-                        <div className="space-y-3 rounded-md bg-stone-100 p-3 text-sm dark:bg-stone-950">
+                        <div className="space-y-3 rounded-md bg-[var(--workspace-surface-muted)] p-3 text-sm ">
                             <div className="flex items-center gap-2 font-medium">
                                 <Layers3 className="size-4" />
                                 多图提示词规划
@@ -1765,11 +1775,11 @@ function WorkflowEditorModal({
                             />
                             <div className="grid grid-cols-2 gap-2">
                                 <Space.Compact className="w-full">
-                                    <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-stone-300 bg-stone-50 px-2 text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">张数</span>
+                                    <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] px-2 text-xs text-[var(--workspace-muted)]   ">张数</span>
                                     <Input value={workflow.seriesConfig.targetCount} onChange={(event) => patchSeriesConfig({ targetCount: event.target.value })} />
                                 </Space.Compact>
                                 <Space.Compact className="w-full">
-                                    <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-stone-300 bg-stone-50 px-2 text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">并发</span>
+                                    <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] px-2 text-xs text-[var(--workspace-muted)]   ">并发</span>
                                     <Input value={workflow.seriesConfig.concurrency} onChange={(event) => patchSeriesConfig({ concurrency: event.target.value })} />
                                 </Space.Compact>
                             </div>
@@ -1801,9 +1811,9 @@ function WorkflowEditorModal({
                         maxCount={10}
                         quickCount={6}
                     />
-                    <div className="space-y-2 rounded-md bg-stone-100 p-3 text-sm dark:bg-stone-950">
+                    <div className="space-y-2 rounded-md bg-[var(--workspace-surface-muted)] p-3 text-sm ">
                         <Space.Compact className="w-full">
-                            <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-stone-300 bg-stone-50 px-3 text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">超时(秒)</span>
+                            <span className="inline-flex h-8 shrink-0 items-center rounded-l-md border border-r-0 border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] px-3 text-xs text-[var(--workspace-muted)]   ">超时(秒)</span>
                             <Input value={workflow.config.timeout} onChange={(event) => patchConfig({ timeout: event.target.value })} />
                         </Space.Compact>
                     </div>
@@ -1818,7 +1828,7 @@ function WorkflowVariableInput({ variable, value, onChange }: { variable: Workfl
         <label className="block space-y-1.5 text-sm">
             <span className="flex items-center gap-1 font-medium">
                 {variable.label || variable.key}
-                {variable.required ? <span className="text-red-500">*</span> : null}
+                {variable.required ? <span className="text-[var(--ant-color-error)]">*</span> : null}
             </span>
             {variable.type === "textarea" ? (
                 <Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} value={value} placeholder={variable.placeholder || variable.defaultValue} onChange={(event) => onChange(event.target.value)} />
@@ -1841,8 +1851,8 @@ function VariableEditorValueControls({ variable, onChange }: { variable: Workflo
 
     if (variable.type === "boolean") {
         return (
-            <div className="flex items-center gap-3 rounded-md border border-stone-200 px-3 py-2 dark:border-stone-800">
-                <span className="text-xs text-stone-500">默认开关</span>
+            <div className="flex items-center gap-3 rounded-md border border-[var(--workspace-border)] px-3 py-2 ">
+                <span className="text-xs text-[var(--workspace-muted)]">默认开关</span>
                 <Switch size="small" checked={variable.defaultValue === "true"} onChange={(checked) => onChange({ defaultValue: String(checked) })} />
             </div>
         );
@@ -1881,9 +1891,9 @@ function ToggleRow({ label, checked, onChange }: { label: string; checked: boole
 
 function InfoPill({ label, value }: { label: string; value: string }) {
     return (
-        <div className="rounded-md bg-stone-100 px-3 py-2 dark:bg-stone-950">
+        <div className="rounded-md bg-[var(--workspace-surface-muted)] px-3 py-2 ">
             <div>{label}</div>
-            <div className="mt-1 truncate text-stone-900 dark:text-stone-100">{value}</div>
+            <div className="mt-1 truncate text-[var(--workspace-ink)] ">{value}</div>
         </div>
     );
 }

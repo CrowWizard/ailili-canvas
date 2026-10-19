@@ -6,6 +6,8 @@ import { BetweenHorizontalStart, ClipboardPaste, Copy, CopyPlus, FilePenLine, Fo
 
 import type { ContextMenuState } from "../types";
 import type { VideoFramePosition } from "../utils/canvas-video-frame";
+import { canvasThemes } from "@/lib/canvas-theme";
+import { useThemeStore } from "@/stores/use-theme-store";
 
 export function CanvasNodeContextMenu({
     menu,
@@ -50,6 +52,7 @@ export function CanvasNodeContextMenu({
     onRedo: () => void;
     onPaste: () => void;
 }) {
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
     useEffect(() => {
         const close = (event: PointerEvent) => {
             const target = event.target;
@@ -60,11 +63,11 @@ export function CanvasNodeContextMenu({
         return () => window.removeEventListener("pointerdown", close, true);
     }, [onClose]);
 
-    const divider = <div className="my-1.5 h-px bg-white/10" />;
+    const divider = <div className="my-1.5 h-px" style={{ background: theme.node.stroke }} />;
     return (
         <div
-            className="canvas-node-context-menu fixed z-[100] w-52 rounded-lg border border-white/10 bg-[#19191b] p-1.5 text-[#f2f2f3] shadow-[0_14px_38px_rgba(0,0,0,.42)]"
-            style={{ left: menu.x, top: menu.y }}
+            className="canvas-node-context-menu fixed z-[100] w-52 rounded-lg border p-1.5"
+            style={{ left: menu.x, top: menu.y, background: theme.node.panel, color: theme.node.text, borderColor: theme.node.stroke, boxShadow: theme.overlay.shadow }}
             onPointerDown={(event) => event.stopPropagation()}
         >
             {menu.type === "canvas" ? (
@@ -109,12 +112,12 @@ function MenuButton({ icon, label, onClick, shortcut, danger = false, disabled =
         <button
             type="button"
             disabled={disabled}
-            className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35 ${danger ? "text-[#ff595f] hover:bg-[#ff595f]/10" : ""}`}
+            className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-[var(--canvas-hover)] disabled:cursor-not-allowed disabled:opacity-35 ${danger ? "text-[var(--canvas-danger)]" : ""}`}
             onClick={onClick}
         >
             <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
             <span className="min-w-0 flex-1 truncate">{label}</span>
-            {shortcut ? <span className="shrink-0 text-[10px] text-white/35">{shortcut}</span> : null}
+            {shortcut ? <span className="shrink-0 text-[10px] text-[var(--canvas-muted)]">{shortcut}</span> : null}
         </button>
     );
 }

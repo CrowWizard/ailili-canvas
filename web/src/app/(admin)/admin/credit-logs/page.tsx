@@ -96,10 +96,10 @@ export default function AdminCreditLogsPage() {
             render: (_, item) => (
                 <Space size={4}>
                     <Tooltip title="编辑">
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditingLog(item)} />
+                        <Button type="text" size="small" aria-label="编辑日志" icon={<EditOutlined />} onClick={() => setEditingLog(item)} />
                     </Tooltip>
                     <Tooltip title="删除">
-                        <Button danger type="text" size="small" icon={<DeleteOutlined />} onClick={() => setDeletingLog(item)} />
+                        <Button danger type="text" size="small" aria-label="删除日志" icon={<DeleteOutlined />} onClick={() => setDeletingLog(item)} />
                     </Tooltip>
                 </Space>
             ),
@@ -107,19 +107,19 @@ export default function AdminCreditLogsPage() {
     ];
 
     return (
-        <main style={{ padding: 24 }}>
+        <section className="admin-page">
             <Tabs activeKey={activeTab} onChange={setActiveTab} items={[{ key: "logs", label: "算力点流水" }, { key: "billing", label: "模型账单核对" }]} />
             {activeTab === "billing" ? <BillingReconciliation /> : (
             <Space direction="vertical" size={16} style={{ width: "100%" }}>
-                <Card variant="borderless">
+                <Card variant="borderless" className="admin-query">
                     <Form layout="vertical">
                         <Row gutter={16} align="bottom">
-                            <Col flex="360px">
+                            <Col xs={24} md={12} xl={8}>
                                 <Form.Item label="关键词">
-                                    <Input.Search value={keywordText} placeholder="搜索用户 ID、类型、备注或关联 ID" allowClear enterButton={<SearchOutlined />} onSearch={() => searchLogs(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
+                                    <Input.Search value={keywordText} placeholder="搜索用户 ID、类型、备注或关联 ID" allowClear enterButton={<SearchOutlined aria-label="搜索算力点日志" />} onSearch={() => searchLogs(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
                                 </Form.Item>
                             </Col>
-                            <Col flex="none">
+                            <Col>
                                 <Form.Item>
                                     <Space>
                                         <Button
@@ -145,8 +145,9 @@ export default function AdminCreditLogsPage() {
                     dataSource={logs}
                     loading={isLoading}
                     search={false}
-                    defaultSize="middle"
+                    defaultSize="small"
                     tableLayout="fixed"
+                    scroll={{ x: 1300 }}
                     cardProps={{ variant: "borderless" }}
                     headerTitle={
                         <Space>
@@ -176,38 +177,38 @@ export default function AdminCreditLogsPage() {
             <Modal title={editingLog?.id ? "编辑日志" : "新增日志"} open={Boolean(editingLog)} width={680} onCancel={() => setEditingLog(null)} onOk={() => void saveLog()} okText="保存" cancelText="取消" destroyOnHidden>
                 <Form form={form} layout="vertical" requiredMark={false}>
                     <Row gutter={14}>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="userId" label="用户 ID" rules={[{ required: true, message: "请输入用户 ID" }]}>
                                 <Input />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="type" label="类型" rules={[{ required: true, message: "请输入类型" }]}>
                                 <Input />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="amount" label="变动数量" rules={[{ required: true, message: "请输入变动数量" }]}>
                                 <InputNumber precision={0} style={{ width: "100%" }} />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="balance" label="变动后余额" rules={[{ required: true, message: "请输入变动后余额" }]}>
                                 <InputNumber min={0} precision={0} style={{ width: "100%" }} />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="frozenChange" label="冻结变动"><InputNumber precision={0} style={{ width: "100%" }} /></Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="frozenBalance" label="冻结余额"><InputNumber min={0} precision={0} style={{ width: "100%" }} /></Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="relatedId" label="关联 ID">
                                 <Input />
                             </Form.Item>
                         </Col>
-                        <Col span={12}>
+                        <Col xs={24} sm={12}>
                             <Form.Item name="createdAt" label="创建时间">
                                 <Input placeholder="不填则新增时自动生成" />
                             </Form.Item>
@@ -241,6 +242,6 @@ export default function AdminCreditLogsPage() {
             >
                 确定删除这条算力点日志吗？
             </Modal>
-        </main>
+        </section>
     );
 }

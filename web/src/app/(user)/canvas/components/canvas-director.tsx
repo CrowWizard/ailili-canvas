@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { canvasThemes } from "@/lib/canvas-theme";
 
 import type { CanvasDirectorCapture, CanvasDirectorPanorama, CanvasDirectorVideo } from "../types";
 
@@ -124,7 +125,7 @@ export function CanvasDirector({
     }, [panoramas, postToDesk, ready]);
 
     return (
-        <div className="fixed inset-0 z-[2000]">
+        <div className="canvas-director-surface fixed inset-0 z-[2000]" style={{ background: canvasThemes[theme].canvas.background, color: canvasThemes[theme].node.text, colorScheme: theme }}>
             <iframe ref={iframeRef} title="3D导演台" src="/director/index.html" className="block h-full w-full border-0" />
         </div>
     );

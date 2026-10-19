@@ -33,15 +33,14 @@ import { saveAs } from "file-saver";
 
 import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
-import { ImageSettingsPanel, imageFormatLabel, imageQualityLabel, imageSizeLabel, imageSizeOptions } from "@/components/image-settings-panel";
+import { ImageSettingsPanel, imageFormatLabel, imageQualityLabel, imageSizeLabel, imageSizeOptions, workspaceSettingsTheme } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
-import { canvasThemes } from "@/lib/canvas-theme";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { CreativeWorkflowWorkspace, type WorkflowExternalTaskFailure, type WorkflowExternalTaskStart, type WorkflowExternalTaskSuccess } from "@/components/workflows/creative-workflow-workspace";
 import { useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, deleteCanvasImageTask, listCanvasImageTasks, requestEdit, requestGeneration, type CanvasImageTask } from "@/services/api/image";
@@ -135,7 +134,7 @@ export default function ImagePage() {
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const addAsset = useAssetStore((state) => state.addAsset);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
@@ -201,12 +200,16 @@ export default function ImagePage() {
             setWorkflowButtonPosition(defaultWorkflowButtonPosition());
         }
 
-        // 监听窗口大小变化，拉窄窗口时自动将工作流按钮实时 clamp 限制在可视区域内，杜绝越界
         const handleResize = () => {
-            setWorkflowButtonPosition((current) => clampWorkflowButtonPosition(current));
+            setWorkflowButtonPosition((current) => {
+                const next = clampWorkflowButtonPosition(current);
+                return next.x === current.x && next.y === current.y ? current : next;
+            });
         };
-        window.addEventListener("resize", handleResize);
-        return () => window.removeEventListener("resize", handleResize);
+        const observer = new ResizeObserver(handleResize);
+        const stage = document.querySelector("[data-workspace-stage] main");
+        if (stage) observer.observe(stage);
+        return () => observer.disconnect();
     }, []);
 
     useEffect(() => {
@@ -989,7 +992,7 @@ export default function ImagePage() {
         const requestChannelId = resolveImageChannelId(baseConfig, requestModel, configOverride?.imageChannelId, configOverride?.activeChannelId, baseConfig.imageChannelId, baseConfig.activeChannelId);
         if (!isAiConfigReady(baseConfig, requestModel, "image")) {
             message.warning("请先完成配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return null;
         }
         const requestConfig = { ...baseConfig, model: requestModel, imageModel: requestModel, activeChannelId: requestChannelId, imageChannelId: requestChannelId, count: "1" };
@@ -1073,8 +1076,8 @@ export default function ImagePage() {
     };
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
-            <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 lg:grid-cols-[420px_minmax(0,1fr)]" : "relative flex flex-col"} min-h-0 flex-1 gap-3 overflow-y-auto p-3 lg:overflow-hidden`}>
+        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+            <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden" : "relative flex flex-col overflow-hidden"} min-h-0 flex-1 gap-3 p-3`}>
                 {workbenchLayout === "side" ? (
                     <>
                         <WorkbenchPanel
@@ -1087,7 +1090,6 @@ export default function ImagePage() {
                             canGenerate={canGenerate}
                             pendingCount={pendingCount}
                             updateConfig={updateConfig}
-                            openConfigDialog={openConfigDialog}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
                             onOpenPromptLibrary={() => setPromptDialogOpen(true)}
@@ -1136,7 +1138,7 @@ export default function ImagePage() {
                 ) : (
                     <>
                         <ResultsPanel
-                            className="min-h-[360px] flex-1 pb-40 lg:pb-44"
+                            className="min-h-0 flex-1 overflow-y-auto"
                             results={results}
                             logs={logs}
                             categories={categories}
@@ -1178,7 +1180,6 @@ export default function ImagePage() {
                             canGenerate={canGenerate}
                             pendingCount={pendingCount}
                             updateConfig={updateConfig}
-                            openConfigDialog={openConfigDialog}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
                             onOpenPromptLibrary={() => setPromptDialogOpen(true)}
@@ -1197,7 +1198,7 @@ export default function ImagePage() {
             <button
                 ref={workflowButtonRef}
                 type="button"
-                className="fixed z-50 inline-flex touch-none select-none items-center gap-2 rounded-full border border-sky-300/70 bg-white/90 px-4 py-3 text-sm font-semibold text-stone-950 shadow-[0_18px_50px_rgba(14,165,233,0.28),0_8px_18px_rgba(0,0,0,0.14)] ring-1 ring-white/70 backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-sky-300 hover:bg-white hover:shadow-[0_22px_64px_rgba(14,165,233,0.36),0_10px_22px_rgba(0,0,0,0.18)] dark:border-sky-400/40 dark:bg-stone-900/88 dark:text-stone-100 dark:ring-white/10 dark:hover:bg-stone-900"
+                className="fixed z-50 inline-flex touch-none select-none items-center gap-2 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 py-2 text-sm font-medium text-[var(--workspace-ink)] transition-colors hover:bg-[var(--workspace-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]"
                 style={{
                     left: (typeof window === "undefined" ? defaultWorkflowButtonPosition() : clampWorkflowButtonPosition(workflowButtonPosition.x || workflowButtonPosition.y ? workflowButtonPosition : defaultWorkflowButtonPosition())).x,
                     top: (typeof window === "undefined" ? defaultWorkflowButtonPosition() : clampWorkflowButtonPosition(workflowButtonPosition.x || workflowButtonPosition.y ? workflowButtonPosition : defaultWorkflowButtonPosition())).y,
@@ -1214,8 +1215,7 @@ export default function ImagePage() {
                     setWorkflowDrawerOpen(true);
                 }}
             >
-                <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-sky-400 shadow-[0_0_18px_rgba(56,189,248,0.9)]" />
-                <WandSparkles className="size-4 text-sky-500 dark:text-sky-300" />
+                <WandSparkles className="size-4" />
                 工作流
             </button>
             <Drawer title="创作工作流" placement="right" size="min(1120px, 92vw)" open={workflowDrawerOpen} onClose={() => setWorkflowDrawerOpen(false)} styles={{ body: { padding: 0 } }} destroyOnHidden={false}>
@@ -1265,7 +1265,6 @@ function WorkbenchPanel({
     canGenerate,
     pendingCount,
     updateConfig,
-    openConfigDialog,
     onLayoutChange,
     onPromptChange,
     onOpenPromptLibrary,
@@ -1287,7 +1286,6 @@ function WorkbenchPanel({
     canGenerate: boolean;
     pendingCount: number;
     updateConfig: UpdateAiConfig;
-    openConfigDialog: (shouldPromptContinue?: boolean) => void;
     onLayoutChange: (layout: WorkbenchLayout) => void;
     onPromptChange: (value: string) => void;
     onOpenPromptLibrary: () => void;
@@ -1300,12 +1298,13 @@ function WorkbenchPanel({
     onGenerate: () => void;
     uploadingCount: number;
 }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const [bottomSettingsCollapsed, setBottomSettingsCollapsed] = useState(true);
 
     if (layout === "bottom") {
         return (
-            <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-5 sm:bottom-7 sm:px-10 lg:px-16">
-                <div className="pointer-events-auto w-full max-w-5xl rounded-[24px] bg-white/65 p-4 shadow-[0_32px_100px_rgba(15,23,42,.22),0_10px_34px_rgba(15,23,42,.10)] ring-1 ring-white/50 backdrop-blur-2xl dark:bg-stone-950/60 dark:ring-white/10 dark:shadow-[0_34px_110px_rgba(0,0,0,.58)]">
+            <div className="z-40 flex shrink-0 justify-center">
+                <div className="pointer-events-auto max-h-[calc(100dvh-7rem)] w-full max-w-5xl overflow-y-auto rounded-2xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-3 text-[var(--workspace-ink)]">
                     <div className="flex flex-col gap-3">
                         <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
                             <Input.TextArea
@@ -1319,23 +1318,25 @@ function WorkbenchPanel({
                                 }}
                             />
                             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                                <Button title="清空输入" icon={<Trash2 className="size-4" />} onClick={onClearPrompt} />
-                                <Button title="提示词库" icon={<BookOpen className="size-4" />} onClick={onOpenPromptLibrary} />
-                                <Button title="我的素材" icon={<FolderPlus className="size-4" />} onClick={onOpenAssetPicker} />
+                                <Button aria-label="清空输入" title="清空输入" icon={<Trash2 className="size-4" />} onClick={onClearPrompt} />
+                                <Button aria-label="提示词库" title="提示词库" icon={<BookOpen className="size-4" />} onClick={onOpenPromptLibrary} />
+                                <Button aria-label="我的素材" title="我的素材" icon={<FolderPlus className="size-4" />} onClick={onOpenAssetPicker} />
                                 <Button
                                     title="参数配置"
-                                    className={`lg:hidden ${!bottomSettingsCollapsed ? "!bg-sky-500/10 !text-sky-500 !border-sky-500/30" : ""}`}
+                                    aria-label="参数配置"
+                                    aria-expanded={!bottomSettingsCollapsed}
+                                    className={`lg:hidden ${!bottomSettingsCollapsed ? "!bg-[var(--workspace-selected)] !text-[var(--workspace-ink)] !border-[var(--workspace-border)]" : ""}`}
                                     icon={<SlidersHorizontal className="size-4" />}
                                     onClick={() => setBottomSettingsCollapsed(!bottomSettingsCollapsed)}
                                 />
-                                <Button title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
+                                <Button aria-label="切换到侧边工作台" title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
                                 <Button type="primary" className="h-9 rounded-xl lg:!hidden font-medium px-4" icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
                                     {pendingCount ? `${pendingCount} 生成中` : "开始创作"}
                                 </Button>
                             </div>
                         </div>
                         <div className={`grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[1.3fr_1.1fr_0.9fr_0.9fr_0.9fr_0.85fr_0.8fr_0.8fr_auto_auto] ${bottomSettingsCollapsed ? "hidden lg:grid" : "grid"}`}>
-                            <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+                            <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
                                 模型
                                 <ModelPicker
                                     config={config}
@@ -1347,13 +1348,13 @@ function WorkbenchPanel({
                                         if (channelId) updateConfig("imageChannelId", channelId);
                                     }}
                                     className="canvas-compact-control !h-11 !rounded-xl"
-                                    onMissingConfig={() => openConfigDialog(false)}
+                                    onMissingConfig={() => openUserSettings("models", false)}
                                     fullWidth
                                 />
                             </label>
-                            <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+                            <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
                                 接口模式
-                                <div className="flex h-11 items-center rounded-xl border border-stone-200 bg-background px-2.5 dark:border-stone-800">
+                                <div className="flex h-11 items-center rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-2.5 ">
                                     <Segmented
                                         size="small"
                                         className="canvas-config-mode !rounded-md !p-0.5 w-full"
@@ -1383,16 +1384,16 @@ function WorkbenchPanel({
     }
 
     return (
-        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:min-h-0">
+        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] shadow-sm  lg:min-h-0">
             <div className="shrink-0 p-4 pb-3">
                 <WorkbenchHeader currentLayout={currentLayout} onLayoutChange={onLayoutChange} />
             </div>
             <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3">
-                <section className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
+                <section className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
                     <div className="px-3 py-2">
                         <span className="font-medium text-sm">提示词</span>
                     </div>
-                    <div className="border-t border-stone-200 p-3 dark:border-stone-800 space-y-2">
+                    <div className="border-t border-[var(--workspace-border)] p-3  space-y-2">
                         <div className="flex flex-wrap gap-1">
                             <Button size="small" icon={<ClipboardPaste className="size-3.5" />} onClick={onPastePrompt}>
                                 读取剪贴板
@@ -1411,12 +1412,12 @@ function WorkbenchPanel({
                     </div>
                 </section>
 
-                <section className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
+                <section className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
                     <div className="flex items-center gap-2 px-3 py-2">
                         <span className="font-medium text-sm">参考图</span>
                         <Tag className="m-0 text-xs">{references.length}</Tag>
                     </div>
-                    <div className="border-t border-stone-200 p-3 dark:border-stone-800 space-y-2">
+                    <div className="border-t border-[var(--workspace-border)] p-3  space-y-2">
                         <div className="flex flex-wrap gap-1">
                             <Button size="small" icon={<ClipboardPaste className="size-3.5" />} onClick={onPasteReferences}>
                                 剪切板
@@ -1433,10 +1434,10 @@ function WorkbenchPanel({
                 </section>
 
                 <div className="space-y-3">
-                    <GenerationSettings config={config} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
+                    <GenerationSettings config={config} model={model} updateConfig={updateConfig} />
                 </div>
             </div>
-            <div className="shrink-0 border-t border-stone-200 p-4 dark:border-stone-800">
+            <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
                 <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
                     {pendingCount ? `继续提交（${pendingCount} 个生成中）` : "开始生成"}
                 </Button>
@@ -1449,9 +1450,9 @@ function WorkbenchHeader({ currentLayout, onLayoutChange, compact = false }: { c
     return (
         <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-                <h1 className={`${compact ? "text-base" : "text-2xl"} font-semibold text-stone-950 dark:text-stone-100`}>生图工作台</h1>
+                <h1 className={`${compact ? "text-base" : "text-lg"} font-semibold text-[var(--workspace-ink)] `}>生图工作台</h1>
             </div>
-            <div className="flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
+            <div className="flex shrink-0 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] p-1  ">
                 <Button size="small" type={currentLayout === "side" ? "primary" : "text"} icon={<PanelLeft className="size-3.5" />} onClick={() => onLayoutChange("side")}>
                     侧边
                 </Button>
@@ -1466,7 +1467,7 @@ function WorkbenchHeader({ currentLayout, onLayoutChange, compact = false }: { c
 function ReferenceStrip({ references, compact = false, className = "", onRemoveReference, uploadingCount = 0 }: { references: ReferenceImage[]; compact?: boolean; className?: string; onRemoveReference: (id: string) => void; uploadingCount?: number }) {
     return (
         <div
-            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-stone-300 p-2 overscroll-x-contain dark:border-stone-700 ${compact ? "min-h-14" : "min-h-24 pb-3"} ${className}`}
+            className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-[var(--workspace-border)] p-2 overscroll-x-contain  ${compact ? "min-h-14" : "min-h-24 pb-3"} ${className}`}
             onWheel={(event) => {
                 if (event.currentTarget.scrollWidth <= event.currentTarget.clientWidth) return;
                 event.preventDefault();
@@ -1474,7 +1475,7 @@ function ReferenceStrip({ references, compact = false, className = "", onRemoveR
             }}
         >
             {references.map((item) => (
-                <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800`}>
+                <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] `}>
                     <ControlledPreviewImage src={item.dataUrl || undefined}
                     alt={item.name}
                     className="size-full object-cover cursor-pointer"
@@ -1482,36 +1483,36 @@ function ReferenceStrip({ references, compact = false, className = "", onRemoveR
                     preview={{
                         mask: "点击预览",
                     }} />
-                    <button type="button" className="absolute right-1 top-1 hidden z-10 size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
+                    <button type="button" className="absolute right-1 top-1 flex z-10 size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
                         <Trash2 className="size-3.5" />
                     </button>
                 </div>
             ))}
             {Array.from({ length: uploadingCount }).map((_, i) => (
-                <div key={`loading-${i}`} className={`${compact ? "size-12" : "size-20"} shrink-0 flex items-center justify-center rounded-md border border-stone-200 dark:border-stone-800 bg-stone-100/50 dark:bg-stone-900/50`}>
-                    <LoaderCircle className="size-5 animate-spin text-stone-400" />
+                <div key={`loading-${i}`} className={`${compact ? "size-12" : "size-20"} shrink-0 flex items-center justify-center rounded-md border border-[var(--workspace-border)]  bg-[var(--workspace-surface-muted)] `}>
+                    <LoaderCircle className="size-5 animate-spin text-[var(--workspace-muted)]" />
                 </div>
             ))}
-            {!references.length && !uploadingCount ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">暂无参考图</div> : null}
+            {!references.length && !uploadingCount ? <div className="flex min-w-full items-center justify-center text-sm text-[var(--workspace-muted)]">暂无参考图</div> : null}
         </div>
     );
 }
 
 function ReferenceQuickActions({ references, onUploadReferences }: { references: ReferenceImage[]; onUploadReferences: () => void }) {
     return (
-        <div className="flex h-11 items-center gap-1 rounded-xl border border-stone-200 bg-background px-2 dark:border-stone-800">
+        <div className="flex h-11 items-center gap-1 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-2 ">
             {references[0] ? <ControlledImage src={references[0].dataUrl || undefined} alt={references[0].name} className="size-7 rounded object-cover" /> : null}
-            {references.length ? <span className="min-w-7 text-xs text-stone-500">{references.length} 张</span> : null}
-            <Button size="small" type="text" icon={<Upload className="size-3.5" />} onClick={onUploadReferences} />
+            {references.length ? <span className="min-w-7 text-xs text-[var(--workspace-muted)]">{references.length} 张</span> : null}
+            <Button aria-label="上传参考素材" size="small" type="text" icon={<Upload className="size-3.5" />} onClick={onUploadReferences} />
         </div>
     );
 }
 
 function QuickSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
     return (
-        <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+        <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
             {label}
-            <select className="h-11 min-w-0 rounded-xl border border-stone-200 bg-background px-3 text-sm text-stone-900 outline-none dark:border-stone-800 dark:text-stone-100" value={value} onChange={(event) => onChange(event.target.value)}>
+            <select className="h-11 min-w-0 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 text-sm text-[var(--workspace-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)]  " value={value} onChange={(event) => onChange(event.target.value)}>
                 {options.map((item) => (
                     <option key={item.value} value={item.value}>
                         {item.label}
@@ -1524,10 +1525,10 @@ function QuickSelect({ label, value, options, onChange }: { label: string; value
 
 function QuickNumber({ label, value, min, max, disabled, onChange }: { label: string; value: string; min: number; max: number; disabled?: boolean; onChange: (value: string) => void }) {
     return (
-        <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
+        <label className="grid gap-1 text-xs text-[var(--workspace-muted)] ">
             {label}
             <input
-                className="h-11 min-w-0 rounded-xl border border-stone-200 bg-background px-3 text-sm text-stone-900 outline-none disabled:opacity-50 dark:border-stone-800 dark:text-stone-100"
+                className="h-11 min-w-0 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 text-sm text-[var(--workspace-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)] disabled:opacity-50  "
                 type="number"
                 min={min}
                 max={max}
@@ -1638,21 +1639,21 @@ function ResultsPanel({
     }, [activeCategoryId, categories, onActiveCategoryChange]);
 
     return (
-        <div className={`thin-scrollbar rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto lg:p-5 ${className}`}>
-            <div className="mb-4 flex items-center justify-between gap-3">
+        <div className={`thin-scrollbar rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-4 shadow-sm  lg:min-h-0 lg:overflow-y-auto lg:p-5 ${className}`}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
-                    <History className="size-4 text-stone-400" />
-                    <h2 className="truncate text-xl font-semibold">{activeCategory ? activeCategory.name : "全部结果"}</h2>
+                    <History className="size-4 text-[var(--workspace-muted)]" />
+                    <h2 className="truncate text-base font-semibold">{activeCategory ? activeCategory.name : "全部结果"}</h2>
                     <Tag className="m-0">{totalCount}</Tag>
                     {pendingCount ? <Tag className="m-0 px-2 py-1">{pendingCount} 个生成中</Tag> : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {activeCategory ? (
                         <Button size="small" onClick={() => onActiveCategoryChange(null)}>
                             返回分类
                         </Button>
                     ) : null}
-                    <div className="flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
+                    <div className="flex shrink-0 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] p-1  ">
                         <Button
                             size="small"
                             type={resultViewMode === "all" ? "primary" : "text"}
@@ -1734,8 +1735,8 @@ function ResultsPanel({
                     ))}
                 </div>
             ) : (
-                <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-stone-300 text-center dark:border-stone-700 lg:min-h-[560px]">
-                    <ImagePlus className="mb-4 size-11 text-stone-400" />
+                <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-[var(--workspace-border)] text-center  lg:min-h-[560px]">
+                    <ImagePlus className="mb-4 size-11 text-[var(--workspace-muted)]" />
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有生成图片" />
                 </div>
             )}
@@ -1780,7 +1781,7 @@ function CategoryCard({
     };
 
     return (
-        <div className="group relative min-h-[360px] overflow-hidden rounded-lg border border-stone-200 bg-stone-100/60 dark:border-stone-800 dark:bg-stone-900/60 sm:min-h-[420px]">
+        <div className="group relative min-h-[360px] overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]   sm:min-h-[420px]">
             <button type="button" className="absolute inset-0 z-0 text-left" onClick={onOpen} aria-label={`打开分类 ${category.name}`} />
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
                 {images.length ? (
@@ -1789,7 +1790,7 @@ function CategoryCard({
                             <ControlledImage key={`${image.id}-${index}`}
                             src={image.dataUrl}
                             alt=""
-                            className={`${images.length === 1 ? "inset-0 size-full rounded-none border-0" : "h-[92%] w-[86%] rounded-lg border border-white/80 dark:border-stone-900"} absolute object-cover shadow-xl transition-transform duration-200 group-hover:scale-[1.02]`}
+                            className={`${images.length === 1 ? "inset-0 size-full rounded-none border-0" : "h-[92%] w-[86%] rounded-lg border border-[var(--workspace-border)] "} absolute object-cover shadow-sm `}
                             style={{
                                 left: images.length === 1 ? 0 : `${3 + index * 4}%`,
                                 top: images.length === 1 ? 0 : `${4 + index * 3}%`,
@@ -1799,10 +1800,10 @@ function CategoryCard({
                         ))}
                     </>
                 ) : (
-                    <div className="flex size-full items-center justify-center text-sm text-stone-500">暂无图片</div>
+                    <div className="flex size-full items-center justify-center text-sm text-[var(--workspace-muted)]">暂无图片</div>
                 )}
             </div>
-            <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/80 via-black/45 to-transparent p-3 pt-10 text-white">
+            <div className="absolute inset-x-0 bottom-0 z-10 bg-[var(--workspace-surface)] p-3 pt-10 text-[var(--workspace-ink)]">
                 {editing ? <Input value={name} autoFocus onChange={(event) => setName(event.target.value)} onPressEnter={saveName} onBlur={saveName} /> : <div className="truncate text-sm font-semibold">{category.name}</div>}
             </div>
             <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
@@ -1810,23 +1811,24 @@ function CategoryCard({
                 <Tag className="m-0 text-[10px]">{images.length} 图</Tag>
             </div>
             <div className="absolute bottom-2 right-2 z-20 flex gap-1">
-                <Button title="改名" size="small" icon={<PenLine className="size-3.5" />} onClick={() => setEditing(true)} />
-                <Button title="删除" size="small" danger icon={<Trash2 className="size-3.5" />} onClick={() => onDelete(category)} />
+                <Button aria-label="改名" title="改名" size="small" icon={<PenLine className="size-3.5" />} onClick={() => setEditing(true)} />
+                <Button aria-label="删除" title="删除" size="small" danger icon={<Trash2 className="size-3.5" />} onClick={() => onDelete(category)} />
             </div>
         </div>
     );
 }
 
-function GenerationSettings({ config, model, updateConfig, openConfigDialog }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+function GenerationSettings({ config, model, updateConfig }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
+    const theme = workspaceSettingsTheme;
 
     return (
         <div className="space-y-3">
-            <section className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
+            <section className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
                 <div className="px-3 py-2">
                     <span className="font-medium text-sm">模型</span>
                 </div>
-                <div className="border-t border-stone-200 p-3 dark:border-stone-800 space-y-2">
+                <div className="border-t border-[var(--workspace-border)] p-3  space-y-2">
                     <ModelPicker
                         config={config}
                         value={model}
@@ -1837,7 +1839,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog }: {
                             if (channelId) updateConfig("imageChannelId", channelId);
                         }}
                         fullWidth
-                        onMissingConfig={() => openConfigDialog(false)}
+                        onMissingConfig={() => openUserSettings("models", false)}
                     />
                     <div className="flex items-center justify-between gap-3 pt-1">
                         <div className="text-xs opacity-75">接口模式</div>
@@ -1882,8 +1884,8 @@ function ResultImageCard({
     onSync: (image: GeneratedImage) => void;
 }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
-            <div className="relative aspect-[4/3] bg-stone-100 dark:bg-stone-900">
+        <div className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
+            <div className="relative aspect-[4/3] bg-[var(--workspace-surface-muted)] ">
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                     {!image.storageKey?.startsWith("server:") ? (
                         <Tag className="m-0 text-[10px]" color="gold">
@@ -1898,8 +1900,8 @@ function ResultImageCard({
                 <ControlledPreviewImage src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
             </div>
             <TaskInfo result={result} onCopyPrompt={onCopyPrompt} />
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-stone-200 px-2.5 py-2 dark:border-stone-800">
-                <div className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-1 text-[10px] text-stone-500 dark:text-stone-400">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
+                <div className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-1 text-[10px] text-[var(--workspace-muted)] ">
                     <span>
                         {image.width}x{image.height}
                     </span>
@@ -1907,10 +1909,10 @@ function ResultImageCard({
                     <span>{formatDuration(image.durationMs)}</span>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                    <Button size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={image.storageKey?.startsWith("server:")} onClick={() => onSync(image)} />
-                    <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => void onSaveAsset(image, index)} />
-                    <Button size="small" icon={<PenLine className="size-3.5" />} onClick={() => void onEdit(image, index)} />
-                    <Button size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} />
+                    <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={image.storageKey?.startsWith("server:")} onClick={() => onSync(image)} />
+                    <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => void onSaveAsset(image, index)} />
+                    <Button aria-label="用作参考图" size="small" icon={<PenLine className="size-3.5" />} onClick={() => void onEdit(image, index)} />
+                    <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} />
                 </div>
             </div>
         </div>
@@ -1919,19 +1921,19 @@ function ResultImageCard({
 
 function PendingImageCard({ result, now, onCopyPrompt }: { result: GenerationResult; now: number; onCopyPrompt: (text: string) => void | Promise<void> }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-dashed border-stone-300 bg-stone-50 dark:border-stone-700 dark:bg-stone-900">
+        <div className="overflow-hidden rounded-lg border border-dashed border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
             <div className="relative aspect-[4/3]">
                 <div
                     className="absolute inset-0 opacity-60"
                     style={{
-                        backgroundImage: "radial-gradient(circle, rgba(120,113,108,0.35) 1.4px, transparent 1.6px)",
+                        backgroundImage: "radial-gradient(circle, var(--workspace-border) 1.4px, transparent 1.6px)",
                         backgroundSize: "16px 16px",
                     }}
                 />
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-stone-500 dark:text-stone-400">
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-[var(--workspace-muted)] ">
                     <LoaderCircle className="size-6 animate-spin" />
                     <span>生成中</span>
-                    <span className="rounded-full bg-white/80 px-2 py-1 text-xs text-stone-600 shadow-sm dark:bg-stone-950/70 dark:text-stone-300">{formatDuration(Math.max(0, now - result.createdAt))}</span>
+                    <span className="rounded-full bg-[var(--workspace-surface)] px-2 py-1 text-xs text-[var(--workspace-muted)] shadow-sm  ">{formatDuration(Math.max(0, now - result.createdAt))}</span>
                 </div>
             </div>
             <TaskInfo result={{ ...result, durationMs: Math.max(0, now - result.createdAt) }} onCopyPrompt={onCopyPrompt} />
@@ -1943,17 +1945,17 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
     const [detailOpen, setDetailOpen] = useState(false);
     const detail = result.errorDetail || error;
     return (
-        <div className="overflow-hidden rounded-lg border border-red-200 bg-red-50 dark:border-red-950 dark:bg-red-950/20">
+        <div className="overflow-hidden rounded-lg border border-[var(--ant-color-error-border)] bg-[var(--ant-color-error-bg)]  ">
             <div className="relative flex aspect-[4/3] flex-col items-center justify-center gap-3 p-5 text-center">
                 <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
-                <AlertCircle className="size-7 text-red-500" />
-                <div className="text-sm font-medium text-red-600 dark:text-red-300">生成失败</div>
-                <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-red-500 dark:!text-red-300">
+                <AlertCircle className="size-7 text-[var(--ant-color-error)]" />
+                <div className="text-sm font-medium text-[var(--ant-color-error)] ">生成失败</div>
+                <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--ant-color-error)] ">
                     {getErrorMessage(error, "生成失败")}
                 </Typography.Paragraph>
             </div>
             <TaskInfo result={result} error={error} onCopyPrompt={onCopyPrompt} />
-            <div className="flex justify-end gap-2 border-t border-red-200 p-3 dark:border-red-950">
+            <div className="flex justify-end gap-2 border-t border-[var(--ant-color-error-border)] p-3 ">
                 <Button size="small" onClick={() => setDetailOpen(true)}>
                     详情
                 </Button>
@@ -1962,7 +1964,7 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
                 </Button>
             </div>
             <Modal title="失败详情" open={detailOpen} width={760} onCancel={() => setDetailOpen(false)} footer={null}>
-                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-stone-950 p-3 text-xs text-stone-100">{detail}</pre>
+                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-[var(--workspace-surface-muted)] p-3 text-xs text-[var(--workspace-ink)]">{detail}</pre>
             </Modal>
         </div>
     );
@@ -1972,9 +1974,9 @@ function TaskInfo({ result, error, onCopyPrompt }: { result: GenerationResult; e
     const [expanded, setExpanded] = useState(false);
 
     return (
-        <div className="space-y-2 border-t border-stone-200 px-3 py-2.5 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
-            <div className="rounded-md bg-stone-50 p-2 dark:bg-stone-900">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-stone-700 dark:text-stone-200`}>{result.prompt}</div>
+        <div className="space-y-2 border-t border-[var(--workspace-border)] px-3 py-2.5 text-xs text-[var(--workspace-muted)]  ">
+            <div className="rounded-md bg-[var(--workspace-surface-muted)] p-2 ">
+                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{result.prompt}</div>
                 <div className="mt-2 flex justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => void onCopyPrompt(result.prompt)}>
                         复制
@@ -1997,7 +1999,7 @@ function TaskInfo({ result, error, onCopyPrompt }: { result: GenerationResult; e
                 <Tag className="m-0">{result.config.quality || "auto"}</Tag>
                 {result.durationMs ? <Tag className="m-0">{formatDuration(result.durationMs)}</Tag> : null}
             </div>
-            {error ? <div className="rounded-md bg-red-100 px-2 py-1.5 text-red-600 dark:bg-red-950/40 dark:text-red-300">{getErrorMessage(error, "生成失败")}</div> : null}
+            {error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1.5 text-[var(--ant-color-error)]  ">{getErrorMessage(error, "生成失败")}</div> : null}
         </div>
     );
 }
@@ -2070,11 +2072,11 @@ function HistoryLogCard({
     }, [categoryOpen]);
 
     return (
-        <div className={`overflow-hidden rounded-lg border bg-background dark:bg-stone-950 ${active ? "border-stone-900 dark:border-stone-100" : "border-stone-200 dark:border-stone-800"}`}>
-            <div className="relative aspect-[4/3] bg-stone-100 dark:bg-stone-900">
-                <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md bg-white/85 px-1.5 py-1 shadow-sm dark:bg-stone-950/80">
-                    <Checkbox checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
-                    {selected ? <Button size="small" danger type="text" icon={<Trash2 className="size-3.5" />} onClick={onDelete} /> : null}
+        <div className={`overflow-hidden rounded-lg border bg-[var(--workspace-surface)]  ${active ? "border-[var(--workspace-ring)] " : "border-[var(--workspace-border)] "}`}>
+            <div className="relative aspect-[4/3] bg-[var(--workspace-surface-muted)] ">
+                <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] px-1.5 py-1 shadow-sm ">
+                    <Checkbox aria-label="选择生成记录" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
+                    {selected ? <Button aria-label="删除" size="small" danger type="text" icon={<Trash2 className="size-3.5" />} onClick={onDelete} /> : null}
                 </div>
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                     {firstImage && !firstImage.storageKey?.startsWith("server:") ? (
@@ -2090,7 +2092,7 @@ function HistoryLogCard({
                 {firstImage ? (
                     <ControlledPreviewImage src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
                 ) : (
-                    <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-red-500">
+                    <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-[var(--ant-color-error)]">
                         <AlertCircle className="size-7" />
                         <span>{log.errors[0] ? getErrorMessage(log.errors[0], "生成失败") : "没有可显示的图片"}</span>
                     </div>
@@ -2098,14 +2100,14 @@ function HistoryLogCard({
                 {displayImages.length > 1 ? (
                     <div className="absolute bottom-1.5 left-1.5 right-1.5 flex gap-1 overflow-hidden">
                         {displayImages.slice(0, 4).map((image) => (
-                            <ControlledImage key={image.id} src={image.dataUrl} alt="" className="size-8 shrink-0 rounded border border-white/80 object-cover shadow-sm dark:border-stone-900/80" />
+                            <ControlledImage key={image.id} src={image.dataUrl} alt="" className="size-8 shrink-0 rounded border border-[var(--workspace-border)] object-cover shadow-sm " />
                         ))}
                     </div>
                 ) : null}
                 <ReferenceThumbnailOverlay references={log.references} className="bottom-1.5 right-1.5" />
             </div>
-            <div className="space-y-2 border-t border-stone-200 p-2.5 text-xs dark:border-stone-800">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-stone-700 dark:text-stone-200`}>{log.prompt}</div>
+            <div className="space-y-2 border-t border-[var(--workspace-border)] p-2.5 text-xs ">
+                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{log.prompt}</div>
                 <div className="flex items-center justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => closeThen(() => void onCopyPrompt(log.prompt))}>
                         复制
@@ -2137,7 +2139,7 @@ function HistoryLogCard({
                     <Tag className="m-0 text-[10px]">{formatDuration(log.durationMs)}</Tag>
                 </div>
                 {log.errors[0] ? (
-                    <div className="flex items-start justify-between gap-2 rounded-md bg-red-100 px-2 py-1 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+                    <div className="flex items-start justify-between gap-2 rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1 text-[var(--ant-color-error)]  ">
                         <span className="line-clamp-2 min-w-0">{getErrorMessage(log.errors[0], "生成失败")}</span>
                         <Button size="small" type="text" className="!h-auto !p-0 text-xs" onClick={() => setDetailOpen(true)}>
                             详情
@@ -2145,7 +2147,7 @@ function HistoryLogCard({
                     </div>
                 ) : null}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-stone-200 px-2.5 py-2 dark:border-stone-800">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
                 <div ref={categoryMenuRef} className="relative flex flex-wrap gap-1">
                     <Button size="small" onClick={() => closeThen(onPreview)}>
                         载入
@@ -2157,19 +2159,19 @@ function HistoryLogCard({
                         分类
                     </Button>
                     {categoryOpen ? (
-                        <div className="absolute bottom-full left-0 z-20 mb-2 w-56 rounded-lg border border-stone-200 bg-background p-2 shadow-xl dark:border-stone-800 dark:bg-stone-950">
+                        <div className="absolute bottom-full left-0 z-20 mb-2 w-56 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-2 shadow-sm  ">
                             <div className="max-h-44 space-y-1 overflow-y-auto">
                                 {categories.map((category) => (
-                                    <label key={category.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-stone-100 dark:hover:bg-stone-900">
+                                    <label key={category.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-[var(--workspace-hover)] ">
                                         <Checkbox checked={log.categoryIds.includes(category.id)} onChange={async () => { if (await onToggleCategory(category.id)) setCategoryOpen(false); }} />
                                         <span className="truncate">{category.name}</span>
                                     </label>
                                 ))}
-                                {!categories.length ? <div className="px-2 py-3 text-center text-xs text-stone-500">暂无分类</div> : null}
+                                {!categories.length ? <div className="px-2 py-3 text-center text-xs text-[var(--workspace-muted)]">暂无分类</div> : null}
                             </div>
-                            <div className="mt-2 flex gap-1 border-t border-stone-200 pt-2 dark:border-stone-800">
+                            <div className="mt-2 flex gap-1 border-t border-[var(--workspace-border)] pt-2 ">
                                 <Input size="small" value={categoryName} placeholder="新分类" onChange={(event) => setCategoryName(event.target.value)} onPressEnter={() => void createCategory()} />
-                                <Button size="small" icon={<Plus className="size-3.5" />} onClick={() => void createCategory()} />
+                                <Button aria-label="新建分类" size="small" icon={<Plus className="size-3.5" />} onClick={() => void createCategory()} />
                             </div>
                             <Button size="small" type="link" className="!mt-1 !h-auto !p-0 text-xs" onClick={async () => { if (await onClearCategories()) setCategoryOpen(false); }}>
                                 移至未分类
@@ -2179,15 +2181,15 @@ function HistoryLogCard({
                 </div>
                 {firstImage ? (
                     <div className="flex shrink-0 gap-1">
-                        <Button size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={firstImage.storageKey?.startsWith("server:")} onClick={() => closeThen(() => onSync(firstImage))} />
-                        <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => closeThen(() => void onSaveAsset(firstImage, index))} />
-                        <Button size="small" icon={<PenLine className="size-3.5" />} onClick={() => closeThen(() => void onEdit(firstImage, index))} />
-                        <Button size="small" icon={<Download className="size-3.5" />} onClick={() => closeThen(() => onDownload(firstImage, index))} />
+                        <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={firstImage.storageKey?.startsWith("server:")} onClick={() => closeThen(() => onSync(firstImage))} />
+                        <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => closeThen(() => void onSaveAsset(firstImage, index))} />
+                        <Button aria-label="用作参考图" size="small" icon={<PenLine className="size-3.5" />} onClick={() => closeThen(() => void onEdit(firstImage, index))} />
+                        <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => closeThen(() => onDownload(firstImage, index))} />
                     </div>
                 ) : null}
             </div>
             <Modal title="失败详情" open={detailOpen} width={760} onCancel={() => setDetailOpen(false)} footer={null}>
-                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-stone-950 p-3 text-xs text-stone-100">{log.errorDetails?.[0] || log.errors[0] || "没有详情"}</pre>
+                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-[var(--workspace-surface-muted)] p-3 text-xs text-[var(--workspace-ink)]">{log.errorDetails?.[0] || log.errors[0] || "没有详情"}</pre>
             </Modal>
         </div>
     );
@@ -2197,11 +2199,11 @@ function ReferenceThumbnailOverlay({ references, className = "" }: { references?
     const visibleReferences = (references || []).filter((item) => Boolean(item.dataUrl)).slice(0, 3);
     if (!visibleReferences.length) return null;
     return (
-        <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-black/55 p-1 shadow-sm backdrop-blur ${className}`}>
+        <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] p-1 shadow-sm  ${className}`}>
             {visibleReferences.map((item) => (
-                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-white/60 object-cover" />
+                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-[var(--workspace-border)] object-cover" />
             ))}
-            {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-white">+{(references || []).length - visibleReferences.length}</span> : null}
+            {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-[var(--workspace-ink)]">+{(references || []).length - visibleReferences.length}</span> : null}
         </div>
     );
 }
@@ -2684,9 +2686,12 @@ function defaultWorkflowButtonPosition() {
 
 function clampWorkflowButtonPosition(position: { x?: number; y?: number }) {
     if (typeof window === "undefined") return { x: Number(position.x) || 24, y: Number(position.y) || 320 };
+    const stage = document.querySelector<HTMLElement>("[data-workspace-stage] main")?.getBoundingClientRect();
+    const minX = (stage?.left ?? 0) + 12;
+    const minY = (stage?.top ?? 0) + 12;
     return {
-        x: Math.min(Math.max(12, Number(position.x) || 12), Math.max(12, window.innerWidth - 120)),
-        y: Math.min(Math.max(72, Number(position.y) || 72), Math.max(72, window.innerHeight - 64)),
+        x: Math.min(Math.max(minX, Number(position.x) || minX), Math.max(minX, (stage?.right ?? window.innerWidth) - 120)),
+        y: Math.min(Math.max(minY, Number(position.y) || minY), Math.max(minY, (stage?.bottom ?? window.innerHeight) - 64)),
     };
 }
 

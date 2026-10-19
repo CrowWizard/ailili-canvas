@@ -7,6 +7,7 @@ import { Button, Dropdown, Input, List, Popover, Switch, Tabs } from "antd";
 import { ModelPicker } from "@/components/model-picker";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference } from "../types";
@@ -14,11 +15,11 @@ import type { CanvasResourceReference } from "../utils/canvas-resource-reference
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasPromptChipInput } from "./canvas-prompt-chip-input";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
-import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 
 type AgentSkillOption = { id: string; name: string; description: string; source: "system" | "user"; enabled: boolean };
 
 export type CanvasAssistantComposerProps = {
+    variant?: "canvas" | "home";
     prompt: string;
     isRunning: boolean;
     references: CanvasAssistantReference[];
@@ -39,6 +40,7 @@ export type CanvasAssistantComposerProps = {
 };
 
 export function CanvasAssistantComposer({
+    variant = "canvas",
     prompt,
     isRunning,
     references,
@@ -61,7 +63,7 @@ export function CanvasAssistantComposer({
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
     const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const textModel = agentConfig.textModel || effectiveConfig.textModel || effectiveConfig.model;
     const textChannelId = agentConfig.textModel ? agentConfig.textChannelId || "" : effectiveConfig.textChannelId || effectiveConfig.activeChannelId;
     const textModelUnavailable = Boolean(token && directoryReady && textModel && !effectiveConfig.textModels.includes(textModel));
@@ -80,33 +82,36 @@ export function CanvasAssistantComposer({
     const systemSkills = useMemo(() => skills.filter((skill) => skill.source === "system"), [skills]);
     const userSkills = useMemo(() => skills.filter((skill) => skill.source === "user"), [skills]);
     const submit = (nextPrompt = prompt, referenceIds = references.map((reference) => reference.id)) => onSubmit(nextPrompt, referenceIds);
+    const modelControl = (
+        <div className={variant === "home" ? "flex min-w-0 max-w-full basis-56 flex-wrap items-center gap-2" : "mb-2.5 flex min-w-0 items-center gap-2"}>
+            <span className="shrink-0 text-xs" style={{ color: theme.node.muted }}>文本模型</span>
+            {token ? (
+                <ModelPicker
+                    className={`!h-8 !min-w-0 !flex-1 !rounded-md !px-2 !text-xs !shadow-none ${variant === "home" ? "!basis-24" : ""}`}
+                    config={textConfig}
+                    value={textModel}
+                    channelId={textChannelId}
+                    capability="text"
+                    disabled={isRunning}
+                    fullWidth
+                    onChange={(model, channelId) => {
+                        if (!isRunning) onAgentConfigChange({ textModel: model, textChannelId: channelId || "" });
+                    }}
+                    onMissingConfig={() => openUserSettings("models", true)}
+                />
+            ) : (
+                <Button type="text" className={`!h-8 !min-w-0 !flex-1 !rounded-md !text-xs ${variant === "home" ? "!basis-24" : ""}`} onClick={() => useUserStore.getState().requestLogin()}>
+                    登录后选择模型
+                </Button>
+            )}
+            {variant === "canvas" ? <span className="shrink-0 text-[11px]" style={{ color: theme.node.muted }}>{isRunning ? "运行中锁定" : "仅当前画布"}</span> : null}
+        </div>
+    );
 
     return (
-        <div className="px-3 pb-3" onWheelCapture={(event) => event.stopPropagation()}>
-            <div className="rounded-2xl border px-3 pb-3 pt-3" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
-                <div className="mb-3 flex min-w-0 items-center gap-2">
-                    <span className="shrink-0 text-xs" style={{ color: theme.node.muted }}>文本模型</span>
-                    {token ? (
-                        <ModelPicker
-                            className="!h-8 !min-w-0 !flex-1 !rounded-md !px-2 !text-xs !shadow-none"
-                            config={textConfig}
-                            value={textModel}
-                            channelId={textChannelId}
-                            capability="text"
-                            disabled={isRunning}
-                            fullWidth
-                            onChange={(model, channelId) => {
-                                if (!isRunning) onAgentConfigChange({ textModel: model, textChannelId: channelId || "" });
-                            }}
-                            onMissingConfig={() => openConfigDialog(true)}
-                        />
-                    ) : (
-                        <Button type="text" className="!h-8 !min-w-0 !flex-1 !rounded-md !text-xs" onClick={() => useUserStore.getState().requestLogin()}>
-                            登录后选择模型
-                        </Button>
-                    )}
-                    <span className="shrink-0 text-[11px]" style={{ color: theme.node.muted }}>{isRunning ? "运行中锁定" : "仅当前画布"}</span>
-                </div>
+        <div className={variant === "home" ? undefined : "px-3 pb-3"} onWheelCapture={(event) => event.stopPropagation()}>
+            <div className="rounded-xl border px-3 pb-2.5 pt-2.5 focus-within:ring-1 focus-within:ring-[var(--ring)]" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
+                {variant === "canvas" ? modelControl : null}
                 {textModelUnavailable ? <div role="alert" className="mb-3 text-xs leading-5 text-[var(--destructive)]">当前文本模型「{textModel}」已停用或移除，请重新选择。</div> : null}
                 <CanvasPromptChipInput
                     value={prompt}
@@ -116,9 +121,9 @@ export function CanvasAssistantComposer({
                     onReferenceIdsChange={onReferenceIdsChange}
                     onPasteImage={onPasteImage}
                     onSubmit={submit}
-                    className="thin-scrollbar min-h-20 max-h-[220px] w-full px-1 py-0 text-sm leading-5"
+                    className={`thin-scrollbar ${variant === "home" ? "min-h-12" : "min-h-20"} max-h-[220px] w-full px-1 py-0 text-sm leading-5`}
                     style={{ color: theme.node.text }}
-                    placeholder="描述创作目标，或让我继续操作画布"
+                    placeholder={variant === "home" ? "说出你的创意，帮你在画布中实现…" : "描述创作目标，或让我继续操作画布"}
                     placeholderClassName="!left-1 !top-0"
                 />
                 {selectedSkills.length ? (
@@ -141,7 +146,8 @@ export function CanvasAssistantComposer({
                     </div>
                 ) : null}
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                    <div className={variant === "home" ? "flex min-w-[min(100%,11rem)] flex-1 flex-wrap items-center gap-1" : "flex min-w-0 flex-1 flex-wrap items-center gap-1"}>
+                        {variant === "home" ? modelControl : null}
                         <Dropdown
                             trigger={["click"]}
                             menu={{
@@ -164,7 +170,7 @@ export function CanvasAssistantComposer({
                             placement="topLeft"
                             showCount={false}
                             buttonIcon={<ImageIcon className="size-3.5" />}
-                            buttonClassName="!h-8 !max-w-[116px] !justify-start !rounded-full !px-2.5"
+                            buttonClassName="!h-8 !max-w-[116px] !justify-start !rounded-md !px-2"
                             onConfigChange={(key, value) => {
                                 if (key === "quality") onAgentConfigChange({ imageQuality: value });
                                 else if (key === "size") onAgentConfigChange({ imageSize: value });
@@ -175,7 +181,7 @@ export function CanvasAssistantComposer({
                             placement="topLeft"
                             visualOnly
                             buttonIcon={<Video className="size-3.5" />}
-                            buttonClassName="!h-8 !max-w-[124px] !justify-start !rounded-full !px-2.5"
+                            buttonClassName="!h-8 !max-w-[124px] !justify-start !rounded-md !px-2"
                             onConfigChange={(key, value) => {
                                 if (key === "vquality") onAgentConfigChange({ videoQuality: value });
                                 else if (key === "size") onAgentConfigChange({ videoSize: value });
@@ -197,7 +203,7 @@ export function CanvasAssistantComposer({
                     <Button
                         type="primary"
                         shape="circle"
-                        className="!size-10 !min-w-10"
+                        className="!size-9 !min-w-9 !rounded-lg"
                         disabled={!isRunning && (!prompt.trim() || textModelUnavailable || Boolean(token && !textModel))}
                         onClick={() => (isRunning ? onStop?.() : void submit())}
                         aria-label={isRunning ? "停止" : "发送"}
@@ -210,7 +216,7 @@ export function CanvasAssistantComposer({
 }
 
 function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { systemSkills: AgentSkillOption[]; userSkills: AgentSkillOption[]; selectedIds: string[]; onToggle: (id: string) => void }) {
-    const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const [keyword, setKeyword] = useState("");
     const match = (skills: AgentSkillOption[]) => {
         const query = keyword.trim().toLowerCase();
@@ -254,7 +260,7 @@ function SkillPicker({ systemSkills, userSkills, selectedIds, onToggle }: { syst
                         type="text"
                         size="small"
                         className="!px-1.5 text-xs"
-                        onClick={() => setManageDialogOpen(true)}
+                        onClick={() => openUserSettings("skills")}
                     >
                         管理技能
                     </Button>

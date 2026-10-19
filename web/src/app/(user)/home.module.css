@@ -1,0 +1,44 @@
+.page { height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; background: var(--workspace-page); color: var(--workspace-ink); }
+.pageContent { width: 100%; padding: 0 40px 72px; }
+.hero { position: relative; min-width: 0; padding: 32px; overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 12px; background-color: var(--workspace-surface-muted); background-image: radial-gradient(circle, color-mix(in srgb, var(--workspace-ink) 14%, transparent) .5px, transparent 1.5px); background-size: 18px 18px; }
+.guestHeader { display: flex; max-width: 1000px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 0 auto 24px; padding-inline: 24px; }
+.greeting { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.greetingLogo { width: 48px; height: 48px; flex-shrink: 0; background: url(/logo.png) center / 150% no-repeat; mix-blend-mode: multiply; }
+:global(.dark) .greetingLogo { filter: invert(1); mix-blend-mode: screen; }
+.greeting h2 { margin: 0; font-size: clamp(20px, 2.5vw, 30px); font-weight: 600; line-height: 1.4; }
+.greeting h2 > span { color: var(--workspace-muted); font-size: .7em; font-weight: 400; }
+.chat { width: 100%; max-width: 1000px; margin-inline: auto; padding-inline: 24px; }
+.recent { min-width: 0; margin-top: 28px; }
+.recentActions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.recentActions a { display: inline-flex; align-items: center; gap: 8px; color: var(--workspace-muted); font-size: 13px; }
+.recentCard.createCanvas { min-height: 180px; height: 100%; align-items: center; justify-content: center; gap: 13px; padding: 12px; font-size: 16px; font-weight: 500; text-align: center; }
+.createIcon { display: grid; width: 88px; height: 52px; place-items: center; border: 1px solid var(--workspace-border); border-radius: 16px; background: var(--workspace-surface); box-shadow: 0 8px 20px color-mix(in srgb, var(--workspace-ink) 12%, transparent); transition: transform 180ms; }
+.createCanvas:hover .createIcon { transform: translateY(-3px); }
+.section { min-width: 0; margin-top: 28px; }
+.sectionHeading { display: flex; min-height: 32px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.sectionHeading h2 { margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
+.sectionHeading a { display: inline-flex; align-items: center; gap: 8px; color: var(--workspace-muted); font-size: 13px; }
+.recentGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.recentCard { display: flex; min-width: 0; flex-direction: column; gap: 0; overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 24px; padding: 4px; background: var(--workspace-surface); color: inherit; text-align: left; transition: background 180ms; }
+.recentCard:hover { background: var(--workspace-hover); }
+.recentPreview { display: grid; width: 100%; aspect-ratio: 16 / 10; flex-shrink: 0; place-items: center; overflow: hidden; border-radius: 20px; background: var(--workspace-surface-muted); }
+.recentCopy { display: flex; min-width: 0; min-height: 60px; flex: 1; flex-direction: column; justify-content: center; gap: 4px; padding: 8px; }
+.recentCopy strong, .recentCopy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recentCopy strong { font-size: 14px; font-weight: 500; line-height: 22px; }
+.recentCopy small { color: var(--workspace-muted); font-size: 12px; line-height: 18px; }
+.recentState { grid-column: 2 / -1; align-self: center; margin: 0; color: var(--workspace-muted); font-size: 13px; line-height: 22px; }
+.page :is(a, button):focus-visible { outline: 2px solid var(--workspace-ring); outline-offset: -2px; }
+
+@media (max-width: 1500px) { .pageContent { padding-bottom: 60px; } }
+@media (max-width: 1100px) { .recentGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+    .pageContent { padding: 20px; }
+    .hero { padding: 16px; }
+    .chat { padding-inline: 16px; }
+    .guestHeader { padding-inline: 16px; }
+}
+@media (max-width: 600px) { .recentGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) {
+    .createIcon, .recentCard { transition: none; }
+    .createCanvas:hover .createIcon { transform: none; }
+}

@@ -1,16 +1,18 @@
 "use client";
 
-import { AuditOutlined, FileTextOutlined, HomeOutlined, LogoutOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
-import { App, Button, Flex, Layout, Menu, Result, Typography, theme } from "antd";
+import { AuditOutlined, FileTextOutlined, HomeOutlined, LogoutOutlined, MenuOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
+import { App, Button, ConfigProvider, Drawer, Flex, Grid, Layout, Menu, Result, Typography, theme } from "antd";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { useEffect } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { UserStatusActions } from "@/components/layout/user-status-actions";
-import { adminLayoutStyle } from "@/lib/app-theme";
+import { adminLayoutStyle, getAdminThemeConfig } from "@/lib/app-theme";
+import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { getErrorMessage } from "@/lib/error-message";
+import styles from "./admin.module.css";
 
 const adminMenus = [
     { key: "/admin/users", icon: <UserOutlined />, label: "用户管理" },
@@ -23,9 +25,22 @@ const adminMenus = [
     { key: "/admin/settings", icon: <SettingOutlined />, label: "系统设置" },
 ];
 
+function getAdminPopupContainer(): HTMLElement {
+    return document.querySelector<HTMLElement>("[data-admin-overlays]") ?? document.body;
+}
+
 export default function AdminLayout({ children }: { children: ReactNode }) {
+    const mode = useThemeStore((state) => state.theme);
+    const adminTheme = useMemo(() => getAdminThemeConfig(mode === "dark"), [mode]);
+
+    return <ConfigProvider theme={adminTheme} getPopupContainer={getAdminPopupContainer}><AdminFrame>{children}</AdminFrame></ConfigProvider>;
+}
+
+function AdminFrame({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
     const { token: antToken } = theme.useToken();
+    const [mobileOpen, setMobileOpen] = useState(false);
+    const screens = Grid.useBreakpoint();
     const pathname = usePathname();
     const token = useUserStore((state) => state.token);
     const user = useUserStore((state) => state.user);
@@ -69,59 +84,57 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         if (isReady && (!token || !user?.id)) requestLogin();
     }, [isReady, requestLogin, token, user?.id]);
 
-    if (!isReady || !token || user?.role !== "admin") {
-        return (
-            <div style={{ display: "flex", minHeight: "100vh", alignItems: "center", justifyContent: "center", background: antToken.colorBgLayout }}>
-                {!isReady ? null : <Result status={user ? "403" : "info"} title={user ? "没有管理权限" : "请先登录"} subTitle={user ? "当前账号无法访问管理后台。" : "登录后才能访问管理后台。"} extra={<Flex justify="center" gap={12}>{!user ? <Button type="primary" onClick={requestLogin}>登录</Button> : null}<Link href="/canvas"><Button>返回画布</Button></Link></Flex>} />}
-            </div>
-        );
-    }
+    const surfaceStyle = {
+        "--admin-page": antToken.colorBgLayout,
+        "--admin-surface": antToken.colorBgContainer,
+        "--admin-ink": antToken.colorText,
+        "--admin-border": antToken.colorBorderSecondary,
+    } as CSSProperties;
+    const navigation = (
+        <nav aria-label="后台导航" className={styles.navigation}>
+            <Flex align="center" gap={10} style={{ minHeight: adminLayoutStyle.headerHeight, padding: "0 16px", borderBottom: `1px solid ${antToken.colorBorderSecondary}` }}>
+                <img src="/logo.png" alt="" width={24} height={24} className="shrink-0 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />
+                <Typography.Text strong>灵犀画布</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>管理</Typography.Text>
+            </Flex>
+            <Menu mode="inline" selectedKeys={[activeKey]} className={styles.menu} onClick={() => setMobileOpen(false)} items={adminMenus.map((item) => ({
+                ...item,
+                label: <Link href={item.key} aria-current={activeKey === item.key ? "page" : undefined} style={{ color: "inherit" }}>{item.label}</Link>,
+            }))} />
+            <Flex vertical gap={8} style={{ marginTop: "auto", padding: 12, borderTop: `1px solid ${antToken.colorBorderSecondary}` }}>
+                <Button block icon={<HomeOutlined />} href="/canvas" target="_blank" rel="noreferrer">前往画布</Button>
+                <Button block icon={<LogoutOutlined />} onClick={() => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); }}>退出登录</Button>
+            </Flex>
+        </nav>
+    );
 
     return (
-        <Layout hasSider style={{ height: "100vh", overflow: "hidden", background: antToken.colorBgLayout }}>
-            <Layout.Sider width={adminLayoutStyle.siderWidth} style={{ height: "100vh", overflow: "hidden", background: antToken.colorBgContainer, borderRight: `1px solid ${antToken.colorBorder}` }}>
-                <Flex align="center" gap={12} style={{ height: adminLayoutStyle.brandHeight, padding: "0 20px", borderBottom: `1px solid ${antToken.colorBorderSecondary}` }}>
-                    <span aria-hidden style={{ display: "inline-block", width: 30, height: 30, background: antToken.colorText, WebkitMask: "url(/logo.svg) center / contain no-repeat", mask: "url(/logo.svg) center / contain no-repeat" }} />
-                    <Typography.Text strong style={{ fontSize: 18, letterSpacing: 0 }}>
-                        无限画布
-                    </Typography.Text>
-                </Flex>
-                <Menu
-                    mode="inline"
-                    selectedKeys={[activeKey]}
-                    style={adminLayoutStyle.menu}
-                    items={adminMenus.map((item) => ({
-                        ...item,
-                        label: (
-                            <Link href={item.key} style={{ color: "inherit" }}>
-                                {item.label}
-                            </Link>
-                        ),
-                        style: adminLayoutStyle.menuItem,
-                    }))}
-                />
-                <Flex vertical gap={8} style={{ position: "absolute", bottom: 0, insetInline: 0, padding: 12, borderTop: `1px solid ${antToken.colorBorder}`, background: antToken.colorBgContainer }}>
-                    <Button block icon={<HomeOutlined />} href="/canvas" target="_blank" rel="noreferrer">
-                        前往画布
-                    </Button>
-                    <Button block icon={<LogoutOutlined />} onClick={() => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); }}>
-                        退出登录
-                    </Button>
-                </Flex>
-            </Layout.Sider>
-            <Layout style={{ background: antToken.colorBgLayout }}>
-                <Layout.Header
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: adminLayoutStyle.headerHeight, padding: "0 24px", background: antToken.colorBgContainer, borderBottom: `1px solid ${antToken.colorBorder}` }}
-                >
-                    <Typography.Title level={5} style={{ margin: 0 }}>
-                        {pageTitle}
-                    </Typography.Title>
-                    <Flex align="center" gap={4}>
-                        <UserStatusActions showConfig={false} />
-                    </Flex>
-                </Layout.Header>
-                <Layout.Content style={{ minHeight: 0, overflow: "auto" }}>{children}</Layout.Content>
-            </Layout>
-        </Layout>
+        <div className={`${styles.surface} admin-surface`} style={surfaceStyle} data-design="admin">
+            <App className={styles.app} message={{ getContainer: getAdminPopupContainer }} notification={{ getContainer: getAdminPopupContainer }}>
+                {!isReady || !token || user?.role !== "admin" ? (
+                    <main className={styles.access}>
+                        {!isReady ? null : <Result status={user ? "403" : "info"} title={user ? "没有管理权限" : "请先登录"} subTitle={user ? "当前账号无法访问管理后台。" : "登录后才能访问管理后台。"} extra={<Flex justify="center" gap={12} wrap>{!user ? <Button type="primary" onClick={requestLogin}>登录</Button> : null}<Link href="/canvas"><Button>返回画布</Button></Link></Flex>} />}
+                    </main>
+                ) : (
+                    <Layout hasSider className={styles.layout}>
+                        <Layout.Sider width={adminLayoutStyle.siderWidth} className={styles.sider}>{navigation}</Layout.Sider>
+                        <Layout className={styles.workspace}>
+                            <Layout.Header className={styles.header} style={{ height: adminLayoutStyle.headerHeight }}>
+                                <Flex align="center" gap={10} style={{ minWidth: 0 }}>
+                                    <Button className={styles.mobileToggle} type="text" icon={<MenuOutlined />} aria-label="打开后台导航" aria-expanded={mobileOpen} aria-controls="admin-mobile-navigation" onClick={() => setMobileOpen(true)} />
+                                    <h1 className={styles.title}>{pageTitle}</h1>
+                                </Flex>
+                                <UserStatusActions showConfig={false} />
+                            </Layout.Header>
+                            <Layout.Content className={styles.content}>{children}</Layout.Content>
+                        </Layout>
+                        <Drawer title="后台导航" placement="left" size={280} open={mobileOpen && !screens.lg} onClose={() => setMobileOpen(false)} getContainer={getAdminPopupContainer} styles={{ body: { padding: 0 } }}>
+                            <div id="admin-mobile-navigation" style={{ height: "100%" }}>{navigation}</div>
+                        </Drawer>
+                    </Layout>
+                )}
+                <div data-admin-overlays />
+            </App>
+        </div>
     );
 }

@@ -1,19 +1,16 @@
 "use client";
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { Empty, Input, Pagination, Select, Spin } from "antd";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Dropdown, Input, Pagination, Spin, Tooltip } from "antd";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, ChevronRight, Clapperboard, Eye, FileText, Group, Image as ImageIcon, Music2, Plus, Search, Settings2, Type, Video } from "lucide-react";
-import { motion } from "motion/react";
+import { ChevronDown, Clapperboard, FileText, Group, Image as ImageIcon, ListFilter, Music2, PanelLeftClose, Plus, Search, Settings2, Type, Video } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 
 import { AssetFormModal } from "@/components/assets/asset-form-modal";
-import { PromptDetailDialog } from "@/components/prompts/prompt-detail-dialog";
-import { useCopyText } from "@/hooks/use-copy-text";
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { cn } from "@/lib/utils";
 import { fetchAssetLibrary, type AssetLibraryItem } from "@/services/api/assets";
-import { fetchPrompts, type Prompt } from "@/services/api/prompts";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 
@@ -28,20 +25,20 @@ const PANEL_EASE = [0.22, 1, 0.36, 1] as const;
 const PANEL_MIN_WIDTH = 220;
 const PANEL_MAX_WIDTH = 480;
 const ASSET_PAGE_SIZE = 12;
-const PROMPT_CACHE_TIME = 24 * 60 * 60 * 1000;
 
-type PanelTab = "canvas" | "assets" | "prompts";
+type PanelTab = "canvas" | "assets";
 
 type Props = {
+    header: ReactNode;
     nodes: CanvasNodeData[];
     selectedNodeIds: Set<string>;
     open: boolean;
     width: number;
+    onCollapse: () => void;
     onWidthChange: (width: number) => void;
     onFocusNode: (nodeId: string) => void;
     onAssetDragStart: (payload: InsertAssetPayload) => void;
     onAssetDragEnd: () => void;
-    onInsertAsset: (payload: InsertAssetPayload) => void;
 };
 
 const NODE_TYPE_ICON = {
@@ -68,7 +65,7 @@ const NODE_TYPE_LABEL = {
 };
 
 const NODE_FILTER_OPTIONS = [
-    { label: "全部", value: "all" },
+    { label: "全部类型", value: "all" },
     { label: "图片", value: CanvasNodeType.Image },
     { label: "全景图", value: CanvasNodeType.Panorama },
     { label: "文本", value: CanvasNodeType.Text },
@@ -88,14 +85,9 @@ const ASSET_TYPE_OPTIONS = [
     { label: "音频", value: "audio" },
 ];
 
-const STATUS_COLOR: Record<string, string> = {
-    success: "#22c55e",
-    loading: "#f59e0b",
-    error: "#ef4444",
-};
-
-export function CanvasSidePanel({ nodes, selectedNodeIds, open, width, onWidthChange, onFocusNode, onAssetDragStart, onAssetDragEnd, onInsertAsset }: Props) {
+export function CanvasSidePanel({ header, nodes, selectedNodeIds, open, width, onCollapse, onWidthChange, onFocusNode, onAssetDragStart, onAssetDragEnd }: Props) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const reducedMotion = useReducedMotion();
     const [tab, setTab] = useState<PanelTab>("canvas");
     const [mounted, setMounted] = useState(open);
     const [closing, setClosing] = useState(false);
@@ -134,33 +126,41 @@ export function CanvasSidePanel({ nodes, selectedNodeIds, open, width, onWidthCh
 
     return (
         <motion.div
-            className="relative z-[60] flex h-full shrink-0"
+            className="absolute inset-y-0 left-0 z-40 flex h-full max-w-[calc(100vw_-_3rem)] shrink-0 lg:relative lg:z-[60] lg:max-w-none"
             initial={{ width: 0, opacity: 0 }}
             animate={{ width: open ? width + 1 : 0, opacity: open ? 1 : 0 }}
-            transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }}
+            transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }}
             style={{ overflow: "clip", pointerEvents: closing ? "none" : undefined }}
         >
             <motion.aside
-                className="relative flex h-full shrink-0 flex-col overflow-hidden border-r"
-                initial={{ x: -48 }}
+                className="relative flex h-full max-w-[calc(100vw_-_3rem)] shrink-0 flex-col overflow-hidden border-r lg:max-w-none"
+                initial={{ x: reducedMotion ? 0 : -48 }}
                 animate={{ x: closing ? -28 : 0 }}
-                transition={{ duration: resizing ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }}
+                transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: PANEL_EASE }}
                 style={{ width, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
                 data-canvas-no-zoom
             >
-                <div className="flex items-center gap-5 px-4 pt-3.5">
+                <div className="h-11 shrink-0 border-b" style={{ borderColor: theme.toolbar.border }}>
+                    {header}
+                </div>
+                <div className="flex shrink-0 items-center gap-1 px-3 py-2">
                     <PanelTabButton label="画布" active={tab === "canvas"} theme={theme} onClick={() => setTab("canvas")} />
                     <PanelTabButton label="资产" active={tab === "assets"} theme={theme} onClick={() => setTab("assets")} />
-                    <PanelTabButton label="提示词库" active={tab === "prompts"} theme={theme} onClick={() => setTab("prompts")} />
                 </div>
-                <div className="mt-2 min-h-0 flex-1 overflow-hidden">
+                <div className="min-h-0 flex-1 overflow-hidden pt-2">
                     {tab === "canvas" ? (
                         <CanvasNodesTab nodes={nodes} selectedNodeIds={selectedNodeIds} onFocusNode={onFocusNode} theme={theme} />
-                    ) : tab === "assets" ? (
-                        <CanvasAssetsTab theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
                     ) : (
-                        <CanvasPromptsTab theme={theme} onInsert={onInsertAsset} />
+                        <CanvasAssetsTab theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
                     )}
+                </div>
+                <div className="flex h-[76px] shrink-0 items-center justify-between px-2 text-xs" style={{ color: theme.node.muted, boxShadow: `inset 0 1px 0 ${theme.toolbar.border}` }}>
+                    <Tooltip title="收起左侧面板">
+                        <button type="button" aria-label="收起左侧面板" onClick={onCollapse} className="grid size-9 place-items-center rounded-full transition-colors hover:bg-[var(--canvas-hover)]" style={{ color: theme.node.text, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
+                            <PanelLeftClose className="size-5" aria-hidden />
+                        </button>
+                    </Tooltip>
+                    <span className="px-1">共 {nodes.length} 节点</span>
                 </div>
                 <button type="button" className="absolute inset-y-0 right-0 z-40 w-4 translate-x-1/2 cursor-col-resize" onPointerDown={startResize} aria-label="调整左侧面板宽度" />
             </motion.aside>
@@ -170,18 +170,22 @@ export function CanvasSidePanel({ nodes, selectedNodeIds, open, width, onWidthCh
 
 function PanelTabButton({ label, active, theme, onClick }: { label: string; active: boolean; theme: CanvasTheme; onClick: () => void }) {
     return (
-        <button type="button" onClick={onClick} className="relative pb-1.5 text-sm font-semibold transition-opacity" style={{ color: theme.node.text, opacity: active ? 1 : 0.45 }}>
+        <button type="button" onClick={onClick} aria-pressed={active} className="rounded-md px-3 py-1 text-xs font-medium transition-colors" style={{ color: active ? theme.node.text : theme.node.muted, background: active ? theme.toolbar.activeBg : "transparent" }}>
             {label}
-            {active ? <motion.span layoutId="sidePanelTabIndicator" className="absolute inset-x-0 -bottom-px h-0.5 rounded-full" style={{ background: theme.toolbar.activeText }} transition={{ type: "spring", stiffness: 500, damping: 34 }} /> : null}
         </button>
     );
 }
 
 function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes: CanvasNodeData[]; selectedNodeIds: Set<string>; onFocusNode: (nodeId: string) => void; theme: CanvasTheme }) {
     const [keyword, setKeyword] = useState("");
+    const [searchOpen, setSearchOpen] = useState(false);
     const [typeFilter, setTypeFilter] = useState<string>("all");
     const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+    const searchActive = searchOpen || Boolean(keyword.trim());
+    const typeLabel = NODE_FILTER_OPTIONS.find((option) => option.value === typeFilter)?.label || "全部类型";
     const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+    const statusColors: Record<string, string> = { success: theme.status.success, loading: theme.status.warning, error: theme.status.danger };
+    const statusLabels: Record<string, string> = { success: "已完成", loading: "进行中", error: "失败" };
 
     const filtered = useMemo(() => {
         const query = keyword.trim().toLowerCase();
@@ -213,14 +217,61 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
     }, [selectedNodeIds]);
 
     return (
-        <div className="flex h-full flex-col">
-            <div className="flex items-center gap-2 px-3 pb-2.5 pt-1">
-                <span className="text-xs font-medium opacity-60">画布元素</span>
-                <span className="text-xs opacity-35">{nodes.length}</span>
-                <Select size="small" variant="borderless" className="w-auto" popupMatchSelectWidth={false} value={typeFilter} onChange={setTypeFilter} options={NODE_FILTER_OPTIONS} />
-            </div>
-            <div className="px-3 pb-2.5">
-                <Input size="small" allowClear prefix={<Search className="size-3.5" style={{ color: theme.node.faint }} />} placeholder="搜索节点" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+        <div className="flex h-full min-w-0 flex-col">
+            <div className="flex shrink-0 items-center gap-1 px-3 pb-2">
+                {searchOpen ? (
+                    <Input
+                        autoFocus
+                        aria-label="搜索节点"
+                        size="small"
+                        allowClear
+                        className="min-w-0 flex-1"
+                        placeholder="搜索节点"
+                        value={keyword}
+                        onChange={(event) => setKeyword(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                                event.stopPropagation();
+                                setSearchOpen(false);
+                            }
+                        }}
+                    />
+                ) : (
+                    <span className="h-7 min-w-0 flex-1 truncate px-1 text-xs font-medium leading-7">{typeLabel}</span>
+                )}
+                <Tooltip title={searchOpen ? "收起节点搜索" : "搜索节点"}>
+                    <button
+                        type="button"
+                        aria-label="搜索节点"
+                        aria-expanded={searchOpen}
+                        aria-pressed={searchActive}
+                        onClick={() => setSearchOpen((value) => !value)}
+                        className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"
+                        style={{ color: searchActive ? theme.node.text : theme.node.muted, background: searchActive ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
+                    >
+                        <Search className="size-3.5" aria-hidden />
+                    </button>
+                </Tooltip>
+                <Dropdown
+                    trigger={["click"]}
+                    menu={{
+                        items: NODE_FILTER_OPTIONS.map((option) => ({ key: option.value, label: option.label })),
+                        selectable: true,
+                        selectedKeys: [typeFilter],
+                        onClick: ({ key }) => setTypeFilter(key),
+                    }}
+                >
+                    <button
+                        type="button"
+                        aria-label="筛选节点类型"
+                        aria-pressed={typeFilter !== "all"}
+                        title={`节点类型：${typeLabel}`}
+                        className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"
+                        style={{ color: typeFilter !== "all" ? theme.node.text : theme.node.muted, background: typeFilter !== "all" ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
+                    >
+                        <ListFilter className="size-3.5" aria-hidden />
+                    </button>
+                </Dropdown>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
                 {filtered.length ? (
@@ -266,14 +317,14 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
                                             <span className="block truncate text-sm font-medium leading-snug">{node.title || NODE_TYPE_LABEL[node.type] || "未命名节点"}</span>
                                             <span className="block truncate text-xs leading-snug opacity-50">{node.type === CanvasNodeType.Text ? node.metadata?.content || node.metadata?.prompt || "" : NODE_TYPE_LABEL[node.type] || node.type}</span>
                                         </span>
-                                        {node.metadata?.status && node.metadata.status !== "idle" ? <span className="size-1.5 shrink-0 rounded-full" style={{ background: STATUS_COLOR[node.metadata.status] || "transparent" }} /> : null}
+                                        {node.metadata?.status && node.metadata.status !== "idle" ? <span className="size-1.5 shrink-0 rounded-full" role="img" aria-label={statusLabels[node.metadata.status] || node.metadata.status} title={statusLabels[node.metadata.status] || node.metadata.status} style={{ background: statusColors[node.metadata.status] || "transparent" }} /> : null}
                                     </button>
                                 </div>
                             );
                         })}
                     </div>
                 ) : (
-                    <div className="pt-16 text-center text-sm opacity-40">{nodes.length ? "无匹配节点" : "画布暂无节点"}</div>
+                    <div className="px-2 pt-3 text-left text-xs" style={{ color: theme.node.faint }}>{nodes.length ? "无匹配节点" : "画布暂无节点"}</div>
                 )}
             </div>
         </div>
@@ -282,79 +333,122 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
 
 const CanvasAssetsTab = memo(function CanvasAssetsTab({ theme, onAssetDragStart, onAssetDragEnd }: { theme: CanvasTheme; onAssetDragStart: (payload: InsertAssetPayload) => void; onAssetDragEnd: () => void }) {
     const [source, setSource] = useState<"mine" | "library">("mine");
+    const [keyword, setKeyword] = useState("");
+    const [type, setType] = useState("");
+    const [searchOpen, setSearchOpen] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
+    const searchActive = searchOpen || Boolean(keyword.trim());
+    const typeLabel = ASSET_TYPE_OPTIONS.find((option) => option.value === type)?.label || "全部";
 
     return (
-        <div className="flex h-full flex-col">
-            <div className="flex items-center gap-4 px-3 pb-2 pt-1">
-                <AssetSourceTab label="我的素材" active={source === "mine"} theme={theme} onClick={() => setSource("mine")} />
-                <AssetSourceTab label="素材库" active={source === "library"} theme={theme} onClick={() => setSource("library")} />
+        <div className="flex h-full min-w-0 flex-col">
+            <div className="flex shrink-0 items-center gap-1 px-3 pb-2">
+                {searchOpen ? (
+                    <Input
+                        autoFocus
+                        aria-label="搜索素材"
+                        size="small"
+                        allowClear
+                        className="min-w-0 flex-1"
+                        placeholder="搜索素材"
+                        value={keyword}
+                        onChange={(event) => setKeyword(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                                event.stopPropagation();
+                                setSearchOpen(false);
+                            }
+                        }}
+                    />
+                ) : (
+                    <Dropdown
+                        trigger={["click"]}
+                        menu={{
+                            items: [{ key: "mine", label: "我的素材" }, { key: "library", label: "素材库" }],
+                            selectable: true,
+                            selectedKeys: [source],
+                            onClick: ({ key }) => setSource(key as "mine" | "library"),
+                        }}
+                    >
+                        <button type="button" aria-label="素材来源" className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-xs font-medium transition-colors hover:bg-[var(--canvas-hover)]" style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
+                            <span className="truncate">{source === "mine" ? "我的素材" : "素材库"}</span>
+                            <ChevronDown className="size-3 shrink-0" style={{ color: theme.node.muted }} aria-hidden />
+                        </button>
+                    </Dropdown>
+                )}
+                <Tooltip title={searchOpen ? "收起素材搜索" : "搜索素材"}>
+                    <button
+                        type="button"
+                        aria-label="搜索素材"
+                        aria-expanded={searchOpen}
+                        aria-pressed={searchActive}
+                        onClick={() => setSearchOpen((value) => !value)}
+                        className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"
+                        style={{ color: searchActive ? theme.node.text : theme.node.muted, background: searchActive ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
+                    >
+                        <Search className="size-3.5" aria-hidden />
+                    </button>
+                </Tooltip>
+                <Dropdown
+                    trigger={["click"]}
+                    menu={{
+                        items: ASSET_TYPE_OPTIONS.map((option) => ({ key: option.value || "all", label: option.label })),
+                        selectable: true,
+                        selectedKeys: [type || "all"],
+                        onClick: ({ key }) => setType(key === "all" ? "" : key),
+                    }}
+                >
+                    <button
+                        type="button"
+                        aria-label="筛选素材类型"
+                        title={`素材类型：${typeLabel}`}
+                        className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]"
+                        style={{ color: type ? theme.node.text : theme.node.muted, background: type ? theme.toolbar.activeBg : undefined, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
+                    >
+                        <ListFilter className="size-3.5" aria-hidden />
+                    </button>
+                </Dropdown>
+                {source === "mine" ? (
+                    <Tooltip title="添加素材">
+                        <button type="button" aria-label="添加素材" onClick={() => setFormOpen(true)} className="grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]" style={{ color: theme.node.muted, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
+                            <Plus className="size-3.5" aria-hidden />
+                        </button>
+                    </Tooltip>
+                ) : null}
             </div>
             {source === "mine" ? (
-                <MyAssetsTab theme={theme} onAdd={() => setFormOpen(true)} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
+                <MyAssetsTab theme={theme} keyword={keyword} type={type} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
             ) : (
-                <LibraryAssetsTab theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
+                <LibraryAssetsTab theme={theme} keyword={keyword} type={type} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
             )}
             <AssetFormModal open={formOpen} onClose={() => setFormOpen(false)} />
         </div>
     );
 });
 
-function AssetSourceTab({ label, active, theme, onClick }: { label: string; active: boolean; theme: CanvasTheme; onClick: () => void }) {
-    return (
-        <button type="button" onClick={onClick} className="relative pb-1 text-xs font-semibold transition-opacity" style={{ color: theme.node.text, opacity: active ? 1 : 0.45 }}>
-            {label}
-            {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full" style={{ background: theme.toolbar.activeText }} /> : null}
-        </button>
-    );
-}
-
-function MyAssetsTab({ theme, onAdd, onAssetDragStart, onAssetDragEnd }: { theme: CanvasTheme; onAdd: () => void; onAssetDragStart: (payload: InsertAssetPayload) => void; onAssetDragEnd: () => void }) {
+function MyAssetsTab({ theme, keyword, type, onAssetDragStart, onAssetDragEnd }: { theme: CanvasTheme; keyword: string; type: string; onAssetDragStart: (payload: InsertAssetPayload) => void; onAssetDragEnd: () => void }) {
     const assets = useAssetStore((state) => state.assets);
-    const [keyword, setKeyword] = useState("");
-    const [type, setType] = useState("");
     const filtered = useMemo(() => {
         const query = keyword.trim().toLowerCase();
         return assets.filter((asset) => (!type || asset.kind === type) && (!query || [asset.title, ...(asset.tags || [])].join(" ").toLowerCase().includes(query)));
     }, [assets, keyword, type]);
 
     return (
-        <>
-            <div className="flex items-center gap-4 px-3 pb-2">
-                {ASSET_TYPE_OPTIONS.map((option) => (
-                    <AssetSourceTab key={option.value || "all"} label={option.label} active={type === option.value} theme={theme} onClick={() => setType(option.value)} />
-                ))}
-            </div>
-            <div className="flex items-center gap-2 px-3 pb-2">
-                <Input size="small" allowClear prefix={<Search className="size-3.5" style={{ color: theme.node.faint }} />} placeholder="搜索素材" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-                <button
-                    type="button"
-                    onClick={onAdd}
-                    className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition hover:bg-[var(--canvas-hover)]"
-                    style={{ color: theme.node.text, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
-                >
-                    <Plus className="size-3.5" />
-                    添加
-                </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-                {filtered.length ? (
-                    <div className="grid grid-cols-2 gap-2 px-1 pt-1">
-                        {filtered.map((asset) => (
-                            <AssetDragCard key={asset.id} asset={asset} theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
-                        ))}
-                    </div>
-                ) : (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无素材" className="pt-16" />
-                )}
-            </div>
-        </>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {filtered.length ? (
+                <div className="grid grid-cols-2 gap-2 px-1 pt-1">
+                    {filtered.map((asset) => (
+                        <AssetDragCard key={asset.id} asset={asset} theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
+                    ))}
+                </div>
+            ) : (
+                <div className="px-2 pt-3 text-left text-xs" style={{ color: theme.node.faint }}>暂无素材</div>
+            )}
+        </div>
     );
 }
 
-function LibraryAssetsTab({ theme, onAssetDragStart, onAssetDragEnd }: { theme: CanvasTheme; onAssetDragStart: (payload: InsertAssetPayload) => void; onAssetDragEnd: () => void }) {
-    const [keyword, setKeyword] = useState("");
-    const [type, setType] = useState("");
+function LibraryAssetsTab({ theme, keyword, type, onAssetDragStart, onAssetDragEnd }: { theme: CanvasTheme; keyword: string; type: string; onAssetDragStart: (payload: InsertAssetPayload) => void; onAssetDragEnd: () => void }) {
     const [page, setPage] = useState(1);
     const query = useQuery({
         queryKey: ["canvas-side-library-assets", keyword, type, page],
@@ -366,30 +460,24 @@ function LibraryAssetsTab({ theme, onAssetDragStart, onAssetDragEnd }: { theme: 
     useEffect(() => setPage(1), [keyword, type]);
 
     return (
-        <>
-            <div className="flex items-center gap-2 px-3 pb-2">
-                <Input size="small" allowClear prefix={<Search className="size-3.5" style={{ color: theme.node.faint }} />} placeholder="搜索素材" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-                <Select size="small" variant="borderless" className="w-16" value={type} onChange={setType} options={ASSET_TYPE_OPTIONS} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-                {query.isLoading ? (
-                    <div className="flex justify-center pt-16">
-                        <Spin size="small" />
-                    </div>
-                ) : items.length ? (
-                    <div className="grid grid-cols-2 gap-2 px-1 pt-1">
-                        {items.map((asset) => (
-                            <LibraryAssetDragCard key={asset.id} asset={asset} theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
-                        ))}
-                    </div>
-                ) : (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无素材" className="pt-16" />
-                )}
-                {query.data?.total && query.data.total > ASSET_PAGE_SIZE ? (
-                    <Pagination className="mt-3 flex justify-center" size="small" current={page} pageSize={ASSET_PAGE_SIZE} total={query.data.total} showSizeChanger={false} onChange={setPage} />
-                ) : null}
-            </div>
-        </>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {query.isLoading ? (
+                <div className="flex justify-center pt-16">
+                    <Spin size="small" />
+                </div>
+            ) : items.length ? (
+                <div className="grid grid-cols-2 gap-2 px-1 pt-1">
+                    {items.map((asset) => (
+                        <LibraryAssetDragCard key={asset.id} asset={asset} theme={theme} onAssetDragStart={onAssetDragStart} onAssetDragEnd={onAssetDragEnd} />
+                    ))}
+                </div>
+            ) : (
+                <div className="px-2 pt-3 text-left text-xs" style={{ color: theme.node.faint }}>暂无素材</div>
+            )}
+            {query.data?.total && query.data.total > ASSET_PAGE_SIZE ? (
+                <Pagination className="mt-3 flex justify-center" size="small" simple current={page} pageSize={ASSET_PAGE_SIZE} total={query.data.total} showSizeChanger={false} onChange={setPage} />
+            ) : null}
+        </div>
     );
 }
 
@@ -452,7 +540,7 @@ function DraggableAssetCard({
                 onAssetDragStart(payload);
             }}
             onDragEnd={onAssetDragEnd}
-            className="group relative aspect-square cursor-grab overflow-hidden rounded-xl border transition duration-200 hover:-translate-y-0.5 hover:shadow-lg active:cursor-grabbing"
+            className="group relative aspect-square cursor-grab overflow-hidden rounded-lg border transition-colors hover:border-[var(--ring)] active:cursor-grabbing"
             style={{ borderColor: theme.node.stroke, background: theme.node.panel }}
         >
             {kind === "text" ? (
@@ -508,158 +596,4 @@ function libraryPayload(asset: AssetLibraryItem): InsertAssetPayload {
     if (asset.type === "image") return { kind: "image", dataUrl: asset.url, title: asset.title, assetId: asset.id, source: "library" };
     if (asset.type === "video") return { kind: "video", url: asset.url, title: asset.title, assetId: asset.id, source: "library" };
     return { kind: "audio", url: asset.url, title: asset.title, assetId: asset.id, source: "library" };
-}
-
-const CanvasPromptsTab = memo(function CanvasPromptsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (payload: InsertAssetPayload) => void }) {
-    const copyText = useCopyText();
-    const [keyword, setKeyword] = useState("");
-    const [expanded, setExpanded] = useState<Record<string, boolean>>({ system: true });
-    const [detail, setDetail] = useState<Prompt | null>(null);
-    const categoryQuery = useQuery({
-        queryKey: ["canvas-side-prompt-categories"],
-        queryFn: () => fetchPrompts({ page: 1, pageSize: 1 }),
-        retry: false,
-    });
-    const categories = useMemo(() => ["system", ...(categoryQuery.data?.categories.filter((category) => category !== "system") || [])], [categoryQuery.data?.categories]);
-
-    return (
-        <div className="flex h-full flex-col">
-            <div className="px-3 pb-2.5 pt-1">
-                <Input size="small" allowClear prefix={<Search className="size-3.5" style={{ color: theme.node.faint }} />} placeholder="搜索提示词" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-                {categoryQuery.isLoading ? (
-                    <div className="flex justify-center pt-16">
-                        <Spin size="small" />
-                    </div>
-                ) : (
-                    <div className="space-y-2">
-                        {categories.map((category) => {
-                            const opened = Boolean(expanded[category]) || Boolean(keyword.trim());
-                            return (
-                                <PromptGroup
-                                    key={category}
-                                    category={category}
-                                    keyword={keyword}
-                                    open={opened}
-                                    theme={theme}
-                                    onToggle={() => setExpanded((current) => ({ ...current, [category]: !current[category] }))}
-                                    onView={setDetail}
-                                    onInsert={onInsert}
-                                />
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
-            <PromptDetailDialog prompt={detail} onClose={() => setDetail(null)} onCopy={(prompt) => copyText(prompt, "已复制提示词")} />
-        </div>
-    );
-});
-
-async function fetchPromptCategory(category: string) {
-    const first = await fetchPrompts({ category, page: 1, pageSize: 500 });
-    if (first.total <= first.items.length) return first.items;
-
-    const pages = await Promise.all(Array.from({ length: Math.ceil(first.total / 500) - 1 }, (_, index) => fetchPrompts({ category, page: index + 2, pageSize: 500 })));
-
-    return [...first.items, ...pages.flatMap((page) => page.items)];
-}
-
-function PromptGroup({
-    category,
-    keyword,
-    open,
-    theme,
-    onToggle,
-    onView,
-    onInsert,
-}: {
-    category: string;
-    keyword: string;
-    open: boolean;
-    theme: CanvasTheme;
-    onToggle: () => void;
-    onView: (prompt: Prompt) => void;
-    onInsert: (payload: InsertAssetPayload) => void;
-}) {
-    const label = category === "system" ? "系统提示词" : category;
-    const query = useQuery({
-        queryKey: ["canvas-side-prompt-category", category],
-        queryFn: () => fetchPromptCategory(category),
-        enabled: open,
-        staleTime: PROMPT_CACHE_TIME,
-        gcTime: PROMPT_CACHE_TIME,
-        retry: false,
-    });
-    const items = useMemo(() => {
-        const queryText = keyword.trim().toLowerCase();
-        const cachedItems = query.data || [];
-        return queryText ? cachedItems.filter((item) => [item.title, item.prompt].join(" ").toLowerCase().includes(queryText)) : cachedItems;
-    }, [keyword, query.data]);
-    return (
-        <div>
-            <button type="button" onClick={onToggle} className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-xs font-semibold opacity-75 transition hover:opacity-100">
-                <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-                <BookOpen className="size-3.5" />
-                <span className="min-w-0 flex-1 truncate">{label}</span>
-                {query.isSuccess && (category === "system" || open) ? <span className="opacity-50">{items.length}</span> : null}
-            </button>
-            {open ? (
-                <div className="space-y-1.5 px-1 pb-2 pt-1">
-                    {query.isLoading ? (
-                        <div className="flex justify-center py-6">
-                            <Spin size="small" />
-                        </div>
-                    ) : query.isError ? (
-                        <button type="button" onClick={() => void query.refetch()} className="block w-full py-4 text-center text-xs text-red-500 opacity-80 transition hover:opacity-100">
-                            加载失败，点击重试
-                        </button>
-                    ) : items.length ? (
-                        items.map((item) => <PromptRow key={item.id} item={item} theme={theme} onView={() => onView(item)} onInsert={() => onInsert({ kind: "text", content: item.prompt, title: item.title })} />)
-                    ) : (
-                        <div className="py-4 text-center text-xs opacity-40">{category === "system" ? "暂无提示词" : "该分类暂无提示词"}</div>
-                    )}
-                </div>
-            ) : null}
-        </div>
-    );
-}
-
-function PromptRow({ item, theme, onView, onInsert }: { item: Prompt; theme: CanvasTheme; onView: () => void; onInsert: () => void }) {
-    return (
-        <div className="group relative flex items-center gap-2.5 rounded-lg px-2 py-2 transition hover:bg-[var(--canvas-hover)]" style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
-            {item.coverUrl ? (
-                <ControlledImage src={item.coverUrl} alt="" className="size-10 shrink-0 rounded-md object-cover" loading="lazy" />
-            ) : (
-                <span className="grid size-10 shrink-0 place-items-center rounded-md" style={{ background: theme.node.panel }}>
-                    <FileText className="size-4 opacity-50" />
-                </span>
-            )}
-            <button type="button" onClick={onView} className="min-w-0 flex-1 text-left">
-                <span className="block truncate text-sm font-medium leading-snug">{item.title}</span>
-                <span className="mt-0.5 block truncate text-xs leading-snug opacity-50">{item.prompt}</span>
-            </button>
-            <div className="flex shrink-0 flex-col items-center gap-0.5">
-                <button
-                    type="button"
-                    onClick={onView}
-                    className="grid size-6 place-items-center rounded-md opacity-60 transition hover:bg-[var(--canvas-hover)] hover:opacity-100"
-                    style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
-                    aria-label="查看详情"
-                >
-                    <Eye className="size-3.5" />
-                </button>
-                <button
-                    type="button"
-                    onClick={onInsert}
-                    className="grid size-6 place-items-center rounded-md opacity-60 transition hover:bg-[var(--canvas-hover)] hover:opacity-100"
-                    style={{ color: theme.toolbar.activeText, "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}
-                    aria-label="插入画布"
-                >
-                    <Plus className="size-3.5" />
-                </button>
-            </div>
-        </div>
-    );
 }

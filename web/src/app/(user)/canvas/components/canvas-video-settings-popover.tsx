@@ -162,8 +162,9 @@ function VideoSettingsPortal({
         left: Math.max(margin, Math.min(window.innerWidth - width - margin, left)),
         ...(topPlacement ? { bottom: window.innerHeight - buttonRect.top + gap, maxHeight: Math.max(260, buttonRect.top - margin * 2) } : { top: buttonRect.bottom + gap, maxHeight: Math.max(260, window.innerHeight - buttonRect.bottom - margin * 2) }),
         background: theme.toolbar.panel,
-        borderRadius: 16,
-        boxShadow: "0 16px 44px rgba(28, 25, 23, 0.16)",
+        borderRadius: 12,
+        border: `1px solid ${theme.toolbar.border}`,
+        boxShadow: theme.overlay.shadow,
         padding: 14,
         overflowY: "auto",
         color: theme.node.text,
@@ -234,7 +235,7 @@ function VideoSettingsPortal({
                 />
             </div>
         </div>,
-        document.body,
+        document.querySelector<HTMLElement>(".canvas-surface") || document.body,
     );
 }
 

@@ -27,5 +27,3 @@ export const navigationTools = [
         icon: Images,
     },
 ] as const;
-
-export type NavigationToolSlug = (typeof navigationTools)[number]["slug"];

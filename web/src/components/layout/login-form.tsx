@@ -43,25 +43,21 @@ export function LoginForm({ onSuccess }: { onSuccess?: (user: AuthUser) => void 
     return (
         <>
             <div className="mb-7 text-center">
-                <span
-                    className="mx-auto mb-4 block size-12 bg-stone-950 dark:bg-stone-100"
-                    style={{ mask: "url(/logo.svg) center / contain no-repeat", WebkitMask: "url(/logo.svg) center / contain no-repeat" }}
-                    aria-label="无限画布"
-                />
-                <h1 className="text-3xl font-semibold tracking-normal text-stone-950 dark:text-stone-100">{isRegistering ? "注册账号" : "账号登录"}</h1>
-                <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">{isRegistering ? "创建本地账号，注册后自动登录。" : "登录后使用画布、素材和云端服务。"}</p>
+                <img src="/logo.png" alt="灵犀画布" width={40} height={40} className="mx-auto mb-4 block size-10 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">{isRegistering ? "注册账号" : "账号登录"}</h1>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">{isRegistering ? "创建本地账号，注册后自动登录。" : "登录后使用画布、素材和云端服务。"}</p>
             </div>
             <Form<LoginFormValues> key={isRegistering ? "register" : "login"} layout="vertical" size="large" requiredMark={false} onFinish={submit}>
-                <Form.Item name="username" label={<span className="font-medium text-stone-800 dark:text-stone-200">用户名</span>} rules={[{ required: true, message: "请输入用户名" }]}>
+                <Form.Item name="username" label={<span className="font-medium text-foreground">用户名</span>} rules={[{ required: true, message: "请输入用户名" }]}>
                     <Input prefix={<UserOutlined />} autoComplete="username" />
                 </Form.Item>
-                <Form.Item name="password" label={<span className="font-medium text-stone-800 dark:text-stone-200">密码</span>} rules={[{ required: true, message: "请输入密码" }]}>
+                <Form.Item name="password" label={<span className="font-medium text-foreground">密码</span>} rules={[{ required: true, message: "请输入密码" }]}>
                     <Input.Password prefix={<LockOutlined />} autoComplete={isRegistering ? "new-password" : "current-password"} />
                 </Form.Item>
                 {isRegistering ? (
                     <Form.Item
                         name="confirmPassword"
-                        label={<span className="font-medium text-stone-800 dark:text-stone-200">确认密码</span>}
+                        label={<span className="font-medium text-foreground">确认密码</span>}
                         dependencies={["password"]}
                         rules={[
                             { required: true, message: "请再次输入密码" },

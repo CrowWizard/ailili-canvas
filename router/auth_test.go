@@ -37,6 +37,9 @@ func TestAnonymousBusinessRoutesRejectBeforeHandler(t *testing.T) {
 		"GET /api/health": true, "GET /api/health/live": true, "GET /api/health/ready": true,
 		"POST /api/auth/login": true, "POST /api/auth/register": true, "POST /api/admin/login": true,
 		"POST /api/auth/logout": true, "GET /api/auth/options": true,
+		"GET /api/showcase": true, "GET /api/showcase/:id": true,
+		"GET /api/showcase/:id/files/:objectId/content": true,
+		"HEAD /api/showcase/:id/files/:objectId/content": true,
 	}
 	for _, route := range engine.Routes() {
 		if public[route.Method+" "+route.Path] {

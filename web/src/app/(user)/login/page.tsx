@@ -4,7 +4,7 @@ import { App } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
-import { LoginForm } from "@/components/layout/login-form";
+import { LoginPanel } from "@/components/layout/login-panel";
 import { getErrorMessage } from "@/lib/error-message";
 
 // Only allow same-site relative destinations, never protocol-relative or backslash URLs.
@@ -34,10 +34,8 @@ function LoginContent() {
     }, [message, searchParams]);
 
     return (
-        <main className="flex h-full min-h-0 items-center justify-center overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] px-6 py-10 [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)]">
-            <section className="w-full max-w-[420px]">
-                <LoginForm onSuccess={() => { router.replace(redirect); router.refresh(); }} />
-            </section>
+        <main className="h-dvh overflow-y-auto bg-background" aria-label="灵犀画布登录">
+            <LoginPanel onSuccess={() => { router.replace(redirect); router.refresh(); }} />
         </main>
     );
 }

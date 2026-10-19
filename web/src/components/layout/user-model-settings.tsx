@@ -1,7 +1,7 @@
 "use client";
 
 import { getErrorMessage } from "@/lib/error-message";
-import { App, Button, Form, Input, Modal, Select } from "antd";
+import { App, Button, Form, Input, Select } from "antd";
 import { useEffect, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
@@ -15,6 +15,7 @@ import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions } from "@/lib/mimo-tts";
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
 import { fetchModelDirectory } from "@/services/api/models";
 import { describeModelPrice } from "@/lib/model-pricing";
@@ -35,42 +36,40 @@ const modelGroups: ModelGroup[] = [
     { capability: "audio", modelKey: "audioModel", channelKey: "audioChannelId", modelsKey: "audioModels", defaultLabel: "默认音频模型", optionsLabel: "音频模型可选项" },
 ];
 
-export function AppConfigModal() {
+export function UserModelSettings() {
     const { message } = App.useApp();
     const [savingConfig, setSavingConfig] = useState(false);
     const [loadingConfig, setLoadingConfig] = useState(false);
     const persistedConfig = useConfigStore((state) => state.config);
     const applyConfig = useConfigStore((state) => state.updateConfig);
-    const [draft, setDraft] = useState<AiConfig | null>(null);
-    const isConfigOpen = useConfigStore((state) => state.isConfigOpen);
-    const shouldPromptContinue = useConfigStore((state) => state.shouldPromptContinue);
-    const setConfigDialogOpen = useConfigStore((state) => state.setConfigDialogOpen);
-    const clearPromptContinue = useConfigStore((state) => state.clearPromptContinue);
+    const [draft, setDraft] = useState<Partial<AiConfig> | null>(null);
+    const isModelsTabActive = useUserSettingsStore((state) => state.activeTab === "models");
+    const shouldPromptContinue = useUserSettingsStore((state) => state.shouldPromptContinue);
+    const closeSettings = useUserSettingsStore((state) => state.close);
     const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
     const isModelDirectoryReady = useConfigStore((state) => state.isModelDirectoryReady);
     const token = useUserStore((state) => state.token);
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const effectiveConfig = useEffectiveConfig();
-    const modelConfig = draft || effectiveConfig;
-    const config = draft || persistedConfig;
+    const modelConfig = { ...effectiveConfig, ...draft };
+    const config = { ...persistedConfig, ...draft };
     const updateDraft = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => {
-        setDraft((current) => ({ ...(current || effectiveConfig), [key]: value }));
+        setDraft((current) => ({ ...current, [key]: value }));
     };
     const glmTts = isGlmTtsModel(modelConfig.audioModel);
     const grokTts = isGrokTtsConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
     const geminiTts = isGeminiTtsModel(modelConfig.audioModel) && isGeminiConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
 
     useEffect(() => {
-        if (!isConfigOpen) { setDraft(null); return; }
-        setDraft(effectiveConfig);
+        setDraft(null);
+        setLoadingConfig(Boolean(token));
         if (!token) return;
         let canceled = false;
-        setLoadingConfig(true);
         void Promise.all([fetchUserConfig(token), fetchModelDirectory(token)])
             .then(([payload, directory]) => {
                 if (canceled) return;
                 const modelConfig = Object.fromEntries(Object.entries(payload.modelConfig || {}).filter(([key]) => !["baseUrl", "apiKey", "models", "imageModels", "videoModels", "textModels", "audioModels", "localChannels", "publicChannels"].includes(key)));
-                setDraft({ ...effectiveConfig, ...modelConfig });
+                setDraft(modelConfig);
                 setModelDirectory(directory);
             })
             .catch((error) => {
@@ -82,7 +81,7 @@ export function AppConfigModal() {
         return () => {
             canceled = true;
         };
-    }, [isConfigOpen, token, setModelDirectory, message]);
+    }, [token, setModelDirectory, message]);
 
 
     const finishConfig = async () => {
@@ -101,10 +100,9 @@ export function AppConfigModal() {
             for (const [key, value] of Object.entries(saved.modelConfig || cloudConfig)) applyConfig(key as keyof AiConfig, value as never);
             clearImageStorageCache();
             clearFileStorageCache();
-            setConfigDialogOpen(false);
+            closeSettings();
             if (modelIncomplete) message.warning("部分模型尚未配置完整，配置已保存");
             else message.success(shouldPromptContinue ? "配置已保存，请继续刚才的请求" : "配置已保存");
-            clearPromptContinue();
         } catch (error) {
             message.error(getErrorMessage(error, "同步配置失败"));
         } finally {
@@ -113,28 +111,10 @@ export function AppConfigModal() {
     };
 
     return (
-        <>
-            <Modal
-                title={
-                    <div>
-                        <div className="text-lg font-semibold">配置与用户偏好</div>
-                        <div className="mt-1 text-xs font-normal text-stone-500">模型、渠道和画布默认行为</div>
-                    </div>
-                }
-                open={isConfigOpen}
-                width={960}
-                centered
-                onCancel={() => setConfigDialogOpen(false)}
-                styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingRight: 18 } }}
-                footer={
-                    <Button type="primary" loading={savingConfig || loadingConfig} disabled={Boolean(token && !isModelDirectoryReady)} onClick={() => void finishConfig()}>
-                        完成
-                    </Button>
-                }
-            >
-                <div className="pt-1">
-                    <Form layout="vertical" requiredMark={false}>
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="flex h-full min-h-0 min-w-0 flex-col">
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+                <Form layout="vertical" requiredMark={false} disabled={loadingConfig || savingConfig}>
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             {modelGroups.map((group) => (
                                 <Form.Item key={group.modelKey} label={group.defaultLabel} extra={describeModelPrice(modelCosts?.find((price) => price.model === modelConfig[group.modelKey]))} className="mb-4">
                                     <ModelPicker
@@ -151,7 +131,7 @@ export function AppConfigModal() {
                                 </Form.Item>
                             ))}
                         </div>
-                        <div className="grid gap-4 md:grid-cols-4">
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             <Form.Item label="画布默认生图张数" extra="新建画布生图和配置节点默认使用，单个节点仍可单独覆盖。" className="mb-4">
                                 <Input
                                     type="number"
@@ -177,7 +157,7 @@ export function AppConfigModal() {
                             ) : isMimoTtsModel(modelConfig.audioModel) ? null : (
                                 <Form.Item label="默认音频声音" className="mb-4">
                                     {grokTts ? (
-                                        <GrokTtsVoiceSelect config={modelConfig} model={modelConfig.audioModel} value={config.grokTtsVoice} enabled={isConfigOpen} onChange={(value) => updateDraft("grokTtsVoice", value)} />
+                                        <GrokTtsVoiceSelect config={modelConfig} model={modelConfig.audioModel} value={config.grokTtsVoice} enabled={isModelsTabActive} onChange={(value) => updateDraft("grokTtsVoice", value)} />
                                     ) : (
                                         <Select
                                             value={glmTts ? normalizeGlmTtsVoice(config.glmTtsVoice) : config.audioVoice}
@@ -223,10 +203,14 @@ export function AppConfigModal() {
                                 <Input.TextArea rows={2} value={config.audioInstructions} placeholder="例如：自然、温暖、适合旁白。" onChange={(event) => updateDraft("audioInstructions", event.target.value)} />
                             </Form.Item>
                         ) : null}
-                    </Form>
-                </div>
-            </Modal>
-        </>
+                </Form>
+            </div>
+            <div className="flex shrink-0 justify-end border-t border-border px-4 py-4 sm:px-6">
+                <Button type="primary" loading={savingConfig || loadingConfig} disabled={Boolean(token && !isModelDirectoryReady)} onClick={() => void finishConfig()}>
+                    完成
+                </Button>
+            </div>
+        </div>
     );
 }
 

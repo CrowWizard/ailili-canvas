@@ -617,6 +617,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 >
                     <CanvasResourceMentionTextarea
                         ref={textareaRef}
+                        aria-label="节点文本内容"
                         className="thin-scrollbar h-[52dvh] min-h-80 w-full resize-none overflow-y-auto rounded-2xl border p-4 text-[15px] leading-6 outline-none"
                         style={{ background: "transparent", borderColor: theme.toolbar.border, color: theme.node.text }}
                         value={contentDraft}
@@ -653,15 +654,17 @@ function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, the
             {batchCount > 1 ? (
                 <button
                     type="button"
-                    className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-semibold shadow-[0_6px_18px_rgba(15,23,42,.10)] backdrop-blur-md"
-                    style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+                    aria-label={batchExpanded ? "收起图片组" : "展开图片组"}
+                    aria-expanded={batchExpanded}
+                    className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1 rounded-lg border px-2.5 text-xs font-semibold"
+                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: theme.overlay.shadow }}
                     onClick={(event) => {
                         event.stopPropagation();
                         onToggleBatch();
                     }}
                     onMouseDown={(event) => event.stopPropagation()}
                 >
-                    <span className="leading-none text-[#2f80ff]">{batchCount}</span>
+                    <span className="leading-none">{batchCount}</span>
                     <ChevronRight className={`size-3.5 opacity-55 transition-transform ${batchExpanded ? "rotate-90" : ""}`} />
                 </button>
             ) : null}
@@ -688,15 +691,17 @@ function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBa
             {batchCount > 1 ? (
                 <button
                     type="button"
-                    className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-semibold shadow-[0_6px_18px_rgba(15,23,42,.10)] backdrop-blur-md"
-                    style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+                    aria-label={batchExpanded ? "收起视频序列" : "展开视频序列"}
+                    aria-expanded={batchExpanded}
+                    className="absolute right-2.5 top-2.5 z-30 flex h-8 items-center justify-center gap-1 rounded-lg border px-2.5 text-xs font-semibold"
+                    style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text, boxShadow: theme.overlay.shadow }}
                     onClick={(event) => {
                         event.stopPropagation();
                         onToggleBatch();
                     }}
                     onMouseDown={(event) => event.stopPropagation()}
                 >
-                    <span className="leading-none text-[#2f80ff]">{batchCount}</span>
+                    <span className="leading-none">{batchCount}</span>
                     <ChevronRight className={`size-3.5 opacity-55 transition-transform ${batchExpanded ? "rotate-90" : ""}`} />
                 </button>
             ) : null}
@@ -954,7 +959,7 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
             </div>
         );
     const controlStyle = { background: theme.toolbar.panel, color: theme.toolbar.item };
-    const controlClassName = "absolute bottom-2 z-20 flex size-7 items-center justify-center rounded-md opacity-70 backdrop-blur transition-opacity hover:opacity-100";
+    const controlClassName = "absolute bottom-2 z-20 flex size-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]";
     const keepVideoFocus = (event: React.MouseEvent<HTMLButtonElement>) => {
         event.preventDefault();
         event.stopPropagation();

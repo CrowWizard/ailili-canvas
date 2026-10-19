@@ -71,7 +71,7 @@ export default function AdminAssetsPage() {
             title: "封面",
             dataIndex: "coverUrl",
             width: 88,
-            render: (_, item) => <ControlledPreviewImage src={item.coverUrl || item.url || "/logo.svg"} alt={item.title} width={56} height={42} style={{ objectFit: "cover", borderRadius: 6 }} preview={{ mask: "放大" }} fallback="/logo.svg" />,
+            render: (_, item) => <ControlledPreviewImage src={item.coverUrl || item.url || "/logo.png"} alt={item.title} width={56} height={42} style={{ objectFit: "cover", borderRadius: 6 }} preview={{ mask: "放大" }} fallback="/logo.png" />,
         },
         {
             title: "标题",
@@ -115,13 +115,13 @@ export default function AdminAssetsPage() {
             render: (_, item) => (
                 <Space size={4}>
                     <Tooltip title="详情">
-                        <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => setDetailAsset(item)} />
+                        <Button type="text" size="small" aria-label="查看素材详情" icon={<EyeOutlined />} onClick={() => setDetailAsset(item)} />
                     </Tooltip>
                     <Tooltip title="编辑">
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditingAsset(item)} />
+                        <Button type="text" size="small" aria-label="编辑素材" icon={<EditOutlined />} onClick={() => setEditingAsset(item)} />
                     </Tooltip>
                     <Tooltip title="删除">
-                        <Button danger type="text" size="small" icon={<DeleteOutlined />} onClick={() => setDeletingAsset(item)} />
+                        <Button danger type="text" size="small" aria-label="删除素材" icon={<DeleteOutlined />} onClick={() => setDeletingAsset(item)} />
                     </Tooltip>
                 </Space>
             ),
@@ -129,27 +129,27 @@ export default function AdminAssetsPage() {
     ];
 
     return (
-        <main style={{ padding: 24 }}>
+        <section className="admin-page">
             <Flex vertical gap={16}>
-                <Card variant="borderless">
+                <Card variant="borderless" className="admin-query">
                     <Form layout="vertical">
                         <Row gutter={16} align="bottom">
-                            <Col flex="360px">
+                            <Col xs={24} md={12} xl={8}>
                                 <Form.Item label="关键词">
-                                    <Input.Search value={keywordText} placeholder="搜索标题、内容或标签" allowClear enterButton={<SearchOutlined />} onSearch={() => searchAssets(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
+                                    <Input.Search value={keywordText} placeholder="搜索标题、内容或标签" allowClear enterButton={<SearchOutlined aria-label="搜索素材" />} onSearch={() => searchAssets(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
                                 </Form.Item>
                             </Col>
-                            <Col flex="180px">
+                            <Col xs={24} sm={12} md={6} xl={5}>
                                 <Form.Item label="类型">
                                     <Select value={kind} onChange={changeKind} options={typeOptions} />
                                 </Form.Item>
                             </Col>
-                            <Col flex="220px">
+                            <Col xs={24} sm={12} md={6} xl={5}>
                                 <Form.Item label="标签">
                                     <Select mode="multiple" allowClear maxTagCount="responsive" value={tag} onChange={changeTag} options={tagOptions} placeholder="全部标签" />
                                 </Form.Item>
                             </Col>
-                            <Col flex="none">
+                            <Col>
                                 <Form.Item>
                                     <Space>
                                         <Button
@@ -175,8 +175,9 @@ export default function AdminAssetsPage() {
                     dataSource={assets}
                     loading={isLoading}
                     search={false}
-                    defaultSize="middle"
+                    defaultSize="small"
                     tableLayout="fixed"
+                    scroll={{ x: 960 }}
                     cardProps={{ variant: "borderless" }}
                     headerTitle={
                         <Space>
@@ -238,7 +239,7 @@ export default function AdminAssetsPage() {
                 {detailAsset ? (
                     <Flex vertical gap={14}>
                         <Flex gap={14} align="start">
-                            <ControlledPreviewImage src={detailAsset.coverUrl || detailAsset.url || "/logo.svg"} alt={detailAsset.title} width={116} height={84} style={{ objectFit: "cover", borderRadius: 8 }} preview={{ mask: "放大" }} fallback="/logo.svg" />
+                            <ControlledPreviewImage src={detailAsset.coverUrl || detailAsset.url || "/logo.png"} alt={detailAsset.title} width={116} height={84} style={{ objectFit: "cover", borderRadius: 8 }} preview={{ mask: "放大" }} fallback="/logo.png" />
                             <Flex vertical gap={8} style={{ minWidth: 0 }}>
                                 <Typography.Title level={5} style={{ margin: 0 }}>
                                     {detailAsset.title}
@@ -280,7 +281,7 @@ export default function AdminAssetsPage() {
             >
                 确定删除「{deletingAsset?.title}」吗？删除后会从服务器素材库中移除。
             </Modal>
-        </main>
+        </section>
     );
 }
 

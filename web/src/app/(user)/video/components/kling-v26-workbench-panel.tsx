@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { ModelPicker } from "@/components/model-picker";
 import { boolConfig } from "@/lib/seedance-video";
 import type { AiConfig, VideoElementItem, VideoElementReference, VideoMultiPromptItem } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import type { ReferenceImage } from "@/types/image";
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
@@ -81,7 +82,6 @@ export function KlingV26WorkbenchPanel({
     taskCount,
     onTaskCountChange,
     updateConfig,
-    openConfigDialog,
     onLayoutChange,
     onPromptChange,
     onNegativePromptChange,
@@ -116,7 +116,6 @@ export function KlingV26WorkbenchPanel({
     taskCount: number;
     onTaskCountChange: (value: number) => void;
     updateConfig: UpdateAiConfig;
-    openConfigDialog: (shouldPromptContinue?: boolean) => void;
     onLayoutChange: (layout: WorkbenchLayout) => void;
     onPromptChange: (value: string) => void;
     onNegativePromptChange: (value: string) => void;
@@ -135,6 +134,7 @@ export function KlingV26WorkbenchPanel({
     onMoveElementReference: (elementIndex: number, index: number, offset: number) => void;
     onGenerate: () => void;
 }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const { message } = App.useApp();
     const mode = isKlingV3 && config.videoMode === "4k" ? "4k" : config.videoMode === "pro" ? "pro" : "std";
     const seconds = isKlingV3 ? String(config.videoSeconds ?? "") : config.videoSeconds === "10" ? "10" : "5";
@@ -240,14 +240,14 @@ export function KlingV26WorkbenchPanel({
     };
 
     return (
-        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:min-h-0">
+        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] shadow-sm  lg:min-h-0">
             <div className="shrink-0 p-4 pb-3">
                 <KlingHeader currentLayout={currentLayout} onLayoutChange={onLayoutChange} />
             </div>
             <div className="thin-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3">
                 {isKlingV3 && supportsMultiShot ? (
                     <KlingSection title={TEXT.multiShotTitle}>
-                        <div className="grid gap-2 rounded-xl border border-stone-200 p-2.5 dark:border-stone-800">
+                        <div className="grid gap-2 rounded-xl border border-[var(--workspace-border)] p-2.5 ">
                             <div className="flex h-8 items-center justify-between gap-3">
                                 <span className="text-sm">{TEXT.multiShotHint}</span>
                                 <Switch size="small" checked={multiShot} onChange={setMultiShot} />
@@ -343,8 +343,8 @@ export function KlingV26WorkbenchPanel({
                               title={TEXT.shotPrompt + (index + 1)}
                               extra={
                                   <div className="flex items-center gap-1">
-                                      <Button size="small" type="text" title={TEXT.addShot} className="!h-6 !w-6 !p-0" icon={<Plus className="size-3.5" />} onClick={addMultiPrompt} />
-                                      <Button size="small" type="text" danger title={TEXT.deleteShot} className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} disabled={multiPrompts.length <= 1} onClick={() => removeMultiPrompt(index)} />
+                                      <Button aria-label={TEXT.addShot} size="small" type="text" title={TEXT.addShot} className="!h-6 !w-6 !p-0" icon={<Plus className="size-3.5" />} onClick={addMultiPrompt} />
+                                      <Button aria-label={TEXT.deleteShot} size="small" type="text" danger title={TEXT.deleteShot} className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} disabled={multiPrompts.length <= 1} onClick={() => removeMultiPrompt(index)} />
                                   </div>
                               }
                           >
@@ -376,7 +376,7 @@ export function KlingV26WorkbenchPanel({
                         }}
                         capability="video"
                         fullWidth
-                        onMissingConfig={() => openConfigDialog(false)}
+                        onMissingConfig={() => openUserSettings("models", false)}
                     />
                 </KlingSection>
                 <KlingSection title={TEXT.mode}>
@@ -417,7 +417,7 @@ export function KlingV26WorkbenchPanel({
                                 { value: "3", label: "3s" },
                                 { value: "15", label: "15s" },
                             ].map((item) => (
-                                <button key={item.value} type="button" className={optionClass(seconds === item.value)} onClick={() => updateConfig("videoSeconds", item.value)}>
+                                <button key={item.value} type="button" aria-pressed={seconds === item.value} className={optionClass(seconds === item.value)} onClick={() => updateConfig("videoSeconds", item.value)}>
                                     {item.label}
                                 </button>
                             ))}
@@ -435,19 +435,19 @@ export function KlingV26WorkbenchPanel({
                     )}
                 </KlingSection>
                 <KlingSection title={TEXT.audioTitle}>
-                    <div className="grid gap-2 rounded-xl border border-stone-200 p-2.5 dark:border-stone-800">
+                    <div className="grid gap-2 rounded-xl border border-[var(--workspace-border)] p-2.5 ">
                         <div className="flex h-8 items-center justify-between gap-3">
                             <span className="text-sm">{TEXT.audioSwitchLabel}</span>
                             <Switch size="small" checked={generateAudio && !audioDisabled} disabled={audioDisabled} onChange={setAudio} />
                         </div>
-                        {!isKlingV3 ? <p className="text-xs text-stone-500 dark:text-stone-400">{TEXT.audioHint}</p> : null}
+                        {!isKlingV3 ? <p className="text-xs text-[var(--workspace-muted)] ">{TEXT.audioHint}</p> : null}
                     </div>
                 </KlingSection>
                 <KlingSection title={TEXT.taskCount}>
                     <KlingTaskCount value={taskCount} onChange={onTaskCountChange} />
                 </KlingSection>
             </div>
-            <div className="shrink-0 border-t border-stone-200 p-4 dark:border-stone-800">
+            <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
                 <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate} onClick={onGenerate}>
                     {pendingCount ? TEXT.runningPrefix + pendingCount + TEXT.runningSuffix : TEXT.start}
                 </Button>
@@ -459,8 +459,8 @@ export function KlingV26WorkbenchPanel({
 function KlingHeader({ currentLayout, onLayoutChange }: { currentLayout: WorkbenchLayout; onLayoutChange: (layout: WorkbenchLayout) => void }) {
     return (
         <div className="flex items-center justify-between gap-3">
-            <h1 className="text-2xl font-semibold text-stone-950 dark:text-stone-100">{TEXT.title}</h1>
-            <div className="flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
+            <h1 className="text-lg font-semibold text-[var(--workspace-ink)] ">{TEXT.title}</h1>
+            <div className="flex shrink-0 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] p-1  ">
                 <Button size="small" type={currentLayout === "side" ? "primary" : "text"} icon={<PanelLeft className="size-3.5" />} onClick={() => onLayoutChange("side")}>
                     {TEXT.side}
                 </Button>
@@ -474,7 +474,7 @@ function KlingHeader({ currentLayout, onLayoutChange }: { currentLayout: Workben
 
 function KlingSection({ title, count, extra, children }: { title: string; count?: number; extra?: ReactNode; children: ReactNode }) {
     return (
-        <section className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
+        <section className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
             <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">{title}</span>
@@ -482,7 +482,7 @@ function KlingSection({ title, count, extra, children }: { title: string; count?
                 </div>
                 {extra}
             </div>
-            <div className="space-y-2 border-t border-stone-200 p-3 dark:border-stone-800">{children}</div>
+            <div className="space-y-2 border-t border-[var(--workspace-border)] p-3 ">{children}</div>
         </section>
     );
 }
@@ -491,7 +491,7 @@ function OptionGrid({ options, value, onChange, columns = 2 }: { options: { valu
     return (
         <div className={columns === 3 ? "grid grid-cols-3 gap-2.5" : "grid grid-cols-2 gap-2.5"}>
             {options.map((item) => (
-                <button key={item.value} type="button" className={optionClass(value === item.value)} onClick={() => onChange(item.value)}>
+                <button key={item.value} type="button" aria-pressed={value === item.value} className={optionClass(value === item.value)} onClick={() => onChange(item.value)}>
                     {item.label}
                 </button>
             ))}
@@ -501,8 +501,8 @@ function OptionGrid({ options, value, onChange, columns = 2 }: { options: { valu
 
 function optionClass(active: boolean) {
     return [
-        "h-9 rounded-full border bg-transparent px-2 text-sm font-medium transition hover:opacity-80",
-        active ? "border-stone-950 text-stone-950 dark:border-stone-100 dark:text-stone-100" : "border-stone-200 text-stone-700 dark:border-stone-800 dark:text-stone-200",
+        "h-9 rounded-lg border px-2 text-sm font-medium transition-colors hover:bg-[var(--workspace-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]",
+        active ? "bg-[var(--workspace-selected)] border-[var(--workspace-ring)] text-[var(--workspace-ink)]  " : "border-[var(--workspace-border)] text-[var(--workspace-ink)]  ",
     ].join(" ");
 }
 
@@ -531,8 +531,8 @@ function KlingElementListSection({
         <KlingSection title={TEXT.elementList}>
             <div className="space-y-3">
                 {items.map((item, index) => (
-                    <div key={index} className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
-                        <div className="flex items-center justify-between gap-2 border-b border-stone-200 px-3 py-2 dark:border-stone-800">
+                    <div key={index} className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
+                        <div className="flex items-center justify-between gap-2 border-b border-[var(--workspace-border)] px-3 py-2 ">
                             <div className="flex items-center gap-2">
                                 <span className="text-sm font-medium">
                                     {TEXT.elementList}
@@ -541,8 +541,8 @@ function KlingElementListSection({
                                 <Tag className="m-0 text-xs">{item.references.length}</Tag>
                             </div>
                             <div className="flex items-center gap-1">
-                                <Button size="small" type="text" title={TEXT.addElement} className="!h-6 !w-6 !p-0" icon={<Plus className="size-3.5" />} disabled={items.length >= 3} onClick={onAddElement} />
-                                <Button size="small" type="text" danger title={TEXT.deleteElement} className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} disabled={items.length <= 1} onClick={() => onRemoveElement(index)} />
+                                <Button aria-label={TEXT.addElement} size="small" type="text" title={TEXT.addElement} className="!h-6 !w-6 !p-0" icon={<Plus className="size-3.5" />} disabled={items.length >= 3} onClick={onAddElement} />
+                                <Button aria-label={TEXT.deleteElement} size="small" type="text" danger title={TEXT.deleteElement} className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} disabled={items.length <= 1} onClick={() => onRemoveElement(index)} />
                             </div>
                         </div>
                         <div className="space-y-2 p-3">
@@ -574,28 +574,28 @@ function KlingElementListSection({
 
 function KlingElementReferenceStrip({ references, onRemoveReference, onMoveReference }: { references: VideoElementReference[]; onRemoveReference: (id: string) => void; onMoveReference: (index: number, offset: number) => void }) {
     return (
-        <div className="hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden min-h-24 rounded-lg border border-dashed border-stone-300 p-2 pb-3 overscroll-x-contain dark:border-stone-700">
+        <div className="hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden min-h-24 rounded-lg border border-dashed border-[var(--workspace-border)] p-2 pb-3 overscroll-x-contain ">
             {references.map((item, index) => (
-                <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50 dark:border-stone-800 dark:bg-stone-900">
+                <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
                     {item.kind === "image" ? (
                         <ControlledImage src={item.dataUrl || item.url} alt={item.name} className="size-full object-cover" />
                     ) : item.kind === "video" ? (
                         <ControlledVideo src={item.url} className="size-full object-cover" muted preload="metadata" />
                     ) : (
-                        <div className="flex size-full flex-col items-center justify-center gap-1 px-1 text-center text-xs text-stone-500">
+                        <div className="flex size-full flex-col items-center justify-center gap-1 px-1 text-center text-xs text-[var(--workspace-muted)]">
                             <Music2 className="size-5" />
                             <span className="line-clamp-2">{item.name}</span>
                         </div>
                     )}
-                    {item.kind === "video" ? <VideoIcon className="absolute bottom-1 left-1 size-3.5 text-white drop-shadow" /> : null}
-                    <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{index + 1}</span>
+                    {item.kind === "video" ? <VideoIcon className="absolute bottom-1 left-1 size-3.5 text-[var(--workspace-ink)] drop-shadow" /> : null}
+                    <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">{index + 1}</span>
                     <KlingReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
-                    <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label={TEXT.removeImage}>
+                    <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label={TEXT.removeImage}>
                         <Trash2 className="size-3.5" />
                     </button>
                 </div>
             ))}
-            {!references.length ? <div className="flex min-w-full items-center justify-center whitespace-pre-line text-center text-sm text-stone-500">{TEXT.elementEmpty}</div> : null}
+            {!references.length ? <div className="flex min-w-full items-center justify-center whitespace-pre-line text-center text-sm text-[var(--workspace-muted)]">{TEXT.elementEmpty}</div> : null}
         </div>
     );
 }
@@ -612,21 +612,21 @@ function KlingReferenceImageStrip({
     onMoveReference: (index: number, offset: number) => void;
 }) {
     return (
-        <div className="hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden min-h-24 rounded-lg border border-dashed border-stone-300 p-2 pb-3 overscroll-x-contain dark:border-stone-700">
+        <div className="hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden min-h-24 rounded-lg border border-dashed border-[var(--workspace-border)] p-2 pb-3 overscroll-x-contain ">
             {references.map((item, index) => (
-                <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
+                <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] ">
                     <ControlledImage src={item.dataUrl} alt={item.name} className="size-full object-cover" />
-                    <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                    <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">
                         {TEXT.image}
                         {index + 1}
                     </span>
                     <KlingReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
-                    <button type="button" className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex" onClick={() => onRemoveReference(item.id)} aria-label={TEXT.removeImage}>
+                    <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label={TEXT.removeImage}>
                         <Trash2 className="size-3.5" />
                     </button>
                 </div>
             ))}
-            {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">{emptyText}</div> : null}
+            {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-[var(--workspace-muted)]">{emptyText}</div> : null}
         </div>
     );
 }
@@ -635,8 +635,8 @@ function KlingReferenceOrderButtons({ index, total, onMove }: { index: number; t
     if (total <= 1) return null;
     return (
         <div className="absolute inset-x-1 bottom-1 flex justify-between">
-            <Button size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !shadow-sm" icon={<ArrowLeft className="size-3" />} disabled={index <= 0} onClick={() => onMove(-1)} />
-            <Button size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !shadow-sm" icon={<ArrowRight className="size-3" />} disabled={index >= total - 1} onClick={() => onMove(1)} />
+            <Button aria-label="前移参考素材" size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-[var(--workspace-surface)] !p-0 !shadow-sm" icon={<ArrowLeft className="size-3" />} disabled={index <= 0} onClick={() => onMove(-1)} />
+            <Button aria-label="后移参考素材" size="small" className="!h-6 !w-6 !min-w-6 !rounded-full !bg-[var(--workspace-surface)] !p-0 !shadow-sm" icon={<ArrowRight className="size-3" />} disabled={index >= total - 1} onClick={() => onMove(1)} />
         </div>
     );
 }
@@ -647,7 +647,7 @@ function KlingNumberInput({ value, min, max, onChange }: { value: string; min: n
             type="number"
             min={min}
             max={max}
-            className="h-9 rounded-full border border-stone-200 bg-transparent px-3 text-center text-sm outline-none [appearance:textfield] dark:border-stone-800 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="h-9 rounded-full border border-[var(--workspace-border)] bg-transparent px-3 text-center text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)] [appearance:textfield]  [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onBlur={(event) => onChange(clampNumberInputValue(event.target.value, min, max))}
@@ -665,10 +665,10 @@ function clampNumberInputValue(value: string, min: number, max: number) {
 
 function KlingTaskCount({ value, onChange }: { value: number; onChange: (value: number) => void }) {
     return (
-        <label className="flex h-11 items-center gap-2 rounded-xl border border-stone-200 bg-background px-3 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+        <label className="flex h-11 items-center gap-2 rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-3 text-xs text-[var(--workspace-muted)]  ">
             <span className="shrink-0">{TEXT.task}</span>
             <input
-                className="h-7 w-16 rounded-lg border border-stone-200 bg-background px-2 text-sm text-stone-900 outline-none dark:border-stone-800 dark:text-stone-100"
+                className="h-7 w-16 rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] px-2 text-sm text-[var(--workspace-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--workspace-ring)]  "
                 type="number"
                 min={1}
                 max={6}

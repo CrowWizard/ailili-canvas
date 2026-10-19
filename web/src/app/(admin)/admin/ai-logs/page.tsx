@@ -2,7 +2,7 @@
 
 import { getErrorMessage } from "@/lib/error-message";
 import { DeleteOutlined, EyeOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
-import { App, Button, Card, Flex, Form, Input, InputNumber, Modal, Space, Switch, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Flex, Form, Input, InputNumber, Modal, Space, Switch, Table, Tag, Typography, theme } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
 import { deleteAdminAICallLogs, fetchAdminAICallLogs, fetchAdminSettings, saveAdminPrivateSettings, type AdminAICallLog } from "@/services/api/admin";
@@ -97,8 +97,7 @@ export default function AdminAICallLogsPage() {
             {
                 title: "操作",
                 key: "actions",
-                width: 180,
-                fixed: "right" as const,
+                width: 240,
                 render: (_: unknown, item: AdminAICallLog) => (
                     <Space size={6}>
                         <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "请求详情", value: item.requestBody })}>
@@ -115,9 +114,9 @@ export default function AdminAICallLogsPage() {
     );
 
     return (
-        <main className="p-3 md:p-6">
+        <section className="admin-page">
             <Flex vertical gap={16} className="w-full">
-                <Card variant="borderless">
+                <Card variant="borderless" className="admin-query">
                     <Form
                         layout="vertical"
                         onFinish={() => {
@@ -126,20 +125,20 @@ export default function AdminAICallLogsPage() {
                         }}
                     >
                         <div className="flex flex-wrap items-center gap-3">
-                            <Input className="min-w-[280px] flex-1 lg:max-w-[460px]" value={keyword} placeholder="搜索用户、模型、渠道、接口或错误" onChange={(event) => setKeyword(event.target.value)} />
+                            <Input aria-label="搜索 AI 调用日志" className="min-w-0 basis-full md:basis-72 md:flex-1 lg:max-w-[460px]" value={keyword} placeholder="搜索用户、模型、渠道、接口或错误" onChange={(event) => setKeyword(event.target.value)} />
                             <Button htmlType="submit" type="primary" icon={<SearchOutlined />}>
                                 查询
                             </Button>
                             <Button icon={<ReloadOutlined />} onClick={() => { setKeyword(""); setPage(1); void loadLogs(); }}>
                                 重置
                             </Button>
-                            <div className="flex h-8 items-center gap-2 rounded-md border border-stone-200 px-3 dark:border-stone-800">
+                            <div className="flex h-8 items-center gap-2 rounded-md px-3" style={{ border: "1px solid var(--ant-color-border-secondary)" }}>
                                 <Typography.Text className="whitespace-nowrap text-sm">本地直连日志</Typography.Text>
-                                <Switch size="small" checked={localDirectReportEnabled} loading={savingLocalDirectReport} onChange={(checked) => void updateLocalDirectReport(checked)} />
+                                <Switch aria-label="本地直连日志上报" size="small" checked={localDirectReportEnabled} loading={savingLocalDirectReport} onChange={(checked) => void updateLocalDirectReport(checked)} />
                             </div>
                             <div className="flex h-8 items-center gap-2">
                                 <Typography.Text className="whitespace-nowrap text-sm">清理超过</Typography.Text>
-                                <InputNumber min={1} value={clearDays} className="!w-24" onChange={(value) => setClearDays(Number(value) || 7)} />
+                                <InputNumber aria-label="日志保留天数" min={1} value={clearDays} style={{ width: 80 }} onChange={(value) => setClearDays(Number(value) || 7)} />
                                 <Typography.Text type="secondary" className="shrink-0">天前</Typography.Text>
                             </div>
                             <Button danger icon={<DeleteOutlined />} loading={clearing} onClick={() => void clearLogs()} className="ml-0 lg:ml-auto">
@@ -155,7 +154,7 @@ export default function AdminAICallLogsPage() {
                         loading={loading}
                         columns={columns}
                         dataSource={logs}
-                        scroll={{ x: 1280 }}
+                        scroll={{ x: 1380 }}
                         pagination={{
                             current: page,
                             pageSize,
@@ -172,13 +171,14 @@ export default function AdminAICallLogsPage() {
             <Modal title={detail?.title || "AI 调用详情"} open={Boolean(detail)} width="min(1100px, 92vw)" footer={null} onCancel={() => setDetail(null)} destroyOnHidden>
                 <LogBlock value={detail?.value || ""} />
             </Modal>
-        </main>
+        </section>
     );
 }
 
 function LogBlock({ value }: { value: string }) {
+    const { token } = theme.useToken();
     return (
-        <pre className="max-h-[72vh] whitespace-pre-wrap break-words overflow-auto rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs leading-5 text-stone-700 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-200">{value || "-"}</pre>
+        <pre style={{ maxHeight: "72vh", whiteSpace: "pre-wrap", overflowWrap: "anywhere", overflow: "auto", borderRadius: 6, border: `1px solid ${token.colorBorderSecondary}`, background: token.colorFillQuaternary, color: token.colorText, padding: 12, fontSize: 13, lineHeight: 1.6 }}>{value || "-"}</pre>
     );
 }
 

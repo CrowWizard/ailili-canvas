@@ -27,7 +27,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 画布仅供已登录的真实账号使用，不创建服务端访客身份，也不提供访客本地编辑。`/canvas`、查询参数详情及子路径在登录确认前不挂载业务界面；取消登录保留登录提示，不回退本地画布。有效 JWT 恢复真实账号，同源标签页共享最新登录/登出状态；账号本地缓存不因登出删除。业务 `/api` 独立默认鉴权，未认证返回 HTTP 401 与 `{ code: 1, data: null, msg }`；普通用户访问管理接口返回 403，不作为登出处理。登录框不会自动重放生成或写操作。
 
-仅以下入口公开：`GET /api/health`、`/api/health/live`、`/api/health/ready`、`/api/auth/options`，以及 `POST /api/auth/login`、`/api/auth/register`、`/api/admin/login`、`/api/auth/logout`。`/api/auth/options` 的 `data` 仅包含 `{ allowRegister }`，供访客登录表单读取注册开关。
+公开入口为 `GET /api/health`、`/api/health/live`、`/api/health/ready`、`/api/auth/options`，`POST /api/auth/login`、`/api/auth/register`、`/api/admin/login`、`/api/auth/logout`，以及下述作品演示的精确只读入口。`/api/auth/options` 的 `data` 仅包含 `{ allowRegister }`，供访客登录表单读取注册开关。作品发布、克隆与删除仍独立要求真实账号登录，不因同路径的 GET 公开而开放写入。
 
 登录/注册仍返回 `{ token, user }`，另设置 `infinite_canvas_session` HttpOnly、SameSite=Lax、`Path=/api` cookie，HTTPS 下为 Secure。Bearer 优先于 cookie；显式无效 Bearer 不回退其他身份。服务端按数据库当前用户、角色和禁用状态验证身份。`GET /api/auth/me` 不再返回伪访客，验证后同步 cookie 供原生媒体请求使用；cookie 不延长 JWT 有效期。无有效期的既有合法 token 恢复为浏览器会话 cookie。
 
@@ -46,6 +46,8 @@ description: 业务接口统一响应结构与前端处理约定
 多个 API 之间不是事务；前一步已成功、后一步失败时，服务端可能已有部分变更，需要刷新核对，不能声称整体已回滚或本地全部成功。此改造不新增多端实时同步、CRDT 或全部实体的版本协议。
 
 
+同源判定同时比较协议、主机和端口（省略端口按 HTTP 80／HTTPS 443 处理）。反向代理必须保留完整请求 Host，例如 `10.0.11.6:82`，使用 `proxy_set_header Host $http_host`，并覆盖 `X-Forwarded-Proto $scheme`；仅传 `$host` 会丢失非默认端口并误拒绝登录。修复代理配置，不通过删除浏览器 Origin 或接受任意 `X-Forwarded-Host` 来绕过校验。
+
 ## 私有媒体访问
 
 | 方法 | 路径 | 用途 |
@@ -62,6 +64,34 @@ description: 业务接口统一响应结构与前端处理约定
 Go 只鉴权并返回 `X-Accel-Redirect`，文件字节由 Nginx 内部代理读取私有 S3；必须同时部署对应 Nginx 模板。原生 `Range`、`If-Range`、ETag 和条件请求保留 `206/304/416`。媒体内容为 `Cache-Control: private, no-cache`、`Referrer-Policy: no-referrer`，浏览器入口另有 `Cross-Origin-Resource-Policy: same-origin`。对象公开路径禁止 GET/HEAD，预签名 PUT 和 OPTIONS 仍可用；内部代理路径不允许客户端直访。
 
 画布、任务及历史持久化稳定 `storageKey` 或 `/api/files/:id/content`，不持久化票据与 S3 签名参数。前端按 `expiresAt` 更新运行时地址，切换账号清理访问缓存；IndexedDB 仅保留账号隔离的缓存，不提供访客媒体分区。ZIP 导出和导入均需登录，包内媒体字节和稳定引用不带票据；导入为当前账号创建独立对象，重映射生成参考与合成结果键，不沿用原账号 Flow revision。未新增 Service Worker。
+
+## 作品演示
+
+作品是作者主动发布的不可变公开快照，不是私有画布的实时分享。普通访客可浏览目录和只读画布；所有发布、克隆、下架请求仍走默认账号鉴权及 Cookie 同源写入保护，不自动重放登录前的写操作。
+
+| 方法 | 路径 | 权限与响应 data |
+| --- | --- | --- |
+| GET | `/api/showcase` | 公开；`{ items: ShowcaseWork[], total }` |
+| GET | `/api/showcase/:id` | 公开；`ShowcaseDetail = ShowcaseWork & { project: CanvasProject }` |
+| GET / HEAD | `/api/showcase/:id/files/:objectId/content` | 公开但每次校验作品、活跃作者和专用文件成员关系；仅传输该作品独立副本 |
+| POST | `/api/showcase` | 已登录；发布并返回 `ShowcaseDetail` |
+| POST | `/api/showcase/:id/clone` | 已登录；返回已经完整保存、可编辑的当前账号 `CanvasProject` |
+| DELETE | `/api/showcase/:id` | 作者或管理员；下架成功返回 `true` |
+
+列表沿用 `model.Query` 的 `keyword`、`page`、`pageSize`，`type` 为空或 `canvas`／`image`／`video`。页码默认 `1`，每页默认 `20`，最大 `500`。关键字检索标题、说明和发布作者名称，按发布时间倒序。`ShowcaseWork` 字段为 `{ id, ownerUserId, authorName, title, description, type, coverUrl, mediaUrl, createdAt, updatedAt }`；时间为 UTC RFC3339，未设置封面或主媒体时对应 URL 为空字符串，不填充虚假图片。
+
+发布入参为 `{ title, description, type, projectId?, objectId?, coverObjectId?, width?, height? }`。标题必填且最多 120 字，说明最多 4000 字。`canvas` 必须提供当前账号已持久化且未删除的 `projectId`；前端发布前须等待 `flushProjectSave`。`image`／`video` 必须提供当前账号服务器媒体 `objectId`，后端合成一个媒体节点的独立画布。媒体索引未记录原始尺寸时，前端必须从实际文件解码并提供整数 `width`／`height`（均为 `1..65536`）；不能使用 UI 占位尺寸或固定 16:9 替代原始比例。可选 `coverObjectId` 必须是当前账号的安全位图；不提供时取画布首张图片，否则保留无封面画布图标。
+
+发布白名单只保留已校验的节点类型／ID、几何布局、标题、文本／提示词、安全生成设置、分组与合成引用及有效连线；项目内节点 ID 保持一致。不公开源项目或 Flow ID、Flow revision、聊天会话、密钥、私有渠道／端点、Agent 运行与任务状态。导演台支持清洗后的 v1 场景、机位、几何、姿态和动画设置；本地／外部模型资源不能独立复制时明确提示先导出图片／视频，不能静默丢失场景。非服务器、临时、外部或不属于发布者的媒体，以及不支持的节点内容，返回可操作的失败说明。
+
+`thumbnailUrl` 是非权威的派生预览缓存：数据 URL、Blob 或外部缩略图有意不进入快照，不阻断已有服务器视频发布；有效且属于发布者的服务器图片缩略图仍独立复制。主媒体、生成参考、合成输出与导演台资源不适用该缓存例外，必须可以独立复制，否则发布失败。
+
+允许媒体仅为白名单位图图片、音频与视频，拒绝 SVG、HTML、脚本和文档。发布和克隆使用成熟 S3 SDK `CopyObject` 创建独立对象，清除源存储元数据，并用有界 Range 读取校验副本实际字节签名及 MIME 类别，不能通过伪造上传 MIME 公开文档。对象存储仍是私有桶，通用 `/api/files` 不开放匿名访问，管理员素材目录的既有授权不变，任意 `storage_refs` 不授予作品权限。
+
+公共画布的媒体地址全部使用 `/api/showcase/:id/files/:objectId/content`，不携带 `storageKey`、私有媒体票据或 S3 凭据。后端复用内部 S3 签名及 `X-Accel-Redirect`，由已配置的 Nginx `/_protected_storage/` 路径接续文件字节，保留原生 `Range`、`If-Range`、ETag 与条件响应 `206/304/416`；不缓冲整个文件，也不向客户端暴露 S3 签名地址。成功媒体控制响应有 `nosniff` 与 `no-referrer`，最终媒体缓存策略沿用内部代理的 `private, no-cache`，新请求仍重新鉴权。
+
+作品、作者不存在或被禁用时公开详情／媒体返回 HTTP `404`；文件 ID 必须精确属于该作品，否则同为 `404`。未登录写入返回 `401`，非作者非管理员下架返回 `403`。删除先撤销作品及文件成员关系，再清理副本，因此后续公开读取立即失效。正常删除源文件／源画布不影响已发布快照；引用重建及孤立文件清理保留作品媒体。克隆再次复制媒体、重映射所有稳定引用，并在一个事务内保存新项目、新 Flow（revision `1`）、新时间及当前账号对象引用；不沿用作者 Flow 或运行信息，作品或源数据删除后克隆仍独立可编辑。
+
 
 ## 媒体音频提取
 

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Compass, Focus, HelpCircle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Compass, Focus, HelpCircle, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
 import { Modal, Tooltip } from "antd";
 
@@ -24,18 +24,18 @@ export function CanvasZoomControls({ scale, onScaleChange, onReset, isMiniMapOpe
     const iconButtonClass = "grid size-9 place-items-center rounded-full transition hover:bg-[var(--canvas-hover)]";
 
     return (
-        <div className="absolute bottom-5 left-5 z-50 flex items-center gap-1" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-            <Tooltip title={sidePanelOpen ? "收起左侧面板" : "展开左侧面板"}>
+        <div className={sidePanelOpen ? "absolute bottom-5 left-5 z-50 hidden items-center gap-1 lg:flex" : "absolute bottom-5 left-5 z-50 flex items-center gap-1"} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+            {!sidePanelOpen ? <Tooltip title="展开左侧面板">
                 <button
                     type="button"
                     className={iconButtonClass}
-                    style={sidePanelOpen ? { ...iconButtonStyle, background: theme.toolbar.itemHover } : iconButtonStyle}
+                    style={iconButtonStyle}
                     onClick={onToggleSidePanel}
-                    aria-label={sidePanelOpen ? "收起左侧面板" : "展开左侧面板"}
+                    aria-label="展开左侧面板"
                 >
-                    {sidePanelOpen ? <PanelLeftClose className="size-5" /> : <PanelLeftOpen className="size-5" />}
+                    <PanelLeftOpen className="size-5" />
                 </button>
-            </Tooltip>
+            </Tooltip> : null}
             <Tooltip title={isMiniMapOpen ? "关闭小地图" : "打开小地图"}>
                 <button
                     type="button"

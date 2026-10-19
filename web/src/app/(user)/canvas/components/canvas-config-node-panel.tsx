@@ -6,6 +6,7 @@ import { Button, Segmented } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { CreditSymbol } from "@/constant/credits";
 import { describeModelPrice } from "@/lib/model-pricing";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -33,7 +34,7 @@ export function CanvasConfigNodePanel({ node: storedNode, isRunning, inputSummar
     const [submitting, setSubmitting] = useState(false);
     const globalConfig = useEffectiveConfig();
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const mode = node.metadata?.generationMode || "image";
     const config = buildNodeConfig(globalConfig, node, mode);
@@ -118,7 +119,7 @@ export function CanvasConfigNodePanel({ node: storedNode, isRunning, inputSummar
                     channelId={modelChannelId(config, mode)}
                     onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })}
                     capability={mode}
-                    onMissingConfig={() => openConfigDialog(true)}
+                    onMissingConfig={() => openUserSettings("models", true)}
                     fullWidth
                 />
                 {mode === "video" ? (

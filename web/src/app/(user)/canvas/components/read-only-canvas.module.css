@@ -1,0 +1,445 @@
+.root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    isolation: isolate;
+    color: var(--readonly-text);
+}
+
+.root:focus-visible {
+    outline: 2px solid var(--readonly-text);
+    outline-offset: -3px;
+}
+
+.connections {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.node {
+    position: absolute;
+    border: 1px solid var(--readonly-border);
+    border-radius: 16px;
+    background: var(--readonly-panel);
+}
+
+.group {
+    background: color-mix(in srgb, var(--readonly-fill) 40%, transparent);
+    border-style: dashed;
+    pointer-events: none;
+}
+
+.group .nodeHeader {
+    pointer-events: auto;
+}
+
+.nodeHeader {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 7px);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 24px;
+    font-size: 12px;
+    color: var(--readonly-muted);
+}
+
+.nodeHeader > svg {
+    flex: none;
+}
+
+.nodeTitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: text;
+    cursor: text;
+}
+
+.nodeHeader button,
+.toolbar button,
+.dialogHeader button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 7px;
+    background: var(--readonly-panel);
+    color: var(--readonly-text);
+    cursor: pointer;
+}
+
+.nodeHeader button {
+    width: 25px;
+    height: 25px;
+    margin-left: auto;
+}
+
+.nodeHeader button:hover,
+.toolbar button:hover:not(:disabled),
+.dialogHeader button:hover {
+    background: var(--readonly-hover);
+}
+
+.root button:focus-visible,
+.root a:focus-visible,
+.dialog button:focus-visible,
+.dialog a:focus-visible {
+    outline: 2px solid var(--readonly-text);
+    outline-offset: 2px;
+}
+
+.nodeBody {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: inherit;
+}
+
+.media {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: inherit;
+}
+
+video.media {
+    background: var(--readonly-fill);
+}
+
+.text,
+.snapshot {
+    height: 100%;
+    overflow: auto;
+    padding: 16px;
+    color: var(--readonly-text);
+    user-select: text;
+    cursor: text;
+    touch-action: auto;
+    overscroll-behavior: contain;
+}
+
+.text {
+    font-family: var(--font-geist-mono), monospace;
+    font-size: 14px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.snapshot {
+    font-size: 13px;
+    line-height: 1.65;
+}
+
+.snapshotLabel,
+.muted {
+    margin: 0 0 12px;
+    color: var(--readonly-muted);
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.json,
+.prose,
+.emptyPrompt {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.json {
+    font-family: var(--font-geist-mono), monospace;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.emptyPrompt {
+    position: absolute;
+    inset: 50% 16px 16px;
+    overflow: auto;
+    font-size: 12px;
+    color: var(--readonly-muted);
+}
+
+.audio,
+.mediaEmpty {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 16px;
+    color: var(--readonly-muted);
+    font-size: 12px;
+    text-align: center;
+}
+
+.audio > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.audio audio {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    min-width: 0;
+    height: 40px;
+}
+
+.mediaEmpty a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.hint {
+    position: absolute;
+    z-index: 2;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    margin: 0;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    padding: 6px 9px;
+    border: 1px solid var(--readonly-border);
+    border-radius: 6px;
+    background: var(--readonly-panel);
+    color: var(--readonly-muted);
+    font-size: 11px;
+    line-height: 1.6;
+    pointer-events: none;
+}
+
+.empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    color: var(--readonly-muted);
+    font-size: 14px;
+    pointer-events: none;
+}
+
+.toolbar {
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    max-width: calc(100% - 24px);
+    padding: 5px;
+    border: 1px solid var(--readonly-border);
+    border-radius: 10px;
+    background: var(--readonly-panel);
+    transform: translateX(-50%);
+}
+
+.toolbar button {
+    width: 34px;
+    height: 34px;
+}
+
+.toolbar button:disabled {
+    cursor: default;
+    opacity: 0.35;
+}
+
+.toolbar .fitButton {
+    width: auto;
+    gap: 7px;
+    padding: 0 10px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.zoom {
+    min-width: 44px;
+    padding: 0 3px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.divider {
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: var(--readonly-border);
+}
+
+.dialog {
+    width: min(840px, calc(100vw - 32px));
+    max-width: none;
+    max-height: min(840px, calc(100dvh - 48px));
+    padding: 0;
+    overflow: hidden;
+    margin: auto;
+    border: 1px solid var(--readonly-border);
+    border-radius: 14px;
+    background: var(--readonly-panel);
+    color: var(--readonly-text);
+}
+
+.dialog::backdrop {
+    background: var(--readonly-mask);
+}
+
+.dialogHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--readonly-border);
+}
+
+.dialogHeader h2 {
+    margin: 4px 0 0;
+    font-size: 18px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.eyebrow {
+    color: var(--readonly-muted);
+    font-size: 11px;
+}
+
+.dialogHeader button {
+    width: 36px;
+    height: 36px;
+}
+
+.dialogContent {
+    max-height: min(700px, calc(100dvh - 160px));
+    overflow: auto;
+    padding: 22px;
+    font-size: 14px;
+    line-height: 1.75;
+    user-select: text;
+    overscroll-behavior: contain;
+}
+
+.dialogContent .expandedMedia {
+    width: 100%;
+    height: auto;
+    max-height: 54dvh;
+    border-radius: 8px;
+    object-fit: contain;
+}
+
+.dialogContent .text,
+.dialogContent .snapshot {
+    height: auto;
+    padding: 0;
+    overflow: visible;
+}
+
+.dialogContent .audio {
+    height: auto;
+    min-height: 160px;
+}
+
+.dialogContent .mediaEmpty {
+    min-height: 120px;
+}
+
+.dialogContent .emptyPrompt {
+    position: static;
+    margin-top: 12px;
+}
+
+.detailsSection + .detailsSection,
+.dialogContent > .detailsSection,
+.json + .detailsSection {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--readonly-border);
+}
+
+.detailsSection h3 {
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.detailsSection h4 {
+    margin: 14px 0 5px;
+    color: var(--readonly-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.settings {
+    display: grid;
+    grid-template-columns: minmax(80px, 0.45fr) minmax(0, 1fr);
+    gap: 6px 14px;
+    margin: 12px 0 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.settings > div {
+    display: contents;
+}
+
+.settings dt {
+    color: var(--readonly-muted);
+}
+
+.settings dd {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.related {
+    margin: 0;
+    padding-left: 20px;
+}
+
+@media (max-width: 640px) {
+    .keyboardHint {
+        display: none;
+    }
+
+    .hint {
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        max-width: calc(100% - 20px);
+        font-size: 10px;
+    }
+
+    .toolbar {
+        bottom: 12px;
+    }
+
+    .dialogHeader,
+    .dialogContent {
+        padding: 16px;
+    }
+}

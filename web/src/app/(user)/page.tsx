@@ -2,11 +2,14 @@
 import { ControlledImage } from "@/components/controlled-media";
 
 import { getErrorMessage } from "@/lib/error-message";
-import { ArrowRight } from "lucide-react";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { ArrowRight, Plus } from "lucide-react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Empty, Image, Tag } from "antd";
 import { nanoid } from "nanoid";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { CanvasProjectPreview } from "./canvas/components/canvas-project-preview";
+import styles from "./home.module.css";
 
 import { fetchPrompts, type Prompt } from "@/services/api/prompts";
 import { cn } from "@/lib/utils";
@@ -20,15 +23,17 @@ import { CanvasAssistantComposer } from "./canvas/components/canvas-assistant-co
 import { useCanvasStore } from "./canvas/stores/use-canvas-store";
 import { canvasResourceLabel } from "./canvas/utils/canvas-resource-references";
 import { HomeBannerCarousel, type HomeBanner } from "./home-banner-carousel";
+import { ShowcaseGallery } from "./showcase/components/ShowcaseGallery";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference, type InsertAssetPayload, type PendingAgentAsset } from "./canvas/types";
 
 const HOME_BANNERS: HomeBanner[] = [
-    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.6/img/infinite-canvas/metaso.webp", videoUrl: "", linkUrl: "https://ailili.chat", alt: "1" },
-    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.5/img/infinite-canvas/3ddirectortl.webp", videoUrl: "", linkUrl: "", alt: "2" },
-    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webp", videoUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webm", linkUrl: "", alt: "3" },
-    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/panorama.webp", videoUrl: "", linkUrl: "", alt: "4" },
-    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/3ddirector.webp", videoUrl: "", linkUrl: "", alt: "5" },
+    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.6/img/infinite-canvas/metaso.webp", videoUrl: "", linkUrl: "https://ailili.chat", alt: "前往 AI 创作平台" },
+    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.5/img/infinite-canvas/3ddirectortl.webp", videoUrl: "", linkUrl: "", alt: "3D 导演台示例" },
+    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webp", videoUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webm", linkUrl: "", alt: "播放画布助手演示" },
+    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/panorama.webp", videoUrl: "", linkUrl: "", alt: "全景空间示例" },
+    { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/3ddirector.webp", videoUrl: "", linkUrl: "", alt: "3D 镜头编排示例" },
 ];
+
 
 function toPendingAgentAsset(payload: InsertAssetPayload, label: string): PendingAgentAsset {
     const nodeId = nanoid();
@@ -50,12 +55,15 @@ export default function IndexPage() {
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
+    const loggedIn = Boolean(token && userId);
     const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
     const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
     const loadSkills = useAgentSkillStore((state) => state.loadSkills);
     const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
     const createProject = useCanvasStore((state) => state.createProject);
     const hydrated = useCanvasStore((state) => state.hydrated);
+    const projects = useCanvasStore((state) => state.projects);
+    const recentProjects = useMemo(() => userId ? projects.slice().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 4) : [], [projects, userId]);
     const [promptShowcase, setPromptShowcase] = useState<Prompt[]>([]);
     const [previewIndex, setPreviewIndex] = useState(0);
     const [previewOpen, setPreviewOpen] = useState(false);
@@ -139,8 +147,8 @@ export default function IndexPage() {
         setSubmitting(true);
         try {
         const titles = new Set(useCanvasStore.getState().projects.map(({ title }) => title));
-        let title = "无限画布";
-        for (let i = 1; titles.has(title); i++) title = `无限画布 ${i}`;
+        let title = "灵犀画布";
+        for (let i = 1; titles.has(title); i++) title = `灵犀画布 ${i}`;
         const projectId = await createProject(title, {
             agentConfig,
             pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)), skillIds: selectedSkillIds.slice(0, 5) },
@@ -150,17 +158,33 @@ export default function IndexPage() {
         finally { setSubmitting(false); }
     };
 
+    const createBlankCanvas = async () => {
+        if (submitting) return;
+        if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
+        if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
+        setSubmitting(true);
+        try {
+            const id = await createProject(`灵犀画布 ${projects.length + 1}`);
+            router.push(`/canvas?id=${encodeURIComponent(id)}`);
+        } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
+        finally { setSubmitting(false); }
+    };
+
     return (
-        <main className="app-page-background relative h-full overflow-x-hidden overflow-y-auto">
-            <section className="app-page-container relative min-h-[calc(100vh-4rem)]">
-                <section className="relative flex min-h-[520px] flex-col items-center justify-center py-8 sm:min-h-[560px] sm:py-10">
-                    <div className="mb-5 max-w-2xl text-center sm:mb-6">
-                        <h1 className="text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl dark:text-stone-100">从一个想法开始创作</h1>
-                        <p className="mt-2 text-sm leading-6 text-stone-500 dark:text-stone-400">描述你的构想，结合素材与提示词，在无限画布中继续推演。</p>
-                    </div>
-                    <HomeBannerCarousel banners={HOME_BANNERS} />
-                    <div className="mt-6 w-full max-w-6xl">
+        <main className={styles.page}>
+            <h1 className="sr-only">首页</h1>
+            <div className={styles.pageContent}>
+                <section className={styles.hero} aria-label="创作空间">
+                    {!loggedIn ? <header className={styles.guestHeader}>
+                        <div className={styles.greeting}>
+                            <span className={styles.greetingLogo} aria-hidden />
+                            <h2><span>你好，</span>今天要做点什么呢？</h2>
+                        </div>
+                        <Button type="primary" icon={<Plus className="size-4" />} onClick={createBlankCanvas}>创建画布</Button>
+                    </header> : null}
+                    <div className={styles.chat}>
                         <CanvasAssistantComposer
+                            variant="home"
                             prompt={prompt}
                             isRunning={false}
                             references={pendingAssets.map((asset) => asset.reference)}
@@ -178,24 +202,37 @@ export default function IndexPage() {
                         />
                     </div>
                     <input ref={uploadInputRef} hidden type="file" accept="image/*,video/*,audio/*" onChange={onUploadInputChange} />
-                </section>
-
-                <section className="relative mb-16 border-t border-stone-200 pt-10 sm:mb-20 sm:pt-12 dark:border-stone-800">
-                    <div className="mb-7 grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-start sm:mb-8">
-                        <div />
-                        <div className="max-w-2xl text-center">
-                            <div className="flex flex-wrap items-center justify-center gap-3">
-                                <h2 className="text-3xl font-semibold text-stone-950 dark:text-stone-100">沉淀每一次好结果</h2>
-                                <Button size="middle" href="https://prompts.tdeh.top/" target="_blank" className="-translate-y-[3px]">
-                                    提示词仓库
-                                </Button>
-                            </div>
-                            <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">收藏稳定出图的提示词、参考风格和结果图片，让下一次创作从已有经验开始。</p>
+                    {loggedIn ? <section className={styles.recent} aria-label="最近项目">
+                        <div className={styles.recentGrid} aria-busy={!hydrated}>
+                            <button type="button" className={`${styles.recentCard} ${styles.createCanvas}`} onClick={createBlankCanvas} aria-label="新建画布">
+                                <span className={styles.createIcon}><Plus className="size-6" aria-hidden /></span>
+                                <span>新建画布</span>
+                            </button>
+                            {!hydrated ? <p className={styles.recentState}>正在加载画布…</p> : recentProjects.map((project) => <Link key={project.id} href={`/canvas?id=${encodeURIComponent(project.id)}`} className={styles.recentCard}>
+                                <span className={styles.recentPreview}><CanvasProjectPreview project={project} /></span>
+                                <span className={styles.recentCopy}><strong>{project.title}</strong><small>{new Date(project.updatedAt).toLocaleDateString("zh-CN")}</small></span>
+                            </Link>)}
+                            {!recentProjects.length && hydrated ? <p className={styles.recentState}>还没有画布，从新建画布开始创作。</p> : null}
                         </div>
-                        <Button type="primary" href="/prompts" className="justify-self-center md:justify-self-end" icon={<ArrowRight className="size-4" />} iconPlacement="end">
-                            提示词库
-                        </Button>
-                    </div>
+                        <div className={styles.recentActions}><Link href="/canvas">查看全部 <ArrowRight className="size-4" aria-hidden /></Link></div>
+                    </section> : null}
+                </section>
+                {loggedIn ? <section className={styles.section} aria-label="功能演示">
+                    <header className={styles.sectionHeading}><h2>功能演示</h2></header>
+                    <HomeBannerCarousel banners={HOME_BANNERS} />
+                </section> : <section className={styles.section} aria-label="作品演示">
+                    <header className={styles.sectionHeading}><h2>作品演示</h2><Link href="/showcase">查看全部 <ArrowRight className="size-4" aria-hidden /></Link></header>
+                    <ShowcaseGallery preview />
+                </section>}
+
+                <section className={styles.section} aria-label="提示词精选">
+                    <header className={styles.sectionHeading}>
+                        <h2>提示词精选</h2>
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                            <a href="https://prompts.tdeh.top/" target="_blank" rel="noreferrer">提示词仓库</a>
+                            <Link href="/prompts">查看全部 <ArrowRight className="size-4" aria-hidden /></Link>
+                        </div>
+                    </header>
                     {promptShowcase.length ? (
                         <div className="grid auto-rows-[180px] gap-4 sm:auto-rows-[210px] md:grid-cols-4">
                             {promptShowcase.map((item, index) => (
@@ -207,12 +244,12 @@ export default function IndexPage() {
                                         setPreviewOpen(true);
                                     }}
                                     className={cn(
-                                        "app-content-card group relative cursor-pointer overflow-hidden text-left transition duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-lg focus-visible:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-500 focus-visible:ring-offset-2 dark:hover:border-stone-700 dark:focus-visible:ring-stone-300 dark:focus-visible:ring-offset-stone-950",
+                                        "app-content-card group relative cursor-pointer overflow-hidden text-left transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                                         index === 0 && "md:col-span-2 md:row-span-2",
                                         index === 3 && "md:col-span-2",
                                     )}
                                 >
-                                    <ControlledImage src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
+                                    <ControlledImage src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-[1.02] motion-reduce:transition-none" />
                                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-4 text-white">
                                         <div className="mb-2 flex flex-wrap gap-1.5">
                                             {(item.tags ?? []).slice(0, 2).map((tag) => (
@@ -231,7 +268,7 @@ export default function IndexPage() {
                         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可展示的提示词" className="app-content-card py-12" />
                     )}
                 </section>
-            </section>
+            </div>
             <AssetPickerModal
                 open={assetPickerOpen}
                 defaultTab="my-assets"

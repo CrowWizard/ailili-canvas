@@ -3,6 +3,8 @@ import { create } from "zustand";
 type CanvasUiStore = {
     editingProjectId: string | null;
     editingProjectTitle: string;
+    projectSelectionMode: boolean;
+    setProjectSelectionMode: (enabled: boolean) => void;
     selectedProjectIds: string[];
     deleteProjectIds: string[];
     startEditingProject: (id: string, title: string) => void;
@@ -16,6 +18,8 @@ type CanvasUiStore = {
 export const useCanvasUiStore = create<CanvasUiStore>((set) => ({
     editingProjectId: null,
     editingProjectTitle: "",
+    projectSelectionMode: false,
+    setProjectSelectionMode: (projectSelectionMode) => set({ projectSelectionMode, selectedProjectIds: [], editingProjectId: null }),
     selectedProjectIds: [],
     deleteProjectIds: [],
     startEditingProject: (editingProjectId, editingProjectTitle) => set({ editingProjectId, editingProjectTitle }),

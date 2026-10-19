@@ -2,7 +2,7 @@
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { memo, useRef, useState, type PointerEvent } from "react";
-import { Button, Modal } from "antd";
+import { Modal } from "antd";
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -59,8 +59,9 @@ export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: 
     };
 
     const setCardTransitionDuration = (duration: string) => {
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         carouselRef.current?.querySelectorAll<HTMLElement>("[data-banner-card]").forEach((card) => {
-            card.style.transitionDuration = duration;
+            card.style.transitionDuration = reducedMotion ? "0ms" : duration;
         });
     };
 
@@ -162,7 +163,7 @@ export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: 
                             data-banner-card
                             data-banner-offset={offset}
                             className={cn(
-                                "home-banner-carousel-card absolute top-1/2 aspect-video rounded-2xl outline-none transition-[left,width,transform] duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-white/35",
+                                "home-banner-carousel-card absolute top-1/2 aspect-video rounded-2xl transition-[left,width,transform] duration-300 ease-out focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring motion-reduce:transition-none",
                                 (banner.linkUrl || banner.videoUrl) && "cursor-pointer",
                             )}
                             style={{
@@ -186,11 +187,11 @@ export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: 
                                 aria-hidden
                                 className={cn(
                                     "pointer-events-none absolute inset-0 rounded-2xl",
-                                    active ? "shadow-[0_18px_44px_rgba(0,0,0,0.5)]" : "shadow-[0_8px_20px_rgba(0,0,0,0.2)]",
+                                    active ? "shadow-[0_6px_20px_rgba(0,0,0,.14)]" : "shadow-none",
                                 )}
                             />
                             <span
-                                className="relative isolate block size-full overflow-hidden rounded-2xl bg-stone-100 dark:bg-stone-900"
+                                className="relative isolate block size-full overflow-hidden rounded-2xl bg-muted"
                             >
                                 <AnimatedBannerImage src={banner.imageUrl} alt={banner.alt} />
                                 {active && banner.videoUrl ? (
@@ -204,15 +205,15 @@ export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: 
                         </button>
                     );
                 })}
-                <Button type="text" shape="circle" className="!absolute !top-1/2 !z-10 !hidden !-translate-y-1/2 !bg-black/40 !text-white sm:!inline-flex" style={{ left: "calc(50% - min(742px, calc(50vw - 32px)))" }} icon={<ChevronLeft className="size-5" />} onClick={() => changeBanner(-1)} aria-label="上一张" />
-                <Button type="text" shape="circle" className="!absolute !top-1/2 !z-10 !hidden !-translate-y-1/2 !bg-black/40 !text-white sm:!inline-flex" style={{ right: "calc(50% - min(742px, calc(50vw - 32px)))" }} icon={<ChevronRight className="size-5" />} onClick={() => changeBanner(1)} aria-label="下一张" />
+                <button type="button" className="absolute top-1/2 z-10 hidden size-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex" style={{ left: "calc(50% - min(742px, calc(50vw - 32px)))" }} onClick={() => changeBanner(-1)} aria-label="上一张"><ChevronLeft className="size-5" aria-hidden /></button>
+                <button type="button" className="absolute top-1/2 z-10 hidden size-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex" style={{ right: "calc(50% - min(742px, calc(50vw - 32px)))" }} onClick={() => changeBanner(1)} aria-label="下一张"><ChevronRight className="size-5" aria-hidden /></button>
             </div>
             <div className="mt-1 flex items-center justify-center gap-2" aria-label="Banner 切换">
                 {banners.map((banner, index) => (
-                    <button key={banner.imageUrl} type="button" className={cn("h-1.5 rounded-full transition-all", index === activeIndex ? "w-6 bg-stone-700 dark:bg-stone-200" : "w-2 bg-stone-300 dark:bg-stone-700")} onClick={() => selectBanner(index)} aria-label={"切换到第 " + (index + 1) + " 张"} />
+                    <button key={banner.imageUrl} type="button" className="flex size-6 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={() => selectBanner(index)} aria-label={"切换到第 " + (index + 1) + " 张"} aria-pressed={index === activeIndex}><span aria-hidden className={cn("h-1.5 rounded-full transition-[width,background-color] motion-reduce:transition-none", index === activeIndex ? "w-6 bg-foreground" : "w-2 bg-border")} /></button>
                 ))}
             </div>
-            <Modal open={Boolean(activeVideoUrl)} footer={null} centered width={960} destroyOnHidden onCancel={() => setActiveVideoUrl("")}>
+            <Modal title="创作功能演示" open={Boolean(activeVideoUrl)} footer={null} centered width={960} destroyOnHidden onCancel={() => setActiveVideoUrl("")}>
                 {activeVideoUrl ? <ControlledVideo key={activeVideoUrl} src={activeVideoUrl} controls autoPlay playsInline className="max-h-[78vh] w-full bg-black object-contain" /> : null}
             </Modal>
         </>

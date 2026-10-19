@@ -11,7 +11,7 @@ import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import type { CanvasAgentConfig, CanvasAssistantSession, CanvasConnection, CanvasNodeData, CanvasPendingAgentRequest, ViewportTransform } from "../types";
 
 export type CanvasSidePanelState = { open: boolean; width: number };
-export const DEFAULT_CANVAS_SIDE_PANEL: CanvasSidePanelState = { open: true, width: 280 };
+export const DEFAULT_CANVAS_SIDE_PANEL: CanvasSidePanelState = { open: false, width: 260 };
 export const DEFAULT_CANVAS_AGENT_PANEL: CanvasSidePanelState = { open: false, width: 390 };
 
 export type CanvasProject = {
@@ -21,6 +21,7 @@ export type CanvasProject = {
     updatedAt: string;
     flowId?: string;
     flowRevision?: number;
+    cover?: { mode: "canvas" } | { mode: "image"; nodeId: string };
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
     chatSessions: CanvasAssistantSession[];
@@ -47,7 +48,7 @@ export type CanvasRestoreMediaPayload = {
     settings?: Record<string, unknown>;
     references?: { kind: string; role?: string; storageKey?: string; url?: string; mimeType?: string; title?: string; content?: string }[];
 };
-export type CanvasProjectPatch = Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest">>;
+export type CanvasProjectPatch = Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest" | "cover">>;
 type CanvasSaveResult = CanvasProject | null;
 type CanvasStore = {
     hydrated: boolean;
@@ -56,6 +57,7 @@ type CanvasStore = {
     pendingRestore: CanvasRestoreMediaPayload | null;
     createProject: (title?: string, options?: { agentConfig?: CanvasAgentConfig; pendingAgentRequest?: CanvasPendingAgentRequest }) => Promise<string>;
     importProject: (project: Partial<CanvasProject>) => Promise<string>;
+    addCloudProject: (project: CanvasProject) => CanvasProject;
     openProject: (id: string) => CanvasSaveResult;
     renameProject: (id: string, title: string) => Promise<void>;
     deleteProjects: (ids: string[]) => Promise<void>;
@@ -125,7 +127,7 @@ export const useCanvasStore = create<CanvasStore>()(
                 id: nanoid(), title, createdAt: now, updatedAt: now, flowRevision: 0,
                 nodes: [], connections: [], chatSessions: [], activeChatId: null,
                 agentConfig: options?.agentConfig || null, autoTitlePending: true,
-                pendingAgentRequest: options?.pendingAgentRequest, backgroundMode: "lines", showImageInfo: false,
+                pendingAgentRequest: options?.pendingAgentRequest, backgroundMode: "dots", showImageInfo: false,
                 viewport: initialViewport, sidePanel: DEFAULT_CANVAS_SIDE_PANEL,
                 agentPanel: options?.pendingAgentRequest ? { ...DEFAULT_CANVAS_AGENT_PANEL, open: true } : DEFAULT_CANVAS_AGENT_PANEL,
             };
@@ -137,13 +139,23 @@ export const useCanvasStore = create<CanvasStore>()(
             const now = new Date().toISOString();
             const project: CanvasProject = {
                 id: nanoid(), title: source.title || "导入画布", createdAt: now, updatedAt: now, flowRevision: 0,
+                cover: source.cover,
                 nodes: source.nodes || [], connections: source.connections || [], chatSessions: source.chatSessions || [], activeChatId: source.activeChatId || null,
                 agentConfig: source.agentConfig || null, autoTitlePending: false,
-                backgroundMode: source.backgroundMode || "lines", showImageInfo: source.showImageInfo || false,
+                backgroundMode: source.backgroundMode || "dots", showImageInfo: source.showImageInfo || false,
                 viewport: source.viewport || initialViewport, sidePanel: source.sidePanel || DEFAULT_CANVAS_SIDE_PANEL, agentPanel: source.agentPanel || DEFAULT_CANVAS_AGENT_PANEL,
             };
             const saved = await commitCanvasProject(project.id, () => project);
             return saved.id;
+        },
+        addCloudProject: (project) => {
+            useUserStore.getState().requireLogin();
+            if (!get().hydrated) throw new Error("画布正在加载，请稍后再试");
+            const existing = get().projects.find((item) => item.id === project.id);
+            if (existing) return existing;
+            project = stableStorageMedia(project);
+            set((state) => ({ projects: [project, ...state.projects] }));
+            return project;
         },
         openProject: (id) => { useUserStore.getState().requireLogin(); return get().projects.find((item) => item.id === id) || null; },
         renameProject: async (id, title) => {

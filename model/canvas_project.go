@@ -5,7 +5,9 @@ type CanvasProject struct {
 	ID            string `json:"id" gorm:"primaryKey"`
 	Title         string `json:"title"`
 	WorkspaceData string `json:"workspaceData" gorm:"type:text"`
-	ProjectData   string `json:"-" gorm:"column:project_data;type:text"`
+	MetadataData string `json:"-" gorm:"type:text"`
+	MetadataRevision int `json:"metadataRevision" gorm:"not null;default:0"`
+	WorkspaceRevision int `json:"workspaceRevision" gorm:"not null;default:0"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt" gorm:"index:idx_canvas_projects_user_deleted_updated,priority:3"`
 	DeletedAt     string `json:"deletedAt" gorm:"not null;default:'';index:idx_canvas_projects_deleted_at;index:idx_canvas_projects_user_deleted_updated,priority:2"`

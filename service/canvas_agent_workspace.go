@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -80,7 +81,7 @@ func agentBusinessValue(v any) any {
 		return v
 	}
 }
-func persistAgentProject(ctx context.Context, p CanvasAgentPrincipal, s model.CanvasAssistantSession, project map[string]any) (map[string]any, error) {
+func persistAgentProject(ctx context.Context, p CanvasAgentPrincipal, s model.CanvasAssistantSession, project, previous map[string]any) (map[string]any, error) {
 	project["updatedAt"] = agentNow()
 	expected := agentNumber(project["flowRevision"])
 	if s.Local {
@@ -105,9 +106,25 @@ func persistAgentProject(ctx context.Context, p CanvasAgentPrincipal, s model.Ca
 		return agentObject(w.Project), nil
 	}
 	saveCtx := WithUser(ctx, model.AuthUser{ID: p.UserID})
-	raw, e := SaveCurrentUserCanvasProject(saveCtx, []byte(agentJSON(project)), expected, true, "agent")
+	raw, e := SaveCurrentUserCanvasProject(saveCtx, []byte(agentJSON(project)), expected, "agent")
 	if e != nil {
 		return nil, e
+	}
+	confirmed := agentObject(string(raw))
+	metadata := map[string]any{"metadataRevision": confirmed["metadataRevision"]}
+	for _, key := range []string{"title", "cover", "autoTitlePending"} {
+		if next, ok := project[key]; ok && !canvasJSONEqual(agentJSON(previous[key]), agentJSON(next)) { metadata[key] = next }
+	}
+	if len(metadata) > 1 {
+		raw, e = SaveCurrentUserCanvasMetadata(saveCtx, s.ProjectID, []byte(agentJSON(metadata)))
+		if e != nil { return nil, e }
+	}
+	patch, e := canvasNodeWorkspaceDiff([]byte(agentJSON(previous["nodes"])), []byte(agentJSON(project["nodes"])))
+	if e != nil { return nil, e }
+	if len(patch) > 0 {
+		encoded, _ := json.Marshal(patch)
+		raw, e = SaveCurrentUserCanvasWorkspace(saveCtx, s.ProjectID, encoded)
+		if e != nil { return nil, e }
 	}
 	return agentObject(string(raw)), nil
 }
@@ -116,7 +133,10 @@ func bindCanvasAgentPersistence(r *canvasAgentRun, exec *AgentExecution, p Canva
 	scopeSession := r.session
 	exec.Progress = r.recordActionProgress
 	exec.Persist = func(ctx context.Context, project, state map[string]any) error {
-		current, e := persistAgentProject(ctx, p, scopeSession, project)
+		r.mu.Lock()
+		previous := agentObject(r.run.Project)
+		r.mu.Unlock()
+		current, e := persistAgentProject(ctx, p, scopeSession, project, previous)
 		if e != nil {
 			return e
 		}
@@ -159,11 +179,12 @@ func bindCanvasAgentPersistence(r *canvasAgentRun, exec *AgentExecution, p Canva
 					return nil, e
 				}
 			}
+			previous := agentObject(agentJSON(current))
 			applied := mergeAgentMediaPatches(current, patches)
 			if len(applied) == 0 {
 				return current, nil
 			}
-			committed, e := persistAgentProject(ctx, p, scopeSession, current)
+			committed, e := persistAgentProject(ctx, p, scopeSession, current, previous)
 			if e != nil {
 				var conflict FlowRevisionConflictError
 				if errors.As(e, &conflict) || errors.Is(e, repository.ErrFlowRevisionConflict) {

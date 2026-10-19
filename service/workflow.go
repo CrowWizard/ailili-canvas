@@ -48,7 +48,7 @@ func ListCreativeWorkflows(ctx context.Context) ([]CreativeWorkflowPayload, erro
 	if !ok || user.ID == "" {
 		return nil, errors.New("请先登录")
 	}
-	records, err := repository.ListCreativeWorkflows(user.ID)
+	records, err := repository.ListCreativeWorkflows(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +64,16 @@ func SaveCreativeWorkflow(ctx context.Context, payload CreativeWorkflowPayload) 
 	if !ok || user.ID == "" {
 		return CreativeWorkflowPayload{}, errors.New("请先登录")
 	}
+	var saved CreativeWorkflowPayload
+	err := repository.UpdateBusinessResource(ctx, user.ID, "workflows", func(ctx context.Context) error {
+		var err error
+		saved, err = saveCreativeWorkflow(ctx, user.ID, payload)
+		return err
+	})
+	return saved, err
+}
+
+func saveCreativeWorkflow(ctx context.Context, userID string, payload CreativeWorkflowPayload) (CreativeWorkflowPayload, error) {
 	scope := strings.ToLower(strings.TrimSpace(payload.Scope))
 	if scope != "public" {
 		scope = "private"
@@ -72,13 +82,16 @@ func SaveCreativeWorkflow(ctx context.Context, payload CreativeWorkflowPayload) 
 	id := strings.TrimSpace(payload.ID)
 	var existing model.CreativeWorkflow
 	if id != "" {
-		record, found, err := repository.GetCreativeWorkflow(id)
+		record, found, err := repository.GetCreativeWorkflow(ctx, id)
 		if err != nil {
 			return CreativeWorkflowPayload{}, err
 		}
 		if found {
-			if record.OwnerUserID != user.ID {
+			if record.OwnerUserID != userID {
 				return CreativeWorkflowPayload{}, errors.New("只能编辑自己的工作流")
+			}
+			if record.DeletedAt.Valid {
+				return CreativeWorkflowPayload{}, repository.BusinessRevisionConflict(ctx, true)
 			}
 			existing = record
 		}
@@ -92,7 +105,7 @@ func SaveCreativeWorkflow(ctx context.Context, payload CreativeWorkflowPayload) 
 	}
 	record := model.CreativeWorkflow{
 		ID:          id,
-		OwnerUserID: user.ID,
+		OwnerUserID: userID,
 		Scope:       scope,
 		Name:        strings.TrimSpace(payload.Name),
 		Category:    strings.TrimSpace(payload.Category),
@@ -108,11 +121,11 @@ func SaveCreativeWorkflow(ctx context.Context, payload CreativeWorkflowPayload) 
 	if strings.TrimSpace(record.Data) == "" {
 		record.Data = "{}"
 	}
-	saved, err := repository.SaveCreativeWorkflow(record)
+	saved, err := repository.SaveCreativeWorkflow(ctx, record)
 	if err != nil {
 		return CreativeWorkflowPayload{}, err
 	}
-	return creativeWorkflowPayload(saved, user.ID), nil
+	return creativeWorkflowPayload(saved, userID), nil
 }
 
 func DeleteCreativeWorkflow(ctx context.Context, id string) error {
@@ -120,17 +133,22 @@ func DeleteCreativeWorkflow(ctx context.Context, id string) error {
 	if !ok || user.ID == "" {
 		return errors.New("请先登录")
 	}
-	record, found, err := repository.GetCreativeWorkflow(id)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return nil
-	}
-	if record.OwnerUserID != user.ID {
-		return errors.New("只能删除自己的工作流")
-	}
-	return repository.DeleteCreativeWorkflow(id)
+	return repository.UpdateBusinessResource(ctx, user.ID, "workflows", func(ctx context.Context) error {
+		record, found, err := repository.GetCreativeWorkflow(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return nil
+		}
+		if record.OwnerUserID != user.ID {
+			return errors.New("只能删除自己的工作流")
+		}
+		if record.DeletedAt.Valid {
+			return repository.BusinessRevisionConflict(ctx, true)
+		}
+		return repository.DeleteCreativeWorkflow(ctx, id)
+	})
 }
 
 func creativeWorkflowPayload(record model.CreativeWorkflow, currentUserID string) CreativeWorkflowPayload {

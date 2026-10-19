@@ -1,5 +1,7 @@
 package model
 
+import "gorm.io/gorm"
+
 // CreativeWorkflow 创意工作流模板。
 type CreativeWorkflow struct {
 	ID          string `json:"id" gorm:"primaryKey"`
@@ -12,4 +14,5 @@ type CreativeWorkflow struct {
 	CreatedAt   string `json:"createdAt"`
 	UpdatedAt   string `json:"updatedAt"`
 	LastRunAt   string `json:"lastRunAt"`
+	DeletedAt   gorm.DeletedAt `json:"-" gorm:"index"`
 }

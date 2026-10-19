@@ -226,7 +226,7 @@ export async function uploadServerStorageObject(blob: Blob, filename: string, ki
     }
     if (!response.ok) throw new Error(`对象存储直传失败：${response.status}`);
     const uploaded = await completeStorageObject(token, { token: presigned.token });
-    if (uploaded.expiresAt) cacheMediaAccess(uploaded.storageKey, { url: uploaded.url, expiresAt: uploaded.expiresAt });
+    if (uploaded.expiresAt) await cacheMediaAccess(uploaded.storageKey, { url: uploaded.url, expiresAt: uploaded.expiresAt });
     return { ...uploaded, url: stableStorageMediaUrl(uploaded.storageKey, uploaded.url) };
 }
 

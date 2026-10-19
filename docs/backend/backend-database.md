@@ -37,6 +37,9 @@ description: 当前后端主要数据表与字段说明
 - `flows`
 - `flow_versions`
 - `user_configs`
+- `business_revisions`
+- `business_tombstones`
+- `creative_workflows`
 - `storage_objects`
 - `storage_object_refs`
 - `pending_storage_uploads`
@@ -56,22 +59,25 @@ description: 当前后端主要数据表与字段说明
 
 ### canvas_projects
 
-画布项目元数据和工作区状态。当前项目的 Flow 不再作为完整 `project_data` 的长期事实源。
+画布项目元数据和非内容工作区状态。内容、布局、元数据使用分离接口，复用现有表，不按拖动、缩放或每个操作新增表。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `user_id` | string | 所属用户，与 `id` 组成复合主键 |
 | `id` | string | 画布项目 ID |
 | `title` | string | 项目标题 |
-| `workspace_data` | text | UI 状态和 Agent 配置 JSON；Agent 会话消息以 `canvas_assistant_sessions` 为事实源 |
+| `metadata_data` | text | 项目封面、自动标题状态等元数据 JSON |
+| `metadata_revision` | number | 独立元数据 CAS 计数，不生成内容历史 |
+| `workspace_data` | text | `nodeLayouts`、`nodeRuntime` 和显式工作区字段 JSON；聊天以 `canvas_assistant_sessions` 为事实源 |
+| `workspace_revision` | number | 工作区变化的内部同步计数，不推进 Flow revision |
 | `created_at` / `updated_at` | string | 项目时间 |
-| `deleted_at` | string | 软删除时间 |
+| `deleted_at` | string | 软删除时间；删除后清空项目正文并永久保留身份，禁止旧端重建同 ID |
 
-`project_data` 是旧版本迁移遗留列。启动时会从其中提取 Flow 和工作区数据；新保存路径不再写入该列。
+已移除 `project_data` 模型字段、旧快照回退与启动迁移路径，不提供旧数据兼容。编辑器视口、面板、背景和图片信息偏好默认按账号＋项目存于本机 localforage；临时选中／悬停不落数据库。
 
 ### flows
 
-当前可编辑 Flow。一个用户项目当前对应一个 Flow，节点和连线仍保存在 `data` JSON 中，不拆成节点表。
+当前可编辑内容。一个用户项目对应一个 Flow；节点语义数据、连线和 Agent 配置保存在 `data` JSON，不拆成节点表。节点位置／显示尺寸、字号／折叠等布局字段以及进度／错误等运行字段从内容中剥离，读取时从项目工作区合并展开。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -79,22 +85,22 @@ description: 当前后端主要数据表与字段说明
 | `user_id` | string | 所属用户 |
 | `project_id` | string | 所属画布项目 |
 | `name` | string | Flow 名称 |
-| `data` | text | `nodes`、`connections` 和 Flow 配置 JSON |
-| `revision` | number | 当前乐观锁版本 |
+| `data` | text | 语义 `nodes`、`connections`、`config.agentConfig` JSON；媒体实际时长属于内容，生成耗时属于工作区 |
+| `revision` | number | 内容乐观锁版本；布局、任务进度与项目改名不推进 |
 | `created_at` / `updated_at` | string | Flow 时间 |
 
 唯一约束：`(user_id, project_id)`。
 
 ### flow_versions
 
-重要 Flow 版本的不可变快照。自动保存只更新 `flows.data` 和 `revision`，不会默认创建历史行。
+每次已确认内容变化的不可变快照，包含创建、编辑、撤销／重做、Agent 内容变化和恢复；无变化不新增行，客户端不能跳过记录。布局和运行状态不创建历史快照。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | string | 版本主键 |
 | `flow_id` | string | 所属 Flow |
 | `revision` | number | 对应 Flow revision |
-| `data` | text | 仅 Flow JSON，不含视口、侧栏和聊天会话 |
+| `data` | text | 仅语义 Flow JSON，不含坐标／显示尺寸、运行状态、视口、侧栏、项目元数据和聊天 |
 | `created_by` | string | 创建用户 |
 | `change_type` | string | `manual`、`publish`、`execution`、`checkpoint`、`restore` 等 |
 | `created_at` | string | 创建时间 |
@@ -170,6 +176,7 @@ Agent Skill 系统或用户级内容。系统 Skill 不绑定用户，用户 Ski
 | `enabled` | boolean | 是否启用 |
 | `sort` | number | 展示顺序 |
 | `created_at` / `updated_at` | string | 时间 |
+| `deleted_at` | timestamp | 软删除时间；活动行为空，删除身份永久保留，个人旧 ID 不能重建 |
 
 ### agent_skill_files
 
@@ -252,6 +259,45 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 四类默认模型由 `user_ai_models` 的类型默认标记管理；保存时仅允许全局启用且类型匹配的模型，无需预先创建用户模型关联记录。对象存储当前统一读取服务端环境变量，不从用户配置启用个人 S3/WebDAV，也不保存用户级 NewAPI 登录凭据或 Token。
 
+### business_revisions
+
+独立业务资源的条件写入版本，不保存业务正文或凭据。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `user_id` | string | 账号 ID，与 `resource` 组成主键；全局工作流资源使用空字符串 |
+| `resource` | string | `assets`、`image-history`、`video-history`、`config`、`skills`、`workflows` |
+| `revision` | bigint | 非负递增版本，初值 0；成功写入后推进 |
+
+GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校验 If-Match、修改业务及对象引用、推进版本。业务失败回滚；服务端视频历史回填也参与同一锁与版本。公共工作流可被其他账号读取，因此 `workflows` 使用全局版本；其他资源按账号隔离。
+
+### business_tombstones
+
+素材及图片分类整体快照中的持久删除身份，不保存已删除内容。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `user_id` | string | 所属账号 |
+| `resource` | string | `assets` 或 `image-history/categories` |
+| `entity_id` | string | 已删除的素材／分类 ID |
+
+三列构成联合主键。快照移除实体时与快照写入一起记录；后续即使携带最新版本，也不能将相同 ID 放回。新的实体使用新 ID，不以旧列表自动恢复删除内容。
+
+### creative_workflows
+
+个人／公开创作工作流模板，不是画布模板。列表及 CRUD 通过全局 `workflows` 版本协调，所有权约束保持不变。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 工作流主键 |
+| `owner_user_id` | string | 所属账号 |
+| `scope` | string | `private` 或 `public` |
+| `name` / `category` / `description` | string | 名称、分类与说明 |
+| `data` | text | 变量、提示词和生成配置 JSON |
+| `created_at` / `updated_at` / `last_run_at` | string | 创建、更新及运行时间 |
+| `deleted_at` | timestamp | 软删除时间，活动行为空；保留删除身份阻止旧端重建 |
+
+
 ### storage_objects
 
 服务端 S3/MinIO 媒体文件索引表，不保存画布、素材列表或生成记录；对象的业务引用单独保存在 `storage_object_refs`。
@@ -283,7 +329,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 ### storage_object_refs
 
-对象与画布项目、素材、生图/视频历史、画布任务及作品演示的多对多引用。画布项目引用由当前 `canvas_projects.workspace_data` 和关联 `flows.data` 合并计算，不读取已清空的旧 `project_data`。启动时全量重建，保存和删除时增量覆盖；作品引用由服务端专用 `showcase_files` 生成，与作者是否活跃无关。
+对象与画布项目、素材、生图／视频历史、画布任务及作品演示的多对多引用。项目引用合并当前 `flows.data`、`canvas_projects.workspace_data`／`metadata_data` 及全部保留的 `flow_versions.data`，在同一项目锁内扫描并替换引用，避免旧响应清掉新历史媒体。启动重建也包含历史；删除项目同时删除其版本及引用。项目引用／独占用量因此包含可恢复历史媒体，不会因删掉当前节点就立即释放历史仍需的对象。作品引用由服务端专用 `showcase_files` 生成，与作者是否活跃无关。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -386,11 +432,11 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `updated_at` | string | 更新时间 |
 | `deleted_at` | string | 软删除时间，空字符串表示未删除 |
 
-删除成果记录时只软删除当前用户对应记录，并清空该行 `payload_json`；软删除记录保留 7 天用于阻止旧浏览器缓存把已删除记录恢复回来。
+删除成果记录时只软删除当前用户对应记录，并清空该行 `payload_json`；永久保留记录 ID、任务 ID 和结果 ID 等删除身份，防止旧端重新 upsert。删除、后台回填、历史内容及对象引用更新共用资源事务和版本，不再按七天物理清理删除身份。
 
 ### image_generation_logs
 
-生图工作台成果历史表。当前先提供后端表和接口，前端生图工作台后续再接入；字段设计和软删除策略与 `video_generation_logs` 一致。
+生图工作台成果历史表，前端通过版本化历史接口读取及写入；字段设计和永久软删除策略与 `video_generation_logs` 一致。图片分类快照与此表共用当前账号的 `image-history` 版本。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |

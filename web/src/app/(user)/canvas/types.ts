@@ -99,6 +99,7 @@ export type CanvasNodeMetadata = {
     mimeType?: string;
     bytes?: number;
     durationMs?: number;
+    generationDurationMs?: number;
     startedAt?: number;
     progress?: number;
     imageTaskId?: string;

@@ -33,7 +33,7 @@ import { App, Button, Checkbox, Empty, Input, Modal, Switch, Tag, Typography } f
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
 
-import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
+import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { ModelPicker } from "@/components/model-picker";
@@ -53,6 +53,8 @@ import { deleteStoredMedia, downloadRemoteMedia, resolveMediaSource, uploadMedia
 import { stableStorageMedia, stableStorageMediaUrl } from "@/lib/storage-media";
 import { deleteStoredImages, resolveImageSource, uploadImage } from "@/services/image-storage";
 import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGenerationLogs } from "@/services/api/generation-logs";
+import { ApiRequestError, isBusinessConflict } from "@/services/api/request";
+import { subscribeBusinessChanges } from "@/services/business-events";
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { channelProtocolForConfig, useConfigStore, useEffectiveConfig, type AiConfig, type VideoElementItem, type VideoElementReference } from "@/stores/use-config-store";
@@ -151,16 +153,18 @@ type AssetPickerTarget = "general" | "image" | "video" | "audio" | "firstFrame" 
 
 const WORKBENCH_LAYOUT_KEY = "infinite-canvas:video-workbench-layout";
 export default function VideoPage() {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const elementFileInputRef = useRef<HTMLInputElement>(null);
     const firstFrameInputRef = useRef<HTMLInputElement>(null);
     const lastFrameInputRef = useRef<HTMLInputElement>(null);
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
+    const configDraftRef = useRef(false);
     const [activeVideoModel, setActiveVideoModel] = useState("");
     const setVideoModel = useCallback(
         (value: string) => {
+            configDraftRef.current = true;
             setActiveVideoModel(value);
             updateConfig("videoModel", value);
         },
@@ -177,6 +181,7 @@ export default function VideoPage() {
     );
     const updateVideoConfig = useCallback<UpdateAiConfig>(
         (key, value) => {
+            configDraftRef.current = true;
             if (key === "size") {
                 updateConfig("videoSize", String(value));
                 return;
@@ -195,6 +200,8 @@ export default function VideoPage() {
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
     const isUserReady = useUserStore((state) => state.isReady);
+    const sessionId = useUserStore((state) => state.sessionId);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
     const [prompt, setPrompt] = useState("");
     const [negativePrompt, setNegativePrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
@@ -218,12 +225,25 @@ export default function VideoPage() {
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [taskCount, setTaskCount] = useState(1);
     const [syncingVideoIds, setSyncingVideoIds] = useState<string[]>([]);
+    const [historyNeedsRefresh, setHistoryNeedsRefresh] = useState(false);
+    const [historyRefreshing, setHistoryRefreshing] = useState(false);
+    const historyRevisionRef = useRef<number | undefined>(undefined);
+    const historyNeedsRefreshRef = useRef(false);
+    const historyRefreshingRef = useRef(false);
+    const hasHistoryDraftRef = useRef(false);
+    const historyBusyRef = useRef(false);
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
     const saveLogChainRef = useRef<Promise<void>>(Promise.resolve());
     const openedQueryIdRef = useRef("");
     const effectiveConfigRef = useRef(videoConfig);
 
+    const isHistorySessionCurrent = (currentToken = token, currentUserId = userId) => {
+        const state = useUserStore.getState();
+        return isCurrentUserSession(currentToken, currentUserId) && state.sessionId === sessionId && state.sessionVersion === sessionVersion;
+    };
+    historyBusyRef.current = running || Boolean(syncingVideoIds.length);
+    hasHistoryDraftRef.current = Boolean(configDraftRef.current || prompt.trim() || negativePrompt.trim() || references.length || firstFrame || lastFrame || videoReferences.length || audioReferences.length || selectedLogIds.length || previewLog || running || syncingVideoIds.length || results.some((result) => !logs.some((log) => log.id === (result.taskLogId || result.id))));
     const model = effectiveConfig.videoModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
     const pendingCount = results.filter((item) => item.status === "pending").length;
@@ -242,6 +262,7 @@ export default function VideoPage() {
     };
 
     const pollPendingLogsOnce = (sourceLogs: GenerationLog[]) => {
+        if (!isHistorySessionCurrent() || historyNeedsRefreshRef.current || historyRefreshingRef.current) return;
         const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.video);
         if (!pendingLogs.length) return;
         pendingLogs.forEach((log) => {
@@ -266,11 +287,28 @@ export default function VideoPage() {
             pollPendingLogsOnce(logsRef.current);
         }, VIDEO_POLL_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [pendingLogCount]);
+    }, [pendingLogCount, token, userId, sessionId, sessionVersion]);
 
     useEffect(() => {
         if (!isUserReady) return;
         logsRef.current = [];
+        configDraftRef.current = false;
+        historyBusyRef.current = false;
+        historyRevisionRef.current = undefined;
+        historyNeedsRefreshRef.current = false;
+        historyRefreshingRef.current = false;
+        hasHistoryDraftRef.current = false;
+        pollingLogIdsRef.current = new Set();
+        saveLogChainRef.current = Promise.resolve();
+        openedQueryIdRef.current = "";
+        setHistoryNeedsRefresh(false);
+        setHistoryRefreshing(false);
+        setSyncingVideoIds([]);
+        setPrompt("");
+        setNegativePrompt("");
+        setDeleteConfirmOpen(false);
+        setPromptDialogOpen(false);
+        setAssetPickerOpen(false);
         setLogs([]);
         setResults([]);
         setReferences([]);
@@ -288,11 +326,8 @@ export default function VideoPage() {
         } catch {
             // Keep the default layout when localStorage is unavailable.
         }
-    }, [isUserReady, token, userId]);
+    }, [isUserReady, token, userId, sessionId, sessionVersion]);
 
-    useEffect(() => {
-        logsRef.current = logs;
-    }, [logs]);
 
     useEffect(() => {
         effectiveConfigRef.current = videoConfig;
@@ -305,12 +340,16 @@ export default function VideoPage() {
     useEffect(() => {
         if (!isUserReady || !token || !userId) return;
         void loadAccountVideoHistory(token, userId).then((items) => {
-            if (isCurrentUserSession(token, userId)) void syncBackendVideoTasks(items || logsRef.current, token, userId);
+            if (items && isHistorySessionCurrent(token, userId)) void syncBackendVideoTasks(items, token, userId);
         });
-    }, [isUserReady, token, userId]);
+        return subscribeBusinessChanges((change) => {
+            if (change.userId !== userId || (change.resource !== "video-history" && change.resource !== "all") || !isHistorySessionCurrent()) return;
+            void loadAccountVideoHistory(token, userId);
+        });
+    }, [isUserReady, token, userId, sessionId, sessionVersion]);
     useEffect(() => {
         setActiveVideoModel("");
-    }, [userId]);
+    }, [userId, sessionId, sessionVersion]);
 
     const setWorkbenchLayout = (layout: WorkbenchLayout) => {
         setWorkbenchLayoutState(layout);
@@ -324,6 +363,7 @@ export default function VideoPage() {
     const pastePromptFromClipboard = async () => {
         try {
             const text = (await navigator.clipboard.readText()).trim();
+            if (!isHistorySessionCurrent()) return;
             if (!text) {
                 message.error("剪切板里没有可读取的文本");
                 return;
@@ -351,6 +391,7 @@ export default function VideoPage() {
     };
 
     const updateElementList = (items: VideoElementItem[]) => {
+        configDraftRef.current = true;
         updateConfig("videoElementList", normalizeKlingElementList(items));
     };
 
@@ -370,12 +411,13 @@ export default function VideoPage() {
         const hideLoading = usable.length ? message.loading("正在上传元素资源...", 0) : null;
         try {
             const next = await Promise.all(usable.map(uploadElementReferenceFile));
+            if (!isHistorySessionCurrent()) return;
             const filtered = next.filter((item): item is VideoElementReference => Boolean(item));
             updateElementReferences(elementIndex, (value) => [...value, ...filtered]);
             if (filtered.length) message.success(`已上传 ${filtered.length} 个元素资源`);
         } catch (error) {
             console.error("元素资源上传失败", error);
-            message.error(getErrorMessage(error, "元素资源上传失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "元素资源上传失败"));
         } finally {
             hideLoading?.();
         }
@@ -396,11 +438,12 @@ export default function VideoPage() {
                     return { id: nanoid(), kind: "image" as const, name: `clipboard-element-${index + 1}.png`, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
                 }),
             );
+            if (!isHistorySessionCurrent()) return;
             updateElementReferences(elementIndex, (value) => [...value, ...next]);
             message.success(`已读取 ${next.length} 个元素图片`);
         } catch (error) {
             console.error("读取剪贴板图片失败", error);
-            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "读取剪贴板图片失败"));
         }
     };
 
@@ -446,13 +489,14 @@ export default function VideoPage() {
                 ),
                 message.warning,
             );
+            if (!isHistorySessionCurrent()) return;
             setReferences((value) => [...value, ...nextReferences].slice(0, referenceImageLimit));
             setVideoReferences((value) => [...value, ...nextVideoReferences].slice(0, videoReferenceLimit));
             setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, SEEDANCE_REFERENCE_LIMITS.audios));
             if (nextReferences.length) message.success(`已上传 ${nextReferences.length} 张参考图`);
         } catch (error) {
             console.error("参考素材上传失败", error);
-            message.error(getErrorMessage(error, "参考素材上传失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "参考素材上传失败"));
         } finally {
             hideLoading?.();
         }
@@ -471,11 +515,12 @@ export default function VideoPage() {
         const hideLoading = message.loading(slot === "first" ? "正在上传首帧..." : "正在上传尾帧...", 0);
         try {
             const image = await uploadImage(file);
+            if (!isHistorySessionCurrent()) return;
             const next = { id: nanoid(), name: file.name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
             slot === "first" ? setFirstFrame(next) : setLastFrame(next);
         } catch (error) {
             console.error("首尾帧上传失败", error);
-            message.error(getErrorMessage(error, "首尾帧上传失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "首尾帧上传失败"));
         } finally {
             hideLoading();
         }
@@ -525,11 +570,12 @@ export default function VideoPage() {
                     return { id: nanoid(), name: `clipboard-${index + 1}.png`, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
                 }),
             );
+            if (!isHistorySessionCurrent()) return;
             setReferences((value) => [...value, ...nextReferences].slice(0, referenceImageLimit));
             message.success(`已读取 ${nextReferences.length} 张参考图`);
         } catch (error) {
             console.error("读取剪贴板图片失败", error);
-            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "读取剪贴板图片失败"));
         }
     };
     const setFrameFromClipboard = async (slot: "first" | "last") => {
@@ -546,6 +592,7 @@ export default function VideoPage() {
             const hideLoading = message.loading(slot === "first" ? "正在读取首帧..." : "正在读取尾帧...", 0);
             try {
                 const image = await uploadImage(blob);
+                if (!isHistorySessionCurrent()) return;
                 const next = { id: nanoid(), name: slot === "first" ? "clipboard-first-frame.png" : "clipboard-last-frame.png", type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
                 slot === "first" ? setFirstFrame(next) : setLastFrame(next);
                 message.success(slot === "first" ? "已读取首帧" : "已读取尾帧");
@@ -554,7 +601,7 @@ export default function VideoPage() {
             }
         } catch (error) {
             console.error("读取剪贴板图片失败", error);
-            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "读取剪贴板图片失败"));
         }
     };
 
@@ -574,10 +621,11 @@ export default function VideoPage() {
                     return { id: nanoid(), name: `clipboard-video-${index + 1}.mp4`, type: video.mimeType, url: video.url, storageKey: video.storageKey, bytes: video.bytes, width: video.width, height: video.height, durationMs: video.durationMs };
                 }),
             );
+            if (!isHistorySessionCurrent()) return;
             setVideoReferences((value) => [...value, ...nextVideoReferences].slice(0, videoReferenceLimit));
             message.success(`已读取 ${nextVideoReferences.length} 个参考视频`);
         } catch {
-            message.error("剪切板里没有可读取的视频");
+            if (isHistorySessionCurrent()) message.error("剪切板里没有可读取的视频");
         }
     };
 
@@ -601,10 +649,11 @@ export default function VideoPage() {
                 ),
                 message.warning,
             );
+            if (!isHistorySessionCurrent()) return;
             setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, SEEDANCE_REFERENCE_LIMITS.audios));
             message.success(`已读取 ${nextAudioReferences.length} 个参考音频`);
         } catch {
-            message.error("剪切板里没有可读取的音频");
+            if (isHistorySessionCurrent()) message.error("剪切板里没有可读取的音频");
         }
     };
 
@@ -613,9 +662,9 @@ export default function VideoPage() {
         try {
             assertHistorySession();
             if (reference?.storageKey && !referenceUsedByGeneration(reference, logs, results)) await deleteStoredImages([reference.storageKey]);
-            if (isCurrentUserSession(token, userId)) setReferences((value) => value.filter((ref) => ref.id !== id));
+            if (isHistorySessionCurrent(token, userId)) setReferences((value) => value.filter((ref) => ref.id !== id));
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "参考图文件删除失败"));
+            if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "参考图文件删除失败"));
         }
     };
 
@@ -624,10 +673,10 @@ export default function VideoPage() {
         try {
             assertHistorySession();
             if (reference?.storageKey && !referenceUsedByGeneration(reference, logs, results)) await deleteStoredImages([reference.storageKey]);
-            if (!isCurrentUserSession(token, userId)) return;
+            if (!isHistorySessionCurrent(token, userId)) return;
             slot === "first" ? setFirstFrame((current) => current?.id === reference?.id ? null : current) : setLastFrame((current) => current?.id === reference?.id ? null : current);
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "首尾帧文件删除失败"));
+            if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "首尾帧文件删除失败"));
         }
     };
 
@@ -636,9 +685,9 @@ export default function VideoPage() {
         try {
             assertHistorySession();
             if (reference?.storageKey && !mediaReferenceUsedByGeneration(reference.storageKey, logs, results)) await deleteStoredMedia([reference.storageKey]);
-            if (isCurrentUserSession(token, userId)) setVideoReferences((value) => value.filter((ref) => ref.id !== id));
+            if (isHistorySessionCurrent(token, userId)) setVideoReferences((value) => value.filter((ref) => ref.id !== id));
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "参考视频文件删除失败"));
+            if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "参考视频文件删除失败"));
         }
     };
 
@@ -647,9 +696,9 @@ export default function VideoPage() {
         try {
             assertHistorySession();
             if (reference?.storageKey && !mediaReferenceUsedByGeneration(reference.storageKey, logs, results)) await deleteStoredMedia([reference.storageKey]);
-            if (isCurrentUserSession(token, userId)) setAudioReferences((value) => value.filter((ref) => ref.id !== id));
+            if (isHistorySessionCurrent(token, userId)) setAudioReferences((value) => value.filter((ref) => ref.id !== id));
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "参考音频文件删除失败"));
+            if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "参考音频文件删除失败"));
         }
     };
 
@@ -662,8 +711,8 @@ export default function VideoPage() {
             requestVideoModel: snapshot.config.videoModel,
             channelId: snapshot.config.videoChannelId,
         });
-        setPrompt("");
-        await submitGenerationSnapshot(snapshot);
+        const saved = await submitGenerationSnapshot(snapshot);
+        if (saved && isHistorySessionCurrent()) setPrompt((value) => normalizeSubmittedText(value).trim() === snapshot.text ? "" : value);
     };
 
     const buildRequestSnapshot = ({
@@ -691,6 +740,11 @@ export default function VideoPage() {
     } = {}) => {
         if (!token) {
             useUserStore.getState().requestLogin();
+            return null;
+        }
+        if (historyRevisionRef.current === undefined || historyNeedsRefreshRef.current || historyRefreshingRef.current) {
+            if (!historyRefreshingRef.current) markHistoryNeedsRefresh();
+            message.error("请先刷新视频历史；当前草稿会保留，确认刷新后再生成");
             return null;
         }
         const text = normalizeSubmittedText(promptText).trim();
@@ -762,6 +816,9 @@ export default function VideoPage() {
         audioReferences: ReferenceAudio[];
         taskCount: number;
     }) => {
+        if (!isHistorySessionCurrent() || historyRefreshingRef.current) return false;
+        historyBusyRef.current = true;
+        hasHistoryDraftRef.current = true;
         setRunning(true);
         setPreviewLog(null);
         setNow(Date.now());
@@ -787,14 +844,16 @@ export default function VideoPage() {
         setResults((value) => sortVideoResults([...pendingLogs.map((log) => createResultFromLog(log, "pending")), ...value]));
         try {
             const settled = await Promise.allSettled(pendingLogs.map((log) => runVideoTask(log, snapshot)));
-            if (!isCurrentUserSession(token, userId)) return;
+            if (!isHistorySessionCurrent(token, userId)) return;
             const nextLogs = settled.map((item) => item.status === "fulfilled" ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
             const createdCount = nextLogs.filter((item) => item.status === "生成中").length;
             const failedCount = nextLogs.filter((item) => item.status === "失败").length;
-            if (createdCount) message.success(`已创建 ${createdCount} 个视频任务`);
+            if (createdCount && settled.every((item) => item.status === "fulfilled")) message.success(`已创建 ${createdCount} 个视频任务`);
+            else if (createdCount) message.warning(`已保存 ${createdCount} 个视频任务，部分记录未保存，请刷新历史，不要重复生成`);
             if (failedCount) message.warning(`${failedCount} 个视频任务创建失败`);
+            return settled.every((item) => item.status === "fulfilled");
         } finally {
-            if (isCurrentUserSession(token, userId)) setRunning(false);
+            if (isHistorySessionCurrent(token, userId)) setRunning(false);
         }
     };
 
@@ -816,25 +875,27 @@ export default function VideoPage() {
         try {
             created = await createVideoGenerationTask(snapshot.config, snapshot.text,
                 { references: snapshot.references, firstFrame: snapshot.firstFrame, lastFrame: snapshot.lastFrame, videoReferences: snapshot.videoReferences, audioReferences: snapshot.audioReferences },
-                (progress) => { if (isCurrentUserSession(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress })); },
+                (progress) => { if (isHistorySessionCurrent(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress })); },
                 { clientTaskId: pendingLog.task?.id, source: "video-workbench" });
         } catch (error) {
             const durationMs = Date.now() - pendingLog.createdAt;
             const nextLog = { ...pendingLog, status: "失败" as const, durationMs, lastPolledAt: Date.now(), error: errorMessage(error), errorDetail: errorDetail(error) };
             try {
                 await saveGenerationLog(nextLog);
+                assertHistorySession();
                 setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", taskLogId: nextLog.id, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs }));
                 return nextLog;
             } catch (saveError) {
-                if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(saveError, "生成记录保存失败"));
+                if (isHistorySessionCurrent()) message.error(historyErrorMessage(saveError, "生成记录保存失败"));
                 throw saveError;
             }
         }
         const nextLog = { ...pendingLog, task: created.task, lastPolledAt: Date.now() };
         try {
             await saveGenerationLog(nextLog);
+            assertHistorySession();
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(`视频任务已提交，记录保存失败：${getErrorMessage(error, "请刷新历史记录，不要重复生成")}`);
+            if (isHistorySessionCurrent()) message.error(`视频任务已提交，记录保存失败：${historyErrorMessage(error, "请刷新历史记录，不要重复生成")}`);
             throw error;
         }
         setResults((value) => updateResultByLogId(value, pendingLog.id, { progress: created.task.progress, task: created.task, taskLogId: nextLog.id, lastPolledAt: nextLog.lastPolledAt }));
@@ -856,7 +917,6 @@ export default function VideoPage() {
             modelValue: result.model,
         });
         if (!snapshot) return;
-        setResults((value) => value.filter((item) => item.id !== result.id));
         void submitGenerationSnapshot(snapshot);
     };
 
@@ -895,16 +955,19 @@ export default function VideoPage() {
         const hideLoading = message.loading("正在下载视频...", 0);
         try {
             const url = await resolveMediaSource(video.storageKey, video.url);
-            saveAs(await downloadRemoteMedia(url), `video-${video.id.slice(-8)}.mp4`);
+            const blob = await downloadRemoteMedia(url);
+            if (isHistorySessionCurrent()) saveAs(blob, `video-${video.id.slice(-8)}.mp4`);
         } catch (error) {
-            message.error(getErrorMessage(error, "视频下载失败"));
+            if (isHistorySessionCurrent()) message.error(getErrorMessage(error, "视频下载失败"));
         } finally {
             hideLoading();
         }
     };
 
     const syncVideo = async (video: GeneratedVideo, index = 0) => {
+        if (!isHistorySessionCurrent() || historyRefreshingRef.current) return null;
         if (isCloudVideo(video)) return video;
+        historyBusyRef.current = true;
         setSyncingVideoIds((ids) => Array.from(new Set([...ids, video.id])));
         const hideLoading = message.loading("正在同步视频到云端存储...", 0);
         try {
@@ -921,37 +984,39 @@ export default function VideoPage() {
                 durationMs: uploaded.durationMs || video.durationMs,
             };
         } catch (error) {
-            message.error(getErrorMessage(error, "视频同步失败"));
+            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "视频同步失败"));
             return null;
         } finally {
             hideLoading();
-            setSyncingVideoIds((ids) => ids.filter((id) => id !== video.id));
+            if (isHistorySessionCurrent()) setSyncingVideoIds((ids) => ids.filter((id) => id !== video.id));
         }
     };
 
     const syncResultVideo = async (resultId: string, video: GeneratedVideo, index: number) => {
         const synced = await syncVideo(video, index);
-        if (!synced || !isCurrentUserSession(token, userId)) return;
+        if (!synced || !isHistorySessionCurrent(token, userId)) return;
         try {
             const log = logsRef.current.find((item) => item.video?.id === video.id);
-            if (log) await saveGenerationLog({ ...log, video: synced }, true);
+            if (!log) throw new Error("生成记录尚未保存，请刷新历史后重试；视频草稿已保留");
+            await saveGenerationLog({ ...log, video: synced }, true, log);
             assertHistorySession();
             setResults((value) => updateResult(value, resultId, { video: synced }));
             message.success("视频已同步到云端存储");
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "视频记录保存失败"));
+            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "视频记录保存失败"));
         }
     };
 
     const syncLogVideo = async (log: GenerationLog, video: GeneratedVideo, index: number) => {
         const synced = await syncVideo(video, index);
-        if (!synced || !isCurrentUserSession(token, userId)) return;
+        if (!synced || !isHistorySessionCurrent(token, userId)) return;
         try {
-            await saveGenerationLog({ ...log, video: synced }, true);
+            await saveGenerationLog({ ...log, video: synced }, true, log);
+            assertHistorySession();
             if (previewLog?.id === log.id) setPreviewLog(logsRef.current.find((item) => item.id === log.id) || null);
             message.success("视频已同步到云端存储");
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "视频记录保存失败"));
+            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "视频记录保存失败"));
         }
     };
 
@@ -959,13 +1024,14 @@ export default function VideoPage() {
         try {
             assertHistorySession();
             await addAsset({ kind: "video", title: "生成视频", coverUrl: "", tags: [], source: "视频创作台", data: { url: video.url, storageKey: video.storageKey, width: video.width, height: video.height, bytes: video.bytes, mimeType: video.mimeType }, metadata: { source: "video-page", prompt } });
-            if (isCurrentUserSession(token, userId)) message.success("已加入我的素材");
+            if (isHistorySessionCurrent(token, userId)) message.success("已加入我的素材");
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "加入我的素材失败"));
+            if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "加入我的素材失败"));
         }
     };
 
     const insertPickedAsset = async (payload: InsertAssetPayload) => {
+        if (!isHistorySessionCurrent()) return;
         const insertImage = async () => {
             if (!referenceImageLimit) {
                 message.warning("当前 Kling 模型不支持参考图");
@@ -1037,7 +1103,7 @@ export default function VideoPage() {
         } else if (payload.kind === "audio") {
             insertAudio();
         }
-        setAssetPickerOpen(false);
+        if (isHistorySessionCurrent()) setAssetPickerOpen(false);
     };
 
     const elementReferenceFromAsset = (payload: InsertAssetPayload): VideoElementReference | null => {
@@ -1057,9 +1123,13 @@ export default function VideoPage() {
         setVideoReferences([]);
         setAudioReferences([]);
         updateConfig("videoElementList", defaultKlingElementList());
+        updateConfig("videoNegativePrompt", "");
+        updateConfig("videoMultiPrompt", defaultKlingMultiPrompts());
         setResults([]);
         setSelectedLogIds([]);
         setPreviewLog(null);
+        configDraftRef.current = false;
+        hasHistoryDraftRef.current = false;
     };
 
     const deleteSelectedLogs = async () => {
@@ -1070,20 +1140,24 @@ export default function VideoPage() {
                 const deletedLogs = logsRef.current.filter((log) => selectedLogIds.includes(log.id) || videoLogDeleteKeys(log).some((key) => deleteKeys.has(key)));
                 const nextLogs = logsRef.current.filter((log) => !deletedLogs.some((deleted) => deleted.id === log.id));
                 const keys = disposableLogStorageKeys(deletedLogs, nextLogs, [firstFrame, lastFrame, ...references].filter((item): item is ReferenceImage => Boolean(item)), [...videoReferences, ...audioReferences], results);
-                await deleteBackendVideoTasks(deletedLogs);
-                assertHistorySession();
-                await deleteAccountVideoLogs(deletedLogs);
-                assertHistorySession();
-                await Promise.all([deleteStoredMedia(keys.media), deleteStoredImages(keys.images)]);
-                assertHistorySession();
-                await commitVideoHistory(nextLogs);
+                assertHistoryWritable();
+                const deleted = await deleteAccountVideoLogs(deletedLogs);
+                if (!deleted) return;
+                commitVideoHistory(nextLogs, deleted.revision);
                 setResults((value) => value.filter((item) => !selectedLogIds.includes(item.id) && !selectedLogIds.includes(item.taskLogId || "") && !videoResultIdentityKeys(item).some((key) => deleteKeys.has(key))));
                 if (previewLog && deletedLogs.some((log) => log.id === previewLog.id)) setPreviewLog(null);
                 setSelectedLogIds([]);
                 setDeleteConfirmOpen(false);
+                try {
+                    await deleteBackendVideoTasks(deletedLogs);
+                    assertHistorySession();
+                    await Promise.all([deleteStoredMedia(keys.media), deleteStoredImages(keys.images)]);
+                } catch (error) {
+                    if (isHistorySessionCurrent()) message.warning(`记录已删除，但关联文件或任务清理失败：${getErrorMessage(error, "请稍后重试")}`);
+                }
             });
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "删除视频生成记录失败"));
+            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "删除视频生成记录失败"));
         }
     };
 
@@ -1093,81 +1167,145 @@ export default function VideoPage() {
     };
 
     const deleteAccountVideoLogs = async (items: GenerationLog[]) => {
-        assertHistorySession();
+        assertHistoryWritable();
         const ids = Array.from(new Set(items.flatMap(videoLogDeleteKeys)));
         if (!ids.length) return;
-        await deleteVideoGenerationLogs(token, ids);
+        return deleteVideoGenerationLogs(token, ids, historyRevisionRef.current);
     };
 
 
     const syncBackendVideoTasks = async (baseLogs?: GenerationLog[], currentToken = token, currentUserId = userId) => {
         const config = effectiveConfigRef.current;
-        if (!isCurrentUserSession(currentToken, currentUserId) || !usesBackendVideoTasks(config)) return baseLogs || [];
+        if (!isHistorySessionCurrent(currentToken, currentUserId) || !usesBackendVideoTasks(config)) return baseLogs || [];
         try {
             return await serializeHistoryMutation(async () => {
+                assertHistoryWritable();
                 const tasks = await listVideoGenerationTasks(config);
                 assertHistorySession();
                 const mergedLogs = mergeBackendVideoTasks(logsRef.current, tasks.filter(isRecoverableBackendVideoTask), config);
-                await commitVideoHistory(mergedLogs);
-                setResults((value) => mergePendingLogResults(value, mergedLogs.filter((log) => log.status === "生成中" && log.task && !log.video)));
-                return mergedLogs;
+                if (!tasks.some(isRecoverableBackendVideoTask)) return logsRef.current;
+                const saved = await saveVideoGenerationLogs(currentToken, mergedLogs.map(serializeLog), historyRevisionRef.current);
+                const normalized = await Promise.all(saved.data.map(normalizeLog));
+                commitVideoHistory(normalized, saved.revision);
+                return normalized;
             });
         } catch (error) {
-            if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取视频任务失败"));
+            if (isHistorySessionCurrent(currentToken, currentUserId)) message.error(historyErrorMessage(error, "读取视频任务失败"));
             return baseLogs || logsRef.current;
         }
     };
 
-    const loadAccountVideoHistory = async (currentToken: string, currentUserId: string) => {
+    const loadAccountVideoHistory = async (currentToken: string, currentUserId: string, discardDraft = false) => {
         try {
             return await serializeHistoryMutation(async () => {
                 const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken);
-                const normalizedLogs = await Promise.all(remoteLogs.map(normalizeLog));
                 assertHistorySession();
-                await commitVideoHistory(normalizedLogs);
+                if (!discardDraft && (hasHistoryDraftRef.current || historyNeedsRefreshRef.current)) {
+                    if (remoteLogs.revision !== historyRevisionRef.current) markHistoryNeedsRefresh();
+                    return undefined;
+                }
+                const normalizedLogs = await Promise.all(remoteLogs.data.map(normalizeLog));
+                assertHistorySession();
+                if (!discardDraft && (hasHistoryDraftRef.current || historyNeedsRefreshRef.current)) {
+                    if (remoteLogs.revision !== historyRevisionRef.current) markHistoryNeedsRefresh();
+                    return undefined;
+                }
+                if (discardDraft) createSession();
+                commitVideoHistory(normalizedLogs, remoteLogs.revision);
+                setResults(normalizedLogs.filter((log) => log.status === "生成中" && log.task && !log.video).map((log) => createResultFromLog(log, "pending")));
+                historyNeedsRefreshRef.current = false;
+                setHistoryNeedsRefresh(false);
+                setDeleteConfirmOpen(false);
                 return normalizedLogs;
             });
         } catch (error) {
-            if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取视频生成记录失败"));
+            if (isHistorySessionCurrent(currentToken, currentUserId)) message.error(historyErrorMessage(error, "读取视频生成记录失败"));
             return undefined;
         }
     };
 
+    const refreshVideoHistory = () => {
+        const refresh = async () => {
+            if (!isHistorySessionCurrent() || historyRefreshingRef.current || historyBusyRef.current) return;
+            historyRefreshingRef.current = true;
+            setHistoryRefreshing(true);
+            try {
+                const items = await loadAccountVideoHistory(token, userId, true);
+                if (items && isHistorySessionCurrent()) await syncBackendVideoTasks(items);
+            } finally {
+                if (isHistorySessionCurrent()) {
+                    historyRefreshingRef.current = false;
+                    setHistoryRefreshing(false);
+                }
+            }
+        };
+        if (hasHistoryDraftRef.current) {
+            modal.confirm({
+                title: "刷新视频历史并丢弃当前草稿？",
+                content: "当前提示词、参考素材、未保存的生成结果和选择将被清空。只有成功读取服务器记录后才会丢弃草稿；已提交的生成任务不会取消。",
+                okText: "丢弃草稿并刷新",
+                cancelText: "保留草稿",
+                onOk: refresh,
+            });
+        } else {
+            void refresh();
+        }
+    };
+
+    const markHistoryNeedsRefresh = () => {
+        historyNeedsRefreshRef.current = true;
+        setHistoryNeedsRefresh(true);
+    };
+
+    const historyErrorMessage = (error: unknown, fallback: string) => isBusinessConflict(error)
+        ? "视频历史版本已变化或尚未加载（409/428），本次操作未保存，草稿已保留。请点击刷新历史并确认后重试。"
+        : getErrorMessage(error, fallback);
+
 
     const assertHistorySession = () => {
-        if (!isCurrentUserSession(token, userId)) throw new Error("登录状态已变化，请重新打开生成记录");
+        if (!isHistorySessionCurrent(token, userId)) throw new Error("登录状态已变化，请重新打开生成记录");
+    };
+
+    const assertHistoryWritable = () => {
+        assertHistorySession();
+        if (historyNeedsRefreshRef.current || historyRevisionRef.current === undefined) {
+            throw new ApiRequestError("视频历史需要刷新，草稿已保留", historyRevisionRef.current === undefined ? 428 : 409, 409, null);
+        }
     };
 
     const serializeHistoryMutation = <T,>(operation: () => Promise<T>): Promise<T> => {
         const result = saveLogChainRef.current.then(async () => {
             assertHistorySession();
-            return operation();
+            try {
+                return await operation();
+            } catch (error) {
+                if (isHistorySessionCurrent() && isBusinessConflict(error)) markHistoryNeedsRefresh();
+                throw error;
+            }
         });
         saveLogChainRef.current = result.then(() => undefined, () => undefined);
         return result;
     };
 
-    const commitVideoHistory = async (nextLogs: GenerationLog[]) => {
-        assertHistorySession();
-        const cache = getUserLocalForage("video_generation_logs", userId);
-        const keepIds = new Set(nextLogs.map((log) => log.id));
-        const keys = await cache.keys();
-        await Promise.all([...nextLogs.map((log) => cache.setItem(log.id, serializeLog(log))), ...keys.filter((key) => !keepIds.has(key)).map((key) => cache.removeItem(key))]);
+    const commitVideoHistory = (nextLogs: GenerationLog[], revision: number) => {
         assertHistorySession();
         logsRef.current = sortVideoLogs(nextLogs);
+        historyRevisionRef.current = revision;
         setLogs(logsRef.current);
     };
 
-    const saveGenerationLog = (log: GenerationLog, existingOnly = false) => serializeHistoryMutation(async () => {
+    const saveGenerationLog = (log: GenerationLog, existingOnly = false, sourceLog?: GenerationLog) => serializeHistoryMutation(async () => {
+        assertHistoryWritable();
         const current = logsRef.current.find((item) => item.id === log.id);
         if (existingOnly && !current) throw new Error("生成记录已删除");
-        const saved = await saveVideoGenerationLogs(token, [serializeLog(log)]);
+        if (sourceLog && current !== sourceLog) throw new ApiRequestError("生成记录已更新，请刷新后重试", 409, 409, null);
+        const saved = await saveVideoGenerationLogs(token, [serializeLog(log)], historyRevisionRef.current);
         assertHistorySession();
-        const savedLog = saved.find((item) => item.id === log.id);
+        const savedLog = saved.data.find((item) => item.id === log.id);
         if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
         const committed = await normalizeLog(savedLog);
         assertHistorySession();
-        await commitVideoHistory(dedupeVideoLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]));
+        commitVideoHistory(dedupeVideoLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]), saved.revision);
     });
 
 
@@ -1181,7 +1319,8 @@ export default function VideoPage() {
             if (isFailedVideoTask(task) || (isCompletedVideoTask(task) && !task.video_url && !task.url)) {
                 const error = isFailedVideoTask(task) ? formatVideoTaskError(task) : "视频生成完成但没有返回视频地址";
                 const nextLog = { ...baseLog, status: "失败" as const, error, errorDetail: errorDetail(new VideoRequestError(error, task)) };
-                await saveGenerationLog(nextLog, true);
+                await saveGenerationLog(nextLog, true, log);
+                assertHistorySession();
                 setResults((value) => updateResultByLogId(value, log.id, { status: "failed", task, error: nextLog.error, errorDetail: nextLog.errorDetail, durationMs, lastPolledAt: nextLog.lastPolledAt }));
                 return;
             }
@@ -1193,16 +1332,18 @@ export default function VideoPage() {
                     assertHistorySession();
                     storedVideo = { ...video, url: recovered.url || video.url, storageKey: recovered.storageKey };
                 }
-                await saveGenerationLog({ ...baseLog, status: "成功", video: storedVideo, error: undefined, errorDetail: undefined }, true);
+                await saveGenerationLog({ ...baseLog, status: "成功", video: storedVideo, error: undefined, errorDetail: undefined }, true, log);
+                assertHistorySession();
                 setResults((value) => value.filter((item) => item.taskLogId !== log.id && item.id !== log.id));
                 return;
             }
-            await saveGenerationLog(baseLog, true);
+            await saveGenerationLog(baseLog, true, log);
+            assertHistorySession();
             setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress, durationMs, lastPolledAt: baseLog.lastPolledAt }));
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "更新视频生成记录失败"));
+            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "更新视频生成记录失败"));
         } finally {
-            pollingLogIdsRef.current.delete(log.id);
+            if (isHistorySessionCurrent()) pollingLogIdsRef.current.delete(log.id);
         }
     };
 
@@ -1264,6 +1405,12 @@ export default function VideoPage() {
 
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+            {token && userId ? (
+                <div role={historyNeedsRefresh ? "alert" : undefined} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--workspace-border)] px-4 py-2 text-sm">
+                    <span className="text-[var(--workspace-muted)]">{historyNeedsRefresh ? "视频历史有更新或版本冲突。当前草稿已保留；请确认刷新后再保存或删除。" : "视频历史以服务器已保存的记录为准"}</span>
+                    <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={running || Boolean(syncingVideoIds.length)} onClick={refreshVideoHistory}>刷新历史</Button>
+                </div>
+            ) : null}
             <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden" : "relative flex flex-col overflow-hidden"} min-h-0 flex-1 gap-3 p-3`}>
                 {workbenchLayout === "side" ? (
                     <>

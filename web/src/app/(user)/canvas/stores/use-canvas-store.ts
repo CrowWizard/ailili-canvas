@@ -3,12 +3,15 @@ import { persist, type PersistStorage, type StorageValue } from "zustand/middlew
 import { nanoid } from "nanoid";
 import { localForageStorage } from "@/lib/localforage-storage";
 import { StaleSessionError } from "@/lib/auth-required";
-import { listCanvasProjects, saveCanvasProject, deleteCanvasProjects } from "@/services/api/canvas-tasks";
+import { listCanvasProjects, saveCanvasProject, saveCanvasMetadata, saveCanvasWorkspace, deleteCanvasProjects } from "@/services/api/canvas-tasks";
+import { ApiRequestError } from "@/services/api/request";
+import { publishBusinessChange } from "@/services/business-events";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { useUserStore } from "@/stores/use-user-store";
 import { stableStorageMedia } from "@/lib/storage-media";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import type { CanvasAgentConfig, CanvasAssistantSession, CanvasConnection, CanvasNodeData, CanvasPendingAgentRequest, ViewportTransform } from "../types";
+import { applyCanvasWorkspace, canvasContentChanged, canvasMetadataPatch, canvasWorkspacePatch, mergeCanvasProjectSnapshots, mergeCanvasWorkspacePatches, type CanvasMetadataPatch, type CanvasWorkspacePatch } from "../utils/canvas-project-state";
 
 export type CanvasSidePanelState = { open: boolean; width: number };
 export const DEFAULT_CANVAS_SIDE_PANEL: CanvasSidePanelState = { open: false, width: 260 };
@@ -21,6 +24,8 @@ export type CanvasProject = {
     updatedAt: string;
     flowId?: string;
     flowRevision?: number;
+    metadataRevision?: number;
+    workspaceRevision?: number;
     cover?: { mode: "canvas" } | { mode: "image"; nodeId: string };
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
@@ -28,6 +33,7 @@ export type CanvasProject = {
     activeChatId: string | null;
     agentConfig: CanvasAgentConfig | null;
     autoTitlePending: boolean;
+    assistantDraft?: { prompt: string; referenceIds: string[] };
     pendingAgentRequest?: CanvasPendingAgentRequest;
     backgroundMode: CanvasBackgroundMode;
     showImageInfo: boolean;
@@ -48,18 +54,33 @@ export type CanvasRestoreMediaPayload = {
     settings?: Record<string, unknown>;
     references?: { kind: string; role?: string; storageKey?: string; url?: string; mimeType?: string; title?: string; content?: string }[];
 };
-export type CanvasProjectPatch = Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest" | "cover">>;
+export type CanvasProjectPatch = Partial<Pick<CanvasProject, "title" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "assistantDraft" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest" | "cover">>;
 type CanvasSaveResult = CanvasProject | null;
+export type CanvasConflict = { reason: "conflict" | "deleted"; draft: CanvasProject };
+type CanvasEditorGuard = { isEditing: () => boolean; captureDraft: (project: CanvasProject) => CanvasProject };
 type CanvasStore = {
     hydrated: boolean;
     syncEnabled: boolean;
     projects: CanvasProject[];
     pendingRestore: CanvasRestoreMediaPayload | null;
+    conflicts: Record<string, CanvasConflict>;
+    failedDrafts: Record<string, CanvasProject>;
+    remoteUpdates: Record<string, CanvasProject | null>;
+    remoteSnapshotVersions: Record<string, number>;
+    workspaceDrafts: Record<string, CanvasWorkspacePatch>;
+    workspaceErrors: Record<string, string>;
+    updateWorkspace: (id: string, patch: CanvasWorkspacePatch) => Promise<void>;
+    retryWorkspaceSync: (id: string) => Promise<void>;
+    updateMetadata: (id: string, patch: CanvasMetadataPatch, expectedRevision?: number) => Promise<void>;
+    registerEditorGuard: (id: string, guard: CanvasEditorGuard) => () => void;
+    refreshRemoteProjects: () => Promise<void>;
+    loadLatestProject: (id: string) => Promise<CanvasSaveResult>;
+    saveConflictAsProject: (id: string) => Promise<string>;
     createProject: (title?: string, options?: { agentConfig?: CanvasAgentConfig; pendingAgentRequest?: CanvasPendingAgentRequest }) => Promise<string>;
     importProject: (project: Partial<CanvasProject>) => Promise<string>;
     addCloudProject: (project: CanvasProject) => CanvasProject;
     openProject: (id: string) => CanvasSaveResult;
-    renameProject: (id: string, title: string) => Promise<void>;
+    renameProject: (id: string, title: string, expectedRevision?: number) => Promise<void>;
     deleteProjects: (ids: string[]) => Promise<void>;
     updateProject: (id: string, patch: CanvasProjectPatch | ((project: CanvasProject) => CanvasProjectPatch)) => Promise<void>;
     setPendingRestore: (payload: CanvasRestoreMediaPayload | null) => void;
@@ -68,27 +89,138 @@ type CanvasStore = {
     applyAgentProject: (snapshot: CanvasProject) => CanvasSaveResult;
     resetAccountState: () => void;
     loadAccountProjects: (token: string, userId: string, syncEnabled: boolean) => Promise<void>;
-    syncWithRemote: (token: string, syncEnabled: boolean) => Promise<void>;
 };
 
 const initialViewport: ViewportTransform = { x: 0, y: 0, k: 1 };
 const CANVAS_STORE_KEY = "infinite-canvas:canvas_store";
 const projectWrites = new Map<string, Promise<CanvasSaveResult>>();
+const workspaceWrites = new Map<string, Promise<void>>();
+const workspaceQueued = new Map<string, CanvasWorkspacePatch>();
+const metadataWrites = new Map<string, Promise<CanvasProject>>();
+let accountEpoch = 0;
 let persistedProjects: CanvasProject[] | null = null;
 let skipNextCanvasPersist = false;
+const editorGuards = new Map<string, CanvasEditorGuard>();
+let remoteReadVersion = 0;
 
-// Serialize against the latest acknowledged revision; a rejected write is never retried.
+function captureProjectDraft(project: CanvasProject) {
+    return editorGuards.get(project.id)?.captureDraft(project) || project;
+}
+
+function projectIsProtected(id: string) {
+    const state = useCanvasStore.getState();
+    return Boolean(projectWrites.has(id) || state.conflicts[id] || state.failedDrafts[id] || state.workspaceDrafts[id] || editorGuards.get(id)?.isEditing());
+}
+
+function conflictError(deleted = false) {
+    return new Error(deleted ? "画布已在其他设备删除，请将草稿另存为新项目" : "画布已有新版本，请加载最新版本或另存当前草稿");
+}
+
+function commitCanvasMetadata(id: string, patch: CanvasMetadataPatch, expectedRevision?: number) {
+    const token = useUserStore.getState().requireLogin();
+    const { user, sessionVersion } = useUserStore.getState();
+    const epoch = accountEpoch;
+    const operation = (metadataWrites.get(id) || Promise.resolve()).catch(() => null).then(async () => {
+        if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+        const current = useCanvasStore.getState().projects.find((project) => project.id === id);
+        if (!current) throw new Error("画布不存在，请刷新后重试");
+        const saved = stableStorageMedia(await saveCanvasMetadata(token, id, expectedRevision ?? current.metadataRevision ?? 0, patch));
+        if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+        useCanvasStore.setState((state) => ({ projects: state.projects.map((project) => project.id === id ? mergeCanvasProjectSnapshots(project, { ...saved, flowRevision: project.flowRevision }) : project) }));
+        publishBusinessChange("canvas", { id, metadataRevision: saved.metadataRevision });
+        return saved;
+    });
+    metadataWrites.set(id, operation);
+    void operation.then(() => { if (metadataWrites.get(id) === operation) metadataWrites.delete(id); }, () => { if (metadataWrites.get(id) === operation) metadataWrites.delete(id); });
+    return operation;
+}
+
+function drainCanvasWorkspace(id: string) {
+    const running = workspaceWrites.get(id);
+    if (running) return running;
+    const token = useUserStore.getState().requireLogin();
+    const { user, sessionVersion } = useUserStore.getState();
+    const epoch = accountEpoch;
+    const operation = Promise.resolve().then(async () => {
+        while (workspaceQueued.has(id)) {
+            if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            const patch = workspaceQueued.get(id)!;
+            workspaceQueued.delete(id);
+            try {
+                const saved = stableStorageMedia(await saveCanvasWorkspace(token, id, patch));
+                if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+                useCanvasStore.setState((state) => {
+                    const workspaceDrafts = { ...state.workspaceDrafts };
+                    const workspaceErrors = { ...state.workspaceErrors };
+                    const queued = workspaceQueued.get(id);
+                    if (queued) workspaceDrafts[id] = queued;
+                    else delete workspaceDrafts[id];
+                    delete workspaceErrors[id];
+                    return { projects: state.projects.map((project) => project.id === id ? mergeCanvasProjectSnapshots(project, { ...saved, flowRevision: project.flowRevision }) : project), workspaceDrafts, workspaceErrors };
+                });
+                publishBusinessChange("canvas", { id, workspaceRevision: saved.workspaceRevision });
+            } catch (error) {
+                if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+                const pending = mergeCanvasWorkspacePatches(patch, workspaceQueued.get(id) || {});
+                workspaceQueued.set(id, pending);
+                useCanvasStore.setState((state) => ({ workspaceDrafts: { ...state.workspaceDrafts, [id]: pending }, workspaceErrors: { ...state.workspaceErrors, [id]: error instanceof Error ? error.message : "工作区同步失败，请重试" } }));
+                throw error;
+            }
+        }
+    });
+    workspaceWrites.set(id, operation);
+    void operation.then(() => { if (workspaceWrites.get(id) === operation) workspaceWrites.delete(id); }, () => { if (workspaceWrites.get(id) === operation) workspaceWrites.delete(id); });
+    return operation;
+}
+
+// Functional content edits are serialized against the latest acknowledgment, never a preview.
 function commitCanvasProject(id: string, build: (current: CanvasSaveResult) => CanvasProject) {
     const token = useUserStore.getState().requireLogin();
     const { user, sessionVersion } = useUserStore.getState();
+    const epoch = accountEpoch;
     const previous = projectWrites.get(id) || Promise.resolve(null);
     const operation = previous.catch(() => null).then(async () => {
-        if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
-        const current = useCanvasStore.getState().projects.find((item) => item.id === id) || null;
-        const saved = await saveCanvasProject(token, stableStorageMedia(build(current)));
-        if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
-        useCanvasStore.setState((state) => ({ projects: state.projects.some((item) => item.id === id) ? state.projects.map((item) => item.id === id ? saved : item) : [saved, ...state.projects] }));
-        return saved;
+        if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+        const state = useCanvasStore.getState();
+        const acknowledged = state.projects.find((item) => item.id === id) || null;
+        const current = state.conflicts[id]?.draft || state.failedDrafts[id] || acknowledged;
+        const candidate = stableStorageMedia(build(current));
+        const contentChanged = !acknowledged || canvasContentChanged(acknowledged, candidate);
+        const workspace = acknowledged ? canvasWorkspacePatch(acknowledged, candidate) : {};
+        const metadata = acknowledged ? canvasMetadataPatch(acknowledged, candidate) : {};
+        if (contentChanged) {
+            const conflict = state.conflicts[id];
+            if (conflict || Object.hasOwn(state.remoteUpdates, id)) {
+                const draft = captureProjectDraft(candidate);
+                const deleted = conflict?.reason === "deleted" || state.remoteUpdates[id] === null;
+                useCanvasStore.setState((latest) => ({ conflicts: { ...latest.conflicts, [id]: { reason: deleted ? "deleted" : "conflict", draft } } }));
+                throw conflictError(deleted);
+            }
+            try {
+                const saved = stableStorageMedia(await saveCanvasProject(token, candidate));
+                if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+                useCanvasStore.setState((latest) => {
+                    const failedDrafts = { ...latest.failedDrafts };
+                    delete failedDrafts[id];
+                    return { projects: latest.projects.some((item) => item.id === id) ? latest.projects.map((item) => item.id === id ? mergeCanvasProjectSnapshots(item, saved) : item) : [saved, ...latest.projects], failedDrafts };
+                });
+                publishBusinessChange("canvas", { id, revision: saved.flowRevision });
+            } catch (error) {
+                if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+                const draft = captureProjectDraft(candidate);
+                useCanvasStore.setState((latest) => ({
+                    failedDrafts: { ...latest.failedDrafts, [id]: draft },
+                    ...(error instanceof ApiRequestError && (error.status === 409 || error.status === 404) ? { conflicts: { ...latest.conflicts, [id]: { reason: error.status === 404 ? "deleted" : "conflict", draft } } } : {}),
+                }));
+                throw error;
+            }
+        }
+        // New-node geometry/runtime was seeded by content creation; only existing IDs are patched here.
+        await Promise.all([
+            Object.keys(metadata).length ? commitCanvasMetadata(id, metadata) : undefined,
+            Object.keys(workspace).length ? useCanvasStore.getState().updateWorkspace(id, workspace) : undefined,
+        ]);
+        return useCanvasStore.getState().projects.find((project) => project.id === id)!;
     });
     projectWrites.set(id, operation);
     void operation.then(() => { if (projectWrites.get(id) === operation) projectWrites.delete(id); }, () => { if (projectWrites.get(id) === operation) projectWrites.delete(id); });
@@ -97,10 +229,11 @@ function commitCanvasProject(id: string, build: (current: CanvasSaveResult) => C
 
 const canvasStorage: PersistStorage<CanvasStore> = {
     getItem: async (name) => {
-        const { token, user } = useUserStore.getState();
+        const { token, user, sessionVersion } = useUserStore.getState();
+        const epoch = accountEpoch;
         if (!token || !user?.id) return null;
         const value = await localForageStorage.getItem(name);
-        if (!value || !isCurrentUserSession(token, user.id)) return null;
+        if (!value || epoch !== accountEpoch || sessionVersion !== useUserStore.getState().sessionVersion || !isCurrentUserSession(token, user.id)) return null;
         const parsed = JSON.parse(value) as StorageValue<CanvasStore>;
         persistedProjects = parsed.state.projects;
         return parsed;
@@ -121,6 +254,120 @@ export const useCanvasStore = create<CanvasStore>()(
         syncEnabled: false,
         projects: [],
         pendingRestore: null,
+        conflicts: {},
+        failedDrafts: {},
+        remoteUpdates: {},
+        remoteSnapshotVersions: {},
+        workspaceDrafts: {},
+        workspaceErrors: {},
+        updateWorkspace: async (id, patch) => {
+            useUserStore.getState().requireLogin();
+            if (!get().projects.some((project) => project.id === id)) throw new Error("画布不存在，请刷新后重试");
+            if (!Object.keys(patch).length) return;
+            patch = stableStorageMedia(patch);
+            workspaceQueued.set(id, mergeCanvasWorkspacePatches(workspaceQueued.get(id) || {}, patch));
+            set((state) => ({ workspaceDrafts: { ...state.workspaceDrafts, [id]: mergeCanvasWorkspacePatches(state.workspaceDrafts[id] || {}, patch) } }));
+            if (get().workspaceErrors[id]) throw new Error(get().workspaceErrors[id]);
+            await drainCanvasWorkspace(id);
+        },
+        retryWorkspaceSync: async (id) => {
+            useUserStore.getState().requireLogin();
+            const draft = get().workspaceDrafts[id];
+            if (!draft) return;
+            if (!get().projects.some((project) => project.id === id)) throw new Error("画布不存在，请刷新后重试");
+            workspaceQueued.set(id, mergeCanvasWorkspacePatches(draft, workspaceQueued.get(id) || {}));
+            set((state) => { const workspaceErrors = { ...state.workspaceErrors }; delete workspaceErrors[id]; return { workspaceErrors }; });
+            await drainCanvasWorkspace(id);
+        },
+        registerEditorGuard: (id, guard) => {
+            editorGuards.set(id, guard);
+            return () => { if (editorGuards.get(id) === guard) editorGuards.delete(id); };
+        },
+        refreshRemoteProjects: async () => {
+            const { token, user, sessionVersion } = useUserStore.getState();
+            if (!token || !user?.id || !get().hydrated) return;
+            const readVersion = ++remoteReadVersion;
+            const projectsAtRead = new Map(get().projects.map((project) => [project.id, project]));
+            const remote = await listCanvasProjects(token);
+            if (readVersion !== remoteReadVersion || !isCurrentUserSession(token, user.id) || sessionVersion !== useUserStore.getState().sessionVersion) return;
+            set((state) => {
+                const remoteById = new Map(remote.map((project) => [project.id, project]));
+                const remoteUpdates = { ...state.remoteUpdates };
+                const conflicts = { ...state.conflicts };
+                const remoteSnapshotVersions = { ...state.remoteSnapshotVersions };
+                const projects = state.projects.flatMap((current) => {
+                    const latest = remoteById.get(current.id);
+                    remoteById.delete(current.id);
+                    if (!latest && projectsAtRead.get(current.id) !== current) return [current];
+                    if (latest) {
+                        const contentAdvanced = (latest.flowRevision ?? 0) > (current.flowRevision ?? 0);
+                        if (contentAdvanced && projectIsProtected(current.id)) {
+                            const pending = remoteUpdates[current.id];
+                            remoteUpdates[current.id] = pending ? mergeCanvasProjectSnapshots(pending, latest) : latest;
+                            return [mergeCanvasProjectSnapshots(current, { ...latest, flowRevision: current.flowRevision })];
+                        }
+                        const changed = contentAdvanced || (latest.metadataRevision ?? 0) > (current.metadataRevision ?? 0) || (latest.workspaceRevision ?? 0) > (current.workspaceRevision ?? 0);
+                        if (!changed) return [current];
+                        if (contentAdvanced) {
+                            delete remoteUpdates[current.id];
+                            remoteSnapshotVersions[current.id] = (remoteSnapshotVersions[current.id] || 0) + 1;
+                        }
+                        return [mergeCanvasProjectSnapshots(current, latest)];
+                    }
+                    if (projectIsProtected(current.id) || editorGuards.has(current.id)) {
+                        remoteUpdates[current.id] = null;
+                        conflicts[current.id] = { reason: "deleted", draft: captureProjectDraft(applyCanvasWorkspace(conflicts[current.id]?.draft || state.failedDrafts[current.id] || current, state.workspaceDrafts[current.id] || {})) };
+                        return [current];
+                    }
+                    delete remoteUpdates[current.id];
+                    remoteSnapshotVersions[current.id] = (remoteSnapshotVersions[current.id] || 0) + 1;
+                    return [];
+                });
+                return { projects: [...remoteById.values(), ...projects], remoteUpdates, conflicts, remoteSnapshotVersions };
+            });
+        },
+        loadLatestProject: async (id) => {
+            const token = useUserStore.getState().requireLogin();
+            const { user, sessionVersion } = useUserStore.getState();
+            const epoch = accountEpoch;
+            remoteReadVersion += 1;
+            await Promise.all([projectWrites.get(id)?.catch(() => null), workspaceWrites.get(id)?.catch(() => null), metadataWrites.get(id)?.catch(() => null)]);
+            const remote = await listCanvasProjects(token);
+            if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            const incoming = remote.find((project) => project.id === id) || null;
+            const current = get().projects.find((project) => project.id === id);
+            const latest = incoming && current ? mergeCanvasProjectSnapshots(current, incoming) : incoming;
+            workspaceQueued.delete(id);
+            set((state) => {
+                const conflicts = { ...state.conflicts };
+                const failedDrafts = { ...state.failedDrafts };
+                const remoteUpdates = { ...state.remoteUpdates };
+                const workspaceDrafts = { ...state.workspaceDrafts };
+                const workspaceErrors = { ...state.workspaceErrors };
+                delete workspaceDrafts[id];
+                delete workspaceErrors[id];
+                delete conflicts[id];
+                delete failedDrafts[id];
+                delete remoteUpdates[id];
+                return { projects: latest ? state.projects.some((project) => project.id === id) ? state.projects.map((project) => project.id === id ? latest : project) : [latest, ...state.projects] : state.projects.filter((project) => project.id !== id), conflicts, failedDrafts, remoteUpdates, workspaceDrafts, workspaceErrors, remoteSnapshotVersions: { ...state.remoteSnapshotVersions, [id]: (state.remoteSnapshotVersions[id] || 0) + 1 } };
+            });
+            return latest;
+        },
+        saveConflictAsProject: async (id) => {
+            const token = useUserStore.getState().requireLogin();
+            const { user, sessionVersion } = useUserStore.getState();
+            const epoch = accountEpoch;
+            await projectWrites.get(id)?.catch(() => null);
+            if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            const state = get();
+            const source = state.conflicts[id]?.draft || state.failedDrafts[id] || state.projects.find((project) => project.id === id);
+            if (!source) throw new Error("没有可另存的画布草稿");
+            const draft = captureProjectDraft(applyCanvasWorkspace(source, state.workspaceDrafts[id] || {}));
+            const now = new Date().toISOString();
+            const copy: CanvasProject = { ...draft, id: nanoid(), title: `${draft.title}（草稿副本）`, flowId: undefined, flowRevision: 0, metadataRevision: 0, workspaceRevision: 0, createdAt: now, updatedAt: now, pendingAgentRequest: undefined, autoTitlePending: false };
+            const saved = await commitCanvasProject(copy.id, () => copy);
+            return saved.id;
+        },
         createProject: async (title = "未命名画布", options) => {
             const now = new Date().toISOString();
             const project: CanvasProject = {
@@ -140,6 +387,7 @@ export const useCanvasStore = create<CanvasStore>()(
             const project: CanvasProject = {
                 id: nanoid(), title: source.title || "导入画布", createdAt: now, updatedAt: now, flowRevision: 0,
                 cover: source.cover,
+                assistantDraft: source.assistantDraft,
                 nodes: source.nodes || [], connections: source.connections || [], chatSessions: source.chatSessions || [], activeChatId: source.activeChatId || null,
                 agentConfig: source.agentConfig || null, autoTitlePending: false,
                 backgroundMode: source.backgroundMode || "dots", showImageInfo: source.showImageInfo || false,
@@ -158,11 +406,14 @@ export const useCanvasStore = create<CanvasStore>()(
             return project;
         },
         openProject: (id) => { useUserStore.getState().requireLogin(); return get().projects.find((item) => item.id === id) || null; },
-        renameProject: async (id, title) => {
-            await commitCanvasProject(id, (current) => {
-                if (!current) throw new Error("画布不存在，请刷新后重试");
-                return { ...current, title: title.trim() || current.title, autoTitlePending: false, updatedAt: new Date().toISOString() };
-            });
+        updateMetadata: async (id, patch, expectedRevision) => {
+            if (Object.keys(patch).length) await commitCanvasMetadata(id, stableStorageMedia(patch), expectedRevision);
+        },
+        renameProject: async (id, title, expectedRevision) => {
+            const current = get().projects.find((project) => project.id === id);
+            if (!current) throw new Error("画布不存在，请刷新后重试");
+            const patch = canvasMetadataPatch(current, { ...current, title: title.trim() || current.title, autoTitlePending: false });
+            if (Object.keys(patch).length) await commitCanvasMetadata(id, patch, expectedRevision);
         },
         updateProject: async (id, patch) => {
             await commitCanvasProject(id, (current) => {
@@ -174,27 +425,59 @@ export const useCanvasStore = create<CanvasStore>()(
             if (!ids.length) return;
             const token = useUserStore.getState().requireLogin();
             const { user, sessionVersion } = useUserStore.getState();
-            const operation = Promise.all(ids.map((id) => projectWrites.get(id)?.catch(() => null))).then(async () => {
-                if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+            const epoch = accountEpoch;
+            const operation = Promise.all(ids.flatMap((id) => [projectWrites.get(id)?.catch(() => null), workspaceWrites.get(id)?.catch(() => null), metadataWrites.get(id)?.catch(() => null)])).then(async () => {
+                if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
                 await deleteCanvasProjects(ids);
-                if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
-                set((state) => ({ projects: state.projects.filter((item) => !ids.includes(item.id)) }));
+                if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
+                set((state) => {
+                    const conflicts = { ...state.conflicts };
+                    const failedDrafts = { ...state.failedDrafts };
+                    const remoteUpdates = { ...state.remoteUpdates };
+                    const workspaceDrafts = { ...state.workspaceDrafts };
+                    const workspaceErrors = { ...state.workspaceErrors };
+                    for (const id of ids) {
+                        delete conflicts[id];
+                        delete failedDrafts[id];
+                        delete remoteUpdates[id];
+                        workspaceQueued.delete(id);
+                        delete workspaceDrafts[id];
+                        delete workspaceErrors[id];
+                    }
+                    return { projects: state.projects.filter((item) => !ids.includes(item.id)), conflicts, failedDrafts, remoteUpdates, workspaceDrafts, workspaceErrors };
+                });
+                ids.forEach((id) => publishBusinessChange("canvas", { id, deleted: true }));
                 return null;
             });
             ids.forEach((id) => projectWrites.set(id, operation));
             try { await operation; } finally { ids.forEach((id) => { if (projectWrites.get(id) === operation) projectWrites.delete(id); }); }
         },
         flushProjectSave: async (id) => {
-            useUserStore.getState().requireLogin();
+            const token = useUserStore.getState().requireLogin();
+            const { user, sessionVersion } = useUserStore.getState();
+            const epoch = accountEpoch;
             await projectWrites.get(id);
+            if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            if (get().conflicts[id] || Object.hasOwn(get().remoteUpdates, id)) throw conflictError(get().conflicts[id]?.reason === "deleted" || get().remoteUpdates[id] === null);
             return get().projects.find((item) => item.id === id) || null;
         },
         applyAgentProject: (snapshot) => {
             const current = get().projects.find((item) => item.id === snapshot.id);
-            if (!current || (current.flowRevision ?? 0) > (snapshot.flowRevision ?? 0)) return null;
-            const effective = { ...current, nodes: snapshot.nodes, connections: snapshot.connections, flowId: snapshot.flowId, flowRevision: snapshot.flowRevision };
+            if (!current) return null;
+            const contentAdvanced = (snapshot.flowRevision ?? 0) > (current.flowRevision ?? 0);
+            if (!contentAdvanced && (snapshot.metadataRevision ?? 0) <= (current.metadataRevision ?? 0) && (snapshot.workspaceRevision ?? 0) <= (current.workspaceRevision ?? 0)) return null;
+            if (contentAdvanced && (get().conflicts[snapshot.id] || get().failedDrafts[snapshot.id] || Object.hasOwn(get().remoteUpdates, snapshot.id) || projectWrites.has(snapshot.id))) {
+                set((state) => ({
+                    remoteUpdates: { ...state.remoteUpdates, [snapshot.id]: state.remoteUpdates[snapshot.id] ? mergeCanvasProjectSnapshots(state.remoteUpdates[snapshot.id]!, snapshot) : snapshot },
+                    projects: state.projects.map((project) => project.id === snapshot.id ? mergeCanvasProjectSnapshots(project, { ...snapshot, flowRevision: project.flowRevision }) : project),
+                }));
+                publishBusinessChange("canvas", { id: snapshot.id, revision: snapshot.flowRevision });
+                return null;
+            }
+            const effective = mergeCanvasProjectSnapshots(current, snapshot);
             set((state) => ({ projects: state.projects.map((item) => item.id === snapshot.id ? effective : item) }));
-            return effective;
+            publishBusinessChange("canvas", { id: snapshot.id, revision: snapshot.flowRevision });
+            return contentAdvanced ? effective : null;
         },
         setPendingRestore: (payload) => set({ pendingRestore: payload }),
         consumePendingRestore: (projectId) => {
@@ -205,26 +488,44 @@ export const useCanvasStore = create<CanvasStore>()(
         },
         resetAccountState: () => {
             projectWrites.clear();
+            workspaceWrites.clear();
+            workspaceQueued.clear();
+            metadataWrites.clear();
+            accountEpoch += 1;
             persistedProjects = null;
+            remoteReadVersion += 1;
+            editorGuards.clear();
             skipNextCanvasPersist = true;
-            set({ projects: [], hydrated: false, syncEnabled: false, pendingRestore: null });
+            set({ projects: [], hydrated: false, syncEnabled: false, pendingRestore: null, conflicts: {}, failedDrafts: {}, remoteUpdates: {}, remoteSnapshotVersions: {}, workspaceDrafts: {}, workspaceErrors: {} });
         },
         loadAccountProjects: async (token, userId, _syncEnabled) => {
             if (!isCurrentUserSession(token, userId)) return;
+            const epoch = accountEpoch;
+            if (get().hydrated) {
+                await get().refreshRemoteProjects();
+                if (epoch === accountEpoch && isCurrentUserSession(token, userId)) set({ syncEnabled: true });
+                return;
+            }
+            const readVersion = ++remoteReadVersion;
+            const projectsAtRead = new Map(get().projects.map((project) => [project.id, project]));
             try {
                 const projects = await listCanvasProjects(token);
-                if (!isCurrentUserSession(token, userId)) return;
-                set({ projects, hydrated: true, syncEnabled: true });
+                if (epoch !== accountEpoch || readVersion !== remoteReadVersion || !isCurrentUserSession(token, userId)) return;
+                set((state) => {
+                    const remoteById = new Map(projects.map((project) => [project.id, project]));
+                    const merged = state.projects.flatMap((current) => {
+                        const incoming = remoteById.get(current.id);
+                        remoteById.delete(current.id);
+                        return incoming ? [mergeCanvasProjectSnapshots(current, incoming)] : projectsAtRead.get(current.id) !== current ? [current] : [];
+                    });
+                    return { projects: [...remoteById.values(), ...merged], hydrated: true, syncEnabled: true };
+                });
             } catch (error) {
-                if (!isCurrentUserSession(token, userId)) return;
+                if (epoch !== accountEpoch || readVersion !== remoteReadVersion || !isCurrentUserSession(token, userId)) return;
                 await useCanvasStore.persist.rehydrate();
-                if (isCurrentUserSession(token, userId)) set({ hydrated: true, syncEnabled: false });
+                if (epoch === accountEpoch && readVersion === remoteReadVersion && isCurrentUserSession(token, userId)) set({ hydrated: true, syncEnabled: false });
                 throw error;
             }
-        },
-        syncWithRemote: async (token, _syncEnabled) => {
-            const userId = useUserStore.getState().user?.id || "";
-            await get().loadAccountProjects(token, userId, true);
         },
     }), {
         name: CANVAS_STORE_KEY,

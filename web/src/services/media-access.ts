@@ -2,6 +2,7 @@
 
 import { StaleSessionError } from "@/lib/auth-required";
 import { rememberStorageMediaOrigin, storageMediaId } from "@/lib/storage-media";
+import { getUserLocalForage } from "@/lib/user-scoped-storage";
 import { getStorageObjectAccess, type StorageMediaAccess } from "@/services/api/storage";
 import { authenticatedFetch } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
@@ -9,24 +10,37 @@ import { useUserStore } from "@/stores/use-user-store";
 export type MediaAccessOptions = { force?: boolean; purpose?: "browser" | "upstream" };
 const accesses = new Map<string, StorageMediaAccess>();
 const pending = new Map<string, Promise<StorageMediaAccess>>();
+const renewals = new Set<string>();
 let generation = 0;
 
 export function clearMediaAccessCache() {
     accesses.clear();
     pending.clear();
+    renewals.clear();
 }
 
 useUserStore.subscribe((state, previous) => {
     if (state.token !== previous.token || state.sessionId !== previous.sessionId || state.sessionVersion !== previous.sessionVersion || state.user?.id !== previous.user?.id) {
         generation += 1;
+        if (previous.user?.id && (state.token !== previous.token || state.sessionId !== previous.sessionId || state.user?.id !== previous.user.id)) {
+            const storage = getUserLocalForage("media_access", previous.user.id);
+            const prefix = `${previous.sessionId}:`;
+            void storage.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith(prefix)).map((key) => storage.removeItem(key)))).catch(() => {});
+        }
         clearMediaAccessCache();
     }
 });
 
-export function cacheMediaAccess(storageKey: string, access: StorageMediaAccess) {
+export async function cacheMediaAccess(storageKey: string, access: StorageMediaAccess) {
     const id = storageMediaId(storageKey);
     rememberStorageMediaOrigin(access.url);
-    if (id && Date.parse(access.expiresAt) > Date.now()) accesses.set(`browser:${id}`, access);
+    if (!id || !(Date.parse(access.expiresAt) > Date.now())) return;
+    accesses.set(`browser:${id}`, access);
+    const { user, sessionId } = useUserStore.getState();
+    if (user?.id && sessionId) {
+        // Dedicated capability cache: business-state serialization deliberately strips tickets.
+        await getUserLocalForage("media_access", user.id).setItem(`${sessionId}:${id}`, access).catch(() => {});
+    }
 }
 
 export async function resolveStorageMediaUrl(storageKey?: string, fallback = "", options: MediaAccessOptions = {}) {
@@ -43,20 +57,44 @@ export async function resolveStorageMediaUrl(storageKey?: string, fallback = "",
     const key = `${purpose}:${id}`;
     const cached = accesses.get(key);
     if (!options.force && cached && Date.parse(cached.expiresAt) > Date.now() + 250) return cached.url;
+    if (options.force) renewals.add(key);
     let request = pending.get(key);
     if (!request) {
         const version = generation;
-        request = getStorageObjectAccess(id, purpose).then((access) => {
+        request = (async () => {
+            const { user, sessionId } = useUserStore.getState();
+            if (!renewals.has(key) && purpose === "browser" && user?.id && sessionId) {
+                const saved = await getUserLocalForage("media_access", user.id).getItem<unknown>(`${sessionId}:${id}`).catch(() => null);
+                if (version !== generation) throw new StaleSessionError();
+                if (!renewals.has(key) && saved && typeof saved === "object" && "url" in saved && typeof saved.url === "string" && "expiresAt" in saved && typeof saved.expiresAt === "string" && Date.parse(saved.expiresAt) > Date.now() + 250) {
+                    try {
+                        const url = new URL(saved.url, window.location.origin);
+                        if (url.origin === window.location.origin && url.pathname === `/api/files/${encodeURIComponent(id)}/content` && url.searchParams.get("ticket") && !url.username && !url.password && !url.hash) {
+                            const access = { url: saved.url, expiresAt: saved.expiresAt };
+                            accesses.set(key, access);
+                            return access;
+                        }
+                    } catch { /* Invalid local cache entries are replaced by the authenticated API. */ }
+                }
+            }
+            const access = await getStorageObjectAccess(id, purpose);
             if (version !== generation) throw new StaleSessionError();
             rememberStorageMediaOrigin(access.url);
-            accesses.set(key, access);
+            if (purpose === "browser") await cacheMediaAccess(`server:${id}`, access);
+            else accesses.set(key, access);
+            if (version !== generation) throw new StaleSessionError();
             return access;
-        }).catch((error: unknown) => {
+        })().catch((error: unknown) => {
             if (version === generation) accesses.delete(key);
             throw error;
         });
         pending.set(key, request);
-        void request.finally(() => { if (pending.get(key) === request) pending.delete(key); }).catch(() => {});
+        void request.finally(() => {
+            if (pending.get(key) === request) {
+                pending.delete(key);
+                renewals.delete(key);
+            }
+        }).catch(() => {});
     }
     return (await request).url;
 }

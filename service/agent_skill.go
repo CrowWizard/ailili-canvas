@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"path"
 	"strings"
@@ -14,29 +15,29 @@ import (
 const maxAgentSkillContentRunes = 20000
 const maxAgentSkillFileContentRunes = 20000
 
-func ListSystemAgentSkills() ([]model.AgentSkill, error) {
-	return repository.ListAgentSkills(model.AgentSkillSourceSystem, "", true)
+func ListSystemAgentSkills(ctx context.Context) ([]model.AgentSkill, error) {
+	return repository.ListAgentSkills(ctx, model.AgentSkillSourceSystem, "", true)
 }
-func ListUserAgentSkills(userID string) ([]model.AgentSkill, error) {
-	return repository.ListAgentSkills(model.AgentSkillSourceUser, strings.TrimSpace(userID), false)
+func ListUserAgentSkills(ctx context.Context, userID string) ([]model.AgentSkill, error) {
+	return repository.ListAgentSkills(ctx, model.AgentSkillSourceUser, strings.TrimSpace(userID), false)
 }
-func ListAdminAgentSkills() ([]model.AgentSkill, error) {
-	return repository.ListAgentSkills(model.AgentSkillSourceSystem, "", false)
+func ListAdminAgentSkills(ctx context.Context) ([]model.AgentSkill, error) {
+	return repository.ListAgentSkills(ctx, model.AgentSkillSourceSystem, "", false)
 }
 
-func GetSystemAgentSkillFile(skillID, filePath string) (model.AgentSkillFile, error) {
+func GetSystemAgentSkillFile(ctx context.Context, skillID, filePath string) (model.AgentSkillFile, error) {
 	filePath, err := normalizeAgentSkillPath(filePath)
 	if err != nil {
 		return model.AgentSkillFile{}, err
 	}
-	skill, ok, err := repository.GetAgentSkill(strings.TrimSpace(skillID))
+	skill, ok, err := repository.GetAgentSkill(ctx, strings.TrimSpace(skillID))
 	if err != nil {
 		return model.AgentSkillFile{}, err
 	}
-	if !ok || skill.Source != model.AgentSkillSourceSystem || !skill.Enabled {
+	if !ok || skill.DeletedAt.Valid || skill.Source != model.AgentSkillSourceSystem || !skill.Enabled {
 		return model.AgentSkillFile{}, errors.New("Skill 文件不可用")
 	}
-	file, ok, err := repository.GetAgentSkillFile(skill.ID, filePath)
+	file, ok, err := repository.GetAgentSkillFile(ctx, skill.ID, filePath)
 	if err != nil {
 		return model.AgentSkillFile{}, err
 	}
@@ -46,19 +47,19 @@ func GetSystemAgentSkillFile(skillID, filePath string) (model.AgentSkillFile, er
 	return file, nil
 }
 
-func GetUserAgentSkillFile(userID, skillID, filePath string) (model.AgentSkillFile, error) {
+func GetUserAgentSkillFile(ctx context.Context, userID, skillID, filePath string) (model.AgentSkillFile, error) {
 	filePath, err := normalizeAgentSkillPath(filePath)
 	if err != nil {
 		return model.AgentSkillFile{}, err
 	}
-	skill, ok, err := repository.GetAgentSkill(strings.TrimSpace(skillID))
+	skill, ok, err := repository.GetAgentSkill(ctx, strings.TrimSpace(skillID))
 	if err != nil {
 		return model.AgentSkillFile{}, err
 	}
-	if !ok || skill.Source != model.AgentSkillSourceUser || skill.OwnerUserID != strings.TrimSpace(userID) {
+	if !ok || skill.DeletedAt.Valid || skill.Source != model.AgentSkillSourceUser || skill.OwnerUserID != strings.TrimSpace(userID) {
 		return model.AgentSkillFile{}, errors.New("Skill 文件不存在")
 	}
-	file, ok, err := repository.GetAgentSkillFile(skill.ID, filePath)
+	file, ok, err := repository.GetAgentSkillFile(ctx, skill.ID, filePath)
 	if err != nil {
 		return model.AgentSkillFile{}, err
 	}
@@ -68,53 +69,67 @@ func GetUserAgentSkillFile(userID, skillID, filePath string) (model.AgentSkillFi
 	return file, nil
 }
 
-func GetAdminAgentSkillFiles(skillID string) ([]model.AgentSkillFile, error) {
-	skill, ok, err := repository.GetAgentSkill(strings.TrimSpace(skillID))
+func GetAdminAgentSkillFiles(ctx context.Context, skillID string) ([]model.AgentSkillFile, error) {
+	skill, ok, err := repository.GetAgentSkill(ctx, strings.TrimSpace(skillID))
 	if err != nil {
 		return nil, err
 	}
-	if !ok || skill.Source != model.AgentSkillSourceSystem {
+	if !ok || skill.DeletedAt.Valid || skill.Source != model.AgentSkillSourceSystem {
 		return nil, errors.New("Skill 不存在")
 	}
-	return repository.ListAgentSkillFiles(skillID)
+	return repository.ListAgentSkillFiles(ctx, skillID)
 }
 
-func SaveUserAgentSkill(userID string, item model.AgentSkill) (model.AgentSkill, error) {
+func SaveUserAgentSkill(ctx context.Context, userID string, item model.AgentSkill) (model.AgentSkill, error) {
+	item.ID = strings.TrimSpace(item.ID)
 	item.Source, item.OwnerUserID = model.AgentSkillSourceUser, strings.TrimSpace(userID)
-	if item.ID != "" {
-		existing, ok, err := repository.GetAgentSkill(item.ID)
-		if err != nil {
-			return item, err
+	var saved model.AgentSkill
+	err := repository.UpdateBusinessResource(ctx, item.OwnerUserID, "skills", func(ctx context.Context) error {
+		if item.ID != "" {
+			existing, ok, err := repository.GetAgentSkill(ctx, item.ID)
+			if err != nil {
+				return err
+			}
+			if !ok || existing.Source != model.AgentSkillSourceUser || existing.OwnerUserID != item.OwnerUserID {
+				return errors.New("Skill 不存在")
+			}
+			if existing.DeletedAt.Valid {
+				return repository.BusinessRevisionConflict(ctx, true)
+			}
 		}
-		if !ok || existing.Source != model.AgentSkillSourceUser || existing.OwnerUserID != item.OwnerUserID {
-			return item, errors.New("Skill 不存在")
-		}
-	}
-	return saveAgentSkill(item)
+		var err error
+		saved, err = saveAgentSkill(ctx, item)
+		return err
+	})
+	return saved, err
 }
 
-func SaveAdminAgentSkill(item model.AgentSkill) (model.AgentSkill, error) {
+func SaveAdminAgentSkill(ctx context.Context, item model.AgentSkill) (model.AgentSkill, error) {
 	item.Source, item.OwnerUserID = model.AgentSkillSourceSystem, ""
+	item.ID = strings.TrimSpace(item.ID)
 	if item.ID != "" {
-		existing, ok, err := repository.GetAgentSkill(item.ID)
+		existing, ok, err := repository.GetAgentSkill(ctx, item.ID)
 		if err != nil {
 			return item, err
 		}
-		if !ok || existing.Source != model.AgentSkillSourceSystem {
+		if !ok || existing.DeletedAt.Valid || existing.Source != model.AgentSkillSourceSystem {
 			return item, errors.New("系统 Skill 不存在")
 		}
 	}
-	return saveAgentSkill(item)
+	return saveAgentSkill(ctx, item)
 }
 
-func DeleteUserAgentSkill(userID, id string) error {
-	return deleteAgentSkill(model.AgentSkillSourceUser, userID, id)
+func DeleteUserAgentSkill(ctx context.Context, userID, id string) error {
+	userID = strings.TrimSpace(userID)
+	return repository.UpdateBusinessResource(ctx, userID, "skills", func(ctx context.Context) error {
+		return deleteAgentSkill(ctx, model.AgentSkillSourceUser, userID, id)
+	})
 }
-func DeleteAdminAgentSkill(id string) error {
-	return deleteAgentSkill(model.AgentSkillSourceSystem, "", id)
+func DeleteAdminAgentSkill(ctx context.Context, id string) error {
+	return deleteAgentSkill(ctx, model.AgentSkillSourceSystem, "", id)
 }
 
-func saveAgentSkill(item model.AgentSkill) (model.AgentSkill, error) {
+func saveAgentSkill(ctx context.Context, item model.AgentSkill) (model.AgentSkill, error) {
 	item.ID, item.Name, item.Description = strings.TrimSpace(item.ID), strings.TrimSpace(item.Name), strings.TrimSpace(item.Description)
 	if item.Name == "" || strings.TrimSpace(item.Content) == "" {
 		return item, errors.New("Skill 名称和内容不能为空")
@@ -134,19 +149,25 @@ func saveAgentSkill(item model.AgentSkill) (model.AgentSkill, error) {
 		return item, err
 	}
 	item.Files = files
-	return repository.SaveAgentSkill(item, files)
+	return repository.SaveAgentSkill(ctx, item, files)
 }
 
-func deleteAgentSkill(source model.AgentSkillSource, ownerUserID, id string) error {
+func deleteAgentSkill(ctx context.Context, source model.AgentSkillSource, ownerUserID, id string) error {
 	id = strings.TrimSpace(id)
-	skill, ok, err := repository.GetAgentSkill(id)
+	skill, ok, err := repository.GetAgentSkill(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !ok || skill.Source != source || source == model.AgentSkillSourceUser && skill.OwnerUserID != strings.TrimSpace(ownerUserID) {
 		return errors.New("Skill 不存在")
 	}
-	return repository.DeleteAgentSkill(id)
+	if skill.DeletedAt.Valid {
+		if source == model.AgentSkillSourceUser {
+			return repository.BusinessRevisionConflict(ctx, true)
+		}
+		return errors.New("Skill 不存在")
+	}
+	return repository.DeleteAgentSkill(ctx, id)
 }
 
 func normalizeAgentSkillFiles(skillID string, files []model.AgentSkillFile) ([]model.AgentSkillFile, error) {

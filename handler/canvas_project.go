@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/CrowWizard/canvas/repository"
 	"github.com/CrowWizard/canvas/service"
 )
 
@@ -22,7 +23,6 @@ func SaveUserCanvasProject(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Data          json.RawMessage `json:"data"`
 		FlowRevision  *int            `json:"flowRevision"`
-		CreateVersion bool            `json:"createVersion"`
 		ChangeType    string          `json:"changeType"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Data) == 0 {
@@ -33,7 +33,7 @@ func SaveUserCanvasProject(w http.ResponseWriter, r *http.Request) {
 	if request.FlowRevision != nil {
 		expectedRevision = *request.FlowRevision
 	}
-	project, err := service.SaveCurrentUserCanvasProject(r.Context(), request.Data, expectedRevision, request.CreateVersion, request.ChangeType)
+	project, err := service.SaveCurrentUserCanvasProject(r.Context(), request.Data, expectedRevision, request.ChangeType)
 	if err != nil {
 		writeCanvasProjectError(w, err)
 		return
@@ -41,21 +41,28 @@ func SaveUserCanvasProject(w http.ResponseWriter, r *http.Request) {
 	OK(w, project)
 }
 
-func SyncUserCanvasProjects(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Projects []json.RawMessage `json:"projects"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		FailWithStatus(w, http.StatusBadRequest, "画布项目参数无效")
+func SaveUserCanvasWorkspace(w http.ResponseWriter, r *http.Request, projectID string) {
+	var patch json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		FailWithStatus(w, http.StatusBadRequest, "画布工作区补丁无效")
 		return
 	}
-	projects, err := service.SyncCurrentUserCanvasProjects(r.Context(), request.Projects)
-	if err != nil {
-		writeCanvasProjectError(w, err)
-		return
-	}
-	OK(w, projects)
+	project, err := service.SaveCurrentUserCanvasWorkspace(r.Context(), projectID, patch)
+	if err != nil { writeCanvasProjectError(w, err); return }
+	OK(w, project)
 }
+
+func SaveUserCanvasMetadata(w http.ResponseWriter, r *http.Request, projectID string) {
+	var patch json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		FailWithStatus(w, http.StatusBadRequest, "画布信息补丁无效")
+		return
+	}
+	project, err := service.SaveCurrentUserCanvasMetadata(r.Context(), projectID, patch)
+	if err != nil { writeCanvasProjectError(w, err); return }
+	OK(w, project)
+}
+
 
 func UserCanvasFlowVersions(w http.ResponseWriter, r *http.Request, projectID string) {
 	versions, err := service.ListCurrentUserFlowVersions(r.Context(), projectID)
@@ -98,6 +105,17 @@ func RestoreUserCanvasFlow(w http.ResponseWriter, r *http.Request, projectID str
 }
 
 func writeCanvasProjectError(w http.ResponseWriter, err error) {
+	if errors.Is(err, repository.ErrCanvasProjectDeleted) {
+		FailWithStatus(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var metadataConflict service.CanvasMetadataConflictError
+	if errors.As(err, &metadataConflict) {
+		writeJSONWithStatus(w, http.StatusConflict, response{Code: 1, Data: map[string]any{"code": "CANVAS_METADATA_CONFLICT", "currentRevision": metadataConflict.CurrentRevision}, Msg: metadataConflict.SafeMessage()})
+		return
+	}
+	var patchError service.CanvasProjectPatchError
+	if errors.As(err, &patchError) { FailWithStatus(w, http.StatusBadRequest, patchError.SafeMessage()); return }
 	var conflict service.FlowRevisionConflictError
 	if errors.As(err, &conflict) {
 		writeJSONWithStatus(w, http.StatusConflict, response{Code: 1, Data: map[string]any{"code": "CANVAS_REVISION_CONFLICT", "currentRevision": conflict.CurrentRevision}, Msg: conflict.SafeMessage()})

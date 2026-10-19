@@ -2,18 +2,20 @@
 
 import { getErrorMessage } from "@/lib/error-message";
 import { DeleteOutlined, FolderOpenOutlined, ReloadOutlined } from "@ant-design/icons";
-import { App, Button, List, Modal, Space, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, Button, List, Modal, Space, Table, Tabs, Tag, Typography } from "antd";
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
 
 import { deleteUserAgentSkill, fetchSystemAgentSkills, fetchUserAgentSkills, saveUserAgentSkill, type AgentSkill, type AgentSkillFile } from "@/services/api/agent-skills";
 import { useUserStore } from "@/stores/use-user-store";
+import { subscribeBusinessChanges } from "@/services/business-events";
+import { isBusinessConflict } from "@/services/api/request";
 
-const textExtensions = new Set(["md", "txt", "json", "yaml", "yml", "xml", "csv", "js", "jsx", "ts", "tsx", "css", "html", "htm", "py", "go", "java", "c", "cc", "cpp", "h", "sh", "sql", "toml", "ini", "env"]);
+const textExtensions: Record<string, true> = { md: true, txt: true, json: true, yaml: true, yml: true, xml: true, csv: true, js: true, jsx: true, ts: true, tsx: true, css: true, html: true, htm: true, py: true, go: true, java: true, c: true, cc: true, cpp: true, h: true, sh: true, sql: true, toml: true, ini: true, env: true };
 type WebkitEntry = { isDirectory: boolean; isFile: boolean; name: string; createReader?: () => { readEntries: (callback: (entries: WebkitEntry[]) => void) => void }; file?: (callback: (file: File) => void, error?: () => void) => void };
 type ImportedSkill = Pick<AgentSkill, "name" | "description" | "content" | "files">;
 
 const pathOf = (file: File) => file.webkitRelativePath || file.name;
-const isTextFile = (file: File) => textExtensions.has(file.name.split(".").pop()?.toLowerCase() || "");
+const isTextFile = (file: File) => Object.hasOwn(textExtensions, file.name.split(".").pop()?.toLowerCase() || "");
 const readDirectory = (entry: WebkitEntry, prefix = ""): Promise<File[]> =>
     new Promise((resolve) => {
         const currentPath = `${prefix}${entry.name}`;
@@ -63,6 +65,7 @@ async function discoverSkills(incoming: File[]): Promise<ImportedSkill[]> {
 export function AgentSkillsManager({ active = true }: { active?: boolean }) {
     const { message, modal } = App.useApp();
     const token = useUserStore((state) => state.token);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
     const [skills, setSkills] = useState<AgentSkill[]>([]);
     const [systemSkills, setSystemSkills] = useState<AgentSkill[]>([]);
     const [loading, setLoading] = useState(false);
@@ -70,24 +73,61 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
     const [importing, setImporting] = useState(false);
     const [pendingImports, setPendingImports] = useState<ImportedSkill[]>([]);
     const folderInputRef = useRef<HTMLInputElement>(null);
+    const revisionRef = useRef<number | undefined>(undefined);
+    const [remoteChanged, setRemoteChanged] = useState(false);
+    const pendingImportsRef = useRef(pendingImports);
+    pendingImportsRef.current = pendingImports;
+    const importingRef = useRef(importing);
+    importingRef.current = importing;
+    const loadSequenceRef = useRef(0);
 
-    const load = async () => {
+    const load = async (discardDraft = false) => {
         if (!active || !token) return;
+        const sequence = ++loadSequenceRef.current;
+        const version = useUserStore.getState().sessionVersion;
         setLoading(true);
         try {
-            const [userSkills, availableSystemSkills] = await Promise.all([fetchUserAgentSkills(token), fetchSystemAgentSkills()]);
-            setSkills(userSkills);
+            const [snapshot, availableSystemSkills] = await Promise.all([fetchUserAgentSkills(token), fetchSystemAgentSkills()]);
+            if (useUserStore.getState().token !== token || useUserStore.getState().sessionVersion !== version || sequence !== loadSequenceRef.current) return;
+            if (revisionRef.current !== undefined && snapshot.revision < revisionRef.current) return;
+            if (!discardDraft && (pendingImportsRef.current.length || importingRef.current)) {
+                if (snapshot.revision !== revisionRef.current) setRemoteChanged(true);
+                return;
+            }
+            revisionRef.current = snapshot.revision;
+            setSkills(snapshot.data);
             setSystemSkills(availableSystemSkills);
+            setRemoteChanged(false);
+            if (discardDraft) setPendingImports([]);
         } catch (error) {
-            message.error(getErrorMessage(error, "加载 Skill 失败"));
+            if (useUserStore.getState().sessionVersion === version) message.error(getErrorMessage(error, "加载 Skill 失败"));
         } finally {
-            setLoading(false);
+            if (useUserStore.getState().sessionVersion === version && sequence === loadSequenceRef.current) setLoading(false);
         }
     };
 
     useEffect(() => {
-        void load();
-    }, [active, token]);
+        revisionRef.current = undefined;
+        setSkills([]);
+        setSystemSkills([]);
+        setPendingImports([]);
+        setRemoteChanged(false);
+        setImporting(false);
+        setLoading(false);
+        return () => { loadSequenceRef.current += 1; };
+    }, [token, sessionVersion]);
+
+    useEffect(() => { void load(); }, [active, token, sessionVersion]);
+
+    useEffect(() => subscribeBusinessChanges((change) => {
+        if (change.resource === "skills" || change.resource === "all") void load();
+    }), [active, token, sessionVersion]);
+
+    const refresh = () => {
+        if (pendingImports.length) {
+            modal.confirm({ title: "放弃待导入 Skill 并刷新？", content: "未导入的文件选择将被丢弃。", okText: "放弃并刷新", cancelText: "保留草稿", onOk: () => load(true) });
+        } else void load(true);
+    };
 
     useEffect(() => {
         folderInputRef.current?.setAttribute("webkitdirectory", "");
@@ -96,6 +136,7 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
 
     const selectFolder = async (files: File[]) => {
         const imported = await discoverSkills(files);
+        if (useUserStore.getState().sessionVersion !== sessionVersion) return;
         if (!imported.length) return message.warning("未发现包含 SKILL.md 的目录");
         setPendingImports(imported);
     };
@@ -117,37 +158,60 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
 
     const importSkills = async () => {
         if (!token || !pendingImports.length) return;
+        if (useUserStore.getState().token !== token || useUserStore.getState().sessionVersion !== sessionVersion) return;
         setImporting(true);
+        let remaining = [...pendingImports];
         try {
-            for (const [index, skill] of pendingImports.entries()) await saveUserAgentSkill(token, { ...skill, enabled: true, sort: skills.length + index });
-            message.success(`已导入 ${pendingImports.length} 个个人 Skill`);
-            setPendingImports([]);
-            await load();
+            const total = remaining.length;
+            while (remaining.length) {
+                const saved = await saveUserAgentSkill(token, { ...remaining[0], enabled: true, sort: skills.length + total - remaining.length }, revisionRef.current);
+                if (useUserStore.getState().token !== token || useUserStore.getState().sessionVersion !== sessionVersion) return;
+                revisionRef.current = saved.revision;
+                setSkills((current) => [...current, saved.data]);
+                remaining = remaining.slice(1);
+                setPendingImports(remaining);
+            }
+            setRemoteChanged(false);
+            message.success(`已导入 ${total} 个个人 Skill`);
         } catch (error) {
-            message.error(getErrorMessage(error, "导入 Skill 失败"));
+            if (useUserStore.getState().sessionVersion !== sessionVersion) return;
+            if (isBusinessConflict(error)) setRemoteChanged(true);
+            message.error(isBusinessConflict(error) ? "Skill 已在其他窗口更新，尚未导入的文件已保留，请刷新后重新选择" : getErrorMessage(error, "导入 Skill 失败"));
         } finally {
-            setImporting(false);
+            if (useUserStore.getState().sessionVersion === sessionVersion) setImporting(false);
         }
     };
 
-    const remove = (skill: AgentSkill) =>
+    const remove = (skill: AgentSkill) => {
+        const revision = revisionRef.current;
         modal.confirm({
             title: `删除「${skill.name}」？`,
             content: "删除后不可恢复，附属文件也会一并删除。",
             okButtonProps: { danger: true },
             onOk: async () => {
-                if (!token) return;
-                await deleteUserAgentSkill(token, skill.id);
-                message.success("Skill 已删除");
-                await load();
+                if (!token || useUserStore.getState().sessionVersion !== sessionVersion) return;
+                try {
+                    const saved = await deleteUserAgentSkill(token, skill.id, revision);
+                    if (useUserStore.getState().sessionVersion !== sessionVersion) return;
+                    revisionRef.current = saved.revision;
+                    setSkills((current) => current.filter((item) => item.id !== skill.id));
+                    message.success("Skill 已删除");
+                } catch (error) {
+                    if (useUserStore.getState().sessionVersion !== sessionVersion) return;
+                    if (isBusinessConflict(error)) setRemoteChanged(true);
+                    message.error(isBusinessConflict(error) ? "Skill 已更新，请刷新后重新删除" : getErrorMessage(error, "删除 Skill 失败"));
+                    throw error;
+                }
             },
         });
+    };
 
     return (
         <>
+            {remoteChanged ? <Alert type="warning" showIcon className="mb-4" title="Skill 已在其他窗口或设备更新，待导入文件已保留" action={<Button onClick={refresh}>刷新</Button>} /> : null}
             <div className="mb-4 flex justify-end">
                 <Space wrap>
-                    <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+                    <Button icon={<ReloadOutlined />} loading={loading} disabled={importing} onClick={refresh}>
                         刷新
                     </Button>
                     <Button type="primary" icon={<FolderOpenOutlined />} onClick={() => folderInputRef.current?.click()}>

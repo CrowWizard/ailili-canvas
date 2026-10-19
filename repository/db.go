@@ -62,6 +62,8 @@ func DB() (*gorm.DB, error) {
 			&model.VideoPriceTier{},
 			&model.CreativeWorkflow{},
 			&model.UserConfig{},
+			&model.BusinessRevision{},
+			&model.BusinessTombstone{},
 			&model.AICallLog{},
 			&model.StorageObject{},
 			&model.StorageObjectRef{},

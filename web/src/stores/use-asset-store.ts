@@ -36,9 +36,12 @@ type AssetBase<T extends AssetKind> = {
 
 type AssetStore = {
     assets: Asset[];
-    addAsset: (asset: Omit<Asset, "id" | "createdAt" | "updatedAt">) => Promise<string>;
-    updateAsset: (id: string, patch: Partial<Omit<Asset, "id" | "createdAt">>) => Promise<void>;
-    removeAsset: (id: string) => Promise<void>;
+    revision: number | undefined;
+    editingCount: number;
+    remoteChanged: boolean;
+    addAsset: (asset: Omit<Asset, "id" | "createdAt" | "updatedAt">, revision?: number) => Promise<string>;
+    updateAsset: (id: string, patch: Partial<Omit<Asset, "id" | "createdAt">>, revision?: number) => Promise<void>;
+    removeAsset: (id: string, revision?: number) => Promise<void>;
     hydrateAccountAssets: (token: string, userId: string, syncEnabled?: boolean) => Promise<void>;
     resetAccountState: () => void;
     cleanupImages: (extra?: unknown) => void;
@@ -52,14 +55,14 @@ let skipNextAssetPersist = false;
 
 type AssetSnapshot = { assets: Asset[] };
 
-function commitAssets(build: (assets: Asset[]) => Asset[]) {
+function commitAssets(build: (assets: Asset[]) => Asset[], revision = useAssetStore.getState().revision) {
     const token = useUserStore.getState().requireLogin();
     const { user, sessionVersion } = useUserStore.getState();
     const operation = assetWrite.then(async () => {
         if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
-        const saved = await syncUserAssetData<AssetSnapshot>(token, { assets: stableStorageMedia(build(useAssetStore.getState().assets)) });
+        const saved = await syncUserAssetData<AssetSnapshot>(token, { assets: stableStorageMedia(build(useAssetStore.getState().assets)) }, revision);
         if (!isCurrentUserSession(token, user!.id) || useUserStore.getState().sessionVersion !== sessionVersion) throw new StaleSessionError();
-        useAssetStore.setState({ assets: saved.assets });
+        useAssetStore.setState({ assets: saved.data.assets, revision: saved.revision, remoteChanged: false });
     });
     assetWrite = operation.catch(() => {});
     return operation;
@@ -103,18 +106,24 @@ export const useAssetStore = create<AssetStore>()(
     persist(
         (set, get) => ({
             assets: [],
-            addAsset: async (asset) => {
+            revision: undefined,
+            editingCount: 0,
+            remoteChanged: false,
+            addAsset: async (asset, revision) => {
                 const now = new Date().toISOString();
                 const id = nanoid();
-                await commitAssets((assets) => [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...assets]);
+                await commitAssets((assets) => [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...assets], revision);
                 return id;
             },
-            updateAsset: async (id, patch) => {
-                await commitAssets((assets) => assets.map((asset) => asset.id === id ? { ...asset, ...patch, updatedAt: new Date().toISOString() } as Asset : asset));
+            updateAsset: async (id, patch, revision) => {
+                await commitAssets((assets) => {
+                    if (!assets.some((asset) => asset.id === id)) throw new Error("素材已删除，请刷新后重试");
+                    return assets.map((asset) => asset.id === id ? { ...asset, ...patch, updatedAt: new Date().toISOString() } as Asset : asset);
+                }, revision);
             },
-            removeAsset: async (id) => {
+            removeAsset: async (id, revision) => {
                 const deletedAsset = get().assets.find((asset) => asset.id === id);
-                await commitAssets((assets) => assets.filter((asset) => asset.id !== id));
+                await commitAssets((assets) => assets.filter((asset) => asset.id !== id), revision);
                 const assets = get().assets;
 
                     if (deletedAsset && deletedAsset.kind !== "text" && deletedAsset.data.storageKey) {
@@ -187,12 +196,18 @@ export const useAssetStore = create<AssetStore>()(
             hydrateAccountAssets: async (token, userId) => {
                 if (!isCurrentUserSession(token, userId)) return;
                 const remote = await fetchUserAssetData<AssetSnapshot>(token);
-                if (isCurrentUserSession(token, userId)) set({ assets: Array.isArray(remote?.assets) ? remote.assets : [] });
+                if (!isCurrentUserSession(token, userId)) return;
+                if (get().revision !== undefined && remote.revision < get().revision!) return;
+                if (get().editingCount > 0) {
+                    if (remote.revision !== get().revision) set({ remoteChanged: true });
+                    return;
+                }
+                set({ assets: Array.isArray(remote.data?.assets) ? remote.data.assets : [], revision: remote.revision, remoteChanged: false });
             },
             resetAccountState: () => {
                 assetWrite = Promise.resolve();
                 skipNextAssetPersist = true;
-                set({ assets: [] });
+                set({ assets: [], revision: undefined, editingCount: 0, remoteChanged: false });
             },
             cleanupImages: (extra) => {
                 window.setTimeout(async () => {

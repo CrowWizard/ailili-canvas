@@ -1,5 +1,7 @@
 package model
 
+import "gorm.io/gorm"
+
 type AgentSkillSource string
 
 const (
@@ -20,6 +22,7 @@ type AgentSkill struct {
 	Sort            int              `json:"sort"`
 	CreatedAt       string           `json:"createdAt"`
 	UpdatedAt       string           `json:"updatedAt"`
+	DeletedAt       gorm.DeletedAt `json:"-" gorm:"index"`
 	Files           []AgentSkillFile `json:"files,omitempty" gorm:"-"`
 }
 

@@ -27,11 +27,11 @@ import {
     Upload,
     WandSparkles,
 } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Segmented, Tag, Typography } from "antd";
 import { saveAs } from "file-saver";
 
-import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
+import { getUserLocalForage, isCurrentUserSession as matchesUserSession } from "@/lib/user-scoped-storage";
 
 import { ImageSettingsPanel, imageFormatLabel, imageQualityLabel, imageSizeLabel, imageSizeOptions, workspaceSettingsTheme } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
@@ -46,6 +46,8 @@ import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, deleteCanvasImageTask, listCanvasImageTasks, requestEdit, requestGeneration, type CanvasImageTask } from "@/services/api/image";
 import { deleteImageGenerationLogs, fetchImageGenerationLogs, saveImageGenerationLogs } from "@/services/api/generation-logs";
 import { fetchUserImageHistory, syncUserImageHistory } from "@/services/api/user-config";
+import { isBusinessConflict } from "@/services/api/request";
+import { subscribeBusinessChanges } from "@/services/business-events";
 import { deleteStoredImages, imageToDataUrl, resolveImageSource, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -81,6 +83,7 @@ type GenerationResult = {
     workflowInputs?: Record<string, unknown>;
     workflowTaskId?: string;
     task?: CanvasImageTask;
+    unsavedLog?: GenerationLog;
     progress?: number;
     lastPolledAt?: number;
 };
@@ -139,6 +142,12 @@ export default function ImagePage() {
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
     const isUserReady = useUserStore((state) => state.isReady);
+    const sessionId = useUserStore((state) => state.sessionId);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const isCurrentUserSession = (currentToken: string, currentUserId: string) => {
+        const current = useUserStore.getState();
+        return matchesUserSession(currentToken, currentUserId) && current.sessionId === sessionId && current.sessionVersion === sessionVersion;
+    };
     const [prompt, setPrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [uploadingCount, setUploadingCount] = useState(0);
@@ -155,6 +164,9 @@ export default function ImagePage() {
     const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
     const [previewLog, setPreviewLog] = useState<GenerationLog | null>(null);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+    const [historyUpdateAvailable, setHistoryUpdateAvailable] = useState(false);
+    const [historyRefreshing, setHistoryRefreshing] = useState(false);
+    const [historyEditorVersion, setHistoryEditorVersion] = useState(0);
     const [now, setNow] = useState(Date.now());
     const [workflowButtonPosition, setWorkflowButtonPosition] = useState({ x: 0, y: 0 });
     const workflowButtonRef = useRef<HTMLButtonElement>(null);
@@ -163,6 +175,16 @@ export default function ImagePage() {
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
     const categoriesRef = useRef<GenerationCategory[]>([]);
+    const historyRevisionRef = useRef<number | undefined>(undefined);
+    const historyNeedsRefreshRef = useRef(false);
+    const historyDraftsRef = useRef<Record<string, true>>({});
+    const historyConfirmationsRef = useRef(new Set<{ destroy: () => void }>());
+    const historyIntentRef = useRef(false);
+    historyIntentRef.current = deleteConfirmOpen || selectedLogIds.length > 0;
+    const onHistoryDraftChange = useCallback((id: string, active: boolean) => {
+        if (active) historyDraftsRef.current[id] = true;
+        else delete historyDraftsRef.current[id];
+    }, []);
     const openedQueryIdRef = useRef("");
     const effectiveConfigRef = useRef(effectiveConfig);
 
@@ -229,6 +251,22 @@ export default function ImagePage() {
         if (!isUserReady) return;
         logsRef.current = [];
         categoriesRef.current = [];
+        historyRevisionRef.current = undefined;
+        historyNeedsRefreshRef.current = false;
+        historyDraftsRef.current = {};
+        saveLogChainRef.current = Promise.resolve();
+        pollingLogIdsRef.current = new Set<string>();
+        openedQueryIdRef.current = "";
+        setHistoryUpdateAvailable(false);
+        setHistoryRefreshing(false);
+        setDeleteConfirmOpen(false);
+        setActiveResultCategoryId(null);
+        setPrompt("");
+        setUploadingCount(0);
+        setSyncingImageIds([]);
+        setAssetPickerOpen(false);
+        setPromptDialogOpen(false);
+        setWorkflowDrawerOpen(false);
         setLogs([]);
         setCategories([]);
         setResults([]);
@@ -237,9 +275,22 @@ export default function ImagePage() {
         setPreviewLog(null);
         if (!token || !userId) return;
         void loadAccountImageHistory(token, userId).then((items) => {
-            if (isCurrentUserSession(token, userId)) void syncBackendImageTasks(items || logsRef.current, token, userId);
+            if (items && isCurrentUserSession(token, userId)) void syncBackendImageTasks(items, token, userId);
         });
-    }, [isUserReady, token, userId]);
+    }, [isUserReady, token, userId, sessionId, sessionVersion]);
+
+    useEffect(() => {
+        if (!isUserReady || !token || !userId) return;
+        return subscribeBusinessChanges((change) => {
+            if (change.userId !== userId || (change.resource !== "image-history" && change.resource !== "all") || !isCurrentUserSession(token, userId)) return;
+            void loadAccountImageHistory(token, userId, "background");
+        });
+    }, [isUserReady, token, userId, sessionId, sessionVersion]);
+
+    useEffect(() => () => {
+        for (const confirmation of historyConfirmationsRef.current) confirmation.destroy();
+        historyConfirmationsRef.current.clear();
+    }, [token, userId, sessionId, sessionVersion]);
 
     useEffect(() => {
         if (!pendingCount && !pendingLogCount) return;
@@ -248,11 +299,11 @@ export default function ImagePage() {
     }, [pendingCount, pendingLogCount]);
 
     useEffect(() => {
-        if (!pendingLogCount) return;
+        if (!pendingLogCount || !isCurrentUserSession(token, userId)) return;
         pollPendingLogsOnce(logsRef.current);
         const timer = window.setInterval(() => pollPendingLogsOnce(logsRef.current), IMAGE_TASK_POLL_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [pendingLogCount]);
+    }, [pendingLogCount, token, userId, sessionId, sessionVersion]);
 
     const setWorkbenchLayout = (layout: WorkbenchLayout) => {
         setWorkbenchLayoutState(layout);
@@ -325,20 +376,22 @@ export default function ImagePage() {
                     return { id: nanoid(), name: file.name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey, source: "upload" as const, temporary: true };
                 }),
             );
+            assertHistorySession();
             setReferences((value) => [...value, ...nextReferences]);
             message.success("参考图上传成功");
         } catch (error) {
             console.error("上传参考图失败", error);
-            message.error(getErrorMessage(error, "上传参考图失败"));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "上传参考图失败"));
         } finally {
             hideLoading();
-            setUploadingCount(0);
+            if (isCurrentUserSession(token, userId)) setUploadingCount(0);
         }
     };
 
     const addReferencesFromClipboard = async () => {
         try {
             const blobs = await readClipboardBlobs("image/");
+            assertHistorySession();
             if (!blobs.length) {
                 message.error("剪贴板中没有图片，请先复制图片后重试");
                 return;
@@ -352,15 +405,18 @@ export default function ImagePage() {
                         return { id: nanoid(), name: `clipboard-${index + 1}.png`, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey, source: "clipboard" as const, temporary: true };
                     }),
                 );
+                assertHistorySession();
                 setReferences((value) => [...value, ...nextReferences]);
                 message.success(`已成功上传并读取 ${nextReferences.length} 张参考图`);
             } finally {
                 hideLoading();
-                setUploadingCount(0);
+                if (isCurrentUserSession(token, userId)) setUploadingCount(0);
             }
         } catch (error) {
-            message.error(getErrorMessage(error, "读取剪贴板图片失败"));
-            setUploadingCount(0);
+            if (isCurrentUserSession(token, userId)) {
+                message.error(getErrorMessage(error, "读取剪贴板图片失败"));
+                setUploadingCount(0);
+            }
         }
     };
 
@@ -380,6 +436,7 @@ export default function ImagePage() {
     const pastePromptFromClipboard = async () => {
         try {
             const text = (await navigator.clipboard.readText()).trim();
+            assertHistorySession();
             if (!text) {
                 message.error("剪切板里没有可读取的文本");
                 return;
@@ -387,7 +444,7 @@ export default function ImagePage() {
             setPrompt(text);
             message.success("已读取剪切板文本");
         } catch {
-            message.error("剪切板里没有可读取的文本");
+            if (isCurrentUserSession(token, userId)) message.error("剪切板里没有可读取的文本");
         }
     };
 
@@ -398,7 +455,6 @@ export default function ImagePage() {
     const generate = async () => {
         const snapshot = buildRequestSnapshot();
         if (!snapshot) return;
-        setPrompt("");
         await submitGenerationBatch(snapshot);
     };
 
@@ -464,7 +520,10 @@ export default function ImagePage() {
                 await saveLog(nextLog);
                 setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
             } catch (saveError) {
-                if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(saveError, "生成记录保存失败"));
+                if (isCurrentUserSession(token, userId)) {
+                    setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: getErrorMessage(saveError, "生成记录保存失败，请刷新历史后重试保存"), unsavedLog: nextLog }));
+                    message.error(getErrorMessage(saveError, "生成记录保存失败"));
+                }
             }
             throw error;
         }
@@ -472,13 +531,27 @@ export default function ImagePage() {
         try {
             await saveLog(nextLog);
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(`图片任务已提交，记录保存失败：${getErrorMessage(error, "请稍后刷新历史记录，不要重复生成")}`);
+            if (isCurrentUserSession(token, userId)) {
+                setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: `图片任务已提交，记录保存失败：${getErrorMessage(error, "请刷新历史后重试保存，不要重复生成")}`, unsavedLog: nextLog }));
+                message.error(`图片任务已提交，记录保存失败：${getErrorMessage(error, "请刷新历史后重试保存，不要重复生成")}`);
+            }
             return null;
         }
         setResults((value) => updateResultByLogId(value, pendingLog.id, { taskLogId: nextLog.id, task, progress: task.progress, lastPolledAt: nextLog.lastPolledAt }));
         return nextLog;
     };
     const submitGenerationBatch = async (snapshot: RequestSnapshot) => {
+        assertHistorySession();
+        const draftId = `generation:${nanoid()}`;
+        onHistoryDraftChange(draftId, true);
+        try {
+            await runGenerationBatch(snapshot);
+        } finally {
+            if (isCurrentUserSession(token, userId)) onHistoryDraftChange(draftId, false);
+        }
+    };
+
+    const runGenerationBatch = async (snapshot: RequestSnapshot) => {
         if (usesBackendImageTasks(snapshot.requestConfig)) {
             await submitPersistentGenerationBatch(snapshot);
             return;
@@ -494,6 +567,7 @@ export default function ImagePage() {
             const taskStartedAt = performance.now();
             let image: GeneratedImage | undefined;
             let generationError: unknown;
+            let generatedLog: GenerationLog | undefined;
             try {
                 const requestConfig = { ...snapshot.requestConfig, seedIndex: index, seedCount: taskCount };
                 const generated = snapshot.references.length ? await requestEdit(requestConfig, snapshot.text, snapshot.references) : await requestGeneration(requestConfig, snapshot.text);
@@ -509,7 +583,8 @@ export default function ImagePage() {
                     assertHistorySession();
                     image = { ...image, dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
                 }
-                await saveLog(buildLog({
+                generatedLog = buildLog({
+                    id,
                     prompt: snapshot.text,
                     model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
                     config: { ...snapshot.displayConfig, count: "1" },
@@ -522,13 +597,17 @@ export default function ImagePage() {
                     errors: image ? [] : [errorMessage(generationError)],
                     errorDetails: image ? [] : [errorDetail(generationError)],
                     categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
-                }));
+                });
+                await saveLog(generatedLog);
+                if (isCurrentUserSession(token, userId)) setResults((value) => value.filter((item) => item.id !== id));
                 if (image) message.success("图片已生成");
                 else message.error(getErrorMessage(generationError, "生成失败"));
             } catch (error) {
-                if (isCurrentUserSession(token, userId)) message.error(`${image ? "图片已生成，但" : ""}生成记录保存失败：${getErrorMessage(error, "请勿重复提交生成")}`);
-            } finally {
-                if (isCurrentUserSession(token, userId)) setResults((value) => value.filter((item) => item.id !== id));
+                if (isCurrentUserSession(token, userId)) {
+                    const detail = `生成记录保存失败：${getErrorMessage(error, "请刷新历史后重试保存，不要重复生成")}`;
+                    setResults((value) => updateResult(value, id, { status: "failed", image, error: detail, errorDetail: errorDetail(error), unsavedLog: generatedLog }));
+                    message.error(detail);
+                }
             }
         });
 
@@ -550,15 +629,18 @@ export default function ImagePage() {
         try {
             if (image.storageKey) {
                 const url = await resolveImageSource(image.storageKey, image.dataUrl);
+                assertHistorySession();
                 setReferences((value) => [...value, { id: nanoid(), name: `result-${index + 1}.png`, type: image.mimeType || "image/png", dataUrl: url || image.dataUrl, storageKey: image.storageKey, source: "result", temporary: false }]);
             } else {
                 const source = await imageToDataUrl(image);
+                assertHistorySession();
                 const stored = await uploadImage(source || image.dataUrl);
+                assertHistorySession();
                 setReferences((value) => [...value, { id: nanoid(), name: `result-${index + 1}.png`, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey, source: "result", temporary: false }]);
             }
             message.success("已加入参考图");
         } catch (error) {
-            message.error(getErrorMessage(error, "加入参考图失败"));
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "加入参考图失败"));
         }
     };
 
@@ -620,10 +702,12 @@ export default function ImagePage() {
     };
 
     const insertPickedAsset = async (payload: InsertAssetPayload) => {
+        assertHistorySession();
         if (payload.kind === "text") {
             setPrompt(payload.content);
         } else if (payload.kind === "image") {
             const resolvedUrl = await resolveImageSource(payload.storageKey, payload.dataUrl);
+            assertHistorySession();
             const safeUrl = resolvedUrl || "";
             const reference =
                 payload.storageKey || payload.source === "asset" || payload.source === "library"
@@ -646,6 +730,7 @@ export default function ImagePage() {
                 setReferences((value) => [...value, reference]);
             } else {
                 const stored = await uploadImage(payload.dataUrl);
+                assertHistorySession();
                 setReferences((value) => [
                     ...value,
                     { id: nanoid(), name: payload.title, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey, source: payload.source === "library" ? "library" : "upload", temporary: payload.source !== "library" },
@@ -678,12 +763,6 @@ export default function ImagePage() {
         await Promise.all(tasks.map(({ config, task }) => deleteCanvasImageTask(config, task)));
     };
 
-    const deleteAccountImageLogs = async (items: GenerationLog[]) => {
-        assertHistorySession();
-        const ids = Array.from(new Set(items.flatMap((item) => [item.id, item.task?.id].filter((id): id is string => Boolean(id)))));
-        if (!ids.length) return;
-        await deleteImageGenerationLogs(token, ids);
-    };
 
     const deleteSelectedLogs = async () => {
         try {
@@ -695,8 +774,21 @@ export default function ImagePage() {
         }
     };
 
+    const confirmHistoryAction = async (options: Parameters<typeof modal.confirm>[0]) => {
+        assertHistorySession();
+        const confirmation = modal.confirm(options);
+        historyConfirmationsRef.current.add(confirmation);
+        onHistoryDraftChange("history-confirmation", true);
+        try {
+            await confirmation;
+        } finally {
+            historyConfirmationsRef.current.delete(confirmation);
+            if (isCurrentUserSession(token, userId)) onHistoryDraftChange("history-confirmation", historyConfirmationsRef.current.size > 0);
+        }
+    };
+
     const deleteLog = async (log: GenerationLog) => {
-        await modal.confirm({
+        await confirmHistoryAction({
             title: "删除生成结果", content: "确定删除这条生成结果吗？", okText: "删除", cancelText: "取消", okButtonProps: { danger: true },
             onOk: async () => {
                 try {
@@ -716,70 +808,137 @@ export default function ImagePage() {
     const serializeHistoryMutation = <T,>(operation: () => Promise<T>): Promise<T> => {
         const result = saveLogChainRef.current.then(async () => {
             assertHistorySession();
-            return operation();
+            try {
+                return await operation();
+            } catch (error) {
+                if (isBusinessConflict(error) && isCurrentUserSession(token, userId)) {
+                    historyNeedsRefreshRef.current = true;
+                    setHistoryUpdateAvailable(true);
+                    throw new Error("生成历史已更新或缺少版本，请点击「刷新历史」后重试；当前草稿已保留。", { cause: error });
+                }
+                throw error;
+            }
         });
         saveLogChainRef.current = result.then(() => undefined, () => undefined);
         return result;
     };
 
-    const commitImageHistory = async (nextLogs: GenerationLog[], nextCategories = categoriesRef.current) => {
+    const commitImageHistory = async (nextLogs: GenerationLog[], nextCategories = categoriesRef.current, revision = historyRevisionRef.current) => {
         assertHistorySession();
-        const cache = getUserLocalForage("image_generation_logs", userId);
-        const categoryCache = getUserLocalForage("image_generation_categories", userId);
-        const keepIds = new Set(nextLogs.map((log) => log.id));
-        const keys = await cache.keys();
-        await Promise.all([...nextLogs.map((log) => cache.setItem(log.id, serializeLog(log))), ...keys.filter((key) => !keepIds.has(key)).map((key) => cache.removeItem(key)), categoryCache.setItem(CATEGORY_STORE_KEY, nextCategories)]);
-        assertHistorySession();
+        historyRevisionRef.current = revision;
         logsRef.current = nextLogs;
         categoriesRef.current = nextCategories;
         setLogs(nextLogs);
         setCategories(nextCategories);
+        setSelectedLogIds((ids) => ids.filter((id) => nextLogs.some((log) => log.id === id)));
+        setPreviewLog((current) => current ? nextLogs.find((log) => log.id === current.id) || null : null);
+        try {
+            const cache = getUserLocalForage("image_generation_logs", userId);
+            const categoryCache = getUserLocalForage("image_generation_categories", userId);
+            const keepIds = new Set(nextLogs.map((log) => log.id));
+            const keys = await cache.keys();
+            assertHistorySession();
+            await Promise.all([...nextLogs.map((log) => cache.setItem(log.id, serializeLog(log))), ...keys.filter((key) => !keepIds.has(key)).map((key) => cache.removeItem(key)), categoryCache.setItem(CATEGORY_STORE_KEY, nextCategories)]);
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) console.warn("生成历史本地缓存写入失败", error);
+        }
+        assertHistorySession();
+    };
+
+    const persistImageLogs = async (items: GenerationLog[]) => {
+        const saved = await saveImageGenerationLogs(token, items.map(serializeLog), historyRevisionRef.current);
+        assertHistorySession();
+        if (items.some((log) => !saved.data.some((item) => item.id === log.id))) throw new Error("服务端未返回已保存的生成记录，请刷新历史确认");
+        const committed = await Promise.all(saved.data.map(normalizeLog));
+        assertHistorySession();
+        const savedIds = new Set(committed.map((log) => log.id));
+        await commitImageHistory(dedupeGenerationLogs([...committed, ...logsRef.current.filter((log) => !savedIds.has(log.id))]), categoriesRef.current, saved.revision);
     };
 
     const deleteHistoryLogs = (ids: string[]) => serializeHistoryMutation(async () => {
         const deletedLogs = logsRef.current.filter((log) => ids.includes(log.id));
         const nextLogs = logsRef.current.filter((log) => !ids.includes(log.id));
         const imageKeys = disposableLogStorageKeys(deletedLogs, nextLogs);
-        await deleteBackendImageTasks(deletedLogs);
+        const accountIds = Array.from(new Set(deletedLogs.flatMap((item) => [item.id, item.task?.id].filter((id): id is string => Boolean(id)))));
+        if (!accountIds.length) throw new Error("生成记录已删除，请刷新历史");
+        const saved = await deleteImageGenerationLogs(token, accountIds, historyRevisionRef.current);
         assertHistorySession();
-        await deleteAccountImageLogs(deletedLogs);
-        assertHistorySession();
-        await deleteStoredImages(imageKeys);
-        assertHistorySession();
-        await commitImageHistory(nextLogs);
-        setReferences((value) => value.filter((item) => !item.storageKey || !imageKeys.includes(item.storageKey)));
+        await commitImageHistory(nextLogs, categoriesRef.current, saved.revision);
         setResults((value) => value.filter((item) => !ids.includes(item.id) && !ids.includes(item.taskLogId || "")));
-        setSelectedLogIds((value) => value.filter((id) => !ids.includes(id)));
-        if (previewLog && ids.includes(previewLog.id)) setPreviewLog(null);
+        try {
+            await deleteBackendImageTasks(deletedLogs);
+            assertHistorySession();
+            await deleteStoredImages(imageKeys);
+            assertHistorySession();
+            setReferences((value) => value.filter((item) => !item.storageKey || !imageKeys.includes(item.storageKey)));
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.warning(`记录已删除，但文件或任务清理失败：${getErrorMessage(error, "请稍后重试")}`);
+        }
+        assertHistorySession();
     });
 
     const saveLog = (log: GenerationLog, existingOnly = false, parentId = log.id) => serializeHistoryMutation(async () => {
         const current = logsRef.current.find((item) => item.id === log.id);
         if (existingOnly && !logsRef.current.some((item) => item.id === parentId)) throw new Error("生成记录已删除");
         const nextLog = { ...log, categoryIds: current?.categoryIds || log.categoryIds };
-        const saved = await saveImageGenerationLogs(token, [serializeLog(nextLog)]);
-        assertHistorySession();
-        const savedLog = saved.find((item) => item.id === log.id);
-        if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
-        const committed = await normalizeLog(savedLog);
-        assertHistorySession();
-        await commitImageHistory(dedupeGenerationLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]));
+        await persistImageLogs([nextLog]);
     });
 
-    const loadAccountImageHistory = async (currentToken: string, currentUserId: string) => {
+    const loadAccountImageHistory = async (currentToken: string, currentUserId: string, mode: "initial" | "background" | "refresh" = "initial") => {
         try {
             return await serializeHistoryMutation(async () => {
                 const [remoteHistory, remoteLogs] = await Promise.all([fetchUserImageHistory<{ categories?: GenerationCategory[] }>(currentToken), fetchImageGenerationLogs<GenerationLog>(currentToken)]);
                 assertHistorySession();
-                const nextLogs = dedupeGenerationLogs(await Promise.all(remoteLogs.map(normalizeLog)));
-                const nextCategories = remoteHistory?.categories || [];
+                if (remoteHistory.revision !== remoteLogs.revision) {
+                    historyNeedsRefreshRef.current = true;
+                    setHistoryUpdateAvailable(true);
+                    throw new Error("生成历史在读取期间发生变化，请点击「刷新历史」重新加载；当前草稿已保留。");
+                }
+                if (mode === "background" && remoteHistory.revision === historyRevisionRef.current) return undefined;
+                if (mode !== "refresh" && (historyNeedsRefreshRef.current || historyIntentRef.current || Object.keys(historyDraftsRef.current).length > 0)) {
+                    setHistoryUpdateAvailable(true);
+                    return undefined;
+                }
+                const nextLogs = dedupeGenerationLogs(await Promise.all(remoteLogs.data.map(normalizeLog)));
                 assertHistorySession();
-                await commitImageHistory(nextLogs, nextCategories);
+                if (mode !== "refresh" && (historyNeedsRefreshRef.current || historyIntentRef.current || Object.keys(historyDraftsRef.current).length > 0)) {
+                    setHistoryUpdateAvailable(true);
+                    return undefined;
+                }
+                const previousLogs = logsRef.current;
+                await commitImageHistory(nextLogs, remoteHistory.data?.categories || [], remoteHistory.revision);
+                setResults((items) => items.filter((item) => item.unsavedLog || !previousLogs.some((log) => imageResultMatchesLog(item, log)) || nextLogs.some((log) => log.status === "生成中" && imageResultMatchesLog(item, log))));
+                historyNeedsRefreshRef.current = false;
+                setHistoryUpdateAvailable(false);
+                if (mode === "refresh") {
+                    historyDraftsRef.current = {};
+                    setHistoryEditorVersion((version) => version + 1);
+                    setSelectedLogIds([]);
+                    setDeleteConfirmOpen(false);
+                }
                 return nextLogs;
             });
         } catch (error) {
             if (isCurrentUserSession(currentToken, currentUserId)) message.error(getErrorMessage(error, "读取生成记录失败"));
             return undefined;
+        }
+    };
+
+    const refreshImageHistory = async () => {
+        const refresh = async () => {
+            assertHistorySession();
+            setHistoryRefreshing(true);
+            try {
+                const items = await loadAccountImageHistory(token, userId, "refresh");
+                if (!items) throw new Error("刷新失败，草稿仍已保留");
+            } finally {
+                if (isCurrentUserSession(token, userId)) setHistoryRefreshing(false);
+            }
+        };
+        if (historyIntentRef.current || Object.keys(historyDraftsRef.current).length > 0) {
+            await confirmHistoryAction({ title: "刷新生成历史", content: "刷新会丢弃尚未保存的分类编辑和历史选择，是否继续？生图提示词和参考图不会被清空。", okText: "丢弃并刷新", cancelText: "保留草稿", onOk: refresh });
+        } else {
+            await refresh().catch(() => undefined);
         }
     };
 
@@ -791,8 +950,10 @@ export default function ImagePage() {
                 const currentConfig = imageTaskConfig();
                 const tasks = await listCanvasImageTasks(currentConfig, ["image-workbench", "workflow"]);
                 assertHistorySession();
-                const mergedLogs = mergeBackendImageTasks(logsRef.current, tasks.filter(isRecoverableImageTask), currentConfig);
-                await commitImageHistory(mergedLogs);
+                const recoverableTasks = tasks.filter(isRecoverableImageTask);
+                if (!recoverableTasks.length) return logsRef.current;
+                const mergedLogs = mergeBackendImageTasks(logsRef.current, recoverableTasks, currentConfig);
+                await persistImageLogs(mergedLogs);
                 setResults((value) => mergePendingLogResults(value, mergedLogs));
                 return mergedLogs;
             });
@@ -805,7 +966,8 @@ export default function ImagePage() {
     const pollImageTaskLogsOnce = async (pendingLogs: GenerationLog[]) => {
         const ids = pendingLogs.map(imageLogTaskId).filter(Boolean);
         if (!ids.length) return;
-        pendingLogs.forEach((log) => pollingLogIdsRef.current.add(log.id));
+        const pollingIds = pollingLogIdsRef.current;
+        pendingLogs.forEach((log) => pollingIds.add(log.id));
         try {
             const tasks = await batchCanvasImageTaskStatus({ ...imageTaskConfig(), ...pendingLogs[0].config }, ids);
             assertHistorySession();
@@ -838,7 +1000,7 @@ export default function ImagePage() {
         } catch (error) {
             if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "更新图片生成记录失败"));
         } finally {
-            pendingLogs.forEach((log) => pollingLogIdsRef.current.delete(log.id));
+            pendingLogs.forEach((log) => pollingIds.delete(log.id));
         }
     };
 
@@ -847,20 +1009,15 @@ export default function ImagePage() {
         if (!trimmedName) { message.error("请输入分类名称"); return null; }
         try {
             return await serializeHistoryMutation(async () => {
-                const remote = await fetchUserImageHistory<{ categories?: GenerationCategory[] }>(token);
-                assertHistorySession();
-                const currentCategories = remote?.categories || [];
+                const currentCategories = categoriesRef.current;
                 const existing = currentCategories.find((item) => item.name === trimmedName);
-                if (existing) {
-                    await commitImageHistory(logsRef.current, currentCategories);
-                    return existing;
-                }
+                if (existing) return existing;
                 const nextCategory = { id: nanoid(), name: trimmedName, createdAt: Date.now() };
                 const nextCategories = [...currentCategories, nextCategory];
-                await syncUserImageHistory(token, { logs: [], categories: nextCategories });
+                const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories }, historyRevisionRef.current);
                 assertHistorySession();
-                await commitImageHistory(logsRef.current, nextCategories);
-                return nextCategory;
+                await commitImageHistory(logsRef.current, saved.data.categories, saved.revision);
+                return saved.data.categories.find((item) => item.id === nextCategory.id) || null;
             });
         } catch (error) {
             if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "创建分类失败"));
@@ -873,14 +1030,12 @@ export default function ImagePage() {
         if (!trimmedName) { message.error("请输入分类名称"); return false; }
         try {
             await serializeHistoryMutation(async () => {
-                const remote = await fetchUserImageHistory<{ categories?: GenerationCategory[] }>(token);
-                assertHistorySession();
-                const currentCategories = remote?.categories || [];
+                const currentCategories = categoriesRef.current;
                 if (!currentCategories.some((item) => item.id === category.id)) throw new Error("分类已删除");
                 const nextCategories = currentCategories.map((item) => item.id === category.id ? { ...item, name: trimmedName } : item);
-                await syncUserImageHistory(token, { logs: [], categories: nextCategories });
+                const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories }, historyRevisionRef.current);
                 assertHistorySession();
-                await commitImageHistory(logsRef.current, nextCategories);
+                await commitImageHistory(logsRef.current, saved.data.categories, saved.revision);
             });
             message.success("已重命名分类");
             return true;
@@ -891,7 +1046,7 @@ export default function ImagePage() {
     };
 
     const deleteCategory = async (category: GenerationCategory) => {
-        await modal.confirm({
+        await confirmHistoryAction({
             title: "删除分类",
             content: `确定删除分类「${category.name}」吗？分类内的生成结果会移至未分类。`,
             okText: "删除",
@@ -900,18 +1055,14 @@ export default function ImagePage() {
             onOk: async () => {
                 try {
                     await serializeHistoryMutation(async () => {
-                        const [remote, remoteLogs] = await Promise.all([fetchUserImageHistory<{ categories?: GenerationCategory[] }>(token), fetchImageGenerationLogs<GenerationLog>(token)]);
+                        const currentLogs = logsRef.current;
+                        if (!categoriesRef.current.some((item) => item.id === category.id)) throw new Error("分类已删除，请刷新历史");
+                        const nextCategories = categoriesRef.current.filter((item) => item.id !== category.id);
+                        const changedLogs = currentLogs.filter((log) => log.categoryIds.includes(category.id)).map((log) => ({ ...log, categoryIds: log.categoryIds.filter((id) => id !== category.id) }));
+                        if (changedLogs.length) await persistImageLogs(changedLogs);
+                        const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories }, historyRevisionRef.current);
                         assertHistorySession();
-                        const currentLogs = await Promise.all(remoteLogs.map(normalizeLog));
-                        assertHistorySession();
-                        const nextCategories = (remote?.categories || []).filter((item) => item.id !== category.id);
-                        const nextLogs = currentLogs.map((log) => ({ ...log, categoryIds: log.categoryIds.filter((id) => id !== category.id) }));
-                        const changedLogs = nextLogs.filter((log, index) => log.categoryIds.length !== currentLogs[index].categoryIds.length);
-                        if (changedLogs.length) await saveImageGenerationLogs(token, changedLogs.map(serializeLog));
-                        assertHistorySession();
-                        await syncUserImageHistory(token, { logs: [], categories: nextCategories });
-                        assertHistorySession();
-                        await commitImageHistory(nextLogs, nextCategories);
+                        await commitImageHistory(logsRef.current, saved.data.categories, saved.revision);
                     });
                     message.success("已删除分类");
                 } catch (error) {
@@ -928,9 +1079,7 @@ export default function ImagePage() {
                 const current = logsRef.current.find((item) => item.id === log.id);
                 if (!current) throw new Error("生成记录已删除");
                 const nextLog = { ...current, categoryIds: typeof categoryIds === "function" ? categoryIds(current.categoryIds) : categoryIds };
-                await saveImageGenerationLogs(token, [serializeLog(nextLog)]);
-                assertHistorySession();
-                await commitImageHistory(logsRef.current.map((item) => item.id === log.id ? nextLog : item));
+                await persistImageLogs([nextLog]);
             });
             message.success("已更新分类");
             return true;
@@ -1006,6 +1155,17 @@ export default function ImagePage() {
 
 
     const retryResult = (result: GenerationResult) => {
+        if (!isCurrentUserSession(token, userId)) return;
+        if (result.unsavedLog) {
+            void saveLog(result.unsavedLog).then(() => {
+                if (!isCurrentUserSession(token, userId)) return;
+                setResults((value) => value.filter((item) => item.id !== result.id));
+                message.success("生成记录已保存");
+            }).catch((error) => {
+                if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "生成记录保存失败"));
+            });
+            return;
+        }
         const retryChannelId = imageTaskChannelId(result.task);
         const snapshot = buildRequestSnapshot({
             promptText: result.prompt,
@@ -1019,6 +1179,7 @@ export default function ImagePage() {
     };
 
     const handleWorkflowTaskStarted = (task: WorkflowExternalTaskStart) => {
+        if (!isCurrentUserSession(token, userId)) return;
         if (usesBackendImageTasks(effectiveConfig)) {
             setResultViewMode("all");
             setActiveResultCategoryId(null);
@@ -1061,6 +1222,7 @@ export default function ImagePage() {
     };
 
     const handleWorkflowTaskFailure = (task: WorkflowExternalTaskFailure) => {
+        if (!isCurrentUserSession(token, userId)) return;
         setResults((value) =>
             value.map((item) =>
                 item.workflowTaskId === task.taskId
@@ -1077,6 +1239,10 @@ export default function ImagePage() {
 
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--workspace-border)] px-3 py-2 text-xs" role="status">
+                <span>{historyUpdateAvailable ? "生成历史已更新。当前分类草稿已保留，刷新后再提交。" : "图片生成历史"}</span>
+                <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={!token || !userId} onClick={() => void refreshImageHistory()}>刷新历史</Button>
+            </div>
             <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden" : "relative flex flex-col overflow-hidden"} min-h-0 flex-1 gap-3 p-3`}>
                 {workbenchLayout === "side" ? (
                     <>
@@ -1103,6 +1269,8 @@ export default function ImagePage() {
                             uploadingCount={uploadingCount}
                         />
                         <ResultsPanel
+                            key={`${userId}:${sessionId}:${sessionVersion}:${historyEditorVersion}`}
+                            onHistoryDraftChange={onHistoryDraftChange}
                             results={results}
                             logs={logs}
                             categories={categories}
@@ -1138,6 +1306,8 @@ export default function ImagePage() {
                 ) : (
                     <>
                         <ResultsPanel
+                            key={`${userId}:${sessionId}:${sessionVersion}:${historyEditorVersion}`}
+                            onHistoryDraftChange={onHistoryDraftChange}
                             className="min-h-0 flex-1 overflow-y-auto"
                             results={results}
                             logs={logs}
@@ -1546,6 +1716,7 @@ function settingsSummary(config: AiConfig, model: string) {
 
 function ResultsPanel({
     className = "",
+    onHistoryDraftChange,
     results,
     logs,
     categories,
@@ -1578,6 +1749,7 @@ function ResultsPanel({
     onRetry,
 }: {
     className?: string;
+    onHistoryDraftChange: (id: string, active: boolean) => void;
     results: GenerationResult[];
     logs: GenerationLog[];
     categories: GenerationCategory[];
@@ -1612,6 +1784,10 @@ function ResultsPanel({
     const { message } = App.useApp();
     const [creatingCategory, setCreatingCategory] = useState(false);
     const [categoryName, setCategoryName] = useState("");
+    useEffect(() => {
+        onHistoryDraftChange("new-category", creatingCategory || Boolean(categoryName));
+        return () => onHistoryDraftChange("new-category", false);
+    }, [creatingCategory, categoryName, onHistoryDraftChange]);
     const liveImageIds = new Set(results.map((result) => result.image?.id).filter((id): id is string => Boolean(id)));
     const liveLogIds = new Set(results.flatMap(imageResultIdentityKeys));
     const baseVisibleLogs = logs.filter((log) => !imageLogIdentityKeys(log).some((key) => liveLogIds.has(key)) && !log.images.some((image) => liveImageIds.has(image.id)));
@@ -1705,7 +1881,7 @@ function ResultsPanel({
                         <>
                             {!activeCategoryId
                                 ? categoryGroups.map(({ category, logs: categoryLogs }) => (
-                                      <CategoryCard key={category.id} category={category} logs={categoryLogs} onRename={onRenameCategory} onDelete={onDeleteCategory} onOpen={() => onActiveCategoryChange(category.id)} />
+                                      <CategoryCard key={category.id} category={category} logs={categoryLogs} onRename={onRenameCategory} onDelete={onDeleteCategory} onOpen={() => onActiveCategoryChange(category.id)} onHistoryDraftChange={onHistoryDraftChange} />
                                   ))
                                 : null}
                         </>
@@ -1714,6 +1890,7 @@ function ResultsPanel({
                         <HistoryLogCard
                             key={log.id}
                             log={log}
+                            onHistoryDraftChange={onHistoryDraftChange}
                             categories={categories}
                             index={index}
                             selected={selectedLogIds.includes(log.id)}
@@ -1753,12 +1930,14 @@ function CategoryCard({
     onRename,
     onDelete,
     onOpen,
+    onHistoryDraftChange,
 }: {
     category: GenerationCategory;
     logs: GenerationLog[];
     onRename: (category: GenerationCategory, name: string) => Promise<boolean>;
     onDelete: (category: GenerationCategory) => void;
     onOpen: () => void;
+    onHistoryDraftChange: (id: string, active: boolean) => void;
 }) {
     const [editing, setEditing] = useState(false);
     const [name, setName] = useState(category.name);
@@ -1766,8 +1945,14 @@ function CategoryCard({
     const images = logs.flatMap((log) => log.images).slice(0, 6);
 
     useEffect(() => {
-        setName(category.name);
-    }, [category.name]);
+        if (!editing) setName(category.name);
+    }, [category.name, editing]);
+
+    useEffect(() => {
+        const id = `rename-category:${category.id}`;
+        onHistoryDraftChange(id, editing);
+        return () => onHistoryDraftChange(id, false);
+    }, [category.id, editing, onHistoryDraftChange]);
 
     const saveName = async () => {
         const value = name.trim();
@@ -1804,7 +1989,7 @@ function CategoryCard({
                 )}
             </div>
             <div className="absolute inset-x-0 bottom-0 z-10 bg-[var(--workspace-surface)] p-3 pt-10 text-[var(--workspace-ink)]">
-                {editing ? <Input value={name} autoFocus onChange={(event) => setName(event.target.value)} onPressEnter={saveName} onBlur={saveName} /> : <div className="truncate text-sm font-semibold">{category.name}</div>}
+                {editing ? <div className="space-y-2"><Input value={name} autoFocus onChange={(event) => setName(event.target.value)} onPressEnter={saveName} /><div className="flex gap-2"><Button size="small" type="primary" onClick={() => void saveName()}>保存</Button><Button size="small" onClick={() => setEditing(false)}>取消</Button></div></div> : <div className="truncate text-sm font-semibold">{category.name}</div>}
             </div>
             <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                 <Tag className="m-0 text-[10px]">{logs.length} 条</Tag>
@@ -1949,7 +2134,7 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
             <div className="relative flex aspect-[4/3] flex-col items-center justify-center gap-3 p-5 text-center">
                 <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
                 <AlertCircle className="size-7 text-[var(--ant-color-error)]" />
-                <div className="text-sm font-medium text-[var(--ant-color-error)] ">生成失败</div>
+                <div className="text-sm font-medium text-[var(--ant-color-error)] ">{result.unsavedLog ? "生成记录尚未保存" : "生成失败"}</div>
                 <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--ant-color-error)] ">
                     {getErrorMessage(error, "生成失败")}
                 </Typography.Paragraph>
@@ -1960,7 +2145,7 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
                     详情
                 </Button>
                 <Button size="small" danger onClick={onRetry}>
-                    重试
+                    {result.unsavedLog ? "重试保存记录" : "重试"}
                 </Button>
             </div>
             <Modal title="失败详情" open={detailOpen} width={760} onCancel={() => setDetailOpen(false)} footer={null}>
@@ -2015,6 +2200,7 @@ function HistoryLogCard({
     onToggleCategory,
     onClearCategories,
     onCreateCategory,
+    onHistoryDraftChange,
     onPreview,
     onRetry,
     onCopyPrompt,
@@ -2034,6 +2220,7 @@ function HistoryLogCard({
     onToggleCategory: (categoryId: string) => Promise<boolean>;
     onClearCategories: () => Promise<boolean>;
     onCreateCategory: (name: string) => Promise<GenerationCategory | null>;
+    onHistoryDraftChange: (id: string, active: boolean) => void;
     onPreview: () => void;
     onRetry: () => void;
     onCopyPrompt: (text: string) => void | Promise<void>;
@@ -2048,6 +2235,11 @@ function HistoryLogCard({
     const [expanded, setExpanded] = useState(false);
     const [categoryOpen, setCategoryOpen] = useState(false);
     const [categoryName, setCategoryName] = useState("");
+    useEffect(() => {
+        const id = `log-category:${log.id}`;
+        onHistoryDraftChange(id, categoryOpen || Boolean(categoryName));
+        return () => onHistoryDraftChange(id, false);
+    }, [log.id, categoryOpen, categoryName, onHistoryDraftChange]);
     const [detailOpen, setDetailOpen] = useState(false);
     const categoryMenuRef = useRef<HTMLDivElement>(null);
     const logCategories = categories.filter((category) => log.categoryIds.includes(category.id));

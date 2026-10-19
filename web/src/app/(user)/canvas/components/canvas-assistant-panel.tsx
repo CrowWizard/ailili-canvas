@@ -57,6 +57,7 @@ type CanvasAssistantPanelProps = {
     project: CanvasProject;
     localWorkspace: boolean;
     onProjectSnapshot: (project: CanvasProject) => void;
+    onDraftChange: (draft: NonNullable<CanvasProject["assistantDraft"]>) => void;
     onCollapseStart: () => void;
     onCollapse: () => void;
     initialRequest?: { prompt: string; references: CanvasAssistantReference[]; skillIds?: string[] } | null;
@@ -85,6 +86,7 @@ export function CanvasAssistantPanel({
     project,
     localWorkspace,
     onProjectSnapshot,
+    onDraftChange,
     onCollapseStart,
     onCollapse,
     initialRequest,
@@ -123,12 +125,12 @@ export function CanvasAssistantPanel({
     const [showLatest, setShowLatest] = useState(false);
     const consumedReferenceNodeClickVersionRef = useRef(0);
     const [view, setView] = useState<"chat" | "history">("chat");
-    const [prompt, setPrompt] = useState("");
+    const [prompt, setPrompt] = useState(project.assistantDraft?.prompt || "");
     const [checkedChatIds, setCheckedChatIds] = useState<string[]>([]);
     const [deleteChatIds, setDeleteChatIds] = useState<string[]>([]);
     const [closing, setClosing] = useState(false);
     const [resizing, setResizing] = useState(false);
-    const [composerReferenceIds, setComposerReferenceIds] = useState<string[]>([]);
+    const [composerReferenceIds, setComposerReferenceIds] = useState<string[]>(project.assistantDraft?.referenceIds || []);
     const [removedReferenceIds, setRemovedReferenceIds] = useState<Set<string>>(new Set());
     const [pendingDelete, setPendingDelete] = useState<PendingDeleteConfirmation | null>(null);
     const [initialSession] = useState(createSession);
@@ -136,6 +138,11 @@ export function CanvasAssistantPanel({
     const resolvedActiveSessionId = activeSessionId && safeSessions.some((session) => session.id === activeSessionId) ? activeSessionId : safeSessions[0]?.id || null;
     const sessionsRef = useRef<CanvasAssistantSession[]>(safeSessions);
     const activeSessionIdRef = useRef<string | null>(resolvedActiveSessionId);
+    const onDraftChangeRef = useRef(onDraftChange);
+    onDraftChangeRef.current = onDraftChange;
+    useEffect(() => {
+        onDraftChangeRef.current({ prompt, referenceIds: composerReferenceIds });
+    }, [composerReferenceIds, prompt]);
 
     useEffect(() => {
         sessionsRef.current = safeSessions;

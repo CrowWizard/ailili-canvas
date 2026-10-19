@@ -33,9 +33,6 @@ func run() error {
 	if err := service.EnsureDefaultAdmin(); err != nil {
 		return err
 	}
-	if err := service.MigrateLegacyCanvasProjects(); err != nil {
-		return err
-	}
 	if err := service.RebuildStorageObjectRefs(); err != nil {
 		return err
 	}
@@ -56,7 +53,6 @@ func run() error {
 	}()
 	service.StartVideoMediaBackfill()
 	service.StartPromptSyncScheduler()
-	service.StartCanvasProjectCleanupScheduler()
 	service.StartStorageUploadCleanupScheduler()
 	handler.StartVideoTaskPoller()
 	server := &http.Server{Addr: ":" + config.Cfg.Port, Handler: router.New()}

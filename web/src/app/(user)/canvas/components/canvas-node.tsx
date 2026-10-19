@@ -60,6 +60,7 @@ type CanvasNodeProps = {
     onHoverEnd: (nodeId: string) => void;
     onConnectStart: (event: React.MouseEvent, nodeId: string, handleType: "source" | "target") => void;
     onResize: (nodeId: string, width: number, height: number, position?: Position) => void;
+    onResizeEnd?: (nodeId: string) => void;
     onOpenTextEditor?: (node: CanvasNodeData) => void;
     onCloseTextEditor?: () => void;
     onContentChange: (nodeId: string, content: string) => Promise<void>;
@@ -136,6 +137,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onHoverEnd,
     onConnectStart,
     onResize,
+    onResizeEnd,
     onContentChange,
     onTitleChange,
     onCloseTextEditor,
@@ -318,10 +320,13 @@ export const CanvasNode = React.memo(function CanvasNode({
     );
 
     const handleResizeUp = useCallback(() => {
+        if (!resizeRef.current.isResizing) return;
         resizeRef.current.isResizing = false;
         window.removeEventListener("mousemove", handleResizeMove);
         window.removeEventListener("mouseup", handleResizeUp);
-    }, [handleResizeMove]);
+        window.removeEventListener("blur", handleResizeUp);
+        onResizeEnd?.(data.id);
+    }, [data.id, handleResizeMove, onResizeEnd]);
 
     const handleResizeMouseDown = (event: React.MouseEvent, corner: ResizeCorner) => {
         event.stopPropagation();
@@ -340,12 +345,14 @@ export const CanvasNode = React.memo(function CanvasNode({
         };
         window.addEventListener("mousemove", handleResizeMove);
         window.addEventListener("mouseup", handleResizeUp);
+        window.addEventListener("blur", handleResizeUp);
     };
 
     useEffect(() => {
         return () => {
             window.removeEventListener("mousemove", handleResizeMove);
             window.removeEventListener("mouseup", handleResizeUp);
+            window.removeEventListener("blur", handleResizeUp);
         };
     }, [handleResizeMove, handleResizeUp]);
 
@@ -391,6 +398,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     {isEditingTitle ? (
                         <input
                             ref={titleInputRef}
+                            data-canvas-node-title={data.id}
                             value={titleDraft}
                             maxLength={64}
                             className="h-6 max-w-full border-0 border-b border-dashed bg-transparent px-0 text-left text-xs font-medium outline-none"
@@ -623,7 +631,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         value={contentDraft}
                         references={mentionReferences}
                         highlightLabels={false}
-                        onChange={(value) => { setContentDraft(value); void persistContentDraft(value); }}
+                        onChange={setContentDraft}
                         onKeyDown={(event) => {
                             if (event.key === "Escape") {
                                 event.preventDefault();

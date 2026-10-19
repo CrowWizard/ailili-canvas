@@ -9,7 +9,7 @@ import (
 )
 
 func AgentSkills(w http.ResponseWriter, r *http.Request) {
-	items, err := service.ListSystemAgentSkills()
+	items, err := service.ListSystemAgentSkills(r.Context())
 	if err != nil {
 		FailError(w, err)
 		return
@@ -18,7 +18,7 @@ func AgentSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func AgentSkillFile(w http.ResponseWriter, r *http.Request, id string) {
-	file, err := service.GetSystemAgentSkillFile(id, r.URL.Query().Get("path"))
+	file, err := service.GetSystemAgentSkillFile(r.Context(), id, r.URL.Query().Get("path"))
 	if err != nil {
 		FailError(w, err)
 		return
@@ -32,7 +32,7 @@ func UserAgentSkills(w http.ResponseWriter, r *http.Request) {
 		FailWithStatus(w, http.StatusUnauthorized, "未登录或权限不足")
 		return
 	}
-	items, err := service.ListUserAgentSkills(user.ID)
+	items, err := service.ListUserAgentSkills(r.Context(), user.ID)
 	if err != nil {
 		FailError(w, err)
 		return
@@ -51,7 +51,7 @@ func SaveUserAgentSkill(w http.ResponseWriter, r *http.Request) {
 		FailWithStatus(w, http.StatusUnauthorized, "未登录或权限不足")
 		return
 	}
-	result, err := service.SaveUserAgentSkill(user.ID, item)
+	result, err := service.SaveUserAgentSkill(r.Context(), user.ID, item)
 	if err != nil {
 		FailError(w, err)
 		return
@@ -65,7 +65,7 @@ func UserAgentSkillFile(w http.ResponseWriter, r *http.Request, id string) {
 		FailWithStatus(w, http.StatusUnauthorized, "未登录或权限不足")
 		return
 	}
-	file, err := service.GetUserAgentSkillFile(user.ID, id, r.URL.Query().Get("path"))
+	file, err := service.GetUserAgentSkillFile(r.Context(), user.ID, id, r.URL.Query().Get("path"))
 	if err != nil {
 		FailError(w, err)
 		return
@@ -79,7 +79,7 @@ func DeleteUserAgentSkill(w http.ResponseWriter, r *http.Request, id string) {
 		FailWithStatus(w, http.StatusUnauthorized, "未登录或权限不足")
 		return
 	}
-	if err := service.DeleteUserAgentSkill(user.ID, id); err != nil {
+	if err := service.DeleteUserAgentSkill(r.Context(), user.ID, id); err != nil {
 		FailError(w, err)
 		return
 	}
@@ -87,7 +87,7 @@ func DeleteUserAgentSkill(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func AdminAgentSkills(w http.ResponseWriter, r *http.Request) {
-	items, err := service.ListAdminAgentSkills()
+	items, err := service.ListAdminAgentSkills(r.Context())
 	if err != nil {
 		FailError(w, err)
 		return
@@ -96,7 +96,7 @@ func AdminAgentSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func AdminAgentSkillFiles(w http.ResponseWriter, r *http.Request, id string) {
-	items, err := service.GetAdminAgentSkillFiles(id)
+	items, err := service.GetAdminAgentSkillFiles(r.Context(), id)
 	if err != nil {
 		FailError(w, err)
 		return
@@ -110,7 +110,7 @@ func SaveAdminAgentSkill(w http.ResponseWriter, r *http.Request) {
 		FailWithStatus(w, http.StatusBadRequest, "请求参数无效")
 		return
 	}
-	result, err := service.SaveAdminAgentSkill(item)
+	result, err := service.SaveAdminAgentSkill(r.Context(), item)
 	if err != nil {
 		FailError(w, err)
 		return
@@ -119,7 +119,7 @@ func SaveAdminAgentSkill(w http.ResponseWriter, r *http.Request) {
 }
 
 func DeleteAdminAgentSkill(w http.ResponseWriter, r *http.Request, id string) {
-	if err := service.DeleteAdminAgentSkill(id); err != nil {
+	if err := service.DeleteAdminAgentSkill(r.Context(), id); err != nil {
 		FailError(w, err)
 		return
 	}

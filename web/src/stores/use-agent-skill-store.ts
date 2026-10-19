@@ -21,8 +21,8 @@ export const useAgentSkillStore = create<AgentSkillStore>()((set, get) => ({
                 const version = useUserStore.getState().sessionVersion;
                 set({ isLoading: true });
                 try {
-                    const systemSkills = await fetchSystemAgentSkills();
-                    const userSkills = token ? await fetchUserAgentSkills(token) : [];
+                    const [systemSkills, userSnapshot] = await Promise.all([fetchSystemAgentSkills(), fetchUserAgentSkills(token)]);
+                    const userSkills = userSnapshot.data;
                     if (useUserStore.getState().token !== token || useUserStore.getState().sessionVersion !== version) return;
                     const skills = [...systemSkills, ...userSkills].filter((skill, index, items) => items.findIndex((item) => item.id === skill.id) === index);
                     set({ skills, selectedIds: get().selectedIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)) });

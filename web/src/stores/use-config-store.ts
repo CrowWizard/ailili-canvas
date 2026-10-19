@@ -161,6 +161,7 @@ export const defaultConfig: AiConfig = {
 
 type ConfigStore = {
     config: AiConfig;
+    serverRevision: number | undefined;
     publicSettings: AdminPublicSettings | null;
     isPublicSettingsLoading: boolean;
     isModelDirectoryReady: boolean;
@@ -373,6 +374,7 @@ export const useConfigStore = create<ConfigStore>()(
     persist(
         (set, get) => ({
             config: defaultConfig,
+            serverRevision: undefined,
             publicSettings: null,
             isPublicSettingsLoading: false,
             isModelDirectoryReady: false,
@@ -407,7 +409,7 @@ export const useConfigStore = create<ConfigStore>()(
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
             resetAccountConfig: () => {
                 skipNextConfigPersist = true;
-                set({ config: defaultConfig, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false });
+                set({ config: defaultConfig, serverRevision: undefined, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false });
             },
             hydrateAccountConfig: async (token, userId) => {
                 if (!isCurrentUserSession(token, userId)) return;

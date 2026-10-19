@@ -89,6 +89,9 @@ func RebuildStorageObjectRefs() error {
 		for _, objectID := range collectServerStorageObjectIDs([]byte(project.WorkspaceData)) {
 			add(project.UserID, model.StorageRefProject, project.ID, objectID)
 		}
+		for _, objectID := range collectServerStorageObjectIDs([]byte(project.MetadataData)) {
+			add(project.UserID, model.StorageRefProject, project.ID, objectID)
+		}
 	}
 	flows, err := repository.ListLiveFlowsForStorageRefs()
 	if err != nil {
@@ -98,6 +101,11 @@ func RebuildStorageObjectRefs() error {
 		for _, objectID := range collectServerStorageObjectIDs([]byte(flow.Data)) {
 			add(flow.UserID, model.StorageRefProject, flow.ProjectID, objectID)
 		}
+	}
+	versions, err := repository.ListLiveFlowVersionDataForStorageRefs()
+	if err != nil { return err }
+	for _, version := range versions {
+		for _, objectID := range collectServerStorageObjectIDs([]byte(version.Data)) { add(version.UserID, model.StorageRefProject, version.ProjectID, objectID) }
 	}
 	configs, err := repository.ListUserConfigsForStorageRefs()
 	if err != nil {
@@ -287,12 +295,21 @@ func CleanupCurrentUserOrphanStorage(ctx context.Context) (StorageCleanupResult,
 	return deleteOwnedStorageObjects(ctx, user.ID, ids)
 }
 
-func syncJSONStorageRefs(userID, refType, refID string, raw []byte) error {
-	return repository.ReplaceStorageObjectRefs(userID, refType, refID, collectServerStorageObjectIDs(raw))
+func syncJSONStorageRefs(ctx context.Context, userID, refType, refID string, raw []byte) error {
+	if refType == model.StorageRefProject {
+		return repository.SyncCanvasProjectStorageRefs(ctx, userID, refID, canvasProjectStorageObjectIDs)
+	}
+	return repository.ReplaceStorageObjectRefs(ctx, userID, refType, refID, collectServerStorageObjectIDs(raw))
 }
 
-func syncAssetStorageRefs(userID string, raw []byte) error {
-	return repository.ReplaceStorageObjectRefsByType(userID, model.StorageRefAsset, assetStorageObjectRefs(userID, raw))
+func canvasProjectStorageObjectIDs(payloads []string) []string {
+	ids := make([]string, 0)
+	for _, payload := range payloads { ids = append(ids, collectServerStorageObjectIDs([]byte(payload))...) }
+	return uniqueTrimmedStorageIDs(ids)
+}
+
+func syncAssetStorageRefs(ctx context.Context, userID string, raw []byte) error {
+	return repository.ReplaceStorageObjectRefsByType(ctx, userID, model.StorageRefAsset, assetStorageObjectRefs(userID, raw))
 }
 
 func syncTaskStorageRef(userID, refType, taskID, storageKey string) error {
@@ -301,7 +318,7 @@ func syncTaskStorageRef(userID, refType, taskID, storageKey string) error {
 	if objectID != "" {
 		ids = []string{objectID}
 	}
-	return repository.ReplaceStorageObjectRefs(userID, refType, taskID, ids)
+	return repository.ReplaceStorageObjectRefs(context.Background(), userID, refType, taskID, ids)
 }
 
 func releaseUnreferencedStorageObjects(ctx context.Context, userID string, objectIDs []string) error {
@@ -436,7 +453,7 @@ func imageHistoryStorageObjectRefs(userID string, raw []byte) []model.StorageObj
 	return refs
 }
 
-func syncImageHistoryStorageRefs(userID string, raw []byte) error {
+func syncImageHistoryStorageRefs(ctx context.Context, userID string, raw []byte) error {
 	var payload struct {
 		Logs []json.RawMessage `json:"logs"`
 	}
@@ -450,7 +467,7 @@ func syncImageHistoryStorageRefs(userID string, raw []byte) error {
 		if json.Unmarshal(log, &meta) != nil || strings.TrimSpace(meta.ID) == "" {
 			continue
 		}
-		if err := syncJSONStorageRefs(userID, model.StorageRefImageLog, meta.ID, log); err != nil {
+		if err := syncJSONStorageRefs(ctx, userID, model.StorageRefImageLog, meta.ID, log); err != nil {
 			return err
 		}
 	}

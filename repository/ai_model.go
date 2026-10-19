@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"errors"
 
 	"github.com/CrowWizard/canvas/model"
@@ -79,8 +80,8 @@ func GetAIModelByModelID(modelID string) (model.AIModel, bool, error) {
 	return aiModel, err == nil, err
 }
 
-func GetUserDefaultModelID(userID string, modelType model.AIModelType) (string, bool, error) {
-	db, err := DB()
+func GetUserDefaultModelID(ctx context.Context, userID string, modelType model.AIModelType) (string, bool, error) {
+	db, err := DBContext(ctx)
 	if err != nil {
 		return "", false, err
 	}
@@ -98,8 +99,8 @@ func GetUserDefaultModelID(userID string, modelType model.AIModelType) (string, 
 	return modelID, modelID != "", err
 }
 
-func SetUserAIModelDefault(preference model.UserAIModel, modelType model.AIModelType) error {
-	db, err := DB()
+func SetUserAIModelDefault(ctx context.Context, preference model.UserAIModel, modelType model.AIModelType) error {
+	db, err := DBContext(ctx)
 	if err != nil {
 		return err
 	}

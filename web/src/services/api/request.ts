@@ -13,6 +13,16 @@ type ApiResponse<T> = {
     data: T;
     msg: string;
 };
+export type ApiVersioned<T> = { data: T; revision: number };
+
+function revisionHeader(revision: number | undefined) {
+    if (revision === undefined || !Number.isSafeInteger(revision) || revision < 0) throw new ApiRequestError("缺少资源版本，请先刷新后重试", 428, 428, null);
+    return `"${revision}"`;
+}
+
+export function isBusinessConflict(error: unknown) {
+    return error instanceof ApiRequestError && (error.status === 409 || error.status === 428);
+}
 
 type RequestSession = { token: string; sessionId: string; version: number; prompt: boolean; refreshesCookie: boolean };
 type AuthenticatedAxiosConfig = InternalAxiosRequestConfig & { appAuthSession?: RequestSession };
@@ -98,7 +108,7 @@ const responseInterceptor = axios.interceptors.response.use(
     async (response) => {
         const config = response.config as AuthenticatedAxiosConfig;
         if (response.status === 401) await handleUnauthorized(config.appAuthSession);
-        else if (response.status >= 200 && response.status < 300) await rejectStaleResponse(config.appAuthSession);
+        else await rejectStaleResponse(config.appAuthSession);
         return response;
     },
     async (error: unknown) => {
@@ -121,7 +131,7 @@ export async function authenticatedFetch(input: RequestInfo | URL, init?: Reques
     headers.set("Authorization", `Bearer ${session.token}`);
     const response = await fetch(input, { ...init, headers });
     if (response.status === 401) await handleUnauthorized(session);
-    else if (response.ok) await rejectStaleResponse(session);
+    else await rejectStaleResponse(session);
     return response;
 }
 
@@ -143,6 +153,10 @@ export async function apiGet<T>(url: string, params?: ApiParams, token?: string)
     return apiRequest<T>({ url, method: "GET", params, headers: token ? { Authorization: `Bearer ${token}` } : undefined });
 }
 
+export async function apiGetVersioned<T>(url: string, params?: ApiParams, token?: string) {
+    return apiRequest<T, true>({ url, method: "GET", params, headers: token ? { Authorization: `Bearer ${token}` } : undefined, readRevision: true });
+}
+
 export async function apiPost<T>(url: string, body?: unknown, token?: string) {
     return apiRequest<T>({
         url,
@@ -152,11 +166,19 @@ export async function apiPost<T>(url: string, body?: unknown, token?: string) {
     });
 }
 
+export async function apiPostVersioned<T>(url: string, body: unknown, token: string, revision: number | undefined) {
+    return apiRequest<T, true>({ url, method: "POST", data: body, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "If-Match": revisionHeader(revision) }, readRevision: true });
+}
+
 export async function apiDelete<T>(url: string, token?: string) {
     return apiRequest<T>({ url, method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : undefined });
 }
 
-async function apiRequest<T>(config: { url: string; method: "GET" | "POST" | "DELETE"; params?: ApiParams; data?: unknown; headers?: Record<string, string> }) {
+export async function apiDeleteVersioned<T>(url: string, token: string, revision: number | undefined) {
+    return apiRequest<T, true>({ url, method: "DELETE", headers: { Authorization: `Bearer ${token}`, "If-Match": revisionHeader(revision) }, readRevision: true });
+}
+
+async function apiRequest<T, Versioned extends boolean = false>(config: { url: string; method: "GET" | "POST" | "DELETE"; params?: ApiParams; data?: unknown; headers?: Record<string, string>; readRevision?: Versioned }): Promise<Versioned extends true ? ApiVersioned<T> : T> {
     let response;
     try {
         response = await axios.request<ApiResponse<T>>({
@@ -182,5 +204,11 @@ async function apiRequest<T>(config: { url: string; method: "GET" | "POST" | "DE
         throw new ApiRequestError(payload.msg || "请求失败", response.status, payload.code, payload.data);
     }
 
-    return payload.data;
+    if (config.readRevision) {
+        const match = String(response.headers.etag || "").trim().match(/^"(\d+)"$/);
+        const revision = match ? Number(match[1]) : NaN;
+        if (!Number.isSafeInteger(revision) || revision < 0) throw new ApiRequestError("接口缺少有效版本号，请刷新后重试", 502, 502, null);
+        return { data: payload.data, revision } as Versioned extends true ? ApiVersioned<T> : T;
+    }
+    return payload.data as Versioned extends true ? ApiVersioned<T> : T;
 }

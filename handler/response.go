@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 	"github.com/CrowWizard/canvas/service"
 )
 
@@ -36,6 +37,14 @@ func writeJSONWithStatus(w http.ResponseWriter, status int, value any) {
 }
 
 func FailError(w http.ResponseWriter, err error) {
+	var conflict *repository.RevisionConflictError
+	if errors.As(err, &conflict) {
+		writeJSONWithStatus(w, http.StatusConflict, response{Code: 1, Data: map[string]any{
+			"code": "BUSINESS_REVISION_CONFLICT", "resource": conflict.Resource,
+			"currentRevision": conflict.CurrentRevision, "deleted": conflict.Deleted,
+		}, Msg: conflict.SafeMessage()})
+		return
+	}
 	if errors.Is(err, service.ErrMediaForbidden) || errors.Is(err, service.ErrMediaTicketExpired) || errors.Is(err, service.ErrMediaAuthentication) {
 		failMediaAccess(w, err)
 		return

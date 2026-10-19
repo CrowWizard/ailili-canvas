@@ -1,4 +1,5 @@
-import { apiDelete, apiGet, apiPost } from "./request";
+import { apiDeleteVersioned, apiGet, apiGetVersioned, apiPostVersioned } from "./request";
+import { publishBusinessChange } from "@/services/business-events";
 
 export type AgentSkillFile = {
     path: string;
@@ -26,15 +27,19 @@ export function fetchSystemAgentSkills() {
 }
 
 export function fetchUserAgentSkills(token: string) {
-    return apiGet<AgentSkill[]>("/api/v1/agent-skills", undefined, token);
+    return apiGetVersioned<AgentSkill[]>("/api/v1/agent-skills", undefined, token);
 }
 
-export function saveUserAgentSkill(token: string, skill: Partial<AgentSkill>) {
-    return apiPost<AgentSkill>("/api/v1/agent-skills", skill, token);
+export async function saveUserAgentSkill(token: string, skill: Partial<AgentSkill>, revision: number | undefined) {
+    const saved = await apiPostVersioned<AgentSkill>("/api/v1/agent-skills", skill, token, revision);
+    publishBusinessChange("skills", { id: saved.data.id, revision: saved.revision });
+    return saved;
 }
 
-export function deleteUserAgentSkill(token: string, skillId: string) {
-    return apiDelete<boolean>(`/api/v1/agent-skills/${encodeURIComponent(skillId)}`, token);
+export async function deleteUserAgentSkill(token: string, skillId: string, revision: number | undefined) {
+    const saved = await apiDeleteVersioned<boolean>(`/api/v1/agent-skills/${encodeURIComponent(skillId)}`, token, revision);
+    publishBusinessChange("skills", { id: skillId, revision: saved.revision, deleted: true });
+    return saved;
 }
 
 export function fetchSystemAgentSkillFile(skillId: string, path: string) {

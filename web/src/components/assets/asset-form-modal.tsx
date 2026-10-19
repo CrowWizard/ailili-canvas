@@ -2,14 +2,16 @@
 import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { Upload } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { App, Button, Form, Input, Modal, Select, Space, Tag, Typography } from "antd";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Alert, App, Button, Form, Input, Modal, Select, Space, Tag, Typography } from "antd";
 
 import { formatBytes, readFileAsDataUrl } from "@/lib/image-utils";
 import { getErrorMessage } from "@/lib/error-message";
 import { uploadAssetMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
 import { useAssetStore, type Asset, type AssetKind, type AudioAsset, type ImageAsset, type VideoAsset } from "@/stores/use-asset-store";
+import { useUserStore } from "@/stores/use-user-store";
+import { ApiRequestError, isBusinessConflict } from "@/services/api/request";
 
 type AssetFormValues = {
     kind: AssetKind;
@@ -31,7 +33,7 @@ type AssetFormModalProps = {
 };
 
 export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalProps) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const [form] = Form.useForm<AssetFormValues>();
     const coverInputRef = useRef<HTMLInputElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
@@ -41,12 +43,20 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
     const [formKind, setFormKind] = useState<AssetKind>("text");
     const [imageDraft, setImageDraft] = useState<ImageDraft>(null);
     const [mediaDraft, setMediaDraft] = useState<MediaDraft>(null);
+    const revisionRef = useRef<number | undefined>(undefined);
+    const draftSessionRef = useRef(-1);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const remoteChanged = useAssetStore((state) => state.remoteChanged);
+    const [conflict, setConflict] = useState(false);
     const coverUrl = Form.useWatch("coverUrl", form) || "";
     const title = Form.useWatch("title", form) || "";
     const tags = Form.useWatch("tags", form) || [];
     const content = Form.useWatch("content", form) || "";
 
     useLayoutEffect(() => {
+        revisionRef.current = useAssetStore.getState().revision;
+        draftSessionRef.current = useUserStore.getState().sessionVersion;
+        setConflict(false);
         if (!open) return;
         setFormKind(asset?.kind || "text");
         setImageDraft(asset?.kind === "image" ? asset.data : null);
@@ -62,8 +72,34 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
         } : { kind: "text", title: "", coverUrl: "", tags: [], source: "手动添加", note: "", content: "" });
     }, [asset, form, open]);
 
+    useEffect(() => {
+        if (!open) return;
+        useAssetStore.setState((state) => ({ editingCount: state.editingCount + 1 }));
+        return () => { useAssetStore.setState((state) => ({ editingCount: Math.max(0, state.editingCount - 1) })); };
+    }, [open]);
+
+    const refreshAssets = () => modal.confirm({
+        title: "刷新素材并放弃当前草稿？",
+        content: "当前未保存的表单将被丢弃，刷新后请重新打开素材编辑。",
+        okText: "放弃草稿并刷新",
+        cancelText: "保留草稿",
+        onOk: async () => {
+            const { token, user } = useUserStore.getState();
+            if (!token || !user?.id) return;
+            const count = useAssetStore.getState().editingCount;
+            useAssetStore.setState({ editingCount: 0 });
+            try {
+                await useAssetStore.getState().hydrateAccountAssets(token, user.id);
+                onClose();
+            } finally {
+                if (useUserStore.getState().token === token) useAssetStore.setState({ editingCount: count });
+            }
+        },
+    });
     const saveAsset = async () => {
         const values = await form.validateFields();
+        if (draftSessionRef.current !== useUserStore.getState().sessionVersion) throw new Error("登录状态已变化，请关闭表单后重新操作");
+        if (revisionRef.current === undefined) throw new ApiRequestError("缺少素材版本，请刷新后重试", 428, 428, null);
         const base = {
             title: values.title.trim(),
             coverUrl: values.coverUrl?.trim() || (values.kind === "image" && imageDraft ? imageDraft.dataUrl : ""),
@@ -75,7 +111,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
 
         if (values.kind === "text") {
             const nextAsset = { ...base, kind: "text" as const, data: { content: (values.content || "").trim() } };
-            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
+            await (asset ? updateAsset(asset.id, nextAsset, revisionRef.current) : addAsset(nextAsset, revisionRef.current));
         } else if (values.kind === "image") {
             const url = (values.content || "").trim();
             if (!imageDraft && !url) {
@@ -84,7 +120,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
             }
             const data = imageDraft || { dataUrl: url, width: 0, height: 0, bytes: 0, mimeType: "image/*" };
             const nextAsset = { ...base, coverUrl: base.coverUrl || data.dataUrl, kind: "image" as const, data };
-            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
+            await (asset ? updateAsset(asset.id, nextAsset, revisionRef.current) : addAsset(nextAsset, revisionRef.current));
         } else if (values.kind === "video") {
             const url = (values.content || "").trim();
             if (!mediaDraft && !url) {
@@ -93,7 +129,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
             }
             const data = (mediaDraft as VideoAsset["data"] | null) || { url, width: 0, height: 0, bytes: 0, mimeType: "video/mp4" };
             const nextAsset = { ...base, kind: "video" as const, data };
-            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
+            await (asset ? updateAsset(asset.id, nextAsset, revisionRef.current) : addAsset(nextAsset, revisionRef.current));
         } else {
             const url = (values.content || "").trim();
             if (!mediaDraft && !url) {
@@ -102,7 +138,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
             }
             const data = (mediaDraft as AudioAsset["data"] | null) || { url, mimeType: "audio/mpeg" };
             const nextAsset = { ...base, kind: "audio" as const, data };
-            await (asset ? updateAsset(asset.id, nextAsset) : addAsset(nextAsset));
+            await (asset ? updateAsset(asset.id, nextAsset, revisionRef.current) : addAsset(nextAsset, revisionRef.current));
         }
 
         message.success(asset ? "素材已更新" : "素材已保存");
@@ -112,12 +148,14 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
     const readCoverFile = async (file?: File) => {
         if (!file) return;
         const dataUrl = await readFileAsDataUrl(file);
+        if (useUserStore.getState().sessionVersion !== sessionVersion) return;
         form.setFieldValue("coverUrl", dataUrl);
     };
 
     const readImageFile = async (file?: File) => {
         if (!file || !file.type.startsWith("image/")) return;
         const image = await uploadImage(file);
+        if (useUserStore.getState().sessionVersion !== sessionVersion) return;
         const draft = { dataUrl: image.url, storageKey: image.storageKey, width: image.width, height: image.height, bytes: image.bytes, mimeType: image.mimeType };
         setImageDraft(draft);
         form.setFieldValue("content", draft.dataUrl);
@@ -130,6 +168,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
         if (formKind === "video" && !file.type.startsWith("video/")) return;
         if (formKind === "audio" && !file.type.startsWith("audio/") && !/\.(mp3|wav)$/i.test(file.name)) return;
         const media = await uploadAssetMediaFile(file, formKind === "audio" ? "asset-audio" : "asset-video");
+        if (useUserStore.getState().sessionVersion !== sessionVersion) return;
         const draft = formKind === "audio" ? { url: media.url, storageKey: media.storageKey, bytes: media.bytes, mimeType: media.mimeType } : { url: media.url, storageKey: media.storageKey, width: media.width || 0, height: media.height || 0, bytes: media.bytes, mimeType: media.mimeType };
         setMediaDraft(draft);
         form.setFieldValue("content", media.url);
@@ -137,7 +176,8 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
     };
 
     return (
-            <Modal title={asset ? "编辑素材" : "新增素材"} open={open} width={980} onCancel={onClose} onOk={() => saveAsset().catch((error) => message.error(getErrorMessage(error, "保存素材失败")))} okText="保存" cancelText="取消" destroyOnHidden styles={{ body: { maxHeight: "calc(100dvh - 200px)", overflowY: "auto" } }}>
+            <Modal title={asset ? "编辑素材" : "新增素材"} open={open} width={980} onCancel={onClose} onOk={() => saveAsset().catch((error) => { if (useUserStore.getState().sessionVersion !== sessionVersion) return; if (isBusinessConflict(error)) setConflict(true); message.error(isBusinessConflict(error) ? "素材已在其他窗口更新或缺少版本，草稿已保留，请刷新后重新编辑" : getErrorMessage(error, "保存素材失败")); })} okText="保存" cancelText="取消" destroyOnHidden styles={{ body: { maxHeight: "calc(100dvh - 200px)", overflowY: "auto" } }}>
+                {remoteChanged || conflict || draftSessionRef.current !== sessionVersion ? <Alert type="warning" showIcon className="mb-4" title="素材或登录状态已更新，当前草稿已保留" action={<Button onClick={refreshAssets}>刷新并放弃草稿</Button>} /> : null}
                 <div className="grid gap-6 pt-1 lg:grid-cols-[minmax(0,1fr)_320px]">
                     <Form form={form} layout="vertical" requiredMark={false} initialValues={{ kind: "text", tags: [] }}>
                         <Form.Item name="kind" label="类型">

@@ -14,8 +14,6 @@ import (
 type UserConfigPayload struct {
 	ModelConfig      json.RawMessage       `json:"modelConfig,omitempty"`
 	StorageProvider  *UserStorageProviders `json:"storageProvider,omitempty"`
-	ImageHistory     json.RawMessage       `json:"imageHistory,omitempty"`
-	AssetData        json.RawMessage       `json:"assetData,omitempty"`
 	SyncCapabilities map[string]bool       `json:"syncCapabilities,omitempty"`
 }
 
@@ -65,7 +63,7 @@ func SelectUserLocalModelChannelForModel(userID string, modelName string, channe
 	if channelID == "" {
 		return model.ModelChannel{}, errors.New("缺少模型渠道")
 	}
-	config, ok, err := repository.GetUserConfig(userID)
+	config, ok, err := repository.GetUserConfig(context.Background(), userID)
 	if err != nil {
 		return model.ModelChannel{}, err
 	}
@@ -136,7 +134,7 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 	if !ok || user.ID == "" {
 		return UserConfigPayload{}, errors.New("请先登录")
 	}
-	config, ok, err := repository.GetUserConfig(user.ID)
+	config, ok, err := repository.GetUserConfig(ctx, user.ID)
 	if err != nil {
 		return UserConfigPayload{}, err
 	}
@@ -157,7 +155,7 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 		result.ModelConfig = mergeUserModelConfig(result.ModelConfig, config.GenerationOptions)
 	}
 	result.ModelConfig = mergeUserChannelIDs(result.ModelConfig, config)
-	result.ModelConfig = mergeUserDefaultModels(user.ID, result.ModelConfig)
+	result.ModelConfig = mergeUserDefaultModels(ctx, user.ID, result.ModelConfig)
 	if strings.TrimSpace(config.StorageProvider) != "" {
 		providers := readUserStorageProviders(config.StorageProvider)
 		var syncFlags struct {
@@ -174,12 +172,6 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 		if providers.S3 != nil || providers.WebDAV != nil {
 			result.StorageProvider = &providers
 		}
-	}
-	if strings.TrimSpace(config.ImageHistory) != "" {
-		result.ImageHistory = json.RawMessage(config.ImageHistory)
-	}
-	if strings.TrimSpace(config.AssetData) != "" {
-		result.AssetData = json.RawMessage(config.AssetData)
 	}
 	return result, nil
 }
@@ -203,7 +195,7 @@ func sanitizeUserModelConfig(raw json.RawMessage) json.RawMessage {
 	return cleaned
 }
 
-func mergeUserDefaultModels(userID string, raw json.RawMessage) json.RawMessage {
+func mergeUserDefaultModels(ctx context.Context, userID string, raw json.RawMessage) json.RawMessage {
 	var values map[string]any
 	if json.Unmarshal(raw, &values) != nil {
 		values = map[string]any{}
@@ -217,7 +209,7 @@ func mergeUserDefaultModels(userID string, raw json.RawMessage) json.RawMessage 
 		{"videoModel", model.AIModelTypeVideo},
 		{"audioModel", model.AIModelTypeAudio},
 	} {
-		if modelID, ok, err := repository.GetUserDefaultModelID(userID, item.modelType); err == nil && ok {
+		if modelID, ok, err := repository.GetUserDefaultModelID(ctx, userID, item.modelType); err == nil && ok {
 			values[item.key] = modelID
 		}
 	}
@@ -228,7 +220,7 @@ func mergeUserDefaultModels(userID string, raw json.RawMessage) json.RawMessage 
 	return merged
 }
 
-func syncUserDefaultModels(userID string, raw json.RawMessage) error {
+func syncUserDefaultModels(ctx context.Context, userID string, raw json.RawMessage) error {
 	var values map[string]any
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return nil
@@ -261,7 +253,7 @@ func syncUserDefaultModels(userID string, raw json.RawMessage) error {
 			IsDefaultVideo: item.modelType == model.AIModelTypeVideo, IsDefaultAudio: item.modelType == model.AIModelTypeAudio,
 			CreatedAt: current, UpdatedAt: current,
 		}
-		if err := repository.SetUserAIModelDefault(preference, item.modelType); err != nil {
+		if err := repository.SetUserAIModelDefault(ctx, preference, item.modelType); err != nil {
 			return err
 		}
 	}
@@ -337,7 +329,7 @@ func SaveCurrentUserModelConfig(ctx context.Context, raw json.RawMessage) (UserC
 	if !ok || user.ID == "" {
 		return UserConfigPayload{}, errors.New("请先登录")
 	}
-	config, _, err := repository.GetUserConfig(user.ID)
+	config, _, err := repository.GetUserConfig(ctx, user.ID)
 	if err != nil {
 		return UserConfigPayload{}, err
 	}
@@ -346,7 +338,7 @@ func SaveCurrentUserModelConfig(ctx context.Context, raw json.RawMessage) (UserC
 		config.UserID = user.ID
 		config.CreatedAt = current
 	}
-	if err := syncUserDefaultModels(user.ID, raw); err != nil {
+	if err := syncUserDefaultModels(ctx, user.ID, raw); err != nil {
 		return UserConfigPayload{}, err
 	}
 	cleaned, channels := splitUserModelConfig(raw)
@@ -358,7 +350,7 @@ func SaveCurrentUserModelConfig(ctx context.Context, raw json.RawMessage) (UserC
 	config.TextChannelID = channels["textChannelId"]
 	config.AudioChannelID = channels["audioChannelId"]
 	config.UpdatedAt = current
-	if _, err := repository.SaveUserConfig(config); err != nil {
+	if _, err := repository.SaveUserConfig(ctx, config, []string{"model_config", "generation_options", "active_channel_id", "image_channel_id", "video_channel_id", "text_channel_id", "audio_channel_id"}); err != nil {
 		return UserConfigPayload{}, err
 	}
 	return CurrentUserConfig(ctx)
@@ -376,13 +368,13 @@ func CurrentUserImageHistory(ctx context.Context) (json.RawMessage, error) {
 }
 
 func SaveCurrentUserImageHistory(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-	config, err := saveCurrentUserConfigField(ctx, func(config *model.UserConfig) {
+	config, err := saveCurrentUserConfigField(ctx, "image_history", func(config *model.UserConfig) {
 		config.ImageHistory = string(raw)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := syncImageHistoryStorageRefs(config.UserID, raw); err != nil {
+	if err := syncImageHistoryStorageRefs(ctx, config.UserID, raw); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(config.ImageHistory), nil
@@ -400,13 +392,13 @@ func CurrentUserAssetData(ctx context.Context) (json.RawMessage, error) {
 }
 
 func SaveCurrentUserAssetData(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-	config, err := saveCurrentUserConfigField(ctx, func(config *model.UserConfig) {
+	config, err := saveCurrentUserConfigField(ctx, "asset_data", func(config *model.UserConfig) {
 		config.AssetData = string(raw)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := syncAssetStorageRefs(config.UserID, raw); err != nil {
+	if err := syncAssetStorageRefs(ctx, config.UserID, raw); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(config.AssetData), nil
@@ -417,7 +409,7 @@ func currentUserConfig(ctx context.Context) (model.UserConfig, error) {
 	if !ok || user.ID == "" {
 		return model.UserConfig{}, errors.New("请先登录")
 	}
-	config, _, err := repository.GetUserConfig(user.ID)
+	config, _, err := repository.GetUserConfig(ctx, user.ID)
 	if err != nil {
 		return model.UserConfig{}, err
 	}
@@ -427,12 +419,12 @@ func currentUserConfig(ctx context.Context) (model.UserConfig, error) {
 	return config, nil
 }
 
-func saveCurrentUserConfigField(ctx context.Context, patch func(config *model.UserConfig)) (model.UserConfig, error) {
+func saveCurrentUserConfigField(ctx context.Context, field string, patch func(config *model.UserConfig)) (model.UserConfig, error) {
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
 		return model.UserConfig{}, errors.New("请先登录")
 	}
-	config, _, err := repository.GetUserConfig(user.ID)
+	config, _, err := repository.GetUserConfig(ctx, user.ID)
 	if err != nil {
 		return model.UserConfig{}, err
 	}
@@ -441,7 +433,35 @@ func saveCurrentUserConfigField(ctx context.Context, patch func(config *model.Us
 		config.UserID = user.ID
 		config.CreatedAt = current
 	}
+	var previous string
+	var key, resource string
+	if field == "asset_data" {
+		previous, key, resource = config.AssetData, "assets", "assets"
+	} else {
+		previous, key, resource = config.ImageHistory, "categories", "image-history/categories"
+	}
 	patch(&config)
+	next := config.AssetData
+	if field == "image_history" {
+		next = config.ImageHistory
+	}
+	if err := repository.ProtectBusinessSnapshot(ctx, user.ID, resource, snapshotEntityIDs(previous, key), snapshotEntityIDs(next, key)); err != nil {
+		return model.UserConfig{}, err
+	}
 	config.UpdatedAt = current
-	return repository.SaveUserConfig(config)
+	return repository.SaveUserConfig(ctx, config, []string{field})
+}
+
+func snapshotEntityIDs(raw, key string) []string {
+	var snapshot map[string][]struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal([]byte(raw), &snapshot) != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(snapshot[key]))
+	for _, item := range snapshot[key] {
+		ids = append(ids, item.ID)
+	}
+	return ids
 }

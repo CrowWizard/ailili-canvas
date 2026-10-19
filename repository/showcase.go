@@ -104,6 +104,7 @@ func CreateShowcaseClone(project model.CanvasProject, flow model.Flow, objects [
 		if err := tx.Create(&flow).Error; err != nil {
 			return err
 		}
+		if err := tx.Create(&model.FlowVersion{ID: newFlowRepositoryID("flow-version"), FlowID: flow.ID, Revision: flow.Revision, Data: flow.Data, CreatedBy: project.UserID, ChangeType: "import", CreatedAt: project.CreatedAt}).Error; err != nil { return err }
 		refs := make([]model.StorageObjectRef, 0, len(objects)+len(objectIDs))
 		seen := make(map[string]struct{}, len(objects)+len(objectIDs))
 		add := func(objectID string) {

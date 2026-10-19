@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -63,6 +64,7 @@ func StartVideoMediaBackfill() {
 }
 
 func BackfillStoredVideos() error {
+	ctx := context.Background()
 	cache := newVideoRecoveryCache()
 	stats := videoBackfillStats{}
 	tasks, err := repository.ListVideoTasksMissingStorage()
@@ -78,17 +80,31 @@ func BackfillStoredVideos() error {
 		return err
 	}
 	for _, item := range logs {
-		next, changed := patchVideoLogPayload(item, &cache, &stats)
+		_, changed := patchVideoLogPayload(item, &cache, &stats)
 		if !changed {
 			continue
 		}
-		if err := repository.UpsertVideoGenerationLogs(item.UserID, []model.VideoGenerationLog{next}); err != nil {
+		err := repository.UpdateBusinessResource(ctx, item.UserID, "video-history", func(ctx context.Context) error {
+			current, err := repository.GetVideoGenerationLog(ctx, item.UserID, item.ID)
+			if err != nil {
+				return err
+			}
+			if current.DeletedAt != "" {
+				return repository.BusinessRevisionConflict(ctx, true)
+			}
+			next, changed := patchVideoLogPayload(current, &cache, nil)
+			if !changed {
+				return nil
+			}
+			logs := []model.VideoGenerationLog{next}
+			if err := repository.UpsertVideoGenerationLogs(ctx, item.UserID, logs); err != nil {
+				return err
+			}
+			return syncJSONStorageRefs(ctx, item.UserID, model.StorageRefVideoLog, logs[0].ID, []byte(logs[0].PayloadJSON))
+		})
+		if err != nil {
 			stats.failed++
 			log.Printf("video log backfill save failed id=%s err=%v", item.ID, err)
-			continue
-		}
-		if err := syncJSONStorageRefs(item.UserID, model.StorageRefVideoLog, next.ID, []byte(next.PayloadJSON)); err != nil {
-			log.Printf("video log backfill refs failed id=%s err=%v", item.ID, err)
 		}
 	}
 	projects, err := repository.ListLiveCanvasProjectsForStorageRefs()
@@ -118,18 +134,18 @@ func BackfillStoredVideos() error {
 			continue
 		}
 		nextFlow.ID = currentFlow.ID
-		_, savedFlow, err := repository.SaveCanvasProjectBundle(nextProject, nextFlow, currentFlow.Revision, nil)
+		savedProject, savedFlow, err := repository.SaveCanvasProjectBundle(nextProject, nextFlow, currentFlow.Revision, nil)
 		if err != nil {
 			stats.failed++
 			log.Printf("canvas video backfill save failed user=%s project=%s err=%v", project.UserID, project.ID, err)
 			continue
 		}
-		combined, err := composeCanvasProject(nextProject, savedFlow)
+		combined, err := composeCanvasProject(savedProject, savedFlow)
 		if err != nil {
 			stats.failed++
 			continue
 		}
-		if err := syncJSONStorageRefs(project.UserID, model.StorageRefProject, project.ID, combined); err != nil {
+		if err := syncJSONStorageRefs(ctx, project.UserID, model.StorageRefProject, project.ID, combined); err != nil {
 			log.Printf("canvas video backfill refs failed user=%s project=%s err=%v", project.UserID, project.ID, err)
 		}
 	}
@@ -274,7 +290,9 @@ func patchVideoLogPayload(item model.VideoGenerationLog, cache *videoRecoveryCac
 		Model:      firstNonEmptyString(jsonString(payload["model"]), jsonString(task["model"])),
 	}
 	recovered, ok, outcome := recoverCached(item.UserID, input, cache)
-	stats.record(outcome)
+	if stats != nil {
+		stats.record(outcome)
+	}
 	if !ok {
 		return item, false
 	}

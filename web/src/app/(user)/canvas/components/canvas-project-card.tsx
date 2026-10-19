@@ -16,6 +16,8 @@ import styles from "../canvas-library.module.css";
 export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const { message } = App.useApp();
     const [coverOpen, setCoverOpen] = useState(false);
+    const [metadataRevision, setMetadataRevision] = useState(project.metadataRevision ?? 0);
+    const [saving, setSaving] = useState(false);
     const renameProject = useCanvasStore((state) => state.renameProject);
     const selectionMode = useCanvasUiStore((state) => state.projectSelectionMode);
     const selected = useCanvasUiStore((state) => state.selectedProjectIds.includes(project.id));
@@ -28,16 +30,19 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
     const editing = editingId === project.id;
     const saveTitle = async () => {
-        try { await renameProject(project.id, editingTitle); stopEditing(); }
+        if (saving) return;
+        setSaving(true);
+        try { await renameProject(project.id, editingTitle, metadataRevision); stopEditing(); }
         catch (error) { message.error(getErrorMessage(error, "重命名失败")); }
+        finally { setSaving(false); }
     };
     const content = <>
         <span className={styles.cardPreview}><CanvasProjectPreview project={project} /></span>
         <div className={styles.cardCopy}>
             {editing ? <div className={styles.editRow}>
-                <Input aria-label="画布名称" value={editingTitle} onChange={(event) => setEditingTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") saveTitle(); if (event.key === "Escape") stopEditing(); }} autoFocus />
-                <Button type="text" size="small" icon={<Check className="size-4" />} onClick={saveTitle} aria-label="保存名称" />
-                <Button type="text" size="small" icon={<X className="size-4" />} onClick={stopEditing} aria-label="取消重命名" />
+                <Input aria-label="画布名称" value={editingTitle} disabled={saving} onChange={(event) => setEditingTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void saveTitle(); if (event.key === "Escape") stopEditing(); }} autoFocus />
+                <Button type="text" size="small" loading={saving} icon={<Check className="size-4" />} onClick={saveTitle} aria-label="保存名称" />
+                <Button type="text" size="small" disabled={saving} icon={<X className="size-4" />} onClick={stopEditing} aria-label="取消重命名" />
             </div> : <h2 title={project.title}>{project.title}</h2>}
             <time dateTime={project.updatedAt} title={new Date(project.updatedAt).toLocaleString("zh-CN")}>{new Date(project.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>
         </div>
@@ -56,7 +61,7 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
                 { key: "delete", label: "删除画布", icon: <Trash2 className="size-4" />, danger: true },
             ], onClick: ({ key }) => {
                 if (key === "cover") setCoverOpen(true);
-                if (key === "rename") startEditing(project.id, project.title);
+                if (key === "rename") { setMetadataRevision(project.metadataRevision ?? 0); startEditing(project.id, project.title); }
                 if (key === "export") void exportCanvasProjects([project], project.title || "无限画布");
                 if (key === "delete") setDeleteIds([project.id]);
             } }}><Button type="text" size="small" shape="circle" className={styles.cardMore} icon={<Ellipsis className="size-4" />} aria-label={`${project.title}的更多操作`} /></Dropdown> : null}

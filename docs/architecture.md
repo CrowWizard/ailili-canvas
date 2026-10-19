@@ -360,7 +360,7 @@ CanvasProject
 
 画布 Agent 由 `service/canvas_agent*.go` 嵌入 Harbor `v1.32.1`。网页通过 `/api/canvas/agent` 提交请求、订阅 SSE、停止和审批；工具与媒体提交在服务端完成。画布以账号 Project/Flow 和 revision 为事实源，业务写入先成功再回填浏览器缓存。会话消息以 `canvas_assistant_sessions` 为事实源，不从画布 JSON 恢复模型协议。
 
-画布保存先串行完成再启动 Agent；服务端快照直接应用，不反向提交整份画布。版本冲突明确报错并保留已确认数据，不自动覆盖或创建本地成功副本。重启后活动执行标为 interrupted，已提交媒体仍可查询，不自动重放工具。
+画布保存先串行完成再启动 Agent；服务端快照直接应用，不反向提交整份画布。版本冲突保留已确认数据和独立候选草稿，用户可确认加载最新或经服务端另存为新项目，不自动覆盖或冒充本地成功。同账号标签页只广播资源元数据，接收端鉴权重读，正在编辑的视图保留输入。重启后活动执行标为 interrupted，已提交媒体仍可查询，不自动重放工具。
 
 支持：
 
@@ -774,7 +774,8 @@ DELETE /api/v1/video-tasks/:id
 ```text
 GET  /api/v1/canvas/projects
 POST /api/v1/canvas/projects
-POST /api/v1/canvas/projects/sync
+POST /api/v1/canvas/projects/:id/workspace
+POST /api/v1/canvas/projects/:id/metadata
 GET  /api/v1/canvas/projects/:id/flow/versions
 GET  /api/v1/canvas/projects/:id/flow/versions/:revision
 POST /api/v1/canvas/projects/:id/flow/restore
@@ -790,6 +791,8 @@ DELETE /api/v1/canvas/image-tasks/:id
 POST /api/v1/canvas/audio-tasks
 GET  /api/v1/canvas/audio-tasks/:id
 ```
+
+内容、布局／运行状态与项目元数据分别提交：语义内容使用 Flow CAS 并记录历史，工作区按字段异步合并且不推进内容版本，元数据使用独立 CAS。复用 `flows`、`flow_versions` 和 `canvas_projects`，不为每种节点操作建表；设备阅读偏好只保存在账号／项目隔离的本机 localforage。详见[画布写入协议](backend/api-response.md#画布内容工作区与元数据)。
 
 Harbor Agent 使用 `/api/canvas/agent` 下的访客令牌、会话、运行、SSE 事件、停止和审批接口；服务端会话与临时工作区按身份隔离，不复用用户级 NewAPI 会话。
 

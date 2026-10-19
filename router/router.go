@@ -117,13 +117,13 @@ func New() *gin.Engine {
 
 	v1 := api.Group("/v1")
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
-	v1.GET("/agent-skills", gin.WrapF(handler.UserAgentSkills))
+	v1.GET("/agent-skills", gin.WrapF(handler.BusinessRevision("skills", handler.UserAgentSkills)))
 	v1.GET("/agent-skills/:id/file", func(c *gin.Context) {
-		handler.UserAgentSkillFile(c.Writer, c.Request, c.Param("id"))
+		handler.BusinessRevision("skills", func(w http.ResponseWriter, r *http.Request) { handler.UserAgentSkillFile(w, r, c.Param("id")) })(c.Writer, c.Request)
 	})
-	v1.POST("/agent-skills", gin.WrapF(handler.SaveUserAgentSkill))
+	v1.POST("/agent-skills", gin.WrapF(handler.BusinessRevision("skills", handler.SaveUserAgentSkill)))
 	v1.DELETE("/agent-skills/:id", func(c *gin.Context) {
-		handler.DeleteUserAgentSkill(c.Writer, c.Request, c.Param("id"))
+		handler.BusinessRevision("skills", func(w http.ResponseWriter, r *http.Request) { handler.DeleteUserAgentSkill(w, r, c.Param("id")) })(c.Writer, c.Request)
 	})
 	v1.POST("/images/edits", gin.WrapF(handler.AIImagesEdits))
 	v1.POST("/responses", gin.WrapF(handler.AIResponses))
@@ -162,11 +162,11 @@ func New() *gin.Engine {
 	v1.GET("/videos/:id/content", func(c *gin.Context) {
 		handler.AIVideoContent(c.Writer, c.Request, c.Param("id"))
 	})
-	v1.GET("/workflows", gin.WrapF(handler.UserWorkflows))
-	v1.POST("/workflows", gin.WrapF(handler.SaveUserWorkflow))
+	v1.GET("/workflows", gin.WrapF(handler.BusinessRevision("workflows", handler.UserWorkflows)))
+	v1.POST("/workflows", gin.WrapF(handler.BusinessRevision("workflows", handler.SaveUserWorkflow)))
 	v1.POST("/workflows/agent-draft", gin.WrapF(handler.DraftUserWorkflow))
 	v1.DELETE("/workflows/:id", func(c *gin.Context) {
-		handler.DeleteUserWorkflow(c.Writer, c.Request, c.Param("id"))
+		handler.BusinessRevision("workflows", func(w http.ResponseWriter, r *http.Request) { handler.DeleteUserWorkflow(w, r, c.Param("id")) })(c.Writer, c.Request)
 	})
 
 	v1.POST("/files/presign", gin.WrapF(handler.PresignFile))
@@ -181,13 +181,19 @@ func New() *gin.Engine {
 	})
 	v1.GET("/storage/usage", gin.WrapF(handler.UserStorageUsage))
 	v1.POST("/storage/cleanup", gin.WrapF(handler.CleanupUserStorageOrphans))
-	v1.GET("/user-config", gin.WrapF(handler.UserConfig))
+	v1.GET("/user-config", gin.WrapF(handler.BusinessRevision("config", handler.UserConfig)))
+	v1.GET("/user-config/model", gin.WrapF(handler.BusinessRevision("config", handler.UserConfig)))
 
-	v1.POST("/user-config/model", gin.WrapF(handler.SaveUserModelConfig))
+	v1.POST("/user-config/model", gin.WrapF(handler.BusinessRevision("config", handler.SaveUserModelConfig)))
 
 	v1.GET("/canvas/projects", gin.WrapF(handler.UserCanvasProjects))
 	v1.POST("/canvas/projects", gin.WrapF(handler.SaveUserCanvasProject))
-	v1.POST("/canvas/projects/sync", gin.WrapF(handler.SyncUserCanvasProjects))
+	v1.POST("/canvas/projects/:id/metadata", func(c *gin.Context) {
+		handler.SaveUserCanvasMetadata(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/canvas/projects/:id/workspace", func(c *gin.Context) {
+		handler.SaveUserCanvasWorkspace(c.Writer, c.Request, c.Param("id"))
+	})
 	v1.POST("/canvas/projects/delete", gin.WrapF(handler.DeleteUserCanvasProjects))
 	v1.GET("/canvas/projects/:id/flow/versions", func(c *gin.Context) {
 		handler.UserCanvasFlowVersions(c.Writer, c.Request, c.Param("id"))
@@ -198,22 +204,22 @@ func New() *gin.Engine {
 	v1.POST("/canvas/projects/:id/flow/restore", func(c *gin.Context) {
 		handler.RestoreUserCanvasFlow(c.Writer, c.Request, c.Param("id"))
 	})
-	v1.GET("/user-data/image-history", gin.WrapF(handler.UserImageHistory))
-	v1.POST("/user-data/image-history", gin.WrapF(handler.SaveUserImageHistory))
-	v1.GET("/generation-logs/videos", gin.WrapF(handler.UserVideoGenerationLogs))
-	v1.POST("/generation-logs/videos", gin.WrapF(handler.SaveUserVideoGenerationLogs))
-	v1.POST("/generation-logs/videos/delete", gin.WrapF(handler.DeleteUserVideoGenerationLogs))
+	v1.GET("/user-data/image-history", gin.WrapF(handler.BusinessRevision("image-history", handler.UserImageHistory)))
+	v1.POST("/user-data/image-history", gin.WrapF(handler.BusinessRevision("image-history", handler.SaveUserImageHistory)))
+	v1.GET("/generation-logs/videos", gin.WrapF(handler.BusinessRevision("video-history", handler.UserVideoGenerationLogs)))
+	v1.POST("/generation-logs/videos", gin.WrapF(handler.BusinessRevision("video-history", handler.SaveUserVideoGenerationLogs)))
+	v1.POST("/generation-logs/videos/delete", gin.WrapF(handler.BusinessRevision("video-history", handler.DeleteUserVideoGenerationLogs)))
 	v1.DELETE("/generation-logs/videos/:id", func(c *gin.Context) {
-		handler.DeleteUserVideoGenerationLog(c.Writer, c.Request, c.Param("id"))
+		handler.BusinessRevision("video-history", func(w http.ResponseWriter, r *http.Request) { handler.DeleteUserVideoGenerationLog(w, r, c.Param("id")) })(c.Writer, c.Request)
 	})
-	v1.GET("/generation-logs/images", gin.WrapF(handler.UserImageGenerationLogs))
-	v1.POST("/generation-logs/images", gin.WrapF(handler.SaveUserImageGenerationLogs))
-	v1.POST("/generation-logs/images/delete", gin.WrapF(handler.DeleteUserImageGenerationLogs))
+	v1.GET("/generation-logs/images", gin.WrapF(handler.BusinessRevision("image-history", handler.UserImageGenerationLogs)))
+	v1.POST("/generation-logs/images", gin.WrapF(handler.BusinessRevision("image-history", handler.SaveUserImageGenerationLogs)))
+	v1.POST("/generation-logs/images/delete", gin.WrapF(handler.BusinessRevision("image-history", handler.DeleteUserImageGenerationLogs)))
 	v1.DELETE("/generation-logs/images/:id", func(c *gin.Context) {
-		handler.DeleteUserImageGenerationLog(c.Writer, c.Request, c.Param("id"))
+		handler.BusinessRevision("image-history", func(w http.ResponseWriter, r *http.Request) { handler.DeleteUserImageGenerationLog(w, r, c.Param("id")) })(c.Writer, c.Request)
 	})
-	v1.GET("/user-data/assets", gin.WrapF(handler.UserAssetData))
-	v1.POST("/user-data/assets", gin.WrapF(handler.SaveUserAssetData))
+	v1.GET("/user-data/assets", gin.WrapF(handler.BusinessRevision("assets", handler.UserAssetData)))
+	v1.POST("/user-data/assets", gin.WrapF(handler.BusinessRevision("assets", handler.SaveUserAssetData)))
 	api.GET("/proxy-image", gin.WrapF(handler.ProxyImage))
 	api.GET("/prompts", gin.WrapF(handler.Prompts))
 	api.GET("/assets", gin.WrapF(handler.Assets))

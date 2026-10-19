@@ -73,20 +73,26 @@ func splitCanvasProject(raw json.RawMessage, userID string) (model.CanvasProject
 	if json.Unmarshal(nodes, &nodeList) != nil || json.Unmarshal(connections, &connectionList) != nil {
 		return model.CanvasProject{}, model.Flow{}, 0, errors.New("画布 Flow 数据无效")
 	}
-	flow := flowData{Nodes: nodes, Connections: connections, Config: values["config"]}
+	nodes, layouts, runtime, err := splitCanvasNodes(nodes)
+	if err != nil { return model.CanvasProject{}, model.Flow{}, 0, err }
+	var config json.RawMessage
+	if value, ok := values["agentConfig"]; ok {
+		config, _ = json.Marshal(map[string]json.RawMessage{"agentConfig": value})
+	} else if value, ok := values["config"]; ok {
+		config = value
+	}
+	flow := flowData{Nodes: nodes, Connections: connections, Config: config}
 	flowJSON, err := json.Marshal(flow)
 	if err != nil {
 		return model.CanvasProject{}, model.Flow{}, 0, errors.New("画布 Flow 数据无效")
 	}
-	workspace := make(map[string]json.RawMessage, len(values))
+	workspace := map[string]json.RawMessage{"nodeLayouts": layouts, "nodeRuntime": runtime}
+	metadataValues := map[string]json.RawMessage{}
 	for key, value := range values {
-		switch key {
-		case "id", "title", "createdAt", "updatedAt", "nodes", "connections", "config", "flowId", "flowRevision":
-			continue
-		default:
-			workspace[key] = value
-		}
+		if canvasWorkspaceFields[key] { workspace[key] = value }
+		if key == "cover" || key == "autoTitlePending" { metadataValues[key] = value }
 	}
+	metadataJSON, _ := json.Marshal(metadataValues)
 	workspaceJSON, err := json.Marshal(workspace)
 	if err != nil {
 		return model.CanvasProject{}, model.Flow{}, 0, errors.New("画布工作区数据无效")
@@ -103,6 +109,9 @@ func splitCanvasProject(raw json.RawMessage, userID string) (model.CanvasProject
 			ID:            metadata.ID,
 			Title:         metadata.Title,
 			WorkspaceData: string(workspaceJSON),
+			MetadataData: string(metadataJSON),
+			MetadataRevision: 1,
+			WorkspaceRevision: 1,
 			CreatedAt:     metadata.CreatedAt,
 			UpdatedAt:     metadata.UpdatedAt,
 		}, model.Flow{
@@ -151,16 +160,31 @@ func composeCanvasProject(project model.CanvasProject, flow model.Flow) (json.Ra
 	if err != nil {
 		return nil, err
 	}
+	values["chatSessions"] = json.RawMessage("[]")
+	values["agentConfig"] = json.RawMessage("null")
+	values["autoTitlePending"] = json.RawMessage("false")
 	values["id"], _ = json.Marshal(project.ID)
 	values["title"], _ = json.Marshal(project.Title)
 	values["createdAt"], _ = json.Marshal(project.CreatedAt)
 	values["updatedAt"], _ = json.Marshal(project.UpdatedAt)
 	values["flowId"], _ = json.Marshal(flow.ID)
 	values["flowRevision"], _ = json.Marshal(flow.Revision)
-	values["nodes"] = data.Nodes
+	values["metadataRevision"], _ = json.Marshal(project.MetadataRevision)
+	values["workspaceRevision"], _ = json.Marshal(project.WorkspaceRevision)
+	values["nodes"], err = expandCanvasNodes(data.Nodes, values)
+	if err != nil { return nil, err }
+	delete(values, "nodeLayouts")
+	delete(values, "nodeRuntime")
+	if project.MetadataData != "" {
+		metadata, err := canvasObject([]byte(project.MetadataData))
+		if err != nil { return nil, err }
+		for key, value := range metadata { values[key] = value }
+	}
 	values["connections"] = data.Connections
 	if len(data.Config) > 0 {
-		values["config"] = data.Config
+		var config map[string]json.RawMessage
+		if json.Unmarshal(data.Config, &config) != nil { return nil, errors.New("画布配置无效") }
+		if value, ok := config["agentConfig"]; ok { values["agentConfig"] = value }
 	}
 	result, err := json.Marshal(values)
 	if err != nil {
@@ -178,9 +202,6 @@ func canvasProjectStorageJSON(project model.CanvasProject) (string, error) {
 		}
 		return string(data), nil
 	}
-	if strings.TrimSpace(project.ProjectData) != "" {
-		return project.ProjectData, nil
-	}
 	return "", err
 }
 
@@ -188,9 +209,7 @@ func canvasProjectData(projects []model.CanvasProject, flows map[string]model.Fl
 	result := make([]json.RawMessage, 0, len(projects))
 	for _, project := range projects {
 		flow := flows[project.ID]
-		if flow.ProjectID == "" {
-			flow = model.Flow{ID: newID("flow"), ProjectID: project.ID, Data: `{"nodes":[],"connections":[]}`, Revision: 0}
-		}
+		if flow.ProjectID == "" { return nil, errors.New("画布 Flow 不存在") }
 		data, err := composeCanvasProject(project, flow)
 		if err != nil {
 			return nil, err
@@ -220,7 +239,7 @@ func CurrentUserCanvasProjects(ctx context.Context) ([]json.RawMessage, error) {
 	return canvasProjectData(projects, flowByProject)
 }
 
-func SaveCurrentUserCanvasProject(ctx context.Context, raw json.RawMessage, expectedRevision int, createVersion bool, changeType string) (json.RawMessage, error) {
+func SaveCurrentUserCanvasProject(ctx context.Context, raw json.RawMessage, expectedRevision int, changeType string) (json.RawMessage, error) {
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
 		return nil, errors.New("请先登录")
@@ -236,10 +255,8 @@ func SaveCurrentUserCanvasProject(ctx context.Context, raw json.RawMessage, expe
 		changeType = "autosave"
 	}
 	flow.UpdatedAt = project.UpdatedAt
-	version := (*model.FlowVersion)(nil)
-	if createVersion {
-		version = &model.FlowVersion{ID: newID("flow-version"), Data: flow.Data, CreatedBy: user.ID, ChangeType: changeType, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	}
+	// Every changed semantic save is recoverable.
+	version := &model.FlowVersion{ID: newID("flow-version"), Data: flow.Data, CreatedBy: user.ID, ChangeType: changeType, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	savedProject, savedFlow, err := repository.SaveCanvasProjectBundle(project, flow, expectedRevision, version)
 	if errors.Is(err, repository.ErrFlowRevisionConflict) {
 		current, currentErr := repository.GetUserFlow(user.ID, project.ID)
@@ -255,47 +272,13 @@ func SaveCurrentUserCanvasProject(ctx context.Context, raw json.RawMessage, expe
 	if err != nil {
 		return nil, err
 	}
-	if err := syncJSONStorageRefs(user.ID, model.StorageRefProject, savedProject.ID, result); err != nil {
+	if err := syncJSONStorageRefs(ctx, user.ID, model.StorageRefProject, savedProject.ID, result); err != nil {
 		return nil, err
 	}
 	syncCanvasStorageOrigins(user.ID, savedProject.ID, string(result))
 	return result, nil
 }
 
-func SyncCurrentUserCanvasProjects(ctx context.Context, rawProjects []json.RawMessage) ([]json.RawMessage, error) {
-	user, ok := UserFromContext(ctx)
-	if !ok || user.ID == "" {
-		return nil, errors.New("请先登录")
-	}
-	for _, raw := range rawProjects {
-		var metadata canvasProjectMetadata
-		if json.Unmarshal(raw, &metadata) != nil {
-			return nil, errors.New("画布项目参数无效")
-		}
-		if _, err := SaveCurrentUserCanvasProject(ctx, raw, metadata.FlowRevision, false, "autosave"); err != nil {
-			return nil, err
-		}
-	}
-	return CurrentUserCanvasProjects(ctx)
-}
-
-func MigrateLegacyCanvasProjects() error {
-	projects, err := repository.ListCanvasProjectsForMigration()
-	if err != nil {
-		return err
-	}
-	for _, project := range projects {
-		composed, flow, _, err := splitCanvasProject([]byte(project.ProjectData), project.UserID)
-		if err != nil {
-			return err
-		}
-		flow.Revision = 0
-		if err := repository.CompleteCanvasProjectMigration(composed, flow); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 func ListCurrentUserFlowVersions(ctx context.Context, projectID string) ([]CanvasFlowVersion, error) {
 	user, ok := UserFromContext(ctx)
@@ -355,7 +338,7 @@ func RestoreCurrentUserFlow(ctx context.Context, projectID string, revision, exp
 			if composeErr != nil {
 				return nil, composeErr
 			}
-			if refErr := syncJSONStorageRefs(user.ID, model.StorageRefProject, project.ID, result); refErr != nil {
+			if refErr := syncJSONStorageRefs(ctx, user.ID, model.StorageRefProject, project.ID, result); refErr != nil {
 				return nil, refErr
 			}
 			return result, nil
@@ -381,7 +364,7 @@ func DeleteCurrentUserCanvasProjects(ctx context.Context, projectIDs []string) e
 		return err
 	}
 	for _, projectID := range ids {
-		if err := syncJSONStorageRefs(user.ID, model.StorageRefProject, projectID, nil); err != nil {
+		if err := syncJSONStorageRefs(ctx, user.ID, model.StorageRefProject, projectID, nil); err != nil {
 			return err
 		}
 		if err := deleteCanvasProjectTasksAndRefs(user.ID, projectID); err != nil {

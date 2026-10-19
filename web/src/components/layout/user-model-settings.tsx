@@ -1,8 +1,8 @@
 "use client";
 
 import { getErrorMessage } from "@/lib/error-message";
-import { App, Button, Form, Input, Select } from "antd";
-import { useEffect, useState } from "react";
+import { Alert, App, Button, Form, Input, Select } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
 import { ModelPicker } from "@/components/model-picker";
@@ -16,9 +16,12 @@ import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoic
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
-import { fetchUserConfig, syncUserModelConfig } from "@/services/api/user-config";
+import { fetchUserConfig, syncUserModelConfig, userModelConfigSnapshot } from "@/services/api/user-config";
 import { fetchModelDirectory } from "@/services/api/models";
 import { describeModelPrice } from "@/lib/model-pricing";
+import { subscribeBusinessChanges } from "@/services/business-events";
+import { isBusinessConflict } from "@/services/api/request";
+import styles from "./user-settings-modal.module.css";
 
 type ModelGroup = {
     capability: ModelCapability;
@@ -37,86 +40,136 @@ const modelGroups: ModelGroup[] = [
 ];
 
 export function UserModelSettings() {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const [savingConfig, setSavingConfig] = useState(false);
     const [loadingConfig, setLoadingConfig] = useState(false);
     const persistedConfig = useConfigStore((state) => state.config);
     const applyConfig = useConfigStore((state) => state.updateConfig);
     const [draft, setDraft] = useState<Partial<AiConfig> | null>(null);
+    const revisionRef = useRef<number | undefined>(undefined);
+    const draftSessionRef = useRef(-1);
+    const dirtyRef = useRef(false);
+    const savingRef = useRef(false);
+    const loadSequenceRef = useRef(0);
+    const [remoteChanged, setRemoteChanged] = useState(false);
     const isModelsTabActive = useUserSettingsStore((state) => state.activeTab === "models");
     const shouldPromptContinue = useUserSettingsStore((state) => state.shouldPromptContinue);
     const closeSettings = useUserSettingsStore((state) => state.close);
     const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
     const isModelDirectoryReady = useConfigStore((state) => state.isModelDirectoryReady);
     const token = useUserStore((state) => state.token);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const effectiveConfig = useEffectiveConfig();
     const modelConfig = { ...effectiveConfig, ...draft };
     const config = { ...persistedConfig, ...draft };
     const updateDraft = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => {
+        dirtyRef.current = true;
         setDraft((current) => ({ ...current, [key]: value }));
     };
     const glmTts = isGlmTtsModel(modelConfig.audioModel);
     const grokTts = isGrokTtsConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
     const geminiTts = isGeminiTtsModel(modelConfig.audioModel) && isGeminiConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
 
-    useEffect(() => {
-        setDraft(null);
-        setLoadingConfig(Boolean(token));
+    const loadConfig = useCallback(async (discardDraft = false) => {
         if (!token) return;
-        let canceled = false;
-        void Promise.all([fetchUserConfig(token), fetchModelDirectory(token)])
-            .then(([payload, directory]) => {
-                if (canceled) return;
-                const modelConfig = Object.fromEntries(Object.entries(payload.modelConfig || {}).filter(([key]) => !["baseUrl", "apiKey", "models", "imageModels", "videoModels", "textModels", "audioModels", "localChannels", "publicChannels"].includes(key)));
-                setDraft(modelConfig);
-                setModelDirectory(directory);
-            })
-            .catch((error) => {
-                if (!canceled) message.error(getErrorMessage(error, "读取配置失败"));
-            })
-            .finally(() => {
-                if (!canceled) setLoadingConfig(false);
-            });
-        return () => {
-            canceled = true;
-        };
-    }, [token, setModelDirectory, message]);
+        const version = useUserStore.getState().sessionVersion;
+        const sequence = ++loadSequenceRef.current;
+        setLoadingConfig(true);
+        try {
+            const [snapshot, directory] = await Promise.all([fetchUserConfig(token), fetchModelDirectory(token)]);
+            if (sequence !== loadSequenceRef.current || useUserStore.getState().token !== token || useUserStore.getState().sessionVersion !== version) return;
+            if (revisionRef.current !== undefined && snapshot.revision < revisionRef.current) return;
+            if (!discardDraft && (dirtyRef.current || savingRef.current)) {
+                if (snapshot.revision !== revisionRef.current) setRemoteChanged(true);
+                return;
+            }
+            const modelConfig = userModelConfigSnapshot(snapshot.data.modelConfig);
+            revisionRef.current = snapshot.revision;
+            useConfigStore.setState({ serverRevision: snapshot.revision });
+            draftSessionRef.current = version;
+            dirtyRef.current = false;
+            setRemoteChanged(false);
+            setModelDirectory(directory);
+            setDraft({ ...useConfigStore.getState().config, ...modelConfig });
+            for (const [key, value] of Object.entries(modelConfig)) applyConfig(key as keyof AiConfig, value as never);
+        } catch (error) {
+            if (useUserStore.getState().sessionVersion === version) message.error(getErrorMessage(error, "读取配置失败"));
+        } finally {
+            if (sequence === loadSequenceRef.current && useUserStore.getState().sessionVersion === version) setLoadingConfig(false);
+        }
+    }, [token, setModelDirectory, applyConfig, message]);
+
+    useEffect(() => {
+        revisionRef.current = undefined;
+        draftSessionRef.current = -1;
+        dirtyRef.current = false;
+        savingRef.current = false;
+        setDraft(null);
+        setRemoteChanged(false);
+        void loadConfig();
+        return () => { loadSequenceRef.current += 1; };
+    }, [loadConfig, sessionVersion]);
+
+    useEffect(() => subscribeBusinessChanges((change) => {
+        if (change.resource === "config" || change.resource === "all") void loadConfig();
+    }), [loadConfig]);
+
+    const refreshConfig = () => {
+        if (dirtyRef.current) {
+            modal.confirm({ title: "放弃当前配置草稿并刷新？", content: "尚未保存的模型与生成设置将被丢弃。", okText: "放弃并刷新", cancelText: "保留草稿", onOk: () => loadConfig(true) });
+        } else void loadConfig(true);
+    };
 
 
     const finishConfig = async () => {
         const modelIncomplete = !modelConfig.imageModel.trim() || !modelConfig.videoModel.trim() || !modelConfig.textModel.trim();
         setSavingConfig(true);
+        savingRef.current = true;
         try {
             const currentToken = useUserStore.getState().requireLogin();
             const sessionVersion = useUserStore.getState().sessionVersion;
+            if (draftSessionRef.current !== sessionVersion) throw new Error("配置尚未加载或登录状态已变化，请刷新配置后重试");
             const {
                 baseUrl: _baseUrl, apiKey: _apiKey, publicChannels: _publicChannels,
                 models: _models, textModels: _textModels, imageModels: _imageModels, videoModels: _videoModels, audioModels: _audioModels,
                 ...cloudConfig
             } = { ...modelConfig, channelMode: "remote" as const };
-            const saved = await syncUserModelConfig(currentToken, cloudConfig);
+            const saved = await syncUserModelConfig(currentToken, cloudConfig, revisionRef.current);
             if (sessionVersion !== useUserStore.getState().sessionVersion) throw new Error("登录状态已变更，请重新保存配置");
-            for (const [key, value] of Object.entries(saved.modelConfig || cloudConfig)) applyConfig(key as keyof AiConfig, value as never);
+            revisionRef.current = saved.revision;
+            dirtyRef.current = false;
+            useConfigStore.setState({ serverRevision: saved.revision });
+            for (const [key, value] of Object.entries(saved.data.modelConfig || cloudConfig)) applyConfig(key as keyof AiConfig, value as never);
             clearImageStorageCache();
             clearFileStorageCache();
             closeSettings();
             if (modelIncomplete) message.warning("部分模型尚未配置完整，配置已保存");
             else message.success(shouldPromptContinue ? "配置已保存，请继续刚才的请求" : "配置已保存");
         } catch (error) {
-            message.error(getErrorMessage(error, "同步配置失败"));
+            if (useUserStore.getState().sessionVersion !== sessionVersion) return;
+            if (isBusinessConflict(error)) setRemoteChanged(true);
+            message.error(isBusinessConflict(error) ? "配置已在其他窗口或设备更新，当前草稿已保留，请刷新后重新编辑" : getErrorMessage(error, "同步配置失败"));
         } finally {
-            setSavingConfig(false);
+            if (useUserStore.getState().sessionVersion === sessionVersion) {
+                savingRef.current = false;
+                setSavingConfig(false);
+            }
         }
     };
 
     return (
         <div className="flex h-full min-h-0 min-w-0 flex-col">
-            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className={`${styles.modelScroll} min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6`}>
+                {remoteChanged ? <Alert type="warning" showIcon className="mb-4" title="配置已更新，当前草稿已保留" action={<Button disabled={savingConfig} onClick={refreshConfig}>刷新配置</Button>} /> : null}
+                <div className={styles.modelHeader}>
+                    <h2 className={styles.heading}>默认模型</h2>
+                    <Button size="small" type="text" loading={loadingConfig} disabled={savingConfig} onClick={refreshConfig}>刷新配置</Button>
+                </div>
                 <Form layout="vertical" requiredMark={false} disabled={loadingConfig || savingConfig}>
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             {modelGroups.map((group) => (
-                                <Form.Item key={group.modelKey} label={group.defaultLabel} extra={describeModelPrice(modelCosts?.find((price) => price.model === modelConfig[group.modelKey]))} className="mb-4">
+                                <Form.Item key={group.modelKey} label={group.defaultLabel} className="mb-4">
                                     <ModelPicker
                                         config={modelConfig}
                                         value={modelConfig[group.modelKey]}
@@ -126,11 +179,18 @@ export function UserModelSettings() {
                                             if (channelId) updateDraft(group.channelKey, channelId);
                                         }}
                                         capability={group.capability}
+                                        disabled={loadingConfig || savingConfig}
+                                        placeholder={`选择${group.defaultLabel.replace("默认", "")}`}
                                         fullWidth
                                     />
+                                    <details className={styles.priceDetails}>
+                                        <summary aria-label={`${group.defaultLabel}计费详情`}>计费详情</summary>
+                                        <p>{describeModelPrice(modelCosts?.find((price) => price.model === modelConfig[group.modelKey])).replaceAll("；", "\n")}</p>
+                                    </details>
                                 </Form.Item>
                             ))}
                         </div>
+                        <h3 className={styles.preferencesHeading}>生成偏好</h3>
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             <Form.Item label="画布默认生图张数" extra="新建画布生图和配置节点默认使用，单个节点仍可单独覆盖。" className="mb-4">
                                 <Input
@@ -206,8 +266,8 @@ export function UserModelSettings() {
                 </Form>
             </div>
             <div className="flex shrink-0 justify-end border-t border-border px-4 py-4 sm:px-6">
-                <Button type="primary" loading={savingConfig || loadingConfig} disabled={Boolean(token && !isModelDirectoryReady)} onClick={() => void finishConfig()}>
-                    完成
+                <Button type="primary" loading={savingConfig || loadingConfig} disabled={Boolean(token && !isModelDirectoryReady) || revisionRef.current === undefined} onClick={() => void finishConfig()}>
+                    保存配置
                 </Button>
             </div>
         </div>

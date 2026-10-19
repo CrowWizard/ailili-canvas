@@ -17,6 +17,8 @@ import { AssetFormModal } from "@/components/assets/asset-form-modal";
 import { downloadRemoteMedia, resolveMediaUrl } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
 import { getErrorMessage } from "@/lib/error-message";
+import { useUserStore } from "@/stores/use-user-store";
+import { isBusinessConflict } from "@/services/api/request";
 
 const kindOptions = [
     { label: "全部", value: "all" },
@@ -42,6 +44,37 @@ export default function AssetsPage() {
     const [isAssetOpen, setIsAssetOpen] = useState(false);
     const [previewAsset, setPreviewAsset] = useState<Asset | null>(null);
     const [deletingAsset, setDeletingAsset] = useState<Asset | null>(null);
+    const deleteRevisionRef = useRef<number | undefined>(undefined);
+    const deleteSessionRef = useRef(-1);
+    const importRevisionRef = useRef<number | undefined>(undefined);
+    const [pendingImports, setPendingImports] = useState<Asset[]>([]);
+    const [refreshing, setRefreshing] = useState(false);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+
+    useEffect(() => {
+        setPendingImports([]);
+        importRevisionRef.current = undefined;
+        setRefreshing(false);
+        setDeletingAsset(null);
+        setEditingAsset(null);
+        setIsAssetOpen(false);
+        setPreviewAsset(null);
+    }, [sessionVersion]);
+
+    const refreshAssets = async () => {
+        const { token, user } = useUserStore.getState();
+        if (!token || !user?.id) return;
+        setRefreshing(true);
+        try {
+            await useAssetStore.getState().hydrateAccountAssets(token, user.id);
+            if (useUserStore.getState().sessionVersion === sessionVersion) setDeletingAsset(null);
+            if (useUserStore.getState().sessionVersion === sessionVersion) importRevisionRef.current = useAssetStore.getState().revision;
+        } catch (error) {
+            message.error(getErrorMessage(error, "刷新素材失败"));
+        } finally {
+            if (useUserStore.getState().sessionVersion === sessionVersion) setRefreshing(false);
+        }
+    };
     const validAssets = useMemo(() => assets.filter((asset) => asset.kind === "text" || asset.kind === "image" || asset.kind === "video" || asset.kind === "audio"), [assets]);
 
     const filteredAssets = useMemo(() => {
@@ -105,36 +138,48 @@ export default function AssetsPage() {
     };
 
     const importAssetZip = async (file?: File) => {
-        if (!file) return;
+        if (!file && !pendingImports.length) return;
+        const version = useUserStore.getState().sessionVersion;
+        if (file) importRevisionRef.current = useAssetStore.getState().revision;
         try {
-            const importedAssets = await readAssetPackage(file);
-            for (const asset of importedAssets) {
-                const payload = { ...asset } as Record<string, unknown>;
+            let remaining = file ? await readAssetPackage(file) : pendingImports;
+            if (useUserStore.getState().sessionVersion !== version) return;
+            setPendingImports(remaining);
+            const count = remaining.length;
+            while (remaining.length) {
+                const payload = { ...remaining[0] } as Record<string, unknown>;
                 delete payload.id;
                 delete payload.createdAt;
                 delete payload.updatedAt;
-                await addAsset(payload as Parameters<typeof addAsset>[0]);
+                await addAsset(payload as Parameters<typeof addAsset>[0], importRevisionRef.current);
+                if (useUserStore.getState().sessionVersion !== version) return;
+                importRevisionRef.current = useAssetStore.getState().revision;
+                remaining = remaining.slice(1);
+                setPendingImports(remaining);
             }
-            message.success(`已导入 ${importedAssets.length} 个素材`);
-        } catch {
-            message.error("导入失败，请选择有效的素材压缩包");
-        } finally {
+            message.success(`已导入 ${count} 个素材`);
             if (assetInputRef.current) assetInputRef.current.value = "";
+        } catch (error) {
+            if (useUserStore.getState().sessionVersion !== version) return;
+            message.error(isBusinessConflict(error) ? "素材已更新，未导入的素材已保留。请刷新后点击继续导入" : getErrorMessage(error, "导入失败，请选择有效的素材压缩包"));
         }
     };
 
     const confirmDelete = async () => {
         if (!deletingAsset) return;
         try {
-            await removeAsset(deletingAsset.id);
+            if (deleteSessionRef.current !== useUserStore.getState().sessionVersion) throw new Error("登录状态已变化，请重新操作");
+            await removeAsset(deletingAsset.id, deleteRevisionRef.current);
             message.success("素材已删除");
             setDeletingAsset(null);
-        } catch (error) { message.error(getErrorMessage(error, "删除素材失败")); }
+        } catch (error) { message.error(isBusinessConflict(error) ? "素材已更新，删除尚未执行，请刷新后重新选择" : getErrorMessage(error, "删除素材失败")); }
     };
 
     return (
         <>
             <PageHeader title="我的素材" description="收藏常用文本、图片和音视频，在下一次创作中直接使用。" meta={`共 ${filteredAssets.length} 项`} actions={<>
+                <Button loading={refreshing} disabled={isAssetOpen} onClick={() => void refreshAssets()}>刷新</Button>
+                {pendingImports.length ? <Button onClick={() => void importAssetZip()}>继续导入剩余 {pendingImports.length} 个素材</Button> : null}
                 <Button icon={<FileDown className="size-4" aria-hidden />} onClick={() => void exportAllAssets()}>导出</Button>
                 <Button icon={<FileUp className="size-4" aria-hidden />} onClick={() => assetInputRef.current?.click()}>导入</Button>
                 <Button type="primary" icon={<Plus className="size-4" aria-hidden />} onClick={openCreate}>新增素材</Button>
@@ -147,7 +192,7 @@ export default function AssetsPage() {
                 </div>
             </section>
             <section aria-label="我的素材列表" className="space-y-5">
-                {visibleAssets.length ? <div className="workspace-collection-grid">{visibleAssets.map((asset) => <AssetCard key={asset.id} asset={asset} onOpen={() => setPreviewAsset(asset)} onEdit={() => openEdit(asset)} onCopy={copyAssetText} onDownload={downloadAsset} onDelete={() => setDeletingAsset(asset)} />)}</div> : <WorkspaceState variant={keyword || kindFilter !== "all" ? "no-results" : "empty"} title={keyword || kindFilter !== "all" ? "没有匹配的素材" : "还没有收藏素材"} description={keyword || kindFilter !== "all" ? "调整关键词或清除类型筛选。" : "新增素材，或从素材库、提示词中心收藏内容。"} action={keyword || kindFilter !== "all" ? <Button onClick={() => { setKeyword(""); setKindFilter("all"); setPage(1); }}>清除筛选</Button> : <Button onClick={openCreate}>新增素材</Button>} />}
+                {visibleAssets.length ? <div className="workspace-collection-grid">{visibleAssets.map((asset) => <AssetCard key={asset.id} asset={asset} onOpen={() => setPreviewAsset(asset)} onEdit={() => openEdit(asset)} onCopy={copyAssetText} onDownload={downloadAsset} onDelete={() => { deleteRevisionRef.current = useAssetStore.getState().revision; deleteSessionRef.current = useUserStore.getState().sessionVersion; setDeletingAsset(asset); }} />)}</div> : <WorkspaceState variant={keyword || kindFilter !== "all" ? "no-results" : "empty"} title={keyword || kindFilter !== "all" ? "没有匹配的素材" : "还没有收藏素材"} description={keyword || kindFilter !== "all" ? "调整关键词或清除类型筛选。" : "新增素材，或从素材库、提示词中心收藏内容。"} action={keyword || kindFilter !== "all" ? <Button onClick={() => { setKeyword(""); setKindFilter("all"); setPage(1); }}>清除筛选</Button> : <Button onClick={openCreate}>新增素材</Button>} />}
                 {filteredAssets.length ? <nav aria-label="我的素材分页" className="flex justify-center border-t border-border pt-5"><Pagination current={page} pageSize={pageSize} total={filteredAssets.length} showSizeChanger pageSizeOptions={[10, 20, 50, 100]} onChange={(nextPage, nextPageSize) => { setPage(nextPage); setPageSize(nextPageSize); }} /></nav> : null}
             </section>
             <AssetFormModal open={isAssetOpen} asset={editingAsset} onClose={() => setIsAssetOpen(false)} />

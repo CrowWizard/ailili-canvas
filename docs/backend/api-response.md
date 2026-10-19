@@ -39,14 +39,57 @@ description: 业务接口统一响应结构与前端处理约定
 
 文本节点及生成配置表单单独保存未提交的界面草稿，避免等待网络时把新输入刷回旧确认值；失败保留输入并提示未保存。文本“保存并关闭”和生成配置提交须等待成功，生成前也先确认配置写入，不将草稿直接计为持久业务数据。
 
-画布按项目串行提交，基于最新已确认 `flowRevision` 生成后续请求；节点与连线等同批编辑一起保存。HTTP 409 保留原已确认数据并提示冲突，不自动改 revision、覆盖远端或创建本地成功副本。服务端推送的 Agent 快照直接应用，不再反向触发整份保存。初始化以服务端列表为准，不根据本地时间戳反向上传旧快照。
+画布内容按项目串行提交，基于最新已确认 `flowRevision` 校验节点内容、执行参数、连线和 Agent 配置；实际内容变化推进 revision 并创建不可变历史快照，无变化不新增版本。HTTP 409 保留已确认数据和被拒绝的真实候选草稿，不自动套新版本覆盖远端。用户可明确“加载最新”或“另存草稿”；加载／另存失败继续保留草稿。已删除项目返回 404，停止向原 ID 保存，不能用旧内容或布局补丁复活。Agent 快照及远端刷新直接应用，不反向保存。
 
 写入响应只可提交给发起时的账号/会话；账号切换后晚到的成功响应不能更新新账号。生成任务与历史记录分别确认，历史保存失败不冒充供应商失败，也不重新提交收费生成。图片分类继续使用 `/api/v1/user-data/image-history`，生成历史 GET/保存不再清空该分类快照。
 
-多个 API 之间不是事务；前一步已成功、后一步失败时，服务端可能已有部分变更，需要刷新核对，不能声称整体已回滚或本地全部成功。此改造不新增多端实时同步、CRDT 或全部实体的版本协议。
+多个 API 之间不是事务；前一步已成功、后一步失败时，服务端可能已有部分变更，需要刷新核对，不能声称整体已回滚或本地全部成功。不新增 CRDT、自动合并或多人实时协作。
+
+### 画布内容、工作区与元数据
+
+| 方法与路径 | 写入范围 | 确认与版本 |
+| --- | --- | --- |
+| GET `/api/v1/canvas/projects` | 当前账号的展开项目快照 | 返回 `flowRevision`、`metadataRevision`、`workspaceRevision`；节点合并布局和运行状态供渲染 |
+| POST `/api/v1/canvas/projects` | 创建／导入项目，或修改已有项目内容 | `{ data, flowRevision, changeType? }`；已有项目只保存语义内容，新节点初始布局随创建写入；服务器确认后才更新已确认内容与缓存 |
+| POST `/api/v1/canvas/projects/:id/workspace` | 持久布局、运行状态和显式工作区字段补丁 | 即时本地预览、异步合并同步；仅推进内部 `workspaceRevision`，不改变内容版本和历史 |
+| POST `/api/v1/canvas/projects/:id/metadata` | 项目 `title`、`cover`、`autoTitlePending` | 请求携表单打开时的 `metadataRevision`；独立 CAS，过期返回 409／`CANVAS_METADATA_CONFLICT`，不变成内容冲突 |
+| GET `/api/v1/canvas/projects/:id/flow/versions` 及 `/:revision` | 内容历史及具体快照 | 快照不含节点布局、运行进度、设备偏好或聊天 |
+| POST `/api/v1/canvas/projects/:id/flow/restore` | 恢复指定内容快照 | `{ revision, expectedRevision }`；内容发生变化才生成新 revision，保留当前布局和项目元数据 |
+
+内容包括节点增删、文字／媒体／提示词、模型和生成参数、媒体实际 `durationMs`、参考和组成员关系、连线及合成顺序。位置、显示尺寸、字号、自由缩放和展开／折叠独立存储；拖动造成分组或连线变化时仍是内容提交。任务 `status`／`progress`／`startedAt`／`generationDurationMs` 等不进内容历史，生成结果写入节点才形成内容变化。旧 `createVersion` 开关和整表 `/sync` 写入入口已移除，客户端不能关闭内容历史。
+
+工作区请求只接受指定字段，示例：`{ nodeLayouts: { 节点ID: { position: { x, y }, width, height, fontSize, freeResize, imageBatchExpanded, sequenceExpanded } }, nodeRuntime: { 节点ID: { status, progress, generationDurationMs } } }`。未提供字段不修改，允许清空的可选字段以 `null` 清除；未知字段、内容字段、已删除／不存在节点返回 400，项目不可用返回 404。服务器在同一项目锁内合并补丁，不用客户端整份旧节点覆盖内容。不同设备改不同字段可共存，同一字段按服务端接受顺序生效，不承诺多人实时协作。
+
+拖动帧和缩放过程只更新本地预览，结束后提交最终布局；工作区失败保留内存草稿并显示明确重试入口，不自动重试、不写入已确认业务缓存。响应按各自域合并，旧内容响应不覆盖较新布局，非内容响应不悄悄推进内容基线。视口、侧栏／助手面板、背景和图片信息开关按账号＋项目存于本机 localforage，打开、刷新、平移不触发这些偏好的云端保存。选择、悬停、菜单和播放预览等临时交互不写服务器；聊天及任务继续使用各自接口／表。
+
+前后端必须同批发布。本次改动不提供旧项目字段或旧接口的兼容／迁移兜底；历史媒体由项目引用持续保留，存储用量包含可恢复历史占用。
 
 
 同源判定同时比较协议、主机和端口（省略端口按 HTTP 80／HTTPS 443 处理）。反向代理必须保留完整请求 Host，例如 `10.0.11.6:82`，使用 `proxy_set_header Host $http_host`，并覆盖 `X-Forwarded-Proto $scheme`；仅传 `$host` 会丢失非默认端口并误拒绝登录。修复代理配置，不通过删除浏览器 Origin 或接受任意 `X-Forwarded-Host` 来绕过校验。
+
+## 业务版本与跨标签通知
+
+以下接口沿用 `{ code, data, msg }` 正文，成功读取／写入同时返回强 `ETag: "<非负整数版本>"`。客户端写入必须发送实际编辑快照对应的 `If-Match`；新建也先读取对应列表版本。不能保存前临时读取最新版本，再用它提交旧草稿。
+
+| 资源 | 读取／写入入口 | 版本范围 |
+| --- | --- | --- |
+| `assets` | `/api/v1/user-data/assets` | 当前账号素材快照 |
+| `image-history` | `/api/v1/user-data/image-history`、`/api/v1/generation-logs/images` 及删除入口 | 当前账号图片分类与生成历史，共用版本 |
+| `video-history` | `/api/v1/generation-logs/videos` 及删除入口 | 当前账号视频历史 |
+| `config` | GET `/api/v1/user-config`／`/api/v1/user-config/model`，POST `/api/v1/user-config/model` | 当前账号模型偏好与生成配置 |
+| `workflows` | `/api/v1/workflows` 及删除入口 | 公共工作流可被其他账号读取，因此共用全局版本；读写所有权不变 |
+| `skills` | `/api/v1/agent-skills` 及个人删除入口 | 当前账号个人 Skill |
+
+- 缺少 `If-Match` 返回 HTTP `428`；不是单个强整数 ETag 时返回 `400`。版本过期返回 `409`，`data` 为 `{ code: "BUSINESS_REVISION_CONFLICT", resource, currentRevision, deleted }`；删除身份冲突的 `deleted` 为 `true`。
+- 同资源快照、版本和业务／引用写入在同一事务内协调；校验失败、HTTP 错误或 `code != 0` 回滚，不先发送成功正文。配置默认模型一起提交，其他配置字段不因素材或分类写入被整行覆盖。
+- 图片分类与图片历史分别 GET 时必须确认版本一致，不能把不同版本拼成可编辑快照。生成结果与历史保存分开确认；历史冲突保留结果，不重复调用收费供应商。
+- 素材／分类保存持久删除标记；历史、工作流及 Skill 保留软删身份。即便提交最新版本，也不能重新 upsert 已删除 ID；新内容使用新 ID。
+- `GET /api/v1/user-config` 不再混入 `imageHistory`、`assetData`，它们通过专用资源接口读取，避免一个 ETag 对应不同资源的混合快照。
+
+成功写入后，通过 `BroadcastChannel` 发布当前账号的资源／ID／版本／删除标记；不发送业务正文、媒体或凭据。无该 API 时仅以临时 storage 事件传递相同元数据。浏览器拒绝通知传输时记录警告，但不把已经提交的业务写入改判为失败；其他窗口可明确刷新。接收端重新调用自己的鉴权 API：空闲视图刷新，正在编辑、拖动、等待写入或存在草稿的视图保留输入并提示更新。窗口重新获得焦点时也复核远端，用于发现其他设备的修改；不承诺后台跨设备实时推送。退出或切换账号清除旧版本与冲突状态，旧会话晚到响应不能回写。
+
+前后端必须配套发布；旧客户端缺少条件头时会被拒绝，不能只更新 API 或复用旧前端产物。
+
 
 ## 私有媒体访问
 
@@ -64,6 +107,8 @@ description: 业务接口统一响应结构与前端处理约定
 Go 只鉴权并返回 `X-Accel-Redirect`，文件字节由 Nginx 内部代理读取私有 S3；必须同时部署对应 Nginx 模板。原生 `Range`、`If-Range`、ETag 和条件请求保留 `206/304/416`。媒体内容为 `Cache-Control: private, no-cache`、`Referrer-Policy: no-referrer`，浏览器入口另有 `Cross-Origin-Resource-Policy: same-origin`。对象公开路径禁止 GET/HEAD，预签名 PUT 和 OPTIONS 仍可用；内部代理路径不允许客户端直访。
 
 画布、任务及历史持久化稳定 `storageKey` 或 `/api/files/:id/content`，不持久化票据与 S3 签名参数。前端按 `expiresAt` 更新运行时地址，切换账号清理访问缓存；IndexedDB 仅保留账号隔离的缓存，不提供访客媒体分区。ZIP 导出和导入均需登录，包内媒体字节和稳定引用不带票据；导入为当前账号创建独立对象，重映射生成参考与合成结果键，不沿用原账号 Flow revision。未新增 Service Worker。
+
+浏览器票据另存于按账号和登录 `sessionId` 隔离的专用 localforage 缓存，同一文件在票据有效期内跨刷新复用完整访问 URL；这类短期凭据不进入业务快照、通用状态缓存或 ZIP，也不缓存上游票据和图片字节。退出、切换账号或重新登录后不复用旧会话票据。缓存不可用时仍通过鉴权接口申请；内容请求继续使用 `private, no-cache` 和 ETag 条件校验，不改为长期免校验缓存。到期／明确的 `410` 允许续签，`403` 不续签、不回退旧媒体。
 
 ## 作品演示
 

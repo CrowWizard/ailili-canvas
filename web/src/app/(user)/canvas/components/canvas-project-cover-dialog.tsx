@@ -12,7 +12,8 @@ import styles from "../canvas-library.module.css";
 export function CanvasProjectCoverDialog({ project, onClose }: { project: CanvasProject; onClose: () => void }) {
     const { message } = App.useApp();
     const [saving, setSaving] = useState(false);
-    const updateProject = useCanvasStore((state) => state.updateProject);
+    const updateMetadata = useCanvasStore((state) => state.updateMetadata);
+    const [metadataRevision] = useState(project.metadataRevision ?? 0);
     const images = project.nodes.filter((node) => isCanvasImageNodeType(node.type) && (node.metadata?.content || node.metadata?.storageKey));
     const [mode, setMode] = useState<"canvas" | "image">(project.cover?.mode || (images.length ? "image" : "canvas"));
     const [nodeId, setNodeId] = useState(project.cover?.mode === "image" ? project.cover.nodeId : images[0]?.id);
@@ -22,7 +23,7 @@ export function CanvasProjectCoverDialog({ project, onClose }: { project: Canvas
         if (saving) return;
         setSaving(true);
         try {
-            await updateProject(project.id, { cover });
+            await updateMetadata(project.id, { cover }, metadataRevision);
             onClose();
         } catch (error) { message.error(getErrorMessage(error, "保存封面失败")); }
         finally { setSaving(false); }

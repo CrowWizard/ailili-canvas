@@ -16,6 +16,7 @@
 
 - [不使用 Docker 的部署与 Ansible 单机配置](deployment-without-docker.md)
 - [Docker PostgreSQL/Redis/Silo/API 与 Nginx 静态部署](../deploy/ansible-docker/README.md)
+- [43.255.159.8 部署与回滚计划](progress/deploy-43.255.159.8-plan.md)
 - [本地开发](backend/local-development.md)
 - [接口响应约定](backend/api-response.md)
 - [系统配置数据结构](backend/system-settings.md)
@@ -35,11 +36,11 @@
 
 - [待测试](progress/pending-test.md)
 - [TODO](progress/todo.md)
-- [前端视觉改造计划](progress/frontend-visual-plan.md)
 - [视频拆解到画布：研究与实施计划](progress/video-to-canvas-plan.md)
+- [图片节点高级功能实施计划](../.autohand/plans/image-node-advanced-features-plan.md)
 
 ## 说明
 
 - 画布和“我的素材”需要登录；浏览器本地数据为账号隔离缓存，账号同步可用时同步保存到云端，不恢复或自动合并历史访客画布。
 - 本地直连模式下，AI API Key 保存在浏览器本地，并由前端直接请求 OpenAI 兼容接口。
-- 画布登录门禁、有效 token 跨标签恢复及业务 API 独立鉴权的当前验收记录见 [待测试](progress/pending-test.md)；访客本地画布及访客 Agent BYOK 入口已移除。
+- 画布登录门禁、有效 token 跨标签恢复及业务 API 独立鉴权的待验收事项见 [待测试](progress/pending-test.md)；访客本地画布及访客 Agent BYOK 入口已移除。

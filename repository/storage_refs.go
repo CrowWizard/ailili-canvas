@@ -1,24 +1,25 @@
 package repository
 
 import (
+	"context"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
 )
 
-func ReplaceStorageObjectRefs(userID, refType, refID string, objectIDs []string) error {
+func ReplaceStorageObjectRefs(ctx context.Context, userID, refType, refID string, objectIDs []string) error {
 	userID = strings.TrimSpace(userID)
 	refType = strings.TrimSpace(refType)
 	refID = strings.TrimSpace(refID)
 	if userID == "" || refType == "" || refID == "" {
 		return nil
 	}
-	objectIDs, err := existingStorageObjectIDs(objectIDs)
+	objectIDs, err := existingStorageObjectIDs(ctx, objectIDs)
 	if err != nil {
 		return err
 	}
-	db, err := DB()
+	db, err := DBContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -37,7 +38,7 @@ func ReplaceStorageObjectRefs(userID, refType, refID string, objectIDs []string)
 	})
 }
 
-func ReplaceStorageObjectRefsByType(userID, refType string, refs []model.StorageObjectRef) error {
+func ReplaceStorageObjectRefsByType(ctx context.Context, userID, refType string, refs []model.StorageObjectRef) error {
 	userID = strings.TrimSpace(userID)
 	refType = strings.TrimSpace(refType)
 	if userID == "" || refType == "" {
@@ -47,7 +48,7 @@ func ReplaceStorageObjectRefsByType(userID, refType string, refs []model.Storage
 	for _, ref := range refs {
 		ids = append(ids, ref.ObjectID)
 	}
-	existing, err := existingStorageObjectIDs(ids)
+	existing, err := existingStorageObjectIDs(ctx, ids)
 	if err != nil {
 		return err
 	}
@@ -68,7 +69,7 @@ func ReplaceStorageObjectRefsByType(userID, refType string, refs []model.Storage
 		seen[key] = struct{}{}
 		filtered = append(filtered, model.StorageObjectRef{ObjectID: ref.ObjectID, RefType: refType, RefID: ref.RefID, UserID: userID})
 	}
-	db, err := DB()
+	db, err := DBContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -88,7 +89,7 @@ func ReplaceAllStorageObjectRefs(refs []model.StorageObjectRef) error {
 	for _, ref := range refs {
 		ids = append(ids, ref.ObjectID)
 	}
-	existing, err := existingStorageObjectIDs(ids)
+	existing, err := existingStorageObjectIDs(context.Background(), ids)
 	if err != nil {
 		return err
 	}
@@ -207,7 +208,7 @@ func ListLiveCanvasProjectsForStorageRefs() ([]model.CanvasProject, error) {
 		return nil, err
 	}
 	var projects []model.CanvasProject
-	err = db.Select("user_id", "id", "title", "workspace_data", "project_data", "created_at", "updated_at").Where("deleted_at = ''").Find(&projects).Error
+	err = db.Select("user_id", "id", "title", "workspace_data", "metadata_data", "metadata_revision", "workspace_revision", "created_at", "updated_at").Where("deleted_at = ''").Find(&projects).Error
 	return projects, err
 }
 
@@ -217,7 +218,7 @@ func ListUserCanvasProjectsIncludingDeleted(userID string) ([]model.CanvasProjec
 		return nil, err
 	}
 	var projects []model.CanvasProject
-	err = db.Select("user_id", "id", "title", "workspace_data", "project_data", "created_at", "updated_at", "deleted_at").Where("user_id = ?", strings.TrimSpace(userID)).Order("deleted_at ASC, updated_at DESC").Find(&projects).Error
+	err = db.Select("user_id", "id", "title", "workspace_data", "metadata_data", "metadata_revision", "workspace_revision", "created_at", "updated_at", "deleted_at").Where("user_id = ?", strings.TrimSpace(userID)).Order("deleted_at ASC, updated_at DESC").Find(&projects).Error
 	return projects, err
 }
 
@@ -315,12 +316,12 @@ func ListUserCanvasTaskSources(userID string) ([]model.CanvasImageTask, []model.
 	return images, audios, nil
 }
 
-func existingStorageObjectIDs(ids []string) ([]string, error) {
+func existingStorageObjectIDs(ctx context.Context, ids []string) ([]string, error) {
 	unique := uniqueTrimmedValues(ids...)
 	if len(unique) == 0 {
 		return nil, nil
 	}
-	db, err := DB()
+	db, err := DBContext(ctx)
 	if err != nil {
 		return nil, err
 	}

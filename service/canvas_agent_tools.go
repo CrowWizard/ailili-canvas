@@ -1000,11 +1000,11 @@ func BuildAgentSkillPrompt(ctx context.Context, exec *AgentExecution, skillIDs [
 		return "", errors.New("agent execution is required")
 	}
 	selected := map[string]model.AgentSkill{}
-	system, err := ListSystemAgentSkills()
+	system, err := ListSystemAgentSkills(ctx)
 	if err != nil {
 		return "", err
 	}
-	user, err := ListUserAgentSkills(exec.User.ID)
+	user, err := ListUserAgentSkills(ctx, exec.User.ID)
 	if err != nil {
 		return "", err
 	}
@@ -1015,7 +1015,7 @@ func BuildAgentSkillPrompt(ctx context.Context, exec *AgentExecution, skillIDs [
 	}
 	for _, skill := range available {
 		if wanted[skill.ID] && skill.Enabled {
-			files, fileErr := repository.ListAgentSkillFiles(skill.ID)
+			files, fileErr := repository.ListAgentSkillFiles(ctx, skill.ID)
 			if fileErr != nil {
 				return "", fileErr
 			}
@@ -1036,6 +1036,5 @@ func BuildAgentSkillPrompt(ctx context.Context, exec *AgentExecution, skillIDs [
 			}
 		}
 	}
-	_ = ctx
 	return strings.Join(parts, "\n\n"), nil
 }

@@ -1,5 +1,7 @@
 # 画布模板能力实施计划
 
+状态：尚未实施。当前代码未接入 `CanvasTemplate`、`canvas_templates` 或模板 API／前端入口；本文保留为待实施计划，不将既有 `creative_workflows` 视为画布模板完成。
+
 ## 1. 目标
 
 新增独立的画布模板能力，让用户可以：
@@ -584,7 +586,7 @@ createProjectFromCanvasTemplate
 - 现有画布保存、Flow revision 和版本恢复不受影响。
 - 现有 `creative_workflows` API 和页面不受影响。
 - 现有对象引用重建不将模板误计入项目用量。
-- 未登录用户的本地画布行为不受影响。
+- 未登录不能读写画布或模板，前端登录门禁和服务端独立鉴权保持一致。
 
 ### 文档
 

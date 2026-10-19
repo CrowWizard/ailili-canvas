@@ -56,7 +56,7 @@ export async function restoreCanvasArchiveMedia(data: CanvasExportFile, zip: Map
         assertSession();
         restored.set(item.storageKey, media);
     }
-    return data.projects.map((item) => ({ ...remapArchiveMedia(item.project, restored), flowId: undefined, flowRevision: 0 }));
+    return data.projects.map((item) => ({ ...remapArchiveMedia(item.project, restored), flowId: undefined, flowRevision: 0, metadataRevision: 0, workspaceRevision: 0 }));
 }
 
 function remapArchiveMedia<T>(value: T, restored: Map<string, RestoredArchiveMedia>, inheritedMedia = false, keyReference = false): T {

@@ -1,6 +1,8 @@
 import axios from "axios";
 import { nanoid } from "nanoid";
-import { authenticatedFetch } from "@/services/api/request";
+import { ApiRequestError, authenticatedFetch } from "@/services/api/request";
+import { REQUEST_TIMEOUT_MS, isRequestTimeout } from "@/lib/request-timeout";
+import { PendingGenerationTaskError, assertGenerationSession, isGenerationRequestInterrupted } from "@/services/api/generation-task";
 
 import { audioMimeType, isGlmTtsModel, normalizeAudioFormatValue, normalizeAudioSpeedValue, normalizeAudioVoiceValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
 import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed, type GrokTtsVoice } from "@/lib/grok-tts";
@@ -65,7 +67,7 @@ export function fetchGrokTtsVoices(config: AiConfig, model: string) {
     if (existing) return existing;
 
     const request = axios
-        .get<{ voices?: GrokTtsVoice[] }>(aiApiUrl(requestConfig, "/tts/voices"), { headers: aiHeaders(requestConfig), params: { model } })
+        .get<{ voices?: GrokTtsVoice[] }>(aiApiUrl(requestConfig, "/tts/voices"), { headers: aiHeaders(requestConfig), params: { model }, timeout: REQUEST_TIMEOUT_MS.read })
         .then((response) => (Array.isArray(response.data.voices) ? response.data.voices.filter((voice) => Boolean(voice.voice_id)) : []))
         .finally(() => grokTtsVoiceRequests.delete(requestKey));
     grokTtsVoiceRequests.set(requestKey, request);
@@ -102,6 +104,7 @@ export async function requestAudioGeneration(config: AiConfig, prompt: string, r
         refreshRemoteUser(config);
         return response.data.type.startsWith("audio/") ? response.data : new Blob([response.data], { type: audioMimeType(format) });
     } catch (error) {
+        if (isGenerationRequestInterrupted(error)) throw error;
         throw new Error(readAxiosError(error, "音频生成失败"));
     }
 }
@@ -137,35 +140,67 @@ export async function createCanvasAudioTask(config: AiConfig, prompt: string, op
         };
     }
 
-    const response = await authenticatedFetch("/api/v1/canvas/audio-tasks", {
-        method: "POST",
-        headers: aiHeaders(config),
-        body: JSON.stringify({
-            endpoint: "/audio/speech",
-            nodeId: options.nodeId || "",
-            sourceId: options.sourceId || "",
-            clientTaskId: options.clientTaskId || "",
-            prompt,
-            request: await buildAudioSpeechRequest(config, model, prompt, referenceAudio),
-        }),
-    });
-    if (!response.ok) throw new Error(await readFetchError(response, "音频任务创建失败"));
-    const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasAudioTask };
-    if (payload.code !== 0 || !payload.data) throw new Error(payload.msg || "音频任务创建失败");
-    refreshRemoteUser(config);
-    return payload.data;
+    const session = useUserStore.getState();
+    const clientTaskId = options.clientTaskId || `audio_task_${nanoid()}`;
+    const request = await buildAudioSpeechRequest(config, model, prompt, referenceAudio);
+    assertGenerationSession(session);
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.submit);
+    try {
+        const response = await authenticatedFetch("/api/v1/canvas/audio-tasks", {
+            method: "POST",
+            headers: aiHeaders(config),
+            signal,
+            body: JSON.stringify({
+                endpoint: "/audio/speech",
+                nodeId: options.nodeId || "",
+                sourceId: options.sourceId || "",
+                clientTaskId,
+                prompt,
+                request,
+            }),
+        });
+        if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问音频任务", response.status, response.status, null);
+        if (!response.ok) throw new Error(await readFetchError(response, "音频任务创建失败"));
+        const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasAudioTask };
+        assertGenerationSession(session);
+        if (payload.code !== 0 || !payload.data) throw new Error(payload.msg || "音频任务创建失败");
+        refreshRemoteUser(config);
+        return payload.data;
+    } catch (error) {
+        assertGenerationSession(session);
+        if (isGenerationRequestInterrupted(error, signal)) throw error;
+        if (!signal.aborted && !isRequestTimeout(error)) throw error;
+        try {
+            const task = await pollCanvasAudioTaskStatus(clientTaskId);
+            assertGenerationSession(session);
+            return task;
+        } catch (error) {
+            assertGenerationSession(session);
+            if (isGenerationRequestInterrupted(error)) throw error;
+            throw new PendingGenerationTaskError(clientTaskId);
+        }
+    }
 }
 
 export async function pollCanvasAudioTaskStatus(taskId: string): Promise<CanvasAudioTask> {
     const token = useUserStore.getState().requireLogin();
-    const response = await authenticatedFetch(`/api/v1/canvas/audio-tasks/${encodeURIComponent(taskId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) throw new Error(await readFetchError(response, "读取音频任务失败"));
-    const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasAudioTask };
-    if (payload.code !== 0 || !payload.data) throw new Error(payload.msg || "读取音频任务失败");
-    if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
-    return payload.data;
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.read);
+    try {
+        const response = await authenticatedFetch(`/api/v1/canvas/audio-tasks/${encodeURIComponent(taskId)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+        });
+        if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问音频任务", response.status, response.status, null);
+        if (!response.ok) throw new Error(await readFetchError(response, "读取音频任务失败"));
+        const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasAudioTask };
+        if (payload.code !== 0 || !payload.data) throw new Error(payload.msg || "读取音频任务失败");
+        if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
+        return payload.data;
+    } catch (error) {
+        if (isGenerationRequestInterrupted(error, signal)) throw error;
+        if (signal.aborted) throw signal.reason;
+        throw error;
+    }
 }
 
 async function buildAudioSpeechRequest(config: AiConfig, model: string, prompt: string, referenceAudio?: ReferenceAudio) {

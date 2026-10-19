@@ -25,3 +25,18 @@ func TestFailErrorMapsWrappedMediaAccessErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestThumbnailRejectsMissingOrInvalidSizeWithoutOriginalFallback(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, query := range []string{"", "size=", "size=480", "size=0160", "size=1600.0", "size=-160", "size=160&size=640"} {
+			t.Run(method+"/"+query, func(t *testing.T) {
+				request := httptest.NewRequest(method, "/api/files/private/thumbnail?ticket=original-browser-ticket&"+query, nil)
+				recorder := httptest.NewRecorder()
+				FileThumbnail(recorder, request, "private")
+				if recorder.Code != http.StatusBadRequest || recorder.Header().Get("X-Accel-Redirect") != "" || recorder.Header().Get("Location") != "" {
+					t.Fatalf("invalid derivative size must fail without serving the original: status=%d headers=%v", recorder.Code, recorder.Header())
+				}
+			})
+		}
+	}
+}

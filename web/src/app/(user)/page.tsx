@@ -249,7 +249,7 @@ export default function IndexPage() {
                                         index === 3 && "md:col-span-2",
                                     )}
                                 >
-                                    <ControlledImage src={item.coverUrl} alt={item.title} className="h-full w-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-[1.02] motion-reduce:transition-none" />
+                                    <ControlledImage src={item.coverUrl} thumbnail={640} alt={item.title} className="h-full w-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-[1.02] motion-reduce:transition-none" />
                                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent p-4 text-white">
                                         <div className="mb-2 flex flex-wrap gap-1.5">
                                             {(item.tags ?? []).slice(0, 2).map((tag) => (

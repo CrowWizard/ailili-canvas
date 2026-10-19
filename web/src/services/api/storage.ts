@@ -1,5 +1,6 @@
 import { apiDelete, apiGet, apiPost } from "@/services/api/request";
 import type { UserWebDAVStorageProvider } from "@/services/image-storage";
+import { REQUEST_TIMEOUT_MS } from "@/lib/request-timeout";
 
 export type RegisteredStorageObject = {
     url: string;
@@ -7,6 +8,7 @@ export type RegisteredStorageObject = {
     storageKey: string;
     bytes: number;
     mimeType: string;
+    thumbnailStatus?: StorageThumbnailStatus;
 };
 
 export type StorageObjectInfo = {
@@ -90,6 +92,17 @@ export function getStorageObjectInfo(id: string) {
 
 export type StorageMediaAccess = { url: string; expiresAt: string };
 
+export type StorageThumbnailStatus = "pending" | "running" | "ready" | "failed";
+export type StorageMediaBatch<T> = { items: Record<string, T>; errors: Record<string, { status: number; msg: string }> };
+
+export function getStorageObjectAccessBatch(ids: string[]) {
+    return apiPost<StorageMediaBatch<StorageMediaAccess>>("/api/files/access", { ids }, undefined, { timeout: REQUEST_TIMEOUT_MS.read });
+}
+
+export function getStorageThumbnailStatuses(ids: string[]) {
+    return apiPost<StorageMediaBatch<{ status: StorageThumbnailStatus }>>("/api/files/thumbnails/status", { ids }, undefined, { timeout: REQUEST_TIMEOUT_MS.read });
+}
+
 export function getStorageObjectAccess(id: string, purpose: "browser" | "upstream" = "browser") {
     return apiGet<StorageMediaAccess>(`/api/files/${encodeURIComponent(id)}/access`, { purpose });
 }
@@ -103,7 +116,7 @@ export function presignStorageObject(token: string, payload: { filename: string;
 }
 
 export function completeStorageObject(token: string, payload: { token: string }) {
-    return apiPost<CompletedStorageObject>("/api/v1/files/complete", payload, token);
+    return apiPost<CompletedStorageObject>("/api/v1/files/complete", payload, token, { timeout: REQUEST_TIMEOUT_MS.upload });
 }
 
 export function deleteDirectStorageObjectRecord(token: string, id: string) {

@@ -21,7 +21,7 @@ const getBannerAngle = (offset: number) => offset === 0 ? 0 : offset < 0 ? 12 : 
 const getBannerTransform = (offset: number) => `perspective(900px) rotateY(${getBannerAngle(offset)}deg)`;
 
 const AnimatedBannerImage = memo(function AnimatedBannerImage({ src, alt }: { src: string; alt: string }) {
-    return <ControlledImage src={src} alt={alt} draggable={false} decoding="async" className="block h-full w-full select-none rounded-[inherit] object-cover" />;
+    return <ControlledImage src={src} thumbnail={1600} alt={alt} draggable={false} decoding="async" className="block h-full w-full select-none rounded-[inherit] object-cover" />;
 });
 
 export const HomeBannerCarousel = memo(function HomeBannerCarousel({ banners }: { banners: HomeBanner[] }) {

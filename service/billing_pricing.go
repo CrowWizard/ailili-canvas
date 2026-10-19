@@ -126,9 +126,10 @@ func ValidateModelCost(p model.ModelCost) error {
 	return nil
 }
 func validateConfiguredModelPrices(prices []model.ModelCost) error {
+	modelIDs := make([]string, 0, len(prices))
 	seen := make(map[string]bool, len(prices))
 	for _, p := range prices {
-		p = normalizeModelPrice(p)
+		p.Model = strings.TrimSpace(p.Model)
 		if err := ValidateModelCost(p); err != nil {
 			return err
 		}
@@ -136,12 +137,16 @@ func validateConfiguredModelPrices(prices []model.ModelCost) error {
 			return fmt.Errorf("模型 %s 存在重复计价配置", p.Model)
 		}
 		seen[p.Model] = true
-		catalog, ok, err := repository.GetAIModelByModelID(p.Model)
-		if err != nil {
-			return err
-		}
-		if !ok || catalog.ModelType != p.Type {
-			return fmt.Errorf("模型 %s 的计价类型与全局模型配置不一致", p.Model)
+		modelIDs = append(modelIDs, p.Model)
+	}
+	types, err := repository.GetAIModelTypes(modelIDs)
+	if err != nil {
+		return err
+	}
+	for i, p := range prices {
+		name := modelIDs[i]
+		if catalogType, ok := types[name]; !ok || catalogType != p.Type {
+			return fmt.Errorf("模型 %s 的计价类型与全局模型配置不一致", name)
 		}
 	}
 	return nil
@@ -323,28 +328,52 @@ func billingAudio(v any) (string, error) {
 	return "", errors.New("音频计价参数无效")
 }
 func imageBillingRate(p model.ModelCost, size, quality string) (int, error) {
+	size, quality = billingDimension(size), billingDimension(quality)
+	rate, best := 0, -1
 	for _, r := range p.Image.Rules {
-		if billingDimension(r.Size) == billingDimension(size) && billingDimension(r.Quality) == billingDimension(quality) {
-			return r.Credits, nil
+		rs, rq := billingDimension(r.Size), billingDimension(r.Quality)
+		if (rs != "auto" && rs != size) || (rq != "auto" && rq != quality) {
+			continue
 		}
+		// Exact combinations win; among single-dimension overrides size wins.
+		score := 0
+		if rs != "auto" {
+			score += 2
+		}
+		if rq != "auto" {
+			score++
+		}
+		if score > best {
+			rate, best = r.Credits, score
+		}
+	}
+	if best >= 0 {
+		return rate, nil
 	}
 	return 0, safeMessageError{message: "未配置此图片尺寸和质量的计价规则"}
 }
 func videoBillingRate(p model.ModelCost, size, audio string) (int, error) {
-	fallback := -1
+	size = billingVideoSize(size)
+	rate, best := 0, -1
 	for _, r := range p.Video.Rules {
-		if billingVideoSize(r.Size) != billingVideoSize(size) {
+		rs := billingVideoSize(r.Size)
+		if (rs != "auto" && rs != size) || (r.Audio != "any" && r.Audio != audio) {
 			continue
 		}
-		if r.Audio == audio {
-			return r.Credits, nil
+		// Keep exact audio ahead of any within each size; explicit size wins ties.
+		score := 0
+		if rs != "auto" {
+			score += 2
 		}
-		if r.Audio == "any" {
-			fallback = r.Credits
+		if r.Audio != "any" {
+			score++
+		}
+		if score > best {
+			rate, best = r.Credits, score
 		}
 	}
-	if fallback >= 0 {
-		return fallback, nil
+	if best >= 0 {
+		return rate, nil
 	}
 	return 0, safeMessageError{message: "未配置此视频规格和音频的计价规则"}
 }

@@ -1,40 +1,51 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useRef, useState, type AudioHTMLAttributes, type ImgHTMLAttributes, type VideoHTMLAttributes } from "react";
-import { Image, type ImageProps } from "antd";
+import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
+import type { AudioHTMLAttributes, ImgHTMLAttributes, VideoHTMLAttributes } from "react";
+import { Image } from "antd";
+import type { ImageProps } from "antd";
 import { storageMediaId } from "@/lib/storage-media";
+import type { StorageImageSize } from "@/lib/storage-media";
+import type { StorageThumbnailStatus } from "@/services/api/storage";
 import { authenticatedFetch } from "@/services/api/request";
-import { mediaAccessExpiresAt, resolveStorageMediaUrl } from "@/services/media-access";
+import { mediaAccessExpiresAt, resolveStorageMediaUrl, storageMediaPreviewUrl, watchStorageThumbnailStatus } from "@/services/media-access";
 import { useUserStore } from "@/stores/use-user-store";
 
-export function useControlledMediaSource(source = "", storageKey?: string, beforeRenew?: () => void) {
+type ControlledMediaState = { identity: string; url: string; revision: number; thumbnailStatus?: StorageThumbnailStatus };
+
+export function useControlledMediaSource(source = "", storageKey?: string, beforeRenew?: () => void, thumbnail?: StorageImageSize, enabled = true, watchEnabled = enabled) {
     const session = useUserStore((state) => `${state.sessionId}:${state.sessionVersion}:${state.token}:${state.user?.id || ""}:${state.isReady}`);
     const id = storageMediaId(storageKey, source);
-    const identity = `${storageKey || ""}:${source}:${session}`;
+    const identity = `${storageKey || ""}:${source}:${session}:${thumbnail}:${enabled}`;
     const currentIdentity = useRef(identity);
     currentIdentity.current = identity;
-    const [resolved, setResolved] = useState({ identity, url: id ? "" : source });
+    const mounted = useRef(false);
+    const [resolved, setResolved] = useState<ControlledMediaState>({ identity, url: id ? "" : source, revision: 0 });
     const attempted = useRef("");
     const renewCallback = useRef(beforeRenew);
     renewCallback.current = beforeRenew;
-    const url = resolved.identity === identity ? resolved.url : id ? "" : source;
+    const url = enabled ? resolved.identity === identity ? resolved.url : id ? "" : source : "";
+    const thumbnailStatus = resolved.identity === identity ? resolved.thumbnailStatus : undefined;
+    const displayUrl = storageMediaPreviewUrl(url, thumbnail, resolved.identity === identity ? resolved.revision : 0);
     useEffect(() => {
+        mounted.current = true;
         let active = true;
         attempted.current = "";
-        if (!id || !useUserStore.getState().isReady) return;
-        void resolveStorageMediaUrl(storageKey, source).then((value) => {
-            if (active) setResolved({ identity, url: value });
-        }).catch(() => { if (active) setResolved({ identity, url: "" }); });
-        return () => { active = false; };
-    }, [source, storageKey, session, identity, id]);
+        if (id && enabled && useUserStore.getState().isReady) {
+            void resolveStorageMediaUrl(storageKey, source).then((value) => {
+                if (active) setResolved({ identity, url: value, revision: 0 });
+            }).catch(() => { if (active) setResolved({ identity, url: "", revision: 0 }); });
+        }
+        return () => { active = false; mounted.current = false; };
+    }, [source, storageKey, session, identity, id, enabled]);
     const renew = useCallback(async () => {
-        if (!id) return false;
+        if (!id || !enabled) return false;
         const value = await resolveStorageMediaUrl(`server:${id}`, "", { force: true });
-        if (currentIdentity.current !== identity) return false;
+        if (!mounted.current || currentIdentity.current !== identity) return false;
         renewCallback.current?.();
-        setResolved({ identity, url: value });
+        setResolved((previous) => ({ ...previous, identity, url: value }));
         return true;
-    }, [id, source, session, identity]);
+    }, [id, enabled, identity]);
     useEffect(() => {
         const expiresAt = mediaAccessExpiresAt(url);
         if (!id || !expiresAt) return;
@@ -43,29 +54,69 @@ export function useControlledMediaSource(source = "", storageKey?: string, befor
         const timer = window.setTimeout(() => { void renew().catch(() => {}); }, Math.max(100, remaining - lead));
         return () => window.clearTimeout(timer);
     }, [id, url, renew]);
+    const waiting = thumbnailStatus === "pending" || thumbnailStatus === "running";
+    useEffect(() => {
+        if (!id || !thumbnail || !enabled || !watchEnabled || !waiting) return;
+        return watchStorageThumbnailStatus(`server:${id}`, (status) => {
+            if (!mounted.current || currentIdentity.current !== identity) return;
+            setResolved((previous) => previous.identity !== identity || previous.thumbnailStatus === status ? previous : {
+                ...previous,
+                thumbnailStatus: status,
+                revision: status === "ready" ? previous.revision + 1 : previous.revision,
+            });
+        }, () => {
+            if (mounted.current && currentIdentity.current === identity) setResolved((previous) => ({ ...previous, thumbnailStatus: "failed" }));
+        });
+    }, [id, thumbnail, enabled, watchEnabled, waiting, identity]);
     const onError = useCallback(async () => {
-        if (!id || !url || attempted.current === url) return;
-        attempted.current = url;
+        if (!id || !url || !enabled || attempted.current === displayUrl) return;
+        attempted.current = displayUrl;
         try {
-            const response = await authenticatedFetch(url, { method: "HEAD" });
+            const response = await authenticatedFetch(displayUrl, { method: "HEAD" });
+            if (!mounted.current || currentIdentity.current !== identity) return;
             if (response.status === 410) await renew();
+            else if (thumbnail && (response.status === 202 || response.status === 503)) {
+                setResolved((previous) => ({ ...previous, thumbnailStatus: response.status === 202 ? "pending" : "failed" }));
+            }
         } catch { /* Auth/permission failures remain failures, without stale fallback. */ }
-    }, [id, url, renew]);
-    return { url: url || undefined, onError };
+    }, [id, url, enabled, displayUrl, identity, thumbnail, renew]);
+    return { url: displayUrl || undefined, onError, thumbnailStatus };
 }
 
 type MediaIdentity = { storageKey?: string };
 
-export const ControlledImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement> & MediaIdentity>(function ControlledImage({ src, storageKey, onError, ...props }, ref) {
-    const media = useControlledMediaSource(src, storageKey);
-    return <img {...props} ref={ref} src={media.url} onError={(event) => { void media.onError(); onError?.(event); }} />;
+export const ControlledImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement> & MediaIdentity & { thumbnail?: StorageImageSize }>(function ControlledImage({ src, storageKey, thumbnail, loading = "lazy", onError, ...props }, ref) {
+    const imageRef = useRef<HTMLImageElement>(null);
+    const [visible, setVisible] = useState(loading !== "lazy");
+    const [seen, setSeen] = useState(loading !== "lazy");
+    useEffect(() => {
+        if (loading !== "lazy") return;
+        if (typeof IntersectionObserver === "undefined") { setVisible(true); setSeen(true); return; }
+        const observer = new IntersectionObserver(([entry]) => {
+            setVisible(entry.isIntersecting);
+            if (entry.isIntersecting) setSeen(true);
+        });
+        if (imageRef.current) observer.observe(imageRef.current);
+        return () => observer.disconnect();
+    }, [loading]);
+    const media = useControlledMediaSource(src, storageKey, undefined, thumbnail, seen || loading !== "lazy", visible || loading !== "lazy");
+    return <img {...props} loading={loading} ref={(element) => { imageRef.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={media.url} onError={(event) => { void media.onError(); onError?.(event); }} />;
 });
 
-export function ControlledPreviewImage({ src, storageKey, onError, preview, ...props }: ImageProps & MediaIdentity) {
-    const media = useControlledMediaSource(src, storageKey);
+export function ControlledPreviewImage({ src, storageKey, thumbnail, onError, preview, loading = "lazy", ...props }: ImageProps & MediaIdentity & { thumbnail?: StorageImageSize }) {
+    const [image, setImage] = useState<HTMLImageElement | null>(null);
+    const [visible, setVisible] = useState(false);
+    useEffect(() => {
+        if (!image) return;
+        if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+        const observer = new IntersectionObserver(([entry]) => { setVisible(entry.isIntersecting); });
+        observer.observe(image);
+        return () => observer.disconnect();
+    }, [image]);
+    const media = useControlledMediaSource(src, storageKey, undefined, thumbnail, true, visible);
     const alternatePreview = typeof preview === "object" && preview.src !== src ? preview.src || "" : "";
-    const previewMedia = useControlledMediaSource(alternatePreview, alternatePreview ? storageKey : undefined);
-    return <Image {...props} src={media.url} preview={typeof preview === "object" ? { ...preview, src: alternatePreview ? previewMedia.url : media.url } : preview} onError={(event) => { void media.onError(); onError?.(event); }} />;
+    const previewMedia = useControlledMediaSource(alternatePreview || src, alternatePreview ? undefined : storageKey, undefined, undefined, preview !== false);
+    return <Image {...props} loading={loading} src={media.url} preview={preview === false ? false : { ...(typeof preview === "object" ? preview : {}), src: previewMedia.url }} onError={(event) => { setImage(event.currentTarget); void media.onError(); onError?.(event); }} />;
 }
 
 type PlaybackState = { time: number; paused: boolean; volume: number; muted: boolean; rate: number };

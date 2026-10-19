@@ -578,7 +578,7 @@ function KlingElementReferenceStrip({ references, onRemoveReference, onMoveRefer
             {references.map((item, index) => (
                 <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
                     {item.kind === "image" ? (
-                        <ControlledImage src={item.dataUrl || item.url} alt={item.name} className="size-full object-cover" />
+                        <ControlledImage thumbnail={160} src={item.dataUrl || item.url} alt={item.name} className="size-full object-cover" />
                     ) : item.kind === "video" ? (
                         <ControlledVideo src={item.url} className="size-full object-cover" muted preload="metadata" />
                     ) : (
@@ -615,7 +615,7 @@ function KlingReferenceImageStrip({
         <div className="hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden min-h-24 rounded-lg border border-dashed border-[var(--workspace-border)] p-2 pb-3 overscroll-x-contain ">
             {references.map((item, index) => (
                 <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] ">
-                    <ControlledImage src={item.dataUrl} alt={item.name} className="size-full object-cover" />
+                    <ControlledImage thumbnail={160} src={item.dataUrl} alt={item.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">
                         {TEXT.image}
                         {index + 1}

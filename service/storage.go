@@ -32,12 +32,13 @@ import (
 
 // UploadedStorageObject 上传存储对象返回结果。
 type UploadedStorageObject struct {
-	ID         string `json:"id"`
-	URL        string `json:"url"`
-	ExpiresAt  string `json:"expiresAt"`
-	StorageKey string `json:"storageKey"`
-	Bytes      int64  `json:"bytes"`
-	MimeType   string `json:"mimeType"`
+	ID              string `json:"id"`
+	URL             string `json:"url"`
+	ExpiresAt       string `json:"expiresAt"`
+	StorageKey      string `json:"storageKey"`
+	Bytes           int64  `json:"bytes"`
+	MimeType        string `json:"mimeType"`
+	ThumbnailStatus string `json:"thumbnailStatus,omitempty"`
 }
 
 type PresignedStorageUpload struct {
@@ -149,7 +150,6 @@ func serverStorageProvider() model.StorageProvider {
 	}
 }
 
-
 func NormalizeStorageObjectPublicURLs() error {
 	return repository.NormalizeServerStorageObjectPublicURLs()
 }
@@ -238,7 +238,7 @@ func CompletePresignedStorageUpload(ctx context.Context, token string) (Uploaded
 	}
 	if object, err := repository.GetStorageObject(input.ID); err == nil {
 		_ = repository.DeletePendingStorageUpload(input.ID)
-		return uploadedStorageObject(ctx, object)
+		return completeUploadedStorageObject(ctx, object)
 	}
 	provider := serverStorageProvider()
 	if !storageProviderConfigured(provider) {
@@ -256,13 +256,13 @@ func CompletePresignedStorageUpload(ctx context.Context, token string) (Uploaded
 		return UploadedStorageObject{}, errors.New("对象 MIME 类型或大小与上传申请不一致")
 	}
 	object := model.StorageObject{ID: input.ID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.Key, PublicURL: relativeStorageObjectURL(input.Key), MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
-	if _, err := repository.SaveStorageObject(object); err != nil {
+	if _, err := repository.SaveStorageObject(object, newStorageThumbnailJob(object)); err != nil {
 		return UploadedStorageObject{}, err
 	}
 	if err := repository.DeletePendingStorageUpload(input.ID); err != nil {
 		return UploadedStorageObject{}, err
 	}
-	return uploadedStorageObject(ctx, object)
+	return completeUploadedStorageObject(ctx, object)
 }
 
 // UploadStorageObjectWithProvider 上传对象到服务端统一配置的存储。
@@ -295,12 +295,12 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 		ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: objectKey, PublicURL: relativeStorageObjectURL(objectKey),
 		MimeType: contentType, Bytes: int64(len(data)), SHA256: hex.EncodeToString(sum[:]), CreatedBy: userID, CreatedAt: now(),
 	}
-	if _, err := repository.SaveStorageObject(object); err != nil {
+	if _, err := repository.SaveStorageObject(object, newStorageThumbnailJob(object)); err != nil {
 		log.Printf("storage metadata save failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		return UploadedStorageObject{}, err
 	}
 	log.Printf("storage upload completed object_id=%s user_id=%s duration=%s", objectID, userID, time.Since(startedAt))
-	return uploadedStorageObject(ctx, object)
+	return completeUploadedStorageObject(ctx, object)
 }
 
 // RegisterDirectStorageObject 登记浏览器已直传至用户 WebDAV 的对象。
@@ -341,7 +341,7 @@ func RegisterDirectStorageObject(ctx context.Context, input DirectStorageObjectI
 		ID: objectID, ProviderID: provider.ID, ObjectKey: objectKey, MimeType: contentType,
 		Bytes: input.Bytes, Direct: true, CreatedBy: user.ID, CreatedAt: now(),
 	}
-	if _, err := repository.SaveStorageObject(object); err != nil {
+	if _, err := repository.SaveStorageObject(object, newStorageThumbnailJob(object)); err != nil {
 		return UploadedStorageObject{}, err
 	}
 	return UploadedStorageObject{
@@ -856,7 +856,6 @@ func publicStorageObjectURL(object model.StorageObject) string {
 	}
 	return "/api/files/" + url.PathEscape(object.ID) + "/content"
 }
-
 
 func presignS3PutObject(provider model.StorageProvider, objectKey, contentType string, expiresAt time.Time) (string, error) {
 	endpoint, err := s3ObjectURL(provider, objectKey)

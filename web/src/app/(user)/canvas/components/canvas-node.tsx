@@ -2,15 +2,16 @@
 import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { getErrorMessage } from "@/lib/error-message";
+import { REQUEST_TIMEOUT_MS } from "@/lib/request-timeout";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { App, Button, Modal } from "antd";
-import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, LoaderCircle, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { stableStorageMediaUrl } from "@/lib/storage-media";
+import { stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
@@ -652,7 +653,7 @@ function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, the
         <BatchFrame batchCount={visibleCount} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-3xl" style={{ background: theme.node.fill }}>
                 {node?.metadata?.content ? (
-                    <ControlledImage src={node.metadata.content} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
+                    <ControlledImage src={node.metadata.content} storageKey={node.metadata.storageKey} thumbnail={640} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
                 ) : (
                     <div className="text-xs opacity-55" style={{ color: theme.node.muted }}>
                         拖入图片
@@ -681,13 +682,14 @@ function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, the
 }
 
 function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
+    const src = node?.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node?.metadata?.storageKey, node?.metadata?.content || "");
+    const isServerVideo = Boolean(storageMediaId(undefined, src));
+    const posterSrc = node?.metadata?.thumbnailUrl || (isServerVideo ? src : undefined);
     return (
         <BatchFrame batchCount={Math.max(batchCount, 1)} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl" style={{ background: theme.node.fill, color: theme.node.text }}>
-                {node?.metadata?.thumbnailUrl ? (
-                    <ControlledImage src={node.metadata.thumbnailUrl} alt="视频序列首帧" className="pointer-events-none block h-full w-full object-cover opacity-80" />
-                ) : node?.metadata?.content ? (
-                    <ControlledVideo src={node.metadata.content} muted playsInline className="pointer-events-none block h-full w-full object-cover opacity-75" />
+                {posterSrc ? (
+                    <ControlledImage src={posterSrc} thumbnail={640} loading="lazy" alt="视频序列首帧" draggable={false} className="pointer-events-none block h-full w-full object-cover opacity-80" />
                 ) : (
                     <Video className="size-10 opacity-45" />
                 )}
@@ -932,33 +934,7 @@ function EmptyImageContent({ node, theme, isBatchRoot, batchCount, batchExpanded
 }
 
 function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "theme" | "isSelected" | "onViewImage">) {
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [mediaDurationMs, setMediaDurationMs] = useState(0);
-    const [currentTime, setCurrentTime] = useState(0);
     const src = node.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node.metadata?.storageKey, node.metadata?.content || "");
-    const seekingRef = useRef(false);
-    const togglePlayback = () => {
-        const video = videoRef.current;
-        if (!video) return;
-        if (video.paused) void video.play();
-        else video.pause();
-    };
-    const seekFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
-        const video = videoRef.current;
-        if (!video || !video.duration) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-        video.currentTime = ratio * video.duration;
-        setCurrentTime(video.currentTime);
-    };
-    useEffect(() => {
-        if (isSelected) videoRef.current?.focus({ preventScroll: true });
-        else {
-            videoRef.current?.pause();
-            if (document.activeElement === videoRef.current) videoRef.current?.blur();
-        }
-    }, [isSelected, src]);
     if (!src)
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.placeholder }}>
@@ -966,35 +942,260 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
                 <span className="text-sm">{node.metadata?.storageKey || node.metadata?.content ? "正在加载视频..." : "空视频节点"}</span>
             </div>
         );
+    return <VideoNodePlayer key={src} src={src} node={node} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
+}
+
+function watchVideoIdle(video: HTMLVideoElement, onTimeout: () => void) {
+    let deadline = performance.now() + REQUEST_TIMEOUT_MS.mediaIdle;
+    let lastTime = video.currentTime;
+    let lastDuration = video.duration;
+    let lastWidth = video.videoWidth;
+    let lastHeight = video.videoHeight;
+    let hadMetadata = video.readyState >= HTMLMediaElement.HAVE_METADATA;
+    let hadFrame = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    let lastFrames = video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+    const bufferedRanges: number[] = [];
+    const observeProgress = () => {
+        const frames = video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+        const hasMetadata = video.readyState >= HTMLMediaElement.HAVE_METADATA;
+        const hasFrame = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+        let progressed = video.currentTime !== lastTime || frames > lastFrames || (!hadMetadata && hasMetadata) || (!hadFrame && hasFrame)
+            || (!Number.isNaN(video.duration) && !Object.is(video.duration, lastDuration))
+            || (video.videoWidth > 0 && video.videoWidth !== lastWidth) || (video.videoHeight > 0 && video.videoHeight !== lastHeight);
+        const buffered = video.buffered;
+        for (let index = 0; index < buffered.length; index += 1) {
+            const start = buffered.start(index);
+            const end = buffered.end(index);
+            if (bufferedRanges[index * 2] === undefined || start < bufferedRanges[index * 2] || end > bufferedRanges[index * 2 + 1]) progressed = true;
+            bufferedRanges[index * 2] = start;
+            bufferedRanges[index * 2 + 1] = end;
+        }
+        bufferedRanges.length = buffered.length * 2;
+        lastTime = video.currentTime;
+        lastFrames = frames;
+        hadMetadata ||= hasMetadata;
+        hadFrame ||= hasFrame;
+        lastDuration = video.duration;
+        lastWidth = video.videoWidth;
+        lastHeight = video.videoHeight;
+        if (progressed) deadline = performance.now() + REQUEST_TIMEOUT_MS.mediaIdle;
+    };
+    // Events alone are not progress: repeated waiting/stalled events must not renew the deadline.
+    const progressEvents = ["progress", "loadedmetadata", "loadeddata", "durationchange", "timeupdate", "resize"] as const;
+    for (const event of progressEvents) video.addEventListener(event, observeProgress);
+    observeProgress();
+    let timer: number;
+    const stop = () => {
+        window.clearTimeout(timer);
+        for (const event of progressEvents) video.removeEventListener(event, observeProgress);
+    };
+    const check = () => {
+        // Sampling also detects buffered/frame advancement when a browser coalesces media events.
+        observeProgress();
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) {
+            stop();
+            onTimeout();
+        } else timer = window.setTimeout(check, Math.min(1_000, remaining));
+    };
+    timer = window.setTimeout(check, Math.min(1_000, REQUEST_TIMEOUT_MS.mediaIdle));
+    return stop;
+}
+
+function VideoNodePlayer({ src, node, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "theme" | "isSelected" | "onViewImage"> & { src: string }) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const seekingRef = useRef(false);
+    const wantsPlaybackRef = useRef(false);
+    const playRequestRef = useRef(0);
+    const [loadAttempt, setLoadAttempt] = useState(0);
+    const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+    const [error, setError] = useState("");
+    const [hasFrame, setHasFrame] = useState(false);
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [mediaDurationMs, setMediaDurationMs] = useState(0);
+    const [currentTime, setCurrentTime] = useState(0);
+    const isServerVideo = Boolean(storageMediaId(undefined, src));
+    const posterSrc = node.metadata?.thumbnailUrl || (isServerVideo ? src : undefined);
+    const failPlayback = useCallback((message: string) => {
+        wantsPlaybackRef.current = false;
+        playRequestRef.current += 1;
+        videoRef.current?.pause();
+        setIsPlaying(false);
+        setHasFrame(false);
+        setError(message);
+        setStatus("error");
+    }, []);
+    const playVideo = (video: HTMLVideoElement) => {
+        wantsPlaybackRef.current = true;
+        const request = ++playRequestRef.current;
+        setStatus("loading");
+        void video.play().catch((reason: unknown) => {
+            if (videoRef.current !== video || request !== playRequestRef.current || !wantsPlaybackRef.current) return;
+            failPlayback(reason instanceof DOMException && reason.name === "NotAllowedError" ? "浏览器未允许播放，请重试" : "视频播放失败，请重试");
+        });
+    };
+    const pausePlayback = () => {
+        wantsPlaybackRef.current = false;
+        playRequestRef.current += 1;
+        videoRef.current?.pause();
+        setIsPlaying(false);
+        setStatus((value) => value === "loading" ? hasFrame ? "ready" : "idle" : value);
+    };
+    const togglePlayback = () => {
+        if (status === "loading" && !hasFrame) return;
+        const video = videoRef.current;
+        if (!video || status === "error") {
+            wantsPlaybackRef.current = true;
+            playRequestRef.current += 1;
+            seekingRef.current = false;
+            setError("");
+            setHasFrame(false);
+            setIsPlaying(false);
+            setMediaDurationMs(0);
+            setCurrentTime(0);
+            setStatus("loading");
+            setLoadAttempt((value) => value + 1);
+        } else if (video.paused) playVideo(video);
+        else pausePlayback();
+    };
+    const seekFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
+        const video = videoRef.current;
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        video.currentTime = ratio * video.duration;
+        setCurrentTime(video.currentTime);
+    };
+    useEffect(() => {
+        if (isSelected) containerRef.current?.focus({ preventScroll: true });
+        else {
+            wantsPlaybackRef.current = false;
+            playRequestRef.current += 1;
+            videoRef.current?.pause();
+            setIsPlaying(false);
+            setStatus((value) => value === "loading" ? "idle" : value);
+            if (document.activeElement === containerRef.current) containerRef.current?.blur();
+            if (document.activeElement === videoRef.current) videoRef.current?.blur();
+        }
+    }, [isSelected]);
+    useEffect(() => {
+        const video = videoRef.current;
+        if (status !== "loading" || !isSelected || !wantsPlaybackRef.current || !video) return;
+        return watchVideoIdle(video, () => {
+            if (videoRef.current === video && wantsPlaybackRef.current) failPlayback("视频加载超时，请重试");
+        });
+    }, [status, isSelected, loadAttempt, failPlayback]);
+    useEffect(() => () => { playRequestRef.current += 1; }, []);
     const controlStyle = { background: theme.toolbar.panel, color: theme.toolbar.item };
     const controlClassName = "absolute bottom-2 z-20 flex size-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]";
     const keepVideoFocus = (event: React.MouseEvent<HTMLButtonElement>) => {
         event.preventDefault();
         event.stopPropagation();
-        if (isSelected) videoRef.current?.focus({ preventScroll: true });
+        if (isSelected) containerRef.current?.focus({ preventScroll: true });
     };
     const duration = mediaDurationMs / 1000;
+    const loading = status === "loading";
     return (
-        <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-black">
-            <ControlledVideo key={src}
-            ref={videoRef}
-            src={src}
+        <div
+            ref={containerRef}
             tabIndex={-1}
-            playsInline
-            className="h-full w-full object-contain outline-none"
-            onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
-            onTimeUpdate={(event) => {
-                if (!seekingRef.current) setCurrentTime(event.currentTarget.currentTime);
-            }}
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
+            className="relative h-full w-full overflow-hidden rounded-[18px] outline-none"
+            style={{ background: theme.node.fill }}
             onKeyDown={(event) => {
                 if (isSelected && event.code === "Space") {
                     event.preventDefault();
                     event.stopPropagation();
-                    togglePlayback();
+                    if (!event.repeat) togglePlayback();
                 }
-            }} />
+            }}
+            onDoubleClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                pausePlayback();
+                onViewImage?.(node);
+            }}
+        >
+            {!hasFrame ? posterSrc ? (
+                <ControlledImage src={posterSrc} thumbnail={1600} loading="lazy" alt={`${node.title}首帧`} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+            ) : (
+                <div className="pointer-events-none absolute inset-0 grid place-items-center" style={{ color: theme.node.placeholder }}><Video className="size-7 opacity-35" /></div>
+            ) : null}
+            {loadAttempt > 0 && status !== "error" ? (
+                <ControlledVideo
+                    key={loadAttempt}
+                    ref={videoRef}
+                    src={src}
+                    tabIndex={-1}
+                    playsInline
+                    preload="auto"
+                    className={`h-full w-full object-contain outline-none ${hasFrame ? "" : "opacity-0"}`}
+                    onLoadStart={() => { if (wantsPlaybackRef.current) setStatus("loading"); }}
+                    onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
+                    onCanPlay={(event) => {
+                        if (wantsPlaybackRef.current) {
+                            if (event.currentTarget.paused) playVideo(event.currentTarget);
+                        } else {
+                            setHasFrame(true);
+                            setStatus("ready");
+                        }
+                    }}
+                    onPlaying={(event) => {
+                        if (!isSelected || !wantsPlaybackRef.current) {
+                            event.currentTarget.pause();
+                            return;
+                        }
+                        setHasFrame(true);
+                        setIsPlaying(true);
+                        setStatus("ready");
+                    }}
+                    onWaiting={() => { if (wantsPlaybackRef.current) setStatus("loading"); }}
+                    onStalled={(event) => {
+                        if (wantsPlaybackRef.current && event.currentTarget.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) setStatus("loading");
+                    }}
+                    onError={() => failPlayback("视频加载失败，请重试")}
+                    onTimeUpdate={(event) => {
+                        if (!seekingRef.current) setCurrentTime(event.currentTarget.currentTime);
+                    }}
+                    onPause={(event) => {
+                        setIsPlaying(false);
+                        // A renewed private URL resets the element before restoring playback.
+                        if (wantsPlaybackRef.current && event.currentTarget.readyState === HTMLMediaElement.HAVE_NOTHING) {
+                            setStatus("loading");
+                            return;
+                        }
+                        wantsPlaybackRef.current = false;
+                        playRequestRef.current += 1;
+                        setStatus((value) => value === "loading" ? hasFrame ? "ready" : "idle" : value);
+                    }}
+                    onEnded={() => {
+                        wantsPlaybackRef.current = false;
+                        setIsPlaying(false);
+                        setStatus("ready");
+                    }}
+                />
+            ) : null}
+            {loading ? (
+                <div role="status" aria-label="正在加载视频" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                    <div className="flex flex-col items-center gap-2 rounded-2xl px-4 py-3 text-[11px]" style={controlStyle}>
+                        <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                        <span>正在加载视频</span>
+                    </div>
+                </div>
+            ) : status === "error" ? (
+                <div role="alert" className="absolute inset-0 z-10 flex items-center justify-center p-4">
+                    <div className="flex max-w-full flex-col items-center gap-2 rounded-2xl px-4 py-3 text-center text-xs" style={controlStyle}>
+                        <span>{error}</span>
+                        <button type="button" className="flex items-center gap-1.5 rounded-md px-2 py-1 transition-opacity hover:opacity-70" onClick={(event) => { event.stopPropagation(); togglePlayback(); }} onMouseDown={keepVideoFocus} onDoubleClick={(event) => event.stopPropagation()}>
+                            <RefreshCw className="size-3.5" />重试播放
+                        </button>
+                    </div>
+                </div>
+            ) : !hasFrame ? (
+                <button type="button" aria-label="播放视频" title="播放视频" className="absolute left-1/2 top-1/2 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full opacity-85 transition-opacity hover:opacity-100" style={controlStyle} onClick={(event) => { event.stopPropagation(); togglePlayback(); }} onMouseDown={keepVideoFocus} onDoubleClick={(event) => event.stopPropagation()}>
+                    <Play className="size-5" />
+                </button>
+            ) : null}
             {mediaDurationMs > 0 ? (
                 <span className="pointer-events-none absolute left-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>
                     {new Date(mediaDurationMs).toISOString().slice(mediaDurationMs >= 3_600_000 ? 11 : 14, 19)}
@@ -1019,18 +1220,20 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
                         event.stopPropagation();
                         seekingRef.current = false;
                     }}
+                    onPointerCancel={() => { seekingRef.current = false; }}
                     onWheel={(event) => event.stopPropagation()}
                 >
-                    <div className="absolute inset-x-0 top-1.5 h-1 rounded-full" style={{ background: "rgba(255,255,255,.28)" }}>
-                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, (currentTime / duration) * 100)}%`, background: "rgba(255,255,255,.88)" }} />
+                    <div className="absolute inset-x-0 top-1.5 h-1 rounded-full" style={{ background: theme.toolbar.border }}>
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, (currentTime / duration) * 100)}%`, background: theme.toolbar.item }} />
                     </div>
                 </div>
             ) : null}
             <button
                 type="button"
-                title={isPlaying ? "暂停" : "播放"}
-                aria-label={isPlaying ? "暂停" : "播放"}
-                className={`${controlClassName} left-2`}
+                title={loading && !hasFrame ? "正在加载视频" : isPlaying ? "暂停" : status === "error" ? "重试播放" : "播放"}
+                aria-label={loading && !hasFrame ? "正在加载视频" : isPlaying ? "暂停" : status === "error" ? "重试播放" : "播放"}
+                disabled={loading && !hasFrame}
+                className={`${controlClassName} left-2 disabled:opacity-50`}
                 style={controlStyle}
                 onClick={(event) => {
                     event.stopPropagation();
@@ -1049,7 +1252,7 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
                 style={controlStyle}
                 onClick={(event) => {
                     event.stopPropagation();
-                    videoRef.current?.pause();
+                    pausePlayback();
                     onViewImage?.(node);
                 }}
                 onMouseDown={keepVideoFocus}
@@ -1061,8 +1264,8 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
     );
 }
 
-function VideoComposeContent({ node, theme, composeSources = [], onCompose, onMoveComposeSource, onViewImage }: NodeContentRendererProps) {
-    if (node.metadata?.content) return <VideoNodeContent node={node} theme={theme} isSelected={false} onViewImage={onViewImage} />;
+function VideoComposeContent({ node, theme, isSelected, composeSources = [], onCompose, onMoveComposeSource, onViewImage }: NodeContentRendererProps) {
+    if (node.metadata?.content) return <VideoNodeContent node={node} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
     const readyCount = composeSources.filter((source) => source.ready).length;
     const canCompose = composeSources.length >= 2 && readyCount === composeSources.length && node.metadata?.status !== "loading";
     return (
@@ -1191,6 +1394,8 @@ function ImageContent({
             <div className="h-full w-full overflow-hidden rounded-3xl">
                 {media ?? (
                     <ControlledImage src={node.metadata!.content!}
+                    storageKey={node.metadata?.storageKey}
+                    thumbnail={1600}
                     alt={node.title}
                     draggable={false}
                     onDragStart={(event) => event.preventDefault()}

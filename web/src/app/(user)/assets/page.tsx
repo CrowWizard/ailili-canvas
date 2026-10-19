@@ -213,9 +213,9 @@ function AssetCard({ asset, onOpen, onEdit, onCopy, onDownload, onDelete }: { as
             cover={
                 <button type="button" className="block w-full cursor-pointer text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" aria-label={`查看素材：${asset.title}`} onClick={onOpen}>
                     {cover ? (
-                        <ControlledImage src={cover} alt={asset.title} className="aspect-[4/3] w-full object-cover" />
+                        <ControlledImage src={cover} thumbnail={640} alt={asset.title} className="aspect-[4/3] w-full object-cover" />
                     ) : asset.kind === "video" ? (
-                        <ControlledVideo src={asset.data.url + "#t=0.1"} muted playsInline preload="metadata" className="aspect-[4/3] w-full object-cover" />
+                        <ControlledImage src={asset.data.url} storageKey={asset.data.storageKey} thumbnail={640} alt={`${asset.title}首帧`} className="aspect-[4/3] w-full object-cover" />
                     ) : (
                         <div className="flex aspect-[4/3] items-center justify-center bg-muted p-5 text-center text-sm leading-6 text-muted-foreground"><p className="line-clamp-4">{asset.kind === "text" ? asset.data.content : "暂无封面"}</p></div>
                     )}
@@ -278,7 +278,7 @@ function AssetDrawer({ asset, onClose, onCopy, onDownload }: { asset: Asset | nu
             {asset ? (
                 <div className="space-y-5">
                     {cover ? (
-                        <ControlledPreviewImage src={cover} alt={asset.title} className="rounded-xl" preview={{ getContainer: getWorkspacePopupContainer }} />
+                        <ControlledPreviewImage src={cover} thumbnail={1600} alt={asset.title} className="rounded-xl" preview={{ getContainer: getWorkspacePopupContainer }} />
                     ) : (
                         <div className="rounded-xl bg-muted p-5 text-sm leading-6 text-foreground">{asset.kind === "text" ? asset.data.content : "暂无封面"}</div>
                     )}

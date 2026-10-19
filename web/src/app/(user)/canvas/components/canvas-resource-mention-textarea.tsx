@@ -1,5 +1,5 @@
 "use client";
-import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
+import { ControlledImage } from "@/components/controlled-media";
 
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent, PointerEvent, TextareaHTMLAttributes } from "react";
@@ -326,8 +326,7 @@ function MentionMenu({ textarea, references, activeIndex, theme, onSelect }: { t
 }
 
 function ReferencePreview({ reference }: { reference: CanvasResourceReference }) {
-    if (reference.kind === "image" && reference.previewUrl) return <ControlledImage src={reference.previewUrl} alt="" className="size-9 rounded-md object-cover" />;
-    if (reference.kind === "video" && reference.previewUrl) return <ControlledVideo src={reference.previewUrl} className="size-9 rounded-md bg-black object-cover" muted preload="metadata" />;
+    if ((reference.kind === "image" || reference.kind === "video") && reference.previewUrl) return <ControlledImage src={reference.previewUrl} thumbnail={160} alt="" className="size-9 rounded-md object-cover" />;
     const Icon = reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-black/10">

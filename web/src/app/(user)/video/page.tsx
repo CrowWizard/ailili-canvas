@@ -53,6 +53,7 @@ import { deleteStoredMedia, downloadRemoteMedia, resolveMediaSource, uploadMedia
 import { stableStorageMedia, stableStorageMediaUrl } from "@/lib/storage-media";
 import { deleteStoredImages, resolveImageSource, uploadImage } from "@/services/image-storage";
 import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGenerationLogs } from "@/services/api/generation-logs";
+import { PendingGenerationTaskError } from "@/services/api/generation-task";
 import { ApiRequestError, isBusinessConflict } from "@/services/api/request";
 import { subscribeBusinessChanges } from "@/services/business-events";
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
@@ -98,6 +99,7 @@ type GenerationResult = {
     error?: string;
     errorDetail?: string;
     lastPolledAt?: number;
+    taskNotice?: string;
 };
 
 type GenerationLog = {
@@ -124,6 +126,7 @@ type GenerationLog = {
     error?: string;
     errorDetail?: string;
     lastPolledAt?: number;
+    taskNotice?: string;
 };
 
 type GenerationLogConfig = Pick<
@@ -270,7 +273,6 @@ export default function VideoPage() {
             const resumeConfig = buildResumeVideoConfig(effectiveConfigRef.current, log);
             const taskId = videoLogTaskId(log);
             if (!taskId || !isAiConfigReady(resumeConfig, log.model, "video")) return;
-            if (isLocalClientVideoLog(log) && !usesBackendVideoTasks(resumeConfig)) return;
             void pollPendingLogOnce(log, resumeConfig);
         });
     };
@@ -848,10 +850,13 @@ export default function VideoPage() {
             const nextLogs = settled.map((item) => item.status === "fulfilled" ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
             const createdCount = nextLogs.filter((item) => item.status === "生成中").length;
             const failedCount = nextLogs.filter((item) => item.status === "失败").length;
-            if (createdCount && settled.every((item) => item.status === "fulfilled")) message.success(`已创建 ${createdCount} 个视频任务`);
+            const uncertain = settled.filter((item) => item.status === "rejected" && item.reason instanceof PendingGenerationTaskError);
+            const saveFailed = settled.some((item) => item.status === "rejected" && !(item.reason instanceof PendingGenerationTaskError));
+            if (createdCount && !saveFailed) message.success(`已创建 ${createdCount} 个视频任务`);
             else if (createdCount) message.warning(`已保存 ${createdCount} 个视频任务，部分记录未保存，请刷新历史，不要重复生成`);
+            if (uncertain.length) message.warning(uncertain.map((item) => item.status === "rejected" ? item.reason.message : "").join("；"));
             if (failedCount) message.warning(`${failedCount} 个视频任务创建失败`);
-            return settled.every((item) => item.status === "fulfilled");
+            return !saveFailed;
         } finally {
             if (isHistorySessionCurrent(token, userId)) setRunning(false);
         }
@@ -872,12 +877,30 @@ export default function VideoPage() {
         },
     ) => {
         let created: { task: VideoResponse };
+        let latestTask = pendingLog.task!;
         try {
             created = await createVideoGenerationTask(snapshot.config, snapshot.text,
                 { references: snapshot.references, firstFrame: snapshot.firstFrame, lastFrame: snapshot.lastFrame, videoReferences: snapshot.videoReferences, audioReferences: snapshot.audioReferences },
-                (progress) => { if (isHistorySessionCurrent(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress })); },
+                (progress, task) => {
+                    latestTask = { ...task, progress };
+                    if (isHistorySessionCurrent(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress, task: latestTask }));
+                },
                 { clientTaskId: pendingLog.task?.id, source: "video-workbench" });
         } catch (error) {
+            if (error instanceof PendingGenerationTaskError) {
+                const nextLog = { ...pendingLog, task: { ...latestTask, id: error.taskId, task_id: error.taskId }, taskNotice: error.message, lastPolledAt: Date.now() };
+                assertHistorySession();
+                setResults((value) => updateResultByLogId(value, pendingLog.id, { task: nextLog.task, taskNotice: error.message }));
+                try {
+                    await saveGenerationLog(nextLog);
+                } catch (saveError) {
+                    if (isHistorySessionCurrent()) {
+                        commitVideoHistory(dedupeVideoLogs([nextLog, ...logsRef.current.filter((log) => log.id !== nextLog.id)]), historyRevisionRef.current!);
+                        message.error(`待确认任务记录保存失败：${historyErrorMessage(saveError, "请刷新历史确认，不要重复生成")}`);
+                    }
+                }
+                throw error;
+            }
             const durationMs = Date.now() - pendingLog.createdAt;
             const nextLog = { ...pendingLog, status: "失败" as const, durationMs, lastPolledAt: Date.now(), error: errorMessage(error), errorDetail: errorDetail(error) };
             try {
@@ -890,7 +913,9 @@ export default function VideoPage() {
                 throw saveError;
             }
         }
-        const nextLog = { ...pendingLog, task: created.task, lastPolledAt: Date.now() };
+        const nextLog = isFailedVideoTask(created.task)
+            ? { ...pendingLog, task: created.task, status: "失败" as const, error: formatVideoTaskError(created.task), errorDetail: errorDetail(new VideoRequestError(formatVideoTaskError(created.task), created.task)), lastPolledAt: Date.now() }
+            : { ...pendingLog, task: created.task, lastPolledAt: Date.now() };
         try {
             await saveGenerationLog(nextLog);
             assertHistorySession();
@@ -898,7 +923,7 @@ export default function VideoPage() {
             if (isHistorySessionCurrent()) message.error(`视频任务已提交，记录保存失败：${historyErrorMessage(error, "请刷新历史记录，不要重复生成")}`);
             throw error;
         }
-        setResults((value) => updateResultByLogId(value, pendingLog.id, { progress: created.task.progress, task: created.task, taskLogId: nextLog.id, lastPolledAt: nextLog.lastPolledAt }));
+        setResults((value) => updateResultByLogId(value, pendingLog.id, { status: nextLog.status === "失败" ? "failed" : "pending", error: nextLog.error, errorDetail: nextLog.errorDetail, progress: created.task.progress, task: created.task, taskLogId: nextLog.id, lastPolledAt: nextLog.lastPolledAt }));
         return nextLog;
     };
 
@@ -1315,7 +1340,7 @@ export default function VideoPage() {
             const task = await pollVideoGenerationTaskStatus(resumeConfig, log.task!);
             assertHistorySession();
             const durationMs = Date.now() - (log.createdAt || Date.now());
-            const baseLog = { ...log, task, durationMs, lastPolledAt: Date.now() };
+            const baseLog = { ...log, task, taskNotice: undefined, durationMs, lastPolledAt: Date.now() };
             if (isFailedVideoTask(task) || (isCompletedVideoTask(task) && !task.video_url && !task.url)) {
                 const error = isFailedVideoTask(task) ? formatVideoTaskError(task) : "视频生成完成但没有返回视频地址";
                 const nextLog = { ...baseLog, status: "失败" as const, error, errorDetail: errorDetail(new VideoRequestError(error, task)) };
@@ -1339,9 +1364,9 @@ export default function VideoPage() {
             }
             await saveGenerationLog(baseLog, true, log);
             assertHistorySession();
-            setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress, durationMs, lastPolledAt: baseLog.lastPolledAt }));
+            setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress ?? log.task?.progress, taskNotice: undefined, durationMs, lastPolledAt: baseLog.lastPolledAt }));
         } catch (error) {
-            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "更新视频生成记录失败"));
+            if (isHistorySessionCurrent()) setResults((value) => updateResultByLogId(value, log.id, { taskNotice: `暂时无法确认视频任务状态，已保留当前进度，将继续查询：${getErrorMessage(error, "查询失败")}` }));
         } finally {
             if (isHistorySessionCurrent()) pollingLogIdsRef.current.delete(log.id);
         }
@@ -2056,7 +2081,7 @@ function FrameReferenceSlot({ label, reference, compact, onUpload, onRemove }: {
         <div className={`group relative flex min-w-0 items-center justify-center overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)] text-xs text-[var(--workspace-muted)]   ${compact ? "h-12" : "h-20"}`}>
             {reference ? (
                 <>
-                    <ControlledImage src={reference.url || reference.dataUrl} alt={reference.name} className="size-full object-cover" />
+                    <ControlledImage thumbnail={160} src={reference.url || reference.dataUrl} alt={reference.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">{label}</span>
                     <span className="absolute inset-x-1 bottom-1 truncate rounded bg-[var(--workspace-surface)] px-1 py-0.5 text-[10px] text-[var(--workspace-ink)]">{reference.name}</span>
                     <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={onRemove} aria-label={`移除${label}`}>
@@ -2080,7 +2105,7 @@ function ReferenceImageStrip({ references, compact = false, onRemoveReference, o
         >
             {references.map((item, index) => (
                 <div key={item.id} className={`${compact ? "size-12" : "size-20"} group relative shrink-0 overflow-hidden rounded-md border border-[var(--workspace-border)] `}>
-                    <ControlledImage src={item.url || item.dataUrl} alt={item.name} className="size-full object-cover" />
+                    <ControlledImage thumbnail={160} src={item.url || item.dataUrl} alt={item.name} className="size-full object-cover" />
                     <span className="absolute left-1 top-1 rounded bg-[var(--workspace-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--workspace-ink)]">{seedanceReferenceLabel("image", index)}</span>
                     <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => onMoveReference(index, offset)} />
                     <button type="button" className="absolute right-1 top-1 flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)] bg-[var(--workspace-surface)] text-[var(--workspace-ink)]" onClick={() => onRemoveReference(item.id)} aria-label="移除参考图">
@@ -2490,6 +2515,7 @@ function PendingVideoCard({ result, now, onCopyPrompt }: { result: GenerationRes
                     <LoaderCircle className="size-6 animate-spin" />
                     {progress !== null ? <span className="font-semibold text-[var(--ant-color-info)]">正在创作 {progress}%</span> : <span>生成中</span>}
                     <span className="rounded-full bg-[var(--workspace-surface)] px-2 py-1 text-xs text-[var(--workspace-muted)] shadow-sm  ">{formatDuration(durationMs)}</span>
+                    {result.taskNotice ? <span role="status" className="max-w-full px-4 text-center text-xs">{result.taskNotice}</span> : null}
                 </div>
                 {progress !== null ? (
                     <div className="absolute inset-x-4 bottom-4 z-10 flex flex-col gap-1">
@@ -2723,7 +2749,7 @@ function ReferenceThumbnailOverlay({ references, className = "" }: { references?
     return (
         <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] p-1 shadow-sm  ${className}`}>
             {visibleReferences.map((item) => (
-                <ControlledImage key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-[var(--workspace-border)] object-cover" />
+                <ControlledImage thumbnail={160} key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-[var(--workspace-border)] object-cover" />
             ))}
             {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-[var(--workspace-ink)]">+{(references || []).length - visibleReferences.length}</span> : null}
         </div>
@@ -2776,6 +2802,7 @@ function createResultFromLog(log: GenerationLog, status: GenerationResult["statu
         error: log.error,
         errorDetail: log.errorDetail,
         lastPolledAt: log.lastPolledAt,
+        taskNotice: log.taskNotice,
     };
 }
 
@@ -3148,7 +3175,7 @@ function mergePendingLogResults(results: GenerationResult[], logs: GenerationLog
     const updatedResults = results.map((result) => {
         const log = findMatchingPendingLogForResult(result, logs);
         if (!log) return result;
-        return { ...result, taskLogId: log.id, task: log.task, progress: log.task?.progress ?? result.progress, durationMs: log.durationMs || result.durationMs, lastPolledAt: log.lastPolledAt || result.lastPolledAt };
+        return { ...result, taskLogId: log.id, task: log.task, taskNotice: log.taskNotice, progress: log.task?.progress ?? result.progress, durationMs: log.durationMs || result.durationMs, lastPolledAt: log.lastPolledAt || result.lastPolledAt };
     });
     const existingLogIds = new Set(updatedResults.flatMap((item) => [item.taskLogId, item.id]).filter((id): id is string => Boolean(id)));
     const existingTaskKeys = new Set(updatedResults.flatMap(videoResultIdentityKeys));
@@ -3270,6 +3297,7 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         error: log.error,
         errorDetail: log.errorDetail,
         lastPolledAt: log.lastPolledAt,
+        taskNotice: log.taskNotice,
     };
 }
 

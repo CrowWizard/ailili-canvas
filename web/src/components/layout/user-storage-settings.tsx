@@ -42,10 +42,8 @@ function StorageFileThumb({ file, onOpen }: { file: StorageFileItem; onOpen?: (f
     const kind = fileKind(file.mimeType);
     return (
         <button type="button" className="relative size-12 overflow-hidden rounded-lg" style={{ background: theme.node.fill, color: theme.node.muted }} onClick={() => onOpen?.(file)} aria-label="观看文件">
-            {kind === "图片" ? (
-                <ControlledImage storageKey={`server:${file.id}`} src={file.url} alt="" className="size-full object-cover" />
-            ) : kind === "视频" ? (
-                <ControlledVideo storageKey={`server:${file.id}`} src={file.url} className="size-full object-cover" muted playsInline preload="metadata" />
+            {kind === "图片" || kind === "视频" ? (
+                <ControlledImage storageKey={`server:${file.id}`} src={file.url} thumbnail={160} alt={kind === "视频" ? "视频首帧" : ""} className="size-full object-cover" />
             ) : (
                 <div className="flex size-full items-center justify-center">{kind === "音频" ? <Music2 className="size-4" /> : <File className="size-4" />}</div>
             )}
@@ -363,7 +361,7 @@ function StorageFilePreview({ file }: { file: StorageFileItem }) {
             {kind === "视频" ? (
                 <ControlledVideo storageKey={`server:${file.id}`} src={file.url} controls playsInline className="w-full rounded-xl bg-black" style={{ maxHeight: "60vh" }} />
             ) : kind === "图片" ? (
-                <ControlledImage storageKey={`server:${file.id}`} src={file.url} alt="" className="w-full rounded-xl object-contain" style={{ maxHeight: "60vh" }} />
+                <ControlledImage storageKey={`server:${file.id}`} src={file.url} thumbnail={1600} alt="" className="w-full rounded-xl object-contain" style={{ maxHeight: "60vh" }} />
             ) : kind === "音频" ? (
                 <ControlledAudio storageKey={`server:${file.id}`} src={file.url} controls className="w-full" />
             ) : (

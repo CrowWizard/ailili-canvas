@@ -16,8 +16,9 @@ import { ImageSettingsPanel, workspaceSettingsTheme, type SettingsPanelTheme } f
 import { ModelPicker } from "@/components/model-picker";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { createCanvasImageTask, requestEdit, requestGeneration, requestImageQuestion, type CanvasImageTask } from "@/services/api/image";
+import { batchCanvasImageTaskStatus, createCanvasImageTask, requestEdit, requestGeneration, requestImageQuestion, type CanvasImageTask } from "@/services/api/image";
 import { saveImageGenerationLogs } from "@/services/api/generation-logs";
+import { PendingGenerationTaskError } from "@/services/api/generation-task";
 import { deleteUserWorkflow, draftUserWorkflow, fetchUserImageHistory, fetchUserWorkflows, saveUserWorkflow, syncUserImageHistory, type CreativeWorkflowRecord } from "@/services/api/user-config";
 import { isBusinessConflict } from "@/services/api/request";
 import { subscribeBusinessChanges } from "@/services/business-events";
@@ -144,6 +145,9 @@ type WorkflowTask = {
     error?: string;
     seriesTitle?: string;
     seriesIndex?: number;
+    taskLogs?: ImageHistoryLog[];
+    taskNotice?: string;
+    seriesDraftId?: string;
 };
 
 type ImageHistoryLog = {
@@ -180,6 +184,7 @@ type ImageHistoryLog = {
     workflowInputs: Record<string, unknown>;
     task?: CanvasImageTask;
     lastPolledAt?: number;
+    taskNotice?: string;
 };
 
 type GenerationCategory = { id: string; name: string; createdAt: number };
@@ -242,6 +247,9 @@ export function CreativeWorkflowWorkspace({
     const [workflowAssetPickerOpen, setWorkflowAssetPickerOpen] = useState(false);
     const [runResults, setRunResults] = useState<WorkflowRunResult[]>([]);
     const [workflowTasks, setWorkflowTasks] = useState<WorkflowTask[]>([]);
+    const workflowTasksRef = useRef(workflowTasks);
+    workflowTasksRef.current = workflowTasks;
+    const pollingWorkflowTaskIdsRef = useRef(new Set<string>());
     const [seriesDrafts, setSeriesDrafts] = useState<SeriesPromptDraft[]>([]);
     const [seriesDraftLoading, setSeriesDraftLoading] = useState(false);
     const [seriesBatchAppend, setSeriesBatchAppend] = useState("");
@@ -278,6 +286,7 @@ export function CreativeWorkflowWorkspace({
         hasWorkspaceDraftRef.current = false;
         workflowRevisionRef.current = undefined;
         imageHistorySnapshotRef.current = null;
+        pollingWorkflowTaskIdsRef.current = new Set();
         runnerSessionRef.current = null;
         runnerLoadRef.current += 1;
     }
@@ -302,6 +311,7 @@ export function CreativeWorkflowWorkspace({
 
     const renderedPrompt = useMemo(() => (runningWorkflow ? renderWorkflowPrompt(runningWorkflow, inputValues) : ""), [inputValues, runningWorkflow]);
     const runningTaskCount = workflowTasks.filter((task) => task.status === "running").length;
+    const pendingRemoteTaskCount = workflowTasks.filter((task) => task.status === "running" && task.taskLogs).length;
     const activeSeriesDrafts = seriesDrafts.filter((item) => item.status !== "success");
     const agentModel = agentTextModel || effectiveConfig.textModel || "";
     const agentChannelId = agentTextChannelId || effectiveConfig.textChannelId;
@@ -376,6 +386,18 @@ export function CreativeWorkflowWorkspace({
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
     }, [runningTaskCount]);
+
+    useEffect(() => {
+        if (!pendingRemoteTaskCount) return;
+        const poll = () => {
+            workflowTasksRef.current.forEach((task) => {
+                if (task.status === "running" && task.taskLogs && !pollingWorkflowTaskIdsRef.current.has(task.id)) void pollWorkflowImageTask(task);
+            });
+        };
+        poll();
+        const timer = window.setInterval(poll, 5000);
+        return () => window.clearInterval(timer);
+    }, [pendingRemoteTaskCount, token, userId, sessionVersion]);
 
     useEffect(() => {
         if (!runningWorkflow || runningWorkflow.mode !== "multi_image_series" || !seriesDraftsLoadedRef.current || runnerSessionRef.current !== workflowSession || !isWorkflowSessionCurrent()) return;
@@ -1036,17 +1058,34 @@ export function CreativeWorkflowWorkspace({
             });
             const settled = await Promise.allSettled(taskLogs.map((log, index) => createCanvasImageTask({ ...runConfig, seedIndex: index, seedCount: count, count: "1" }, prompt, references, { source: "workflow", sourceId: log.id, clientTaskId: log.task!.id })));
             if (!isWorkflowSessionCurrent()) return;
-            const logs = settled.map((result, index): ImageHistoryLog => result.status === "fulfilled"
-                ? { ...taskLogs[index], task: result.value, lastPolledAt: Date.now() }
-                : { ...taskLogs[index], status: "失败", durationMs: Date.now() - startedAt, failCount: 1, errors: [getErrorMessage(result.reason, "工作流图片任务创建失败")], lastPolledAt: Date.now() });
-            await runWorkflowMutation(() => saveWorkflowTaskLogs(logs), true);
+            const logs = settled.map((result, index): ImageHistoryLog => {
+                if (result.status === "fulfilled") return workflowHistoryLogFromTask(taskLogs[index], result.value);
+                if (result.reason instanceof PendingGenerationTaskError) return { ...taskLogs[index], task: { ...taskLogs[index].task!, id: result.reason.taskId }, taskNotice: result.reason.message, lastPolledAt: Date.now() };
+                return { ...taskLogs[index], status: "失败", durationMs: Date.now() - startedAt, failCount: 1, errors: [getErrorMessage(result.reason, "工作流图片任务创建失败")], lastPolledAt: Date.now() };
+            });
+            const uncertainty = logs.flatMap((log) => log.taskNotice ? [log.taskNotice] : []).join("；");
+            const hasPendingTasks = logs.some((log) => log.status === "生成中");
+            if (settled.some((result) => result.status === "fulfilled") || hasPendingTasks) setWorkflowTasks((value) => value.map((task) => task.id === taskId ? { ...task, taskLogs: logs, taskNotice: uncertainty || undefined, seriesDraftId } : task));
+            try {
+                await runWorkflowMutation(() => saveWorkflowTaskLogs(logs), true);
+            } catch (error) {
+                if (!hasPendingTasks) throw error;
+                if (isWorkflowSessionCurrent()) {
+                    const notice = `${uncertainty ? `${uncertainty} ` : ""}任务记录保存失败，已保留任务 ID 并继续查询，请勿重复生成：${workspaceErrorMessage(error, "请刷新历史确认")}`;
+                    setWorkflowTasks((value) => value.map((task) => task.id === taskId ? { ...task, taskNotice: notice } : task));
+                    message.warning(notice);
+                }
+                return;
+            }
             if (!isWorkflowSessionCurrent()) return;
             onGenerationLogSaved?.();
-            const createdCount = settled.filter((item) => item.status === "fulfilled").length;
-            const failures = settled.flatMap((item) => item.status === "rejected" ? [getErrorMessage(item.reason, "工作流图片任务创建失败")] : []);
-            if (!createdCount) throw new Error(failures.join("；"));
-            if (failures.length) message.warning(`已创建 ${createdCount} 个工作流图片任务，其余任务失败：${failures.join("；")}`);
-            else message.success(`已创建 ${createdCount} 个工作流图片任务`);
+            const createdCount = settled.filter((item, index) => item.status === "fulfilled" && logs[index].status !== "失败").length;
+            const pendingCount = settled.filter((item) => item.status === "rejected" && item.reason instanceof PendingGenerationTaskError).length;
+            const failures = logs.flatMap((log) => log.status === "失败" ? log.errors : []);
+            if (!createdCount && !pendingCount) throw new Error(failures.join("；"));
+            if (uncertainty) message.warning(uncertainty);
+            if (failures.length) message.warning(`${createdCount ? `已创建 ${createdCount} 个工作流图片任务；` : ""}部分任务失败：${failures.join("；")}`);
+            else if (createdCount) message.success(`已创建 ${createdCount} 个工作流图片任务`);
         } catch (error) {
             if (!isWorkflowSessionCurrent()) return;
             const messageText = workspaceErrorMessage(error, "工作流图片任务创建失败");
@@ -1055,6 +1094,42 @@ export function CreativeWorkflowWorkspace({
             setWorkflowTasks((value) => value.map((task) => task.id === taskId ? { ...task, status: "failed", endedAt, durationMs: endedAt - startedAt, error: messageText } : task));
             onWorkflowTaskFailure?.({ taskId, error: messageText, durationMs: endedAt - startedAt, endedAt });
             message.error(messageText);
+        }
+    };
+
+    const pollWorkflowImageTask = async (workflowTask: WorkflowTask) => {
+        const pollingIds = pollingWorkflowTaskIdsRef.current;
+        pollingIds.add(workflowTask.id);
+        try {
+            const pendingLogs = workflowTask.taskLogs!.filter((log) => log.status === "生成中");
+            const tasks = await batchCanvasImageTaskStatus({ ...effectiveConfig, channelMode: "remote", ...workflowTask.config }, pendingLogs.map((log) => log.task!.id));
+            if (!isWorkflowSessionCurrent()) return;
+            const byId = new Map(tasks.map((task) => [task.id, task]));
+            const logs = workflowTask.taskLogs!.map((log) => {
+                if (log.status !== "生成中") return log;
+                const task = byId.get(log.task!.id);
+                return task ? workflowHistoryLogFromTask(log, { ...task, progress: task.progress ?? log.task?.progress }) : { ...log, taskNotice: log.taskNotice || `暂时未查询到任务 ${log.task!.id}，尚无法确认提交结果，将继续查询，请勿重复提交。` };
+            });
+            const taskNotice = logs.flatMap((log) => log.taskNotice ? [log.taskNotice] : []).join("；") || undefined;
+            if (logs.some((log) => log.status === "生成中")) {
+                setWorkflowTasks((value) => value.map((task) => task.id === workflowTask.id ? { ...task, taskLogs: logs, taskNotice } : task));
+                return;
+            }
+            const endedAt = Date.now();
+            const durationMs = endedAt - workflowTask.startedAt;
+            const images: WorkflowRunResult[] = logs.flatMap((log) => log.images.map((image) => ({ ...image, imageUrl: image.dataUrl, workflowId: workflowTask.workflowId, workflowName: workflowTask.workflowName, prompt: workflowTask.prompt, createdAt: endedAt })));
+            const error = logs.flatMap((log) => log.errors).join("；") || undefined;
+            const status = logs.some((log) => log.status === "失败") ? "failed" as const : "success" as const;
+            setWorkflowTasks((value) => value.map((task) => task.id === workflowTask.id ? { ...task, status, taskLogs: logs, taskNotice: undefined, images, error, durationMs, endedAt } : task));
+            if (workflowTask.seriesDraftId) updateSeriesDraft(workflowTask.seriesDraftId, { status, error, resultIds: images.map((image) => image.id) });
+            if (images.length) setRunResults((value) => [...images, ...value]);
+            if (status === "failed") onWorkflowTaskFailure?.({ taskId: workflowTask.id, error: error || "工作流图片生成失败", durationMs, endedAt });
+            else onWorkflowTaskSuccess?.({ taskId: workflowTask.id, images, durationMs, endedAt });
+            onGenerationLogSaved?.();
+        } catch (error) {
+            if (isWorkflowSessionCurrent()) setWorkflowTasks((value) => value.map((task) => task.id === workflowTask.id ? { ...task, taskNotice: `暂时无法确认工作流图片任务状态，已保留任务 ID 和当前进度，将继续查询：${getErrorMessage(error, "查询失败")}` } : task));
+        } finally {
+            pollingIds.delete(workflowTask.id);
         }
     };
 
@@ -1292,7 +1367,7 @@ export function CreativeWorkflowWorkspace({
                         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
                             {runResults.map((result, index) => (
                                 <div key={result.id} className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)]  ">
-                                    <ControlledPreviewImage src={result.imageUrl} alt={result.workflowName} className="aspect-[4/3] object-cover" />
+                                    <ControlledPreviewImage thumbnail={640} src={result.imageUrl} alt={result.workflowName} className="aspect-[4/3] object-cover" />
                                     <div className="space-y-1 p-2 text-xs">
                                         <div className="line-clamp-1 font-medium">{result.workflowName}</div>
                                         <div className="flex flex-wrap gap-1 text-[var(--workspace-muted)]">
@@ -1430,7 +1505,7 @@ export function CreativeWorkflowWorkspace({
                                 <div className="mt-3 grid grid-cols-5 gap-2">
                                     {agentReferences.map((image) => (
                                         <div key={image.id} className="group relative overflow-hidden rounded-md border border-[var(--workspace-border)] ">
-                                            <ControlledImage src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
+                                            <ControlledImage thumbnail={640} src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
                                             <button
                                                 type="button"
                                                 className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-[var(--workspace-surface)] text-[var(--workspace-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]"
@@ -1524,7 +1599,7 @@ export function CreativeWorkflowWorkspace({
                                     <div className="mt-3 grid grid-cols-4 gap-2">
                                         {workflowReferences.map((image) => (
                                             <div key={image.id} className="group relative overflow-hidden rounded-md border border-[var(--workspace-border)] ">
-                                                <ControlledImage src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
+                                                <ControlledImage thumbnail={640} src={image.dataUrl} alt={image.name} className="aspect-square w-full object-cover" />
                                                 <button
                                                     type="button"
                                                     className="absolute right-1 top-1 grid size-6 place-items-center rounded bg-[var(--workspace-surface)] text-[var(--workspace-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--workspace-ring)]"
@@ -1712,12 +1787,13 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
                             ))}
                     </div>
                 ) : null}
+                {task.taskNotice ? <div role="status" className="rounded-md bg-[var(--workspace-surface-muted)] px-2.5 py-2 text-xs text-[var(--workspace-muted)]">{task.taskNotice}</div> : null}
                 {task.error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-2 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage(task.error, "工作流执行失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{task.error}</pre></details></div> : null}
                 {task.images.length ? (
                     <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                         {task.images.map((image, index) => (
                             <div key={image.id} className="overflow-hidden rounded-md border border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
-                                <ControlledPreviewImage src={image.imageUrl} alt={`${task.workflowName} ${index + 1}`} className="aspect-[4/3] object-cover" />
+                                <ControlledPreviewImage thumbnail={640} src={image.imageUrl} alt={`${task.workflowName} ${index + 1}`} className="aspect-[4/3] object-cover" />
                                 <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-[10px] text-[var(--workspace-muted)]">
                                     <span className="truncate">
                                         {image.width}x{image.height} · {formatBytes(image.bytes)}
@@ -2427,6 +2503,19 @@ function buildImageHistoryLog({
         task,
         lastPolledAt,
     };
+}
+
+function workflowHistoryLogFromTask(log: ImageHistoryLog, task: CanvasImageTask): ImageHistoryLog {
+    const durationMs = Date.now() - log.createdAt;
+    const nextLog = { ...log, task, taskNotice: undefined, durationMs, lastPolledAt: Date.now() };
+    if (["failed", "fail", "error", "cancelled", "canceled"].includes(task.status.toLowerCase())) {
+        return { ...nextLog, status: "失败", failCount: 1, errors: [task.error?.message || task.error_detail || "工作流图片生成失败"] };
+    }
+    const urls = Array.from(new Set([...(task.image_urls || []), task.image_url || task.url || ""].filter(Boolean)));
+    if (!urls.length && !["completed", "complete", "done", "succeeded", "success"].includes(task.status.toLowerCase())) return nextLog;
+    if (!urls.length) return { ...nextLog, status: "失败", failCount: 1, errors: ["图片生成完成但没有返回图片地址"] };
+    const images = urls.map((dataUrl, index) => ({ id: index ? `${task.id}:${index}` : task.id, dataUrl, storageKey: urls.length === 1 ? task.storageKey || "" : "", durationMs, width: task.width || 0, height: task.height || 0, bytes: task.bytes || 0, mimeType: task.mimeType || "image/png" }));
+    return { ...nextLog, status: "成功", images, thumbnails: urls, successCount: images.length, imageCount: images.length, failCount: 0, errors: [] };
 }
 
 

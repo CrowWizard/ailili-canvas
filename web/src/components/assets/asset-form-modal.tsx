@@ -254,7 +254,7 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
                         <Typography.Text strong>预览</Typography.Text>
                         <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
                             {coverUrl || imageDraft?.dataUrl ? (
-                                <ControlledImage src={coverUrl || imageDraft?.dataUrl} alt="" className="aspect-[4/3] w-full object-cover" />
+                                <ControlledImage thumbnail={640} src={coverUrl || imageDraft?.dataUrl} alt="" className="aspect-[4/3] w-full object-cover" />
                             ) : formKind === "video" && (mediaDraft?.url || content) ? (
                                 <ControlledVideo src={mediaDraft?.url || content} className="aspect-[4/3] w-full bg-black object-contain" controls />
                             ) : formKind === "audio" && (mediaDraft?.url || content) ? (

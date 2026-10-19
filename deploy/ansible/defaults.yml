@@ -25,3 +25,4 @@ canvas_minio_version: RELEASE.2025-10-15T17-29-55Z
 canvas_mc_version: RELEASE.2025-08-13T08-35-41Z
 canvas_media_browser_ttl_seconds: 1800
 canvas_media_upstream_ttl_seconds: 7200
+canvas_database_slow_query_threshold_ms: 200

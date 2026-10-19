@@ -25,7 +25,7 @@ const nodeIcons = {
 export function CanvasProjectPreview({ project }: { project: Pick<CanvasProject, "nodes" | "connections" | "cover"> }) {
     const cover = project.cover;
     const image = cover?.mode === "canvas" ? undefined : project.nodes.find((node) => (!cover || node.id === cover.nodeId) && isCanvasImageNodeType(node.type) && (node.metadata?.content || node.metadata?.storageKey));
-    return image ? <ControlledImage src={image.metadata?.content} storageKey={image.metadata?.storageKey} alt="" loading="lazy" draggable={false} className={styles.coverImage} /> : <CanvasGraphPreview project={project} />;
+    return image ? <ControlledImage src={image.metadata?.content} storageKey={image.metadata?.storageKey} thumbnail={640} alt="" loading="lazy" draggable={false} className={styles.coverImage} /> : <CanvasGraphPreview project={project} />;
 }
 
 function CanvasGraphPreview({ project }: { project: Pick<CanvasProject, "nodes" | "connections"> }) {
@@ -69,7 +69,7 @@ function CanvasGraphPreview({ project }: { project: Pick<CanvasProject, "nodes" 
                         : node.metadata?.composerContent || node.metadata?.prompt || node.metadata?.sequencePrompt || node.metadata?.model;
                     return <span key={node.id} className={styles.node} data-type={node.type} style={{ left: `${(node.position.x - scene.left) / scene.width * 100}%`, top: `${(node.position.y - scene.top) / scene.height * 100}%`, width: `${node.width / scene.width * 100}%`, height: `${node.height / scene.height * 100}%` }}>
                         <span className={styles.nodeTitle}><Icon /><span>{node.title || NODE_DEFAULT_SIZE[node.type].title}</span></span>
-                        {image ? <ControlledImage src={node.metadata?.content} storageKey={node.metadata?.storageKey} alt="" loading="lazy" draggable={false} className={styles.nodeImage} />
+                        {image ? <ControlledImage src={node.metadata?.content} storageKey={node.metadata?.storageKey} thumbnail={160} alt="" loading="lazy" draggable={false} className={styles.nodeImage} />
                             : text ? <span className={styles.nodeContent}>{text.slice(0, 240)}</span>
                                 : node.type !== CanvasNodeType.Group ? <span className={styles.nodeEmpty}><Icon /></span> : null}
                     </span>;

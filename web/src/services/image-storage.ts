@@ -9,6 +9,8 @@ import { completeStorageObject, presignStorageObject, type CompletedStorageObjec
 import { cacheMediaAccess, clearMediaAccessCache, fetchStorageMedia, resolveStorageMediaUrl, type MediaAccessOptions } from "@/services/media-access";
 import { stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
 import { useUserStore } from "@/stores/use-user-store";
+import { REQUEST_TIMEOUT_MS } from "@/lib/request-timeout";
+import type { StorageThumbnailStatus } from "@/services/api/storage";
 
 export type UploadedImage = {
     url: string;
@@ -18,6 +20,7 @@ export type UploadedImage = {
     height: number;
     bytes: number;
     mimeType: string;
+    thumbnailStatus?: StorageThumbnailStatus;
 };
 
 type UserStorageProviderBase = {
@@ -219,7 +222,7 @@ export async function uploadServerStorageObject(blob: Blob, filename: string, ki
     const presigned = await presignStorageObject(token, { filename, mimeType, bytes: blob.size, kind });
     let response: Response;
     try {
-        response = await authenticatedFetch(presigned.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob });
+        response = await authenticatedFetch(presigned.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob }, REQUEST_TIMEOUT_MS.upload);
     } catch (error) {
         console.error("对象存储直传失败", error);
         throw new Error(error instanceof Error ? `对象存储直传失败：${error.message}` : "对象存储直传失败");

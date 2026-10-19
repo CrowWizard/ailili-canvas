@@ -39,11 +39,16 @@ func DB() (*gorm.DB, error) {
 			dbErr = errors.New("PostgreSQL 专用构建要求 STORAGE_DRIVER=postgres")
 			return
 		}
+		databaseLog, err := newDatabaseLogger(config.Cfg)
+		if err != nil {
+			dbErr = err
+			return
+		}
 		dbErr = ensurePostgresDatabase(config.Cfg.DatabaseDSN)
 		if dbErr != nil {
 			return
 		}
-		db, dbErr = gorm.Open(postgres.Open(config.Cfg.DatabaseDSN), &gorm.Config{})
+		db, dbErr = gorm.Open(postgres.Open(config.Cfg.DatabaseDSN), &gorm.Config{Logger: databaseLog})
 		if dbErr != nil {
 			return
 		}
@@ -66,6 +71,7 @@ func DB() (*gorm.DB, error) {
 			&model.BusinessTombstone{},
 			&model.AICallLog{},
 			&model.StorageObject{},
+			&model.StorageThumbnailJob{},
 			&model.StorageObjectRef{},
 			&model.PendingStorageUpload{},
 			&model.ShowcaseWork{},

@@ -41,6 +41,11 @@ func run() error {
 			return err
 		}
 	}
+	stopThumbnails, err := service.StartStorageThumbnailWorkers(ctx)
+	if err != nil {
+		return err
+	}
+	defer stopThumbnails()
 	if err := service.StartCanvasAgentRuntime(ctx); err != nil {
 		return err
 	}

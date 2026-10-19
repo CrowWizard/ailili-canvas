@@ -26,6 +26,17 @@ export function stableStorageMediaUrl(storageKey?: string, fallback = "") {
     return id ? `/api/files/${encodeURIComponent(id)}/content` : fallback;
 }
 
+export type StorageImageSize = 160 | 640 | 1600;
+
+/** A size variant shares the original file's session-bound access ticket. */
+export function storageMediaThumbnailUrl(value: string, size?: StorageImageSize) {
+    if (!size || !storageMediaId(undefined, value)) return value;
+    const url = new URL(value, typeof window === "undefined" ? "http://localhost" : window.location.origin);
+    url.pathname = url.pathname.replace(/\/content$/, "/thumbnail");
+    url.searchParams.set("size", String(size));
+    return value.startsWith("/") ? `${url.pathname}${url.search}` : url.toString();
+}
+
 /** Remove short-lived access URLs at every state/export boundary, leaving local Blobs intact. */
 export function stableStorageMedia<T>(value: T): T {
     if (typeof value === "string") {

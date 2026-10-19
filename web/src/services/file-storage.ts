@@ -8,8 +8,10 @@ import { canUseGlobalStorage, getProxyUrl, loadUserStorageProvider, toProviderPa
 import { clearMediaAccessCache, fetchStorageMedia, resolveStorageMediaUrl, type MediaAccessOptions } from "@/services/media-access";
 import { stableStorageMedia, stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
 import { useUserStore } from "@/stores/use-user-store";
+import { REQUEST_TIMEOUT_MS } from "@/lib/request-timeout";
+import type { StorageThumbnailStatus } from "@/services/api/storage";
 
-export type UploadedFile = { url: string; expiresAt?: string; storageKey: string; bytes: number; mimeType: string; width?: number; height?: number; durationMs?: number };
+export type UploadedFile = { url: string; expiresAt?: string; storageKey: string; bytes: number; mimeType: string; width?: number; height?: number; durationMs?: number; thumbnailStatus?: StorageThumbnailStatus };
 
 const store = createUserScopedLocalForage("media_files");
 const objectUrls = new Map<string, string>();
@@ -82,9 +84,9 @@ export async function uploadReferenceMedia(blob: Blob, filename: string): Promis
     const presignResponse = await authenticatedFetch("/api/v1/media/references/presign", { method: "POST", headers, body: JSON.stringify({ filename, mimeType, bytes: blob.size }) });
     const presignPayload = (await presignResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: { uploadUrl: string; token: string } } | null;
     if (!presignResponse.ok || presignPayload?.code !== 0 || !presignPayload.data) throw new Error(presignPayload?.msg || "获取参考素材上传地址失败");
-    const uploadResponse = await authenticatedFetch(presignPayload.data.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob });
+    const uploadResponse = await authenticatedFetch(presignPayload.data.uploadUrl, { method: "PUT", headers: { "Content-Type": mimeType }, body: blob }, REQUEST_TIMEOUT_MS.upload);
     if (!uploadResponse.ok) throw new Error("参考素材上传失败");
-    const completeResponse = await authenticatedFetch("/api/v1/media/references/complete", { method: "POST", headers, body: JSON.stringify({ token: presignPayload.data.token }) });
+    const completeResponse = await authenticatedFetch("/api/v1/media/references/complete", { method: "POST", headers, body: JSON.stringify({ token: presignPayload.data.token }) }, REQUEST_TIMEOUT_MS.upload);
     const completePayload = (await completeResponse.json().catch(() => null)) as { code?: number; msg?: string; data?: UploadedFile } | null;
     if (!completeResponse.ok || completePayload?.code !== 0 || !completePayload.data) throw new Error(completePayload?.msg || "参考素材登记失败");
     return stableStorageMedia(completePayload.data);

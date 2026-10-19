@@ -1,10 +1,11 @@
 package handler
 
 import (
-	"errors"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -190,6 +191,53 @@ func FileContent(w http.ResponseWriter, r *http.Request, id string) {
 	serveStorageContent(w, r, id, service.MediaPurposeBrowser)
 }
 
+// FileThumbnail only serves authenticated private derivatives, never originals.
+func FileThumbnail(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !service.BrowserMediaRequestAllowed(r) {
+		failMediaAccess(w, service.ErrMediaForbidden)
+		return
+	}
+	sizeText := r.URL.Query()["size"]
+	if len(sizeText) != 1 || (sizeText[0] != "160" && sizeText[0] != "640" && sizeText[0] != "1600") {
+		FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		return
+	}
+	size, _ := strconv.Atoi(sizeText[0])
+	file, err := service.StorageObjectThumbnail(r.Context(), id, r.URL.Query().Get("ticket"), r.Method, size)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrThumbnailSize):
+			FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		case errors.Is(err, service.ErrThumbnailMissing):
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Retry-After", "2")
+			FailWithStatus(w, http.StatusAccepted, "预览正在后台生成")
+		case errors.Is(err, service.ErrThumbnailUnsupported):
+			FailWithStatus(w, http.StatusUnsupportedMediaType, "该媒体不支持缩略图")
+		case errors.Is(err, service.ErrThumbnailTimeout):
+			FailWithStatus(w, http.StatusGatewayTimeout, "缩略图生成超时")
+		case errors.Is(err, service.ErrThumbnailGeneration):
+			w.Header().Set("Cache-Control", "no-store")
+			FailWithStatus(w, http.StatusServiceUnavailable, "预览后台生成失败")
+		default:
+			failMediaAccess(w, err)
+		}
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		FailWithStatus(w, http.StatusInternalServerError, "读取缩略图失败")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	http.ServeContent(w, r, "thumbnail.jpg", info.ModTime(), file)
+}
+
 func UpstreamFileContent(w http.ResponseWriter, r *http.Request, id string) {
 	serveStorageContent(w, r, id, service.MediaPurposeUpstream)
 }
@@ -248,7 +296,6 @@ func failMediaAccess(w http.ResponseWriter, err error) {
 		FailWithStatus(w, http.StatusInternalServerError, "媒体访问失败")
 	}
 }
-
 
 // AdminMeasureStorageProvider 管理员统计存储容量。
 func AdminMeasureStorageProvider(w http.ResponseWriter, r *http.Request) {

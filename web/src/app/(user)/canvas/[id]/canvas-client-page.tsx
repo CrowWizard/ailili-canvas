@@ -3,6 +3,7 @@ import { ControlledImage, ControlledVideo } from "@/components/controlled-media"
 
 import { getErrorMessage } from "@/lib/error-message";
 import { StaleSessionError } from "@/lib/auth-required";
+import { stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, SetStateAction } from "react";
 import dynamic from "next/dynamic";
@@ -11,6 +12,7 @@ import { ChevronLeft, ChevronRight, Download, Globe2, Home, ImageIcon, Images, L
 import { saveAs } from "file-saver";
 
 import { deleteCanvasTasks } from "@/services/api/canvas-tasks";
+import { PendingGenerationTaskError } from "@/services/api/generation-task";
 import { createCanvasImageTask, pollCanvasImageTaskStatus, requestImageQuestion, requestStructuredText, type CanvasImageTask } from "@/services/api/image";
 import { createCanvasAudioTask, pollCanvasAudioTaskStatus, type CanvasAudioTask } from "@/services/api/audio";
 import { concatCanvasVideos, createVideoGenerationTask, formatVideoTaskError, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, type VideoResponse } from "@/services/api/video";
@@ -42,6 +44,7 @@ import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "../utils/canvas-image
 import { fitNodeSize, nodeSizeFromRatio } from "../utils/canvas-node-size";
 import { captureVideoFrame, type VideoFramePosition } from "../utils/canvas-video-frame";
 import { extractAudioWavFromMedia, trimAudioWav } from "../utils/canvas-audio";
+import { resolveCanvasVideoAudioSource } from "../utils/canvas-video-source";
 import { PANORAMA_IMAGE_SIZE, PANORAMA_NODE_SIZE, buildPanoramaPrompt, isCanvasImageNodeType, isPanoramaNodeType } from "../utils/canvas-panorama";
 import { applyCameraPrompt } from "../utils/canvas-camera";
 import { GROUP_PADDING, findContainingGroupId, findGroupDropTarget, getNodeBounds, layoutVideoSequenceNodes, snapNodesIntoGroup } from "../utils/canvas-group";
@@ -1008,7 +1011,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             ),
                         );
                     })
-                    .catch(() => undefined)
+                    .catch((error) => setNodes((prev) => applyCanvasTaskUncertainty(prev, taskId, `暂时无法确认任务状态，将继续查询。${getErrorMessage(error, "查询失败")}`)))
                     .finally(() => {
                         pollingVideoNodeIdsRef.current.delete(node.id);
                     });
@@ -1016,12 +1019,26 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const imageTargets = nodesRef.current.filter((node) => isCanvasImageNodeType(node.type) && node.metadata?.status === NODE_STATUS_LOADING && node.metadata.imageTaskId);
             imageTargets.forEach((node) => {
                 if (pollingImageNodeIdsRef.current.has(node.id) || !node.metadata?.imageTaskId) return;
+                const taskId = node.metadata.imageTaskId;
                 pollingImageNodeIdsRef.current.add(node.id);
-                void pollCanvasImageTaskStatus(node.metadata.imageTaskId)
+                void pollCanvasImageTaskStatus(taskId)
                     .then((task) => {
-                        setNodes((prev) => applyCanvasImageTaskUpdate(prev, node.id, task, node.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
+                        setNodes((prev) => {
+                            const updated = applyCanvasImageTaskUpdate(prev, node.id, task, node.metadata?.startedAt || Date.now(), { width: node.width, height: node.height });
+                            const rootId = node.metadata?.batchRootId || node.id;
+                            const root = updated.find((item) => item.id === rootId);
+                            const targetIds = root?.metadata?.batchChildIds?.length ? root.metadata.batchChildIds : [rootId];
+                            const targets = updated.filter((item) => targetIds.includes(item.id));
+                            if (targets.some((item) => item.metadata?.status === NODE_STATUS_LOADING)) return updated;
+                            const hasSuccess = targets.some((item) => item.metadata?.status === NODE_STATUS_SUCCESS);
+                            return updated.map((item) =>
+                                item.type === CanvasNodeType.Config && item.metadata?.status === NODE_STATUS_LOADING && connectionsRef.current.some((connection) => connection.fromNodeId === item.id && connection.toNodeId === rootId)
+                                    ? { ...item, metadata: { ...item.metadata, status: hasSuccess ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR, errorDetails: hasSuccess ? undefined : "全部图片任务生成失败" } }
+                                    : item,
+                            );
+                        });
                     })
-                    .catch(() => undefined)
+                    .catch((error) => setNodes((prev) => applyCanvasTaskUncertainty(prev, taskId, `暂时无法确认任务状态，将继续查询。${getErrorMessage(error, "查询失败")}`)))
                     .finally(() => {
                         pollingImageNodeIdsRef.current.delete(node.id);
                     });
@@ -1029,12 +1046,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const audioTargets = nodesRef.current.filter((node) => node.type === CanvasNodeType.Audio && node.metadata?.status === NODE_STATUS_LOADING && node.metadata.audioTaskId);
             audioTargets.forEach((node) => {
                 if (pollingAudioNodeIdsRef.current.has(node.id) || !node.metadata?.audioTaskId) return;
+                const taskId = node.metadata.audioTaskId;
                 pollingAudioNodeIdsRef.current.add(node.id);
-                void pollCanvasAudioTaskStatus(node.metadata.audioTaskId)
+                void pollCanvasAudioTaskStatus(taskId)
                     .then((task) => {
                         setNodes((prev) => applyCanvasAudioTaskUpdate(prev, node.id, task, node.metadata?.startedAt || Date.now()));
                     })
-                    .catch(() => undefined)
+                    .catch((error) => setNodes((prev) => applyCanvasTaskUncertainty(prev, taskId, `暂时无法确认任务状态，将继续查询。${getErrorMessage(error, "查询失败")}`)))
                     .finally(() => {
                         pollingAudioNodeIdsRef.current.delete(node.id);
                     });
@@ -1604,7 +1622,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     return text.trim() ? [{ nodeId: source.id, kind: "text" as const, label, text }] : [];
                 }
                 if (isCanvasImageNodeType(source.type) && source.metadata?.content) return [{ nodeId: source.id, kind: "image" as const, label, previewUrl: source.metadata.content }];
-                if (source.type === CanvasNodeType.Video && source.metadata?.content) return [{ nodeId: source.id, kind: "video" as const, label, previewUrl: source.metadata.content }];
+                if (source.type === CanvasNodeType.Video && source.metadata?.content) return [{ nodeId: source.id, kind: "video" as const, label, previewUrl: source.metadata.thumbnailUrl || (storageMediaId(source.metadata?.storageKey, source.metadata.content) ? stableStorageMediaUrl(source.metadata?.storageKey, source.metadata.content) : undefined) }];
                 if (source.type === CanvasNodeType.Audio && source.metadata?.content) return [{ nodeId: source.id, kind: "audio" as const, label }];
                 return [];
             });
@@ -2969,18 +2987,23 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     );
 
     const extractAudioFromVideo = useCallback(
-        async (source: CanvasNodeData) => {
-            if (!isCanvasVideoNode(source) || !source.metadata?.content) return message.error("该节点没有可分离音频的视频");
+        async (node: CanvasNodeData) => {
+            const mediaSource = resolveCanvasVideoAudioSource(nodesRef.current.find((item) => item.id === node.id), nodesRef.current);
+            if (!mediaSource) return message.error("该节点没有可分离音频的视频");
+            const source = mediaSource.node;
             const session = useUserStore.getState();
             if (!session.token || !session.user?.id) { session.requestLogin(); return; }
-            const sessionVersion = session.sessionVersion;
+            const epoch = editorEpochRef.current;
+            const isCurrent = () => {
+                const current = useUserStore.getState();
+                return current.token === session.token && current.user?.id === session.user?.id && current.sessionId === session.sessionId && current.sessionVersion === session.sessionVersion && editorEpochRef.current === epoch;
+            };
             const hideLoading = message.loading("正在分离音频...", 0);
             try {
-                const mediaUrl = await resolveMediaUrl(source.metadata.storageKey, source.metadata.content);
-                const extracted = await extractAudioWavFromMedia(mediaUrl);
-                if (useUserStore.getState().sessionVersion !== sessionVersion) return;
+                const extracted = await extractAudioWavFromMedia(mediaSource.storageKey, mediaSource.url);
+                if (!isCurrent()) return;
                 const uploaded = await uploadMediaFile(extracted.blob, "extracted-audio");
-                if (useUserStore.getState().sessionVersion !== sessionVersion) return;
+                if (!isCurrent() || !nodesRef.current.some((item) => item.id === source.id)) return;
                 const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
                 const id = nanoid();
                 const x = source.position.x + source.width + 96;
@@ -3002,8 +3025,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setSelectedNodeIds(new Set([id]));
                 setSelectedConnectionId(null);
                 await editorWriteRef.current;
+                if (!isCurrent()) return;
                 message.success("已分离音频");
             } catch (error) {
+                if (!isCurrent()) return;
                 message.error(getErrorMessage(error, "分离音频失败"));
             } finally {
                 hideLoading();
@@ -3389,6 +3414,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const task = await createCanvasImageTask(generationConfig, prompt, [markedReference], { nodeId: childId, sourceId: projectId, clientTaskId });
                 setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, childNode.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
             } catch (error) {
+                if (error instanceof PendingGenerationTaskError) {
+                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                    message.warning(error.message);
+                    return;
+                }
                 const errorDetails = error instanceof Error ? error.message : "局部修改失败";
                 message.error(getErrorMessage(errorDetails));
                 setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
@@ -3473,6 +3503,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const task = await createCanvasImageTask(generationConfig, prompt, referenceImages, { nodeId: childId, sourceId: projectId, clientTaskId });
                 setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, startedAt, { width: imageConfig.width, height: imageConfig.height }));
             } catch (error) {
+                if (error instanceof PendingGenerationTaskError) {
+                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                    message.warning(error.message);
+                    return;
+                }
                 const errorDetails = error instanceof Error ? error.message : "生成失败";
                 setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
             } finally {
@@ -3898,7 +3933,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                     sourceId: projectId,
                                     clientTaskId: targetTaskIds[targetId],
                                 });
-                                if (task.image_url || task.url) {
+                                if (canvasImageTaskURLs(task).length || canvasTaskCompleted(task.status) || canvasTaskFailed(task.status)) {
                                     setNodes((prev) => {
                                         const root = prev.find((node) => node.id === rootId);
                                         let next = applyCanvasImageTaskUpdate(prev, targetId, task, generationStartedAt, { width: panoramaNodeConfig.width, height: panoramaNodeConfig.height });
@@ -3907,7 +3942,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                         }
                                         return next;
                                     });
-                                    return true;
+                                    return !canvasTaskFailed(task.status) && canvasImageTaskURLs(task).length > 0;
                                 }
                                 setNodes((prev) => {
                                     const root = prev.find((node) => node.id === rootId);
@@ -3947,16 +3982,22 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                 });
                                 return true;
                             } catch (error) {
+                                if (error instanceof PendingGenerationTaskError) {
+                                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                                    message.warning(error.message);
+                                    return "pending" as const;
+                                }
                                 const errorDetails = error instanceof Error ? error.message : "全景图生成失败";
                                 setNodes((prev) => prev.map((node) => (node.id === targetId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node)));
                                 return false;
                             }
                         }),
                     );
-                    const hasSuccess = taskResults.some(Boolean);
-                    const hasFailure = taskResults.some((result) => !result);
-                    if (hasFailure) message.error(hasSuccess ? "部分全景图任务创建失败" : "全部全景图任务创建失败");
-                    setNodes((prev) => prev.map((node) => (node.id === rootId && !hasSuccess ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails: "全部全景图任务创建失败" } } : node)));
+                    const hasSuccess = taskResults.some((result) => result === true);
+                    const hasPending = taskResults.some((result) => result === "pending");
+                    const hasFailure = taskResults.some((result) => result === false);
+                    if (hasFailure) message.error(hasSuccess || hasPending ? "部分全景图任务创建失败" : "全部全景图任务创建失败");
+                    setNodes((prev) => prev.map((node) => (node.id === rootId && !hasSuccess && !hasPending ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails: "全部全景图任务创建失败" } } : node)));
                     return;
                 }
 
@@ -4073,7 +4114,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             try {
                                 await editorWriteRef.current;
                                 const task = await createCanvasImageTask({ ...generationConfig, count: "1" }, requestPrompt, referenceImages, { nodeId: targetId, sourceId: projectId, clientTaskId: targetTaskIds[targetId] });
-                                if (task.image_url || task.url) {
+                                if (canvasImageTaskURLs(task).length || canvasTaskCompleted(task.status) || canvasTaskFailed(task.status)) {
                                     setNodes((prev) => {
                                         const root = prev.find((node) => node.id === rootId);
                                         let next = applyCanvasImageTaskUpdate(prev, targetId, task, generationStartedAt, { width: imageSize.width, height: imageSize.height });
@@ -4082,7 +4123,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                         }
                                         return next;
                                     });
-                                    return true;
+                                    return !canvasTaskFailed(task.status) && canvasImageTaskURLs(task).length > 0;
                                 }
                                 setNodes((prev) => {
                                     const root = prev.find((node) => node.id === rootId);
@@ -4118,27 +4159,38 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                         return node;
                                     });
                                 });
-                                if (isConfigNode) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node)));
                                 return true;
                             } catch (error) {
+                                if (error instanceof PendingGenerationTaskError) {
+                                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                                    message.warning(error.message);
+                                    return "pending" as const;
+                                }
                                 const errorDetails = error instanceof Error ? error.message : "生成失败";
                                 setNodes((prev) => prev.map((node) => (node.id === targetId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node)));
                                 return false;
                             }
                         }),
                     );
-                    const hasSuccess = taskResults.some(Boolean);
-                    const hasFailure = taskResults.some((result) => !result);
-                    if (hasFailure) message.error(hasSuccess ? "部分图片任务创建失败" : "全部图片任务创建失败");
-                    setNodes((prev) =>
-                        prev.map((node) =>
-                            node.id === nodeId && isConfigNode
-                                ? { ...node, metadata: { ...node.metadata, status: hasSuccess ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR, errorDetails: hasSuccess ? undefined : "全部图片任务创建失败" } }
-                                : node.id === rootId && !hasSuccess
-                                  ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails: "全部图片任务创建失败" } }
-                                  : node,
-                        ),
-                    );
+                    const hasSuccess = taskResults.some((result) => result === true);
+                    const hasPending = taskResults.some((result) => result === "pending");
+                    const hasFailure = taskResults.some((result) => result === false);
+                    if (hasFailure) message.error(hasSuccess || hasPending ? "部分图片任务创建失败" : "全部图片任务创建失败");
+                    setNodes((prev) => {
+                        const pendingNode = hasPending ? prev.find((node) => node.metadata?.status === NODE_STATUS_LOADING && taskResults[targetIds.indexOf(node.id)] === "pending") : undefined;
+                        const hasKnownSuccess = hasSuccess || prev.some((node) => targetIds.includes(node.id) && node.metadata?.status === NODE_STATUS_SUCCESS);
+                        return prev.map((node) => {
+                            if (node.id === nodeId && isConfigNode) {
+                                return { ...node, metadata: { ...node.metadata, status: pendingNode ? NODE_STATUS_LOADING : hasKnownSuccess ? NODE_STATUS_SUCCESS : NODE_STATUS_ERROR, errorDetails: pendingNode ? pendingNode.metadata?.errorDetails : hasKnownSuccess ? undefined : "全部图片任务创建失败" } };
+                            }
+                            if (node.id !== rootId) return node;
+                            if (!hasSuccess && !hasPending) return { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails: "全部图片任务创建失败" } };
+                            if (pendingNode && node.metadata?.primaryImageId && taskResults[targetIds.indexOf(node.metadata.primaryImageId)] === false) {
+                                return { ...node, metadata: { ...node.metadata, status: NODE_STATUS_LOADING, primaryImageId: pendingNode.id, imageTaskId: pendingNode.metadata?.imageTaskId, startedAt: pendingNode.metadata?.startedAt, progress: pendingNode.metadata?.progress, errorDetails: pendingNode.metadata?.errorDetails } };
+                            }
+                            return node;
+                        });
+                    });
                     return;
                 }
 
@@ -4335,6 +4387,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                         );
                                     }
                                 } catch (error) {
+                                    if (error instanceof PendingGenerationTaskError) {
+                                        setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                                        message.warning(error.message);
+                                        return;
+                                    }
                                     const errorDetails = error instanceof Error ? error.message : "生成失败";
                                     setNodes((prev) => prev.map((item) => (item.id === shotNode.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
                                 }
@@ -4485,6 +4542,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     ),
                 );
             } catch (error) {
+                if (error instanceof PendingGenerationTaskError) {
+                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                    message.warning(error.message);
+                    return;
+                }
                 const errorDetails = error instanceof Error ? error.message : "生成失败";
                 message.error(getErrorMessage(errorDetails));
                 setNodes((prev) =>
@@ -4687,9 +4749,14 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                               }
                             : item,
                     );
-                    return task.image_url || task.url ? applyCanvasImageTaskUpdate(next, node.id, task, retryStartedAt, { width: node.width, height: node.height }) : next;
+                    return applyCanvasImageTaskUpdate(next, node.id, task, retryStartedAt, { width: node.width, height: node.height });
                 });
             } catch (error) {
+                if (error instanceof PendingGenerationTaskError) {
+                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
+                    message.warning(error.message);
+                    return;
+                }
                 const errorDetails = error instanceof Error ? error.message : "生成失败";
                 message.error(getErrorMessage(errorDetails));
                 setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
@@ -5133,6 +5200,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
                 <CanvasNodeHoverToolbar
                     node={isNodeDragging || nodeImageSettingsOpen ? null : toolbarNode}
+                    canExtractAudio={Boolean(resolveCanvasVideoAudioSource(toolbarNode, nodes))}
                     viewport={viewport}
                     onKeep={keepNodeToolbar}
                     onLeave={hideNodeToolbar}
@@ -6184,6 +6252,14 @@ function getInputSummary(inputs: NodeGenerationInput[]) {
     };
 }
 
+function applyCanvasTaskUncertainty(nodes: CanvasNodeData[], taskId: string, errorDetails: string) {
+    return nodes.map((node) =>
+        node.metadata?.status === NODE_STATUS_LOADING && canvasRecoverableTaskId(node) === taskId
+            ? { ...node, metadata: { ...node.metadata, errorDetails } }
+            : node,
+    );
+}
+
 function applyCanvasVideoTaskUpdate(nodes: CanvasNodeData[], nodeId: string, task: VideoResponse, config: AiConfig, startedAt: number, fallbackSize: { width: number; height: number }) {
     return nodes.map((node) => {
         if (node.id !== nodeId) return node;
@@ -6212,7 +6288,7 @@ function applyCanvasVideoTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
             videoTaskId: task.task_id || task.id || node.metadata?.videoTaskId,
             videoTaskVideoId: task.video_id || node.metadata?.videoTaskVideoId,
         };
-        if (!completed || !url) return { ...node, metadata: { ...metadata, content: undefined, storageKey: "" } };
+        if (failed || !completed || !url) return { ...node, metadata: { ...metadata, content: undefined, storageKey: "" } };
         const taskSize = parseCanvasVideoTaskSize(task.size, fallbackSize);
         const videoSize = fitNodeSize(taskSize.width, taskSize.height, VIDEO_NODE_MAX_WIDTH, VIDEO_NODE_MAX_HEIGHT);
         return {
@@ -6290,7 +6366,7 @@ function applyCanvasImageTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
             progress,
             imageTaskId: task.id || node.metadata?.imageTaskId,
         };
-        if (!completed || !url) return { ...node, metadata };
+        if (failed || !completed || !url) return { ...node, metadata };
         const isPanorama = isPanoramaNodeType(node.type);
         const requestedSize = nodeSizeFromRatio(node.metadata?.size || "", fallbackSize.width, fallbackSize.height);
         const naturalWidth = task.width || requestedSize?.width || fallbackSize.width || node.width;
@@ -6336,7 +6412,7 @@ function applyCanvasAudioTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
             progress,
             audioTaskId: task.id || node.metadata?.audioTaskId,
         };
-        if (!completed || !url) return { ...node, metadata };
+        if (failed || !completed || !url) return { ...node, metadata };
         return {
             ...node,
             metadata: {

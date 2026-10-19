@@ -5,6 +5,7 @@ import (
 
 	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func activeShowcaseWorks(db *gorm.DB) *gorm.DB {
@@ -57,7 +58,7 @@ func GetShowcaseWorkForDelete(id string) (model.ShowcaseWork, error) {
 	return work, err
 }
 
-func CreateShowcaseWork(work model.ShowcaseWork, objects []model.StorageObject, files []model.ShowcaseFile) error {
+func CreateShowcaseWork(work model.ShowcaseWork, objects []model.StorageObject, files []model.ShowcaseFile, jobs []model.StorageThumbnailJob) error {
 	db, err := DB()
 	if err != nil {
 		return err
@@ -65,6 +66,11 @@ func CreateShowcaseWork(work model.ShowcaseWork, objects []model.StorageObject, 
 	return db.Transaction(func(tx *gorm.DB) error {
 		if len(objects) > 0 {
 			if err := tx.Create(&objects).Error; err != nil {
+				return err
+			}
+		}
+		if len(jobs) > 0 {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&jobs).Error; err != nil {
 				return err
 			}
 		}
@@ -87,7 +93,7 @@ func CreateShowcaseWork(work model.ShowcaseWork, objects []model.StorageObject, 
 	})
 }
 
-func CreateShowcaseClone(project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string) error {
+func CreateShowcaseClone(project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) error {
 	db, err := DB()
 	if err != nil {
 		return err
@@ -98,13 +104,20 @@ func CreateShowcaseClone(project model.CanvasProject, flow model.Flow, objects [
 				return err
 			}
 		}
+		if len(jobs) > 0 {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&jobs).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Create(&project).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(&flow).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&model.FlowVersion{ID: newFlowRepositoryID("flow-version"), FlowID: flow.ID, Revision: flow.Revision, Data: flow.Data, CreatedBy: project.UserID, ChangeType: "import", CreatedAt: project.CreatedAt}).Error; err != nil { return err }
+		if err := tx.Create(&model.FlowVersion{ID: newFlowRepositoryID("flow-version"), FlowID: flow.ID, Revision: flow.Revision, Data: flow.Data, CreatedBy: project.UserID, ChangeType: "import", CreatedAt: project.CreatedAt}).Error; err != nil {
+			return err
+		}
 		refs := make([]model.StorageObjectRef, 0, len(objects)+len(objectIDs))
 		seen := make(map[string]struct{}, len(objects)+len(objectIDs))
 		add := func(objectID string) {

@@ -80,6 +80,33 @@ func GetAIModelByModelID(modelID string) (model.AIModel, bool, error) {
 	return aiModel, err == nil, err
 }
 
+// GetAIModelTypes reads only catalog identity and type for the requested models.
+func GetAIModelTypes(modelIDs []string) (map[string]model.AIModelType, error) {
+	if len(modelIDs) == 0 {
+		return map[string]model.AIModelType{}, nil
+	}
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	return getAIModelTypes(db, modelIDs)
+}
+
+func getAIModelTypes(db *gorm.DB, modelIDs []string) (map[string]model.AIModelType, error) {
+	var rows []struct {
+		ModelID   string
+		ModelType model.AIModelType
+	}
+	if err := db.Model(&model.AIModel{}).Select("model_id", "model_type").Where("model_id IN ?", modelIDs).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	types := make(map[string]model.AIModelType, len(rows))
+	for _, row := range rows {
+		types[row.ModelID] = row.ModelType
+	}
+	return types, nil
+}
+
 func GetUserDefaultModelID(ctx context.Context, userID string, modelType model.AIModelType) (string, bool, error) {
 	db, err := DBContext(ctx)
 	if err != nil {

@@ -47,6 +47,7 @@ ansible-playbook https.yml
 ```
 
 `https.yml` 用于已有 Docker 部署，不重新构建镜像；首次新部署在写好 `vars.local.yml` 后直接执行 `build.yml` 和 `site.yml`，完整部署也会保留 HTTPS。域名证书由系统 Certbot 通过 webroot HTTP-01 分别申请，两条独立 lineage 位于 `/etc/letsencrypt/live/域名/`，不停止 Nginx，不反复重发未到期证书。HTTP 非 challenge 路径跳转至 HTTPS。
+HTTPS 画布站点启用 Nginx HTTP/2（TLS/ALPN `h2`），无 TLS 的 HTTP 端口不启用。模板更新需在控制机保留 `.secrets.yml` 后重新执行 `ansible-playbook https.yml`；任务会先写入专用站点、全局 `nginx -t`，验证通过才重载 Nginx。该入口还会应用本项目 API／Silo 的 HTTPS 环境配置，不改写现有 NewAPI 业务容器；若仅启用 HTTP/2，可直接修改目标机画布站点的两条 TLS listen 并执行 `nginx -t && systemctl reload nginx`。发布后用 `curl --http2 -I https://canves.dyaicc.com/` 或浏览器 Network Protocol 确认 `h2`。
 
 `canvas_acme_email` 可填写联系邮箱，默认不注册联系邮箱。签发后启用 `certbot.timer`，成功续期通过 `/etc/letsencrypt/renewal-hooks/deploy/infinite-canvas-docker-nginx` 执行 `nginx -t` 和 reload，仅处理这两条 lineage。80 端口和 ACME webroot 必须长期可访问。
 

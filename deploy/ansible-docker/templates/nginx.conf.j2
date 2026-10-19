@@ -21,8 +21,8 @@ server {
 {% endif %}
 server {
 {% if canvas_tls_active | default(false) | bool %}
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     ssl_certificate /etc/letsencrypt/live/{{ canvas_domain }}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/{{ canvas_domain }}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;

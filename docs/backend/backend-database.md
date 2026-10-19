@@ -41,6 +41,7 @@ description: 当前后端主要数据表与字段说明
 - `business_tombstones`
 - `creative_workflows`
 - `storage_objects`
+- `storage_thumbnail_jobs`
 - `storage_object_refs`
 - `pending_storage_uploads`
 - `showcase_works`
@@ -327,6 +328,22 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 
 旧绝对地址仅在设置 `STORAGE_NORMALIZE_PUBLIC_URLS=true` 后的下次服务启动时归一化为相对路径；完成后应关闭该环境变量。
 
+### storage_thumbnail_jobs
+
+私有图片／视频预览的持久化任务队列；原文件索引和首次任务在同一事务提交，不保存媒体字节、浏览器票据或 S3 签名地址。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `object_id` | string | 源文件 ID，主键；同一对象只有一个任务 |
+| `status` | string | `pending`、`running`、`ready`、`failed` |
+| `attempts` | number | 已领取次数，派生失败最多尝试三次 |
+| `lease_id` / `lease_until` | string / timestamp | 当前 worker 身份及一分钟租约；过期任务可重新领取 |
+| `available_at` | timestamp | 待执行或退避后可领取时间 |
+| `last_error` | string | 固定失败分类，不保存 URL、凭据或 FFmpeg 原始输出 |
+| `created_at` / `updated_at` | timestamp | 入队及状态更新时间 |
+
+每个进程两个 worker，以 PostgreSQL 行锁和 `SKIP LOCKED` 领取；完成写入校验租约身份，旧 worker 不能覆盖重领后的任务。优雅退出归还未完成任务，异常退出后等待租约过期；已完成缓存缺失时，授权 `GET` 可重置为待执行。只读状态接口和 `HEAD` 不创建任务，终态失败不因轮询无限重试。索引覆盖 `(status, available_at)` 和 `lease_until`。
+
 ### storage_object_refs
 
 对象与画布项目、素材、生图／视频历史、画布任务及作品演示的多对多引用。项目引用合并当前 `flows.data`、`canvas_projects.workspace_data`／`metadata_data` 及全部保留的 `flow_versions.data`，在同一项目锁内扫描并替换引用，避免旧响应清掉新历史媒体。启动重建也包含历史；删除项目同时删除其版本及引用。项目引用／独占用量因此包含可恢复历史媒体，不会因删掉当前节点就立即释放历史仍需的对象。作品引用由服务端专用 `showcase_files` 生成，与作者是否活跃无关。
@@ -552,6 +569,8 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | --- | --- | --- |
 | `image_price_tiers` | `model, size, quality` | `credits` 点/张，`position` 档位顺序 |
 | `video_price_tiers` | `model, size, audio` | `credits` 按主表的视频单位计价，`position` 档位顺序 |
+
+通用图片计价仅保存一条 `size=auto, quality=auto` 档位，通用视频计价仅保存一条 `size=auto, audio=any` 档位；不按尺寸、质量或音频组合展开。同一模型另有一条 `model_prices` 主记录。手动增加的精确档位独立保存，即使价格与通用档相同也不折叠；反复保存不增加档位。
 
 公开配置按模型、价格、提示词、访问控制分别保存，只更新本组列和子表；私有配置单独保存。单例配置行串行化公开组的并发写入，读取使用一致性快照，价格及档位在同一事务提交，不会出现新价格配旧档位。价格保存不会改模型列表、提示词、注册开关或私有渠道；移除档位及显式 false、0 均会保存。计费订单仍使用自己的价格快照。
 

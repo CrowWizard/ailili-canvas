@@ -3,8 +3,7 @@ import { LoginRequiredError, StaleSessionError } from "@/lib/auth-required";
 import { getErrorMessage } from "@/lib/error-message";
 import { restoreLatestAuthCookie } from "@/services/api/auth";
 import { syncUserSession, useUserStore } from "@/stores/use-user-store";
-
-const API_REQUEST_TIMEOUT_MS = 8_000;
+import { apiRequestTimeout, fetchWithTimeout } from "@/lib/request-timeout";
 
 export type ApiParams = Record<string, string | string[] | number | number[] | undefined>;
 
@@ -112,24 +111,34 @@ const responseInterceptor = axios.interceptors.response.use(
         return response;
     },
     async (error: unknown) => {
-        if (axios.isAxiosError(error) && error.response?.status === 401) {
+        if (axios.isAxiosError(error)) {
             const config = error.config as AuthenticatedAxiosConfig | undefined;
-            await handleUnauthorized(config?.appAuthSession);
+            if (error.response?.status === 401) await handleUnauthorized(config?.appAuthSession);
+            else await rejectStaleResponse(config?.appAuthSession);
         }
         return Promise.reject(error);
     },
 );
 sharedAxios.canvasAuthInterceptors = { request: requestInterceptor, response: responseInterceptor };
 
-export async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit, timeoutMs?: number): Promise<Response> {
     const request = typeof Request !== "undefined" && input instanceof Request ? input : undefined;
     const path = applicationApiPath(request ? request.url : String(input));
     const method = (init?.method || request?.method || "GET").toUpperCase();
-    if (!path || isPublicApi(path, method)) return fetch(input, init);
+    // Keep explicit AI deadlines, but a read's cancellation signal must not remove its limit.
+    const timeout = timeoutMs ?? (path && (method === "GET" || method === "HEAD" || !init?.signal) && !new Headers(init?.headers ?? request?.headers).get("Accept")?.includes("text/event-stream") ? apiRequestTimeout(path, method) : undefined);
+    if (!path || isPublicApi(path, method)) return timeout === undefined ? fetch(input, init) : fetchWithTimeout(input, init, timeout);
     const headers = new Headers(init?.headers ?? request?.headers);
     const session = requestSession(path, headers.get("Authorization"));
     headers.set("Authorization", `Bearer ${session.token}`);
-    const response = await fetch(input, { ...init, headers });
+    const options = { ...init, headers };
+    let response: Response;
+    try {
+        response = await (timeout === undefined ? fetch(input, options) : fetchWithTimeout(input, options, timeout));
+    } catch (error) {
+        await rejectStaleResponse(session);
+        throw error;
+    }
     if (response.status === 401) await handleUnauthorized(session);
     else await rejectStaleResponse(session);
     return response;
@@ -157,11 +166,12 @@ export async function apiGetVersioned<T>(url: string, params?: ApiParams, token?
     return apiRequest<T, true>({ url, method: "GET", params, headers: token ? { Authorization: `Bearer ${token}` } : undefined, readRevision: true });
 }
 
-export async function apiPost<T>(url: string, body?: unknown, token?: string) {
+export async function apiPost<T>(url: string, body?: unknown, token?: string, options?: { timeout?: number }) {
     return apiRequest<T>({
         url,
         method: "POST",
         data: body ?? {},
+        timeout: options?.timeout,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });
 }
@@ -178,13 +188,13 @@ export async function apiDeleteVersioned<T>(url: string, token: string, revision
     return apiRequest<T, true>({ url, method: "DELETE", headers: { Authorization: `Bearer ${token}`, "If-Match": revisionHeader(revision) }, readRevision: true });
 }
 
-async function apiRequest<T, Versioned extends boolean = false>(config: { url: string; method: "GET" | "POST" | "DELETE"; params?: ApiParams; data?: unknown; headers?: Record<string, string>; readRevision?: Versioned }): Promise<Versioned extends true ? ApiVersioned<T> : T> {
+async function apiRequest<T, Versioned extends boolean = false>(config: { url: string; method: "GET" | "POST" | "DELETE"; params?: ApiParams; data?: unknown; headers?: Record<string, string>; readRevision?: Versioned; timeout?: number }): Promise<Versioned extends true ? ApiVersioned<T> : T> {
     let response;
     try {
         response = await axios.request<ApiResponse<T>>({
             ...config,
             paramsSerializer: { serialize: (params) => serializeApiParams(params as ApiParams).toString() },
-            timeout: API_REQUEST_TIMEOUT_MS,
+            timeout: config.timeout ?? apiRequestTimeout(config.url, config.method),
             validateStatus: () => true,
         });
     } catch (error) {

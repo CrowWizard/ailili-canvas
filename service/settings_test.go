@@ -169,3 +169,25 @@ func TestAdminChannelSpeechTestDoesNotForceStreaming(t *testing.T) {
 		t.Fatalf("speech test = %q, %v", text, err)
 	}
 }
+
+func TestPublicChannelInfosExcludeSecretsAndDetachModelLists(t *testing.T) {
+	channels := []model.ModelChannel{
+		{ID: "enabled", Name: "public-channel", BaseURL: "https://example.test", APIKey: "private-channel-secret", Enabled: true, Models: []string{"image-model"}},
+		{ID: "disabled", BaseURL: "https://example.test", APIKey: "disabled-secret", Enabled: false, Models: []string{"hidden-model"}},
+	}
+	public := publicChannelInfos(channels)
+	if len(public) != 1 || public[0].ID != "enabled" {
+		t.Fatalf("public channels = %#v", public)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private-channel-secret") || strings.Contains(string(encoded), "apiKey") || strings.Contains(string(encoded), "hidden-model") {
+		t.Fatal("public channels exposed private configuration")
+	}
+	public[0].Models[0] = "caller-mutation"
+	if channels[0].Models[0] != "image-model" {
+		t.Fatal("public channel model list aliases private configuration")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
@@ -32,6 +33,7 @@ type Config struct {
 	VideoReferenceInputMode   string `env:"VIDEO_REFERENCE_INPUT_MODE" envDefault:"url"`
 	PublicBaseURL             string `env:"PUBLIC_BASE_URL"`
 	DatabaseDSN               string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
+	DatabaseSlowQueryThresholdMS int `env:"DATABASE_SLOW_QUERY_THRESHOLD_MS" envDefault:"200"`
 	AILogDir                  string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
 	CredentialKey             string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
 	RedisURL                  string `env:"REDIS_URL" envDefault:"redis://127.0.0.1:6379/0"`
@@ -45,6 +47,9 @@ func Load() error {
 		return err
 	}
 	if err := Cfg.ValidateMediaTTLs(); err != nil {
+		return err
+	}
+	if err := Cfg.ValidateDatabaseSlowLog(); err != nil {
 		return err
 	}
 	if strings.TrimSpace(Cfg.CredentialKey) == "" {
@@ -65,6 +70,13 @@ func (c Config) ValidateMediaTTLs() error {
 	}
 	if c.MediaUpstreamTTLSeconds < 1 || c.MediaUpstreamTTLSeconds > 604800 {
 		return fmt.Errorf("MEDIA_UPSTREAM_TTL_SECONDS must be between 1 and 604800")
+	}
+	return nil
+}
+
+func (c Config) ValidateDatabaseSlowLog() error {
+	if c.DatabaseSlowQueryThresholdMS < 1 || int64(c.DatabaseSlowQueryThresholdMS) > int64(time.Duration(1<<63-1)/time.Millisecond) {
+		return fmt.Errorf("DATABASE_SLOW_QUERY_THRESHOLD_MS must be positive and fit time.Duration")
 	}
 	return nil
 }

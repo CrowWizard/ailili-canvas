@@ -9,12 +9,18 @@ import (
 )
 
 // SaveStorageObject 保存存储对象记录。
-func SaveStorageObject(object model.StorageObject) (model.StorageObject, error) {
+func SaveStorageObject(object model.StorageObject, job *model.StorageThumbnailJob) (model.StorageObject, error) {
 	db, err := DB()
 	if err != nil {
 		return model.StorageObject{}, err
 	}
-	return object, db.Save(&object).Error
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&object).Error; err != nil {
+			return err
+		}
+		return saveStorageThumbnailJob(tx, job)
+	})
+	return object, err
 }
 
 // GetStorageObject 根据 ID 获取存储对象。

@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"database/sql"
 	"encoding/json"
 
 	"github.com/CrowWizard/canvas/model"
@@ -9,7 +8,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// GetSettings reads a consistent public configuration and the private JSON row.
+// GetSettings reads public and private configuration from one database snapshot.
 func GetSettings() (model.Settings, error) {
 	db, err := DB()
 	if err != nil {
@@ -19,81 +18,82 @@ func GetSettings() (model.Settings, error) {
 }
 
 func getSettings(db *gorm.DB) (model.Settings, error) {
-	result := model.Settings{}
-	err := db.Transaction(func(tx *gorm.DB) error {
-		var item model.Setting
-		if err := tx.Where("key = ?", model.SettingKeyPrivate).Limit(1).Find(&item).Error; err != nil {
-			return err
-		}
-		if len(item.Value) > 0 {
-			if err := json.Unmarshal(item.Value, &result.Private); err != nil {
-				return err
-			}
-		}
-		var err error
-		result.Public, err = readPublicSettings(tx)
-		return err
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	return result, err
+	// A single PostgreSQL statement gives every child table the same MVCC snapshot
+	// without six sequential reads and a separate read-only transaction. Keep this
+	// uncached so saves and writes made by another process are immediately visible.
+	var snapshot struct{ Value []byte }
+	if err := db.Raw(settingsSnapshotQuery, model.SettingKeyPrivate).Scan(&snapshot).Error; err != nil {
+		return model.Settings{}, err
+	}
+	var settings model.Settings
+	if err := json.Unmarshal(snapshot.Value, &settings); err != nil {
+		return model.Settings{}, err
+	}
+	return settings, nil
 }
 
-func readPublicSettings(tx *gorm.DB) (model.PublicSetting, error) {
-	var config model.PublicConfig
-	var options []model.PublicModelOption
-	var prices []model.ModelPrice
-	var images []model.ImagePriceTier
-	var videos []model.VideoPriceTier
-	if err := tx.Where("id = ?", 1).Find(&config).Error; err != nil {
-		return model.PublicSetting{}, err
-	}
-	for _, query := range []struct {
-		rows  any
-		order string
-	}{{&options, "position, model"}, {&prices, "position, model"}, {&images, "model, position"}, {&videos, "model, position"}} {
-		if err := tx.Order(query.order).Find(query.rows).Error; err != nil {
-			return model.PublicSetting{}, err
-		}
-	}
-	channel := model.PublicModelChannelSetting{
-		DefaultModel: config.DefaultModel, DefaultImageModel: config.DefaultImageModel,
-		DefaultVideoModel: config.DefaultVideoModel, DefaultTextModel: config.DefaultTextModel,
-		SystemPrompt: config.SystemPrompt, AllowCustomChannel: config.AllowCustomChannel,
-		AllowUserRemoteChannel: config.AllowUserRemoteChannel,
-		AvailableModels:        make([]string, 0, len(options)), ModelCosts: make([]model.ModelCost, 0, len(prices)),
-		SystemPrompts: model.SystemPromptSetting{Image: config.ImageSystemPrompt, Video: config.VideoSystemPrompt,
-			Text: config.TextSystemPrompt, Workflow: config.WorkflowSystemPrompt, WorkflowAgent: config.WorkflowAgentPrompt},
-	}
-	for _, option := range options {
-		channel.AvailableModels = append(channel.AvailableModels, option.Model)
-	}
-	imageRules := make(map[string][]model.ImagePriceRule)
-	for _, rule := range images {
-		imageRules[rule.Model] = append(imageRules[rule.Model], model.ImagePriceRule{Size: rule.Size, Quality: rule.Quality, Credits: rule.Credits})
-	}
-	videoRules := make(map[string][]model.VideoPriceRule)
-	for _, rule := range videos {
-		videoRules[rule.Model] = append(videoRules[rule.Model], model.VideoPriceRule{Size: rule.Size, Audio: rule.Audio, Credits: rule.Credits})
-	}
-	for _, row := range prices {
-		price := model.ModelCost{Model: row.Model, Type: row.Type, ReserveCredits: row.ReserveCredits}
-		switch row.Type {
-		case model.AIModelTypeText:
-			price.Text = &model.TextModelPrice{InputCredits: row.InputCredits, OutputCredits: row.OutputCredits, CachedInputCredits: row.CachedInputCredits}
-		case model.AIModelTypeImage:
-			price.Image = &model.ImageModelPrice{Rules: imageRules[row.Model]}
-		case model.AIModelTypeVideo:
-			price.Video = &model.VideoModelPrice{Unit: row.VideoUnit, TokenField: row.VideoTokenField, Rules: videoRules[row.Model]}
-		case model.AIModelTypeAudio:
-			price.Audio = &model.RequestModelPrice{Credits: row.AudioCredits}
-		}
-		channel.ModelCosts = append(channel.ModelCosts, price)
-	}
-	return model.PublicSetting{
-		ModelChannel: channel, Auth: model.PublicAuthSetting{AllowRegister: config.AllowRegister},
-		Storage: model.PublicStorageSetting{Mode: config.StorageMode, AllowUserProvider: config.AllowUserProvider,
-			AllowUserGlobalProvider: config.AllowUserGlobalProvider, VideoReferenceInputMode: config.VideoReferenceInputMode},
-	}, nil
-}
+const settingsSnapshotQuery = `
+SELECT json_build_object(
+    'private', COALESCE((SELECT value::json FROM settings WHERE key = ? LIMIT 1), '{}'::json),
+    'public', json_build_object(
+        'auth', json_build_object('allowRegister', config.allow_register),
+        'storage', json_build_object(
+            'mode', config.storage_mode,
+            'allowUserProvider', config.allow_user_provider,
+            'allowUserGlobalProvider', config.allow_user_global_provider,
+            'videoReferenceInputMode', config.video_reference_input_mode
+        ),
+        'modelChannel', json_build_object(
+            'defaultModel', config.default_model,
+            'defaultImageModel', config.default_image_model,
+            'defaultVideoModel', config.default_video_model,
+            'defaultTextModel', config.default_text_model,
+            'systemPrompt', config.system_prompt,
+            'allowCustomChannel', config.allow_custom_channel,
+            'allowUserRemoteChannel', config.allow_user_remote_channel,
+            'systemPrompts', json_build_object(
+                'image', config.image_system_prompt,
+                'video', config.video_system_prompt,
+                'text', config.text_system_prompt,
+                'workflow', config.workflow_system_prompt,
+                'workflowAgent', config.workflow_agent_prompt
+            ),
+            'availableModels', COALESCE((
+                SELECT json_agg(model ORDER BY position, model) FROM public_model_options
+            ), '[]'::json),
+            'modelCosts', COALESCE((
+                SELECT json_agg(json_build_object(
+                    'model', price.model, 'type', price.type, 'reserveCredits', price.reserve_credits,
+                    'text', CASE WHEN price.type = 'text' THEN json_build_object(
+                        'inputCredits', price.input_credits, 'outputCredits', price.output_credits,
+                        'cachedInputCredits', price.cached_input_credits
+                    ) END,
+                    'image', CASE WHEN price.type = 'image' THEN json_build_object('rules', image.rules) END,
+                    'video', CASE WHEN price.type = 'video' THEN json_build_object(
+                        'unit', price.video_unit, 'tokenField', price.video_token_field, 'rules', video.rules
+                    ) END,
+                    'audio', CASE WHEN price.type = 'audio' THEN json_build_object('credits', price.audio_credits) END
+                ) ORDER BY price.position, price.model)
+                FROM model_prices price
+                LEFT JOIN (
+                    SELECT model, json_agg(json_build_object(
+                        'size', size, 'quality', quality, 'credits', credits
+                    ) ORDER BY position) AS rules
+                    FROM image_price_tiers GROUP BY model
+                ) image ON image.model = price.model
+                LEFT JOIN (
+                    SELECT model, json_agg(json_build_object(
+                        'size', size, 'audio', audio, 'credits', credits
+                    ) ORDER BY position) AS rules
+                    FROM video_price_tiers GROUP BY model
+                ) video ON video.model = price.model
+            ), '[]'::json)
+        )
+    )
+) AS value
+FROM (SELECT 1) singleton
+LEFT JOIN public_configs config ON config.id = 1
+`
 
 // SavePrivateSettings updates only the private configuration row.
 func SavePrivateSettings(settings model.PrivateSetting, now string) (model.PrivateSetting, error) {

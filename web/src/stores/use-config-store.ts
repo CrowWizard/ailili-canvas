@@ -98,11 +98,11 @@ export const defaultConfig: AiConfig = {
     channelMode: "remote",
     baseUrl: "https://api.openai.com",
     apiKey: "",
-    model: "gpt-image-2",
-    imageModel: "gpt-image-2",
-    videoModel: "grok-imagine-video",
-    textModel: "gpt-5.5",
-    audioModel: "gpt-4o-mini-tts",
+    model: "",
+    imageModel: "",
+    videoModel: "",
+    textModel: "",
+    audioModel: "",
     audioVoice: "alloy",
     audioFormat: "mp3",
     audioSpeed: "1",
@@ -167,6 +167,7 @@ type ConfigStore = {
     isModelDirectoryReady: boolean;
     setModelDirectory: (directory: ModelDirectory) => void;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
+    applyAccountConfig: (config: Partial<AiConfig>, revision: number) => void;
     loadPublicSettings: () => Promise<void>;
     isAiConfigReady: (config: AiConfig, model: string, capability?: ModelCapability) => boolean;
     resetAccountConfig: () => void;
@@ -384,8 +385,7 @@ export const useConfigStore = create<ConfigStore>()(
                 const videoModels = directory.video.map((item) => item.modelId);
                 const audioModels = directory.audio.map((item) => item.modelId);
                 const config = { ...state.config, models: [...textModels, ...imageModels, ...videoModels, ...audioModels], textModels, imageModels, videoModels, audioModels };
-                const effective = resolveEffectiveConfig(config, state.publicSettings?.modelChannel || null, true);
-                return { isModelDirectoryReady: true, config: { ...config, model: effective.model, imageModel: effective.imageModel, videoModel: effective.videoModel, textModel: effective.textModel, audioModel: effective.audioModel } };
+                return { isModelDirectoryReady: true, config };
             }),
             updateConfig: (key, value) =>
                 set((state) => ({
@@ -394,6 +394,10 @@ export const useConfigStore = create<ConfigStore>()(
                         [key]: value,
                     },
                 })),
+            applyAccountConfig: (config, revision) => set((state) => ({
+                config: { ...state.config, model: "", imageModel: "", videoModel: "", textModel: "", audioModel: "", ...config },
+                serverRevision: revision,
+            })),
             loadPublicSettings: async () => {
                 const { token, user, sessionVersion } = useUserStore.getState();
                 if (!token || !user?.id || user.role === "guest") return;
@@ -458,10 +462,6 @@ export const useConfigStore = create<ConfigStore>()(
                         syncStorageConfig: config.syncStorageConfig === true,
                         syncWebDAVStorageConfig: config.syncWebDAVStorageConfig === true,
                         channelMode: "remote",
-                        imageModel: config.imageModel || config.model,
-                        videoModel: config.videoModel || "grok-imagine-video",
-                        textModel: config.textModel || config.model,
-                        audioModel: config.audioModel || defaultConfig.audioModel,
                         audioVoice: config.audioVoice || defaultConfig.audioVoice,
                         audioFormat: config.audioFormat || defaultConfig.audioFormat,
                         audioSpeed: config.audioSpeed || defaultConfig.audioSpeed,

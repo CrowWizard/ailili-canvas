@@ -58,6 +58,8 @@ func New() *gin.Engine {
 		})
 	}
 
+	api.POST("/files/access", gin.WrapF(handler.FileAccessBatch))
+	api.POST("/files/thumbnails/status", gin.WrapF(handler.FileThumbnailStatuses))
 	api.GET("/files/:id", func(c *gin.Context) {
 		handler.FileInfo(c.Writer, c.Request, c.Param("id"))
 	})
@@ -67,6 +69,11 @@ func New() *gin.Engine {
 	api.HEAD("/files/:id/content", func(c *gin.Context) {
 		handler.FileContent(c.Writer, c.Request, c.Param("id"))
 	})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		api.Handle(method, "/files/:id/thumbnail", func(c *gin.Context) {
+			handler.FileThumbnail(c.Writer, c.Request, c.Param("id"))
+		})
+	}
 	api.GET("/files/:id/access", func(c *gin.Context) {
 		handler.FileAccess(c.Writer, c.Request, c.Param("id"))
 	})
@@ -210,13 +217,17 @@ func New() *gin.Engine {
 	v1.POST("/generation-logs/videos", gin.WrapF(handler.BusinessRevision("video-history", handler.SaveUserVideoGenerationLogs)))
 	v1.POST("/generation-logs/videos/delete", gin.WrapF(handler.BusinessRevision("video-history", handler.DeleteUserVideoGenerationLogs)))
 	v1.DELETE("/generation-logs/videos/:id", func(c *gin.Context) {
-		handler.BusinessRevision("video-history", func(w http.ResponseWriter, r *http.Request) { handler.DeleteUserVideoGenerationLog(w, r, c.Param("id")) })(c.Writer, c.Request)
+		handler.BusinessRevision("video-history", func(w http.ResponseWriter, r *http.Request) {
+			handler.DeleteUserVideoGenerationLog(w, r, c.Param("id"))
+		})(c.Writer, c.Request)
 	})
 	v1.GET("/generation-logs/images", gin.WrapF(handler.BusinessRevision("image-history", handler.UserImageGenerationLogs)))
 	v1.POST("/generation-logs/images", gin.WrapF(handler.BusinessRevision("image-history", handler.SaveUserImageGenerationLogs)))
 	v1.POST("/generation-logs/images/delete", gin.WrapF(handler.BusinessRevision("image-history", handler.DeleteUserImageGenerationLogs)))
 	v1.DELETE("/generation-logs/images/:id", func(c *gin.Context) {
-		handler.BusinessRevision("image-history", func(w http.ResponseWriter, r *http.Request) { handler.DeleteUserImageGenerationLog(w, r, c.Param("id")) })(c.Writer, c.Request)
+		handler.BusinessRevision("image-history", func(w http.ResponseWriter, r *http.Request) {
+			handler.DeleteUserImageGenerationLog(w, r, c.Param("id"))
+		})(c.Writer, c.Request)
 	})
 	v1.GET("/user-data/assets", gin.WrapF(handler.BusinessRevision("assets", handler.UserAssetData)))
 	v1.POST("/user-data/assets", gin.WrapF(handler.BusinessRevision("assets", handler.SaveUserAssetData)))

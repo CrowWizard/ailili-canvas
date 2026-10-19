@@ -1,5 +1,7 @@
 import axios from "axios";
-import { authenticatedFetch } from "@/services/api/request";
+import { ApiRequestError, authenticatedFetch } from "@/services/api/request";
+import { REQUEST_TIMEOUT_MS, isRequestTimeout } from "@/lib/request-timeout";
+import { PendingGenerationTaskError, assertGenerationSession, isGenerationRequestInterrupted } from "@/services/api/generation-task";
 
 import { isMiniMaxChannel, miniMaxModels } from "@/lib/minimax-video";
 import { dataUrlToFile } from "@/lib/image-utils";
@@ -111,7 +113,7 @@ const QUALITY_ALIASES: Record<string, string> = {
     "4k": "high",
 };
 const IMAGE_MIME = "image/png";
-const IMAGE_REQUEST_TIMEOUT_SECONDS = 600;
+const IMAGE_REQUEST_TIMEOUT_SECONDS = REQUEST_TIMEOUT_MS.image / 1000;
 
 function normalizeQuality(quality: string) {
     const value = quality.trim().toLowerCase();
@@ -356,20 +358,14 @@ function formatErrorDetail(detail: unknown) {
     }
 }
 
-function timeoutError(timeoutSeconds: number) {
-    return `请求超时：超过 ${timeoutSeconds} 秒仍未完成，请稍后重试。`;
-}
-
 async function withTimeout<T>(timeoutSeconds: number, run: (signal: AbortSignal) => Promise<T>) {
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), timeoutSeconds * 1000);
+    const signal = AbortSignal.timeout(timeoutSeconds * 1000);
     try {
-        return await run(controller.signal);
+        return await run(signal);
     } catch (error) {
-        if (controller.signal.aborted) throw new Error(timeoutError(timeoutSeconds));
+        if (isGenerationRequestInterrupted(error, signal)) throw error;
+        if (signal.aborted) throw signal.reason;
         throw error;
-    } finally {
-        window.clearTimeout(timeoutId);
     }
 }
 
@@ -389,6 +385,8 @@ async function requestWithTransientRetry(run: () => Promise<Response>, retries =
             if (!isTransientStatus(response.status) || attempt === retries) return response;
             lastError = new Error(`上游接口临时不可用：${response.status}`);
         } catch (error) {
+            if (isGenerationRequestInterrupted(error)) throw error;
+            if (isRequestTimeout(error)) throw error;
             lastError = error;
             if (attempt === retries) throw error;
         }
@@ -869,6 +867,7 @@ export async function requestGeneration(config: AiConfig & { seedIndex?: number;
         refreshRemoteUser(config);
         return images;
     } catch (error) {
+        if (isGenerationRequestInterrupted(error)) throw error;
         if (error instanceof ImageRequestError) throw error;
         throw new Error(error instanceof Error ? error.message : "请求失败");
     }
@@ -880,6 +879,7 @@ export async function requestEdit(config: AiConfig & { seedIndex?: number; seedC
         refreshRemoteUser(config);
         return images;
     } catch (error) {
+        if (isGenerationRequestInterrupted(error)) throw error;
         if (error instanceof ImageRequestError) throw error;
         throw new Error(error instanceof Error ? error.message : "请求失败");
     }
@@ -902,32 +902,57 @@ export async function createCanvasImageTask(config: AiConfig & { seedIndex?: num
             image_url: image.dataUrl,
         };
     }
+    const session = useUserStore.getState();
     const params = createImageRequestParams({ ...config, count: "1" });
-    const request = await createCanvasImageTaskRequest({ ...config, count: "1" }, prompt, references, params, options);
-    const response = await authenticatedFetch("/api/v1/canvas/image-tasks", request);
-    if (!response.ok) {
-        const error = await fetchErrorDetail(response, "图片任务创建失败");
-        throw new ImageRequestError(error.message, error.detail);
+    const clientTaskId = options.clientTaskId || `image_task_${nanoid()}`;
+    const request = await createCanvasImageTaskRequest({ ...config, count: "1" }, prompt, references, params, { ...options, clientTaskId });
+    assertGenerationSession(session);
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.submit);
+    try {
+        const response = await authenticatedFetch("/api/v1/canvas/image-tasks", { ...request, signal });
+        if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问图片任务", response.status, response.status, null);
+        if (!response.ok) {
+            const error = await fetchErrorDetail(response, "图片任务创建失败");
+            throw new ImageRequestError(error.message, error.detail);
+        }
+        const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
+        assertGenerationSession(session);
+        if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "图片任务创建失败", payload);
+        refreshRemoteUser(config);
+        return payload.data;
+    } catch (error) {
+        assertGenerationSession(session);
+        if (isGenerationRequestInterrupted(error, signal)) throw error;
+        if (!signal.aborted && !isRequestTimeout(error)) throw error;
+        try {
+            const task = await pollCanvasImageTaskStatus(clientTaskId);
+            assertGenerationSession(session);
+            return task;
+        } catch (error) {
+            assertGenerationSession(session);
+            if (isGenerationRequestInterrupted(error)) throw error;
+            throw new PendingGenerationTaskError(clientTaskId);
+        }
     }
-    const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
-    if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "图片任务创建失败", payload);
-    refreshRemoteUser(config);
-    return payload.data;
 }
 
 export async function pollCanvasImageTaskStatus(taskId: string): Promise<CanvasImageTask> {
     const token = useUserStore.getState().requireLogin();
-    const response = await authenticatedFetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(taskId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
+    return withTimeout(REQUEST_TIMEOUT_MS.read / 1000, async (signal) => {
+        const response = await authenticatedFetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(taskId)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+        });
+        if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问图片任务", response.status, response.status, null);
+        if (!response.ok) {
+            const error = await fetchErrorDetail(response, "读取图片任务失败");
+            throw new ImageRequestError(error.message, error.detail);
+        }
+        const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
+        if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "读取图片任务失败", payload);
+        if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
+        return payload.data;
     });
-    if (!response.ok) {
-        const error = await fetchErrorDetail(response, "读取图片任务失败");
-        throw new ImageRequestError(error.message, error.detail);
-    }
-    const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
-    if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "读取图片任务失败", payload);
-    if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
-    return payload.data;
 }
 
 async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], params: ImageRequestParams, options: CanvasImageTaskOptions): Promise<RequestInit> {
@@ -1219,7 +1244,7 @@ export async function fetchImageModels(config: AiConfig) {
             headers: {
                 Authorization: `Bearer ${config.apiKey}`,
             },
-            timeout: IMAGE_REQUEST_TIMEOUT_SECONDS * 1000,
+            timeout: REQUEST_TIMEOUT_MS.read,
         });
         return (response.data.data || [])
             .map((model) => model.id)
@@ -1355,7 +1380,7 @@ async function requestGeminiText(config: AiConfig, messages: ChatCompletionMessa
     const channel = publicChannelForActiveModel(config);
     const response = await authenticatedFetch(proxy ? "/api/v1/chat/completions" : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "streamGenerateContent"), {
         method: "POST",
-        headers: proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config),
+        headers: { ...(proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config)), Accept: "text/event-stream" },
         body: JSON.stringify(proxy ? body : withoutModel(body)),
     });
     if (!response.ok) {
@@ -1413,7 +1438,7 @@ async function fetchGeminiModels(baseUrl: string, apiKey: string) {
     do {
         const url = new URL(`${normalizeGeminiBaseUrl(baseUrl)}/v1beta/models`);
         if (pageToken) url.searchParams.set("pageToken", pageToken);
-        const response = await authenticatedFetch(url, { headers: { "x-goog-api-key": apiKey } });
+        const response = await authenticatedFetch(url, { headers: { "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS.read) });
         if (!response.ok) throw new Error(geminiErrorMessage(await response.json().catch(() => ({})), `读取模型失败（${response.status}）`));
         const payload = (await response.json()) as { models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>; nextPageToken?: string };
         for (const item of payload.models || []) {
@@ -1518,6 +1543,7 @@ export async function listCanvasImageTasks(config: AiConfig, sources: Array<"ima
     const query = sources.length ? `?${sources.map((source) => `source=${encodeURIComponent(source)}`).join("&")}` : "";
     const response = await authenticatedFetch(`/api/v1/canvas/image-tasks${query}`, {
         headers: aiHeaders(config),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS.read),
     });
     if (!response.ok) {
         const error = await fetchErrorDetail(response, "读取图片任务失败");
@@ -1535,6 +1561,7 @@ export async function batchCanvasImageTaskStatus(config: AiConfig, ids: string[]
         method: "POST",
         headers: aiHeaders(config, "application/json"),
         body: JSON.stringify({ ids: taskIds }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS.read),
     });
     if (!response.ok) {
         const error = await fetchErrorDetail(response, "读取图片任务失败");

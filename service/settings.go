@@ -48,11 +48,12 @@ func SavePrivateSettings(private model.PrivateSetting) (model.PrivateSetting, er
 	if err != nil {
 		return model.PrivateSetting{}, err
 	}
+	saved.Private = normalizePrivateSetting(saved.Private)
 	settings := model.Settings{Private: normalizePrivateSetting(private)}
 	// Object storage remains controlled by environment variables.
-	settings.Private.Storage = normalizeSettings(saved).Private.Storage
-	keepPrivateAPIKeys(&settings, normalizeSettings(saved))
-	keepPrivateStorageSecrets(&settings, normalizeSettings(saved))
+	settings.Private.Storage = saved.Private.Storage
+	keepPrivateAPIKeys(&settings, saved)
+	keepPrivateStorageSecrets(&settings, saved)
 	result, err := repository.SavePrivateSettings(settings.Private, now())
 	if err == nil {
 		RefreshPromptSyncScheduler()

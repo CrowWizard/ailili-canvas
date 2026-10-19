@@ -1,6 +1,9 @@
 import { useUserStore } from "@/stores/use-user-store";
 import type { AiConfig, DirectAIProvider } from "@/stores/use-config-store";
-import { authenticatedFetch } from "@/services/api/request";
+import { ApiRequestError, authenticatedFetch } from "@/services/api/request";
+import { nanoid } from "nanoid";
+import { REQUEST_TIMEOUT_MS, isRequestTimeout } from "@/lib/request-timeout";
+import { PendingGenerationTaskError, assertGenerationSession, isGenerationRequestInterrupted } from "@/services/api/generation-task";
 
 type DirectRequestBody = Record<string, unknown> | FormData;
 type DirectImageResponse = { created?: number; data: Array<{ url?: string; b64_json?: string }> };
@@ -35,11 +38,23 @@ export async function createDirectVideoTask(
     config: AiConfig,
     _provider: DirectAIProvider,
     body: DirectRequestBody,
+    clientTaskId = `client_video_task_${nanoid()}`,
 ): Promise<DirectVideoResponse> {
-    const payload = await requestProxy(config, "/videos", withModel(body, config.model || config.videoModel));
+    let payload: unknown;
+    try {
+        payload = await requestProxy(config, "/videos", withModel(body, config.model || config.videoModel), REQUEST_TIMEOUT_MS.submit, { "X-Client-Video-Task-ID": clientTaskId });
+    } catch (error) {
+        if (!isRequestTimeout(error)) throw error;
+        try {
+            return await pollDirectVideoTask(config, _provider, clientTaskId);
+        } catch (error) {
+            if (isGenerationRequestInterrupted(error)) throw error;
+            throw new PendingGenerationTaskError(clientTaskId);
+        }
+    }
     const task = unwrap<DirectVideoResponse>(payload);
     if (!task?.id && !task?.task_id && !task?.video_id) throw new Error("视频接口没有返回任务 ID");
-    return { ...task, id: task.id || task.task_id || task.video_id, model: task.model || config.model || config.videoModel };
+    return { ...task, id: task.id || task.task_id || task.video_id!, model: task.model || config.model || config.videoModel };
 }
 
 export async function pollDirectVideoTask(
@@ -62,26 +77,32 @@ function withModel(body: DirectRequestBody, model: string): DirectRequestBody {
     return { ...body, model };
 }
 
-async function requestProxy(config: AiConfig, path: string, body?: DirectRequestBody, timeoutMs?: number): Promise<unknown> {
+async function requestProxy(config: AiConfig, path: string, body?: DirectRequestBody, timeoutMs: number = body === undefined ? REQUEST_TIMEOUT_MS.read : REQUEST_TIMEOUT_MS.write, headers: Record<string, string> = {}): Promise<unknown> {
+    const session = useUserStore.getState();
     const token = useUserStore.getState().requireLogin();
-    const controller = new AbortController();
-    const timeout = timeoutMs ? window.setTimeout(() => controller.abort(), timeoutMs) : undefined;
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
         const response = await authenticatedFetch(`/api/v1${path}`, {
             method: body === undefined ? "GET" : "POST",
             headers: {
                 Authorization: `Bearer ${token}`,
                 ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+                ...headers,
             },
             ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
-            signal: controller.signal,
+            signal,
         });
+        if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问 AI 接口", response.status, response.status, null);
         const payload = await readResponse(response);
+        assertGenerationSession(session);
         if (!response.ok) throw new Error(readError(payload) || `AI 接口请求失败：${response.status}`);
         if (isBusinessError(payload)) throw new Error(readError(payload) || "AI 接口请求失败");
         return payload;
-    } finally {
-        if (timeout !== undefined) window.clearTimeout(timeout);
+    } catch (error) {
+        assertGenerationSession(session);
+        if (isGenerationRequestInterrupted(error, signal)) throw error;
+        if (signal.aborted) throw signal.reason;
+        throw error;
     }
 }
 

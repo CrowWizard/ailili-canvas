@@ -15,7 +15,7 @@ export function modelPriceError(price: ModelPrice): string {
         if (!price.image || !Array.isArray(price.image.rules) || !price.image.rules.length) return "请至少配置一条图像尺寸/质量价格";
         const keys = new Set<string>();
         for (const rule of price.image.rules) {
-            if (!rule || typeof rule.size !== "string" || !rule.size.trim() || typeof rule.quality !== "string" || !rule.quality.trim() || !nonnegative(rule.credits)) return "图像尺寸、质量和非负整数单价均为必填；默认规格请显式填写 auto";
+            if (!rule || typeof rule.size !== "string" || !rule.size.trim() || typeof rule.quality !== "string" || !rule.quality.trim() || !nonnegative(rule.credits)) return "图像尺寸、质量和非负整数单价均为必填；通用规则请显式填写 auto";
             const key = `${rule.size.trim().toLowerCase()}|${rule.quality.trim().toLowerCase()}`;
             if (keys.has(key)) return "图像价格的尺寸/质量组合不能重复";
             keys.add(key);
@@ -45,9 +45,9 @@ export function describeModelPrice(price: ModelPrice | undefined): string {
     if (price.type === "text" && price.text) {
         return `输入 ${price.text.inputCredits} / 输出 ${price.text.outputCredits} / 缓存输入 ${price.text.cachedInputCredits} 点/百万 Token · 预冻结 ${price.reserveCredits} 点`;
     }
-    if (price.type === "image" && price.image) return price.image.rules.map((rule) => `${rule.size} / ${rule.quality}：${rule.credits} 点/张`).join("；");
+    if (price.type === "image" && price.image) return price.image.rules.map((rule) => `${rule.size.trim().toLowerCase() === "auto" ? "通用尺寸（auto）" : rule.size} / ${rule.quality.trim().toLowerCase() === "auto" ? "通用质量（auto）" : rule.quality}：${rule.credits} 点/张`).join("；");
     if (price.type === "video" && price.video) {
-        const rules = price.video.rules.map((rule) => `${rule.size} / ${audioLabels[rule.audio]}：${rule.credits} ${videoUnitLabels[price.video!.unit]}`).join("；");
+        const rules = price.video.rules.map((rule) => `${rule.size.trim().toLowerCase() === "auto" ? "通用规格（auto）" : rule.size} / ${audioLabels[rule.audio]}：${rule.credits} ${videoUnitLabels[price.video!.unit]}`).join("；");
         return `${rules}${price.video.unit === "token" ? ` · ${price.video.tokenField === "total" ? "总" : "输出"} Token · 预冻结 ${price.reserveCredits} 点` : ""}`;
     }
     return price.audio ? `${price.audio.credits} 点/次成功请求` : "未定价";

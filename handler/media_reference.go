@@ -25,6 +25,7 @@ type referenceMediaUploadResult struct {
 	URL      string `json:"url"`
 	MimeType string `json:"mimeType"`
 	Bytes    int64  `json:"bytes"`
+	ThumbnailStatus string `json:"thumbnailStatus,omitempty"`
 }
 
 func PresignReferenceMedia(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +73,7 @@ func CompleteReferenceMedia(w http.ResponseWriter, r *http.Request) {
 		Fail(w, "参考素材格式或大小不符合要求")
 		return
 	}
-	OK(w, referenceMediaUploadResult{ID: result.ID, URL: result.URL, MimeType: result.MimeType, Bytes: result.Bytes})
+	OK(w, referenceMediaUploadResult{ID: result.ID, URL: result.URL, MimeType: result.MimeType, Bytes: result.Bytes, ThumbnailStatus: result.ThumbnailStatus})
 }
 
 func normalizeReferenceMediaType(contentType string, ext string) (string, string, bool) {

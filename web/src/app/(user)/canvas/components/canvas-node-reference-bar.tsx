@@ -1,5 +1,5 @@
 "use client";
-import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
+import { ControlledAudio, ControlledImage } from "@/components/controlled-media";
 
 import type { ReactNode } from "react";
 import { AtSign, FileText, Image as ImageIcon, Music2, Plus, Video, X } from "lucide-react";
@@ -64,9 +64,9 @@ function ReferenceItem({ reference, onRemove, onInsert }: { reference: CanvasRes
             <div className="group relative grid size-12 shrink-0 place-items-center rounded-xl border" style={{ background: theme.toolbar.activeBg, borderColor: theme.toolbar.border }}>
                 <span className="grid size-full place-items-center overflow-hidden rounded-[inherit]">
                     {reference.kind === "image" && reference.previewUrl ? (
-                        <ControlledImage src={reference.previewUrl} alt="" className="size-full object-cover" title="内容是图片的缩略图" />
+                        <ControlledImage src={reference.previewUrl} thumbnail={160} alt="" className="size-full object-cover" title="内容是图片的缩略图" />
                     ) : reference.kind === "video" && reference.previewUrl ? (
-                        <ControlledVideo src={reference.previewUrl} className="size-full object-cover" muted />
+                        <ControlledImage src={reference.previewUrl} thumbnail={160} alt="视频首帧" className="size-full object-cover" />
                     ) : (
                         <Icon className="size-4 opacity-65" />
                     )}
@@ -105,8 +105,7 @@ function ReferenceItem({ reference, onRemove, onInsert }: { reference: CanvasRes
 }
 
 function ReferencePreview({ reference }: { reference: CanvasResourceReference }) {
-    if (reference.kind === "image" && reference.previewUrl) return <div className="space-y-1.5 rounded-lg bg-[#19191b]/95 p-2"><ControlledImage src={reference.previewUrl} alt={reference.title} className="block max-h-52 max-w-72 rounded object-contain" /><div className="text-center text-[11px] text-white/65">内容是图片的缩略图</div></div>;
-    if (reference.kind === "video" && reference.previewUrl) return <ControlledVideo src={reference.previewUrl} className="block max-h-52 max-w-72 rounded-lg" autoPlay muted playsInline preload="metadata" />;
+    if ((reference.kind === "image" || reference.kind === "video") && reference.previewUrl) return <div className="space-y-1.5 rounded-lg bg-[#19191b]/95 p-2"><ControlledImage src={reference.previewUrl} thumbnail={640} alt={reference.title} className="block max-h-52 max-w-72 rounded object-contain" /><div className="text-center text-[11px] text-white/65">{reference.kind === "video" ? "视频首帧" : "内容是图片的缩略图"}</div></div>;
     if (reference.kind === "audio" && reference.previewUrl) return <ControlledAudio src={reference.previewUrl} className="w-72" controls />;
     return <div className="max-h-52 w-72 overflow-auto whitespace-pre-wrap text-sm">{reference.text || reference.title || "暂无内容"}</div>;
 }

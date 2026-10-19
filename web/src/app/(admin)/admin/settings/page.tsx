@@ -420,8 +420,11 @@ export default function AdminSettingsPage() {
                                             <Select mode="multiple" placeholder="请选择模型" options={channelModels.map((item) => ({ label: item, value: item }))} />
                                         </Form.Item>
                                     </Col>
+                                    <Col span={24}>
+                                        <Typography.Paragraph type="secondary">下方模型作为系统默认值，新账号或未保存个人配置的账号直接使用，无需先保存个人配置；已有个人选择不被覆盖。</Typography.Paragraph>
+                                    </Col>
                                     {([{ key: "defaultModel", label: "默认模型" }, { key: "defaultImageModel", label: "默认图片模型" }, { key: "defaultVideoModel", label: "默认视频模型" }, { key: "defaultTextModel", label: "默认文本模型" }] as const).map(({ key, label }) => <Col key={key} xs={24} md={12}>
-                                        <Form.Item name={["public", "modelChannel", key]} label={label}>
+                                        <Form.Item name={["public", "modelChannel", key]} label={label} extra="在此选择模型并保存，即设为对应的系统默认模型。">
                                             <Select showSearch allowClear options={publicModels.map((item) => ({ label: item, value: item }))} />
                                         </Form.Item>
                                     </Col>)}

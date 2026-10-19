@@ -26,6 +26,7 @@ type PanoramaSurfaceProps = {
     alt: string;
     proxyGeneratedPanorama: boolean;
     viewerEntry: PanoramaViewerEntry;
+    immersive: boolean;
 };
 
 const MAX_ACTIVE_PANORAMA_VIEWERS = 4;
@@ -65,10 +66,10 @@ function releasePanoramaViewer(entry: PanoramaViewerEntry) {
     if (index >= 0) activePanoramaViewers.splice(index, 1);
 }
 
-function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry }: PanoramaSurfaceProps) {
+function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry, immersive }: PanoramaSurfaceProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-    const media = useControlledMediaSource(proxyGeneratedPanorama ? getProxyUrl(src) : src);
+    const media = useControlledMediaSource(proxyGeneratedPanorama ? getProxyUrl(src) : src, undefined, undefined, immersive ? undefined : 1600);
     const panoramaSrc = media.url;
 
     useEffect(() => {
@@ -140,7 +141,7 @@ function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry }: Pano
     return (
         <div className="relative h-full w-full overflow-hidden">
             {status === "error" ? (
-                <ControlledImage src={src} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                <ControlledImage src={src} thumbnail={immersive ? undefined : 1600} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             ) : null}
             <div ref={containerRef} className="absolute inset-0 transition-opacity duration-200" style={{ opacity: status === "ready" ? 1 : 0 }} />
             {status === "loading" ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-xs text-white/80">正在加载全景图...</div> : null}
@@ -171,9 +172,9 @@ export default function CanvasPanoramaViewer({ src, alt, proxyGeneratedPanorama 
     };
     const surface =
         active === null ? null : active ? (
-            <PanoramaSurface key={surfaceKey} src={src} alt={alt} proxyGeneratedPanorama={proxyGeneratedPanorama} viewerEntry={viewerEntryRef.current} />
+            <PanoramaSurface key={surfaceKey} src={src} alt={alt} proxyGeneratedPanorama={proxyGeneratedPanorama} viewerEntry={viewerEntryRef.current} immersive={immersive} />
         ) : (
-            <ControlledImage src={src} alt={alt} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
+            <ControlledImage src={src} thumbnail={immersive ? undefined : 1600} alt={alt} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
         );
 
     if (immersive)

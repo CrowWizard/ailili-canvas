@@ -16,6 +16,7 @@ import { IMAGE_QUICK_TOOLS_STORAGE_KEY, PANORAMA_QUICK_TOOLS_STORAGE_KEY, buildI
 
 type CanvasNodeHoverToolbarProps = {
     node: CanvasNodeData | null;
+    canExtractAudio: boolean;
     viewport: ViewportTransform;
     onKeep: (nodeId: string) => void;
     onLeave: () => void;
@@ -61,6 +62,7 @@ type ToolbarTool = {
 
 export function CanvasNodeHoverToolbar({
     node,
+    canExtractAudio,
     viewport,
     onKeep,
     onLeave,
@@ -192,7 +194,7 @@ export function CanvasNodeHoverToolbar({
         ...(isImage && !isPanorama && !hasImage ? [{ id: "uploadImage", title: "上传图片", label: "上传图片", icon: <Upload className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(!isSequenceOutput && isVideo ? [{ id: "uploadVideo", title: hasVideo ? "替换视频" : "上传视频", label: hasVideo ? "替换视频" : "上传视频", icon: <Video className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(hasVideo ? [{ id: "captureLastFrame", title: "截取尾帧", label: "截取尾帧", icon: <GalleryHorizontalEnd className="size-4" />, onClick: () => onCaptureLastFrame(node) }] : []),
-        ...(hasVideo ? [{ id: "extractAudio", title: "分离音频", label: "分离音频", icon: <AudioLines className="size-4" />, onClick: () => onExtractAudio?.(node) }] : []),
+        ...(canExtractAudio ? [{ id: "extractAudio", title: "分离音频", label: "分离音频", icon: <AudioLines className="size-4" />, onClick: () => onExtractAudio?.(node) }] : []),
         ...(isAudio ? [{ id: "uploadAudio", title: hasAudio ? "替换音频" : "上传音频", label: hasAudio ? "替换音频" : "上传音频", icon: <Music2 className="size-4" />, onClick: () => onUpload(node) }] : []),
         ...(hasAudio ? [{ id: "trimAudio", title: "截取", label: "截取", icon: <Scissors className="size-4" />, onClick: () => onTrimAudio?.(node) }] : []),
         ...(isImageGroup ? [{ id: "generatePanorama", title: "用组内图片生成全景图", label: "生成全景", icon: <Globe2 className="size-4" />, onClick: () => onGeneratePanorama?.(node) }] : []),

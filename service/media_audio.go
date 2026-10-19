@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,60 @@ import (
 const audioExtractionFormats = "mov,matroska,webm,avi,mpegts,mpeg,ogg"
 
 func ExtractAudioWAV(ctx context.Context, source io.Reader) ([]byte, int64, error) {
+	return extractAudioWAV(ctx, source, storageVideoMaxBytes)
+}
+
+// ExtractStoredVideoAudioWAV reads the original private object only after the
+// current user and the object's current catalog/ownership ACL have been checked.
+func ExtractStoredVideoAudioWAV(ctx context.Context, storageKey string) ([]byte, int64, error) {
+	key := strings.TrimSpace(storageKey)
+	if !strings.HasPrefix(key, "server:") {
+		return nil, 0, errors.New("请选择已保存的视频")
+	}
+	id := strings.TrimPrefix(key, "server:")
+	if id == "" || strings.ContainsAny(id, "/\\:?#% \t\r\n") {
+		return nil, 0, errors.New("请选择已保存的视频")
+	}
+	object, err := ReadableStorageObject(ctx, id)
+	if err != nil {
+		if errors.Is(err, ErrMediaAuthentication) || errors.Is(err, ErrMediaForbidden) {
+			return nil, 0, err
+		}
+		return nil, 0, errors.New("视频读取失败")
+	}
+	provider := serverStorageProvider()
+	if object.Direct || object.DeletedAt != "" || object.ProviderID != provider.ID || object.Bucket != provider.Bucket || object.ObjectKey == "" {
+		return nil, 0, ErrMediaForbidden
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(object.MimeType)), "video/") {
+		return nil, 0, errors.New("音频分离来源必须是视频")
+	}
+	const maxStoredVideoBytes = storageVideoMaxBytes * maxConcatVideos
+	if object.Bytes > maxStoredVideoBytes {
+		return nil, 0, errors.New("视频文件不能超过 1000 MB")
+	}
+	if !storageProviderConfigured(provider) {
+		return nil, 0, errors.New("视频读取失败")
+	}
+	request, err := newS3Request(http.MethodGet, provider, object.ObjectKey, nil, 0)
+	if err != nil {
+		return nil, 0, errors.New("视频读取失败")
+	}
+	response, err := serverStorageHTTPClient.Do(request.WithContext(ctx))
+	if err != nil {
+		return nil, 0, errors.New("视频读取失败")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, 0, errors.New("视频读取失败")
+	}
+	if response.ContentLength > maxStoredVideoBytes {
+		return nil, 0, errors.New("视频文件不能超过 1000 MB")
+	}
+	return extractAudioWAV(ctx, response.Body, maxStoredVideoBytes)
+}
+
+func extractAudioWAV(ctx context.Context, source io.Reader, maxBytes int64) ([]byte, int64, error) {
 	dir, err := os.MkdirTemp("", "canvas-extract-audio-*")
 	if err != nil {
 		return nil, 0, errors.New("音频分离临时目录创建失败")
@@ -28,13 +84,13 @@ func ExtractAudioWAV(ctx context.Context, source io.Reader) ([]byte, int64, erro
 	if err != nil {
 		return nil, 0, errors.New("视频临时文件创建失败")
 	}
-	written, copyErr := io.Copy(input, io.LimitReader(source, storageVideoMaxBytes+1))
+	written, copyErr := io.Copy(input, io.LimitReader(source, maxBytes+1))
 	closeErr := input.Close()
 	if copyErr != nil || closeErr != nil {
 		return nil, 0, errors.New("视频读取失败")
 	}
-	if written == 0 || written > storageVideoMaxBytes {
-		return nil, 0, errors.New("视频文件不能为空且不能超过 50 MB")
+	if written == 0 || written > maxBytes {
+		return nil, 0, fmt.Errorf("视频文件不能为空且不能超过 %d MB", maxBytes>>20)
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)

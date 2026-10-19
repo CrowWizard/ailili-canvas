@@ -155,7 +155,7 @@ export default function AssetLibraryPage() {
             >
                 {selectedAsset ? (
                     <div className="space-y-5">
-                        {selectedAsset.coverUrl ? <ControlledPreviewImage src={selectedAsset.coverUrl} alt={selectedAsset.title} className="rounded-xl" preview={{ getContainer: getWorkspacePopupContainer }} /> : <div className="rounded-xl bg-[var(--workspace-surface-muted)] p-5 text-sm leading-6">{selectedAsset.content || "暂无封面"}</div>}
+                        {selectedAsset.coverUrl ? <ControlledPreviewImage src={selectedAsset.coverUrl} thumbnail={1600} alt={selectedAsset.title} className="rounded-xl" preview={{ getContainer: getWorkspacePopupContainer }} /> : <div className="rounded-xl bg-[var(--workspace-surface-muted)] p-5 text-sm leading-6">{selectedAsset.content || "暂无封面"}</div>}
                         <div className="space-y-3">
                             <h2 className="break-words text-lg font-semibold">{selectedAsset.title}</h2>
                             <div className="flex flex-wrap gap-2 text-[13px] text-[var(--workspace-muted)]"><span>{assetTypeLabel(selectedAsset.type)}</span>{selectedAsset.tags.map((tag) => <span key={tag} className="rounded-md bg-[var(--workspace-surface-muted)] px-2 py-0.5">{tag}</span>)}</div>
@@ -180,7 +180,7 @@ function LibraryCard({ asset, onOpen, onAdd }: { asset: AssetLibraryItem; onOpen
     return (
         <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)]">
             <button type="button" aria-label={`查看素材：${asset.title}`} className="group flex flex-1 cursor-pointer flex-col text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--workspace-ring)]" onClick={onOpen}>
-                {asset.coverUrl ? <ControlledImage src={asset.coverUrl} alt={asset.title} className="aspect-[4/3] w-full object-cover" /> : <div className="flex aspect-[4/3] w-full items-center justify-center bg-[var(--workspace-surface-muted)] p-6 text-center text-sm leading-6 text-[var(--workspace-muted)]"><p className="line-clamp-4">{asset.content || "暂无封面"}</p></div>}
+                {asset.coverUrl ? <ControlledImage src={asset.coverUrl} thumbnail={640} alt={asset.title} className="aspect-[4/3] w-full object-cover" /> : <div className="flex aspect-[4/3] w-full items-center justify-center bg-[var(--workspace-surface-muted)] p-6 text-center text-sm leading-6 text-[var(--workspace-muted)]"><p className="line-clamp-4">{asset.content || "暂无封面"}</p></div>}
                 <div className="w-full space-y-3 p-4">
                     <div className="flex items-start justify-between gap-3">
                         <h2 className="line-clamp-1 min-w-0 text-sm font-semibold group-hover:underline group-hover:underline-offset-4">{asset.title}</h2>

@@ -12,7 +12,7 @@ import type { ModelType } from "@/services/api/billing";
 import { useUserStore } from "@/stores/use-user-store";
 
 const integerRules = [{ required: true, type: "integer" as const, min: 0, max: Number.MAX_SAFE_INTEGER, message: "请输入非负整数（允许 0）" }];
-const requiredRules = [{ required: true, whitespace: true, message: "请输入规格；默认值请显式填写 auto" }];
+const requiredRules = [{ required: true, whitespace: true, message: "请输入规格；通用规则请显式填写 auto" }];
 
 export function ModelPricingEditor({ models, value, onChange }: { models: string[]; value: AdminModelCost[]; onChange: (prices: AdminModelCost[]) => void }) {
     const token = useUserStore((state) => state.token);
@@ -68,7 +68,7 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
                     <Col span={24}><Typography.Paragraph type="secondary">缓存属于输入的一部分，不重复计费。每个请求汇总后只向上取整一次，最低结算单位为 1 点。</Typography.Paragraph></Col>
                 </Row> : null}
                 {editing?.type === "image" ? <>
-                    <Typography.Paragraph type="secondary">每张成功输出图像计费，失败图片和参考图不计费。尺寸与质量精确匹配；未传规格使用 auto，不是通配符。</Typography.Paragraph>
+                    <Typography.Paragraph type="secondary">每张成功输出图像计费，失败图片和参考图不计费。auto 表示该维度通用；只配 auto / auto 即可覆盖所有尺寸、比例和质量。优先使用尺寸与质量均匹配的规则，其次为具体尺寸、具体质量，最后为通用规则。请求省略规格时使用 auto，不会套用具体规格价格。</Typography.Paragraph>
                     <Form.List name={["image", "rules"]}>{(fields, { add, remove }) => <>
                         {fields.map((field) => <Row gutter={12} key={field.key} align="top">
                             <Col xs={24} sm={8}><Form.Item name={[field.name, "size"]} label="尺寸" rules={requiredRules}><Input placeholder="1024x1024 / 1:1 / auto" /></Form.Item></Col>
@@ -84,7 +84,7 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
                         <Col xs={24} sm={12}><Form.Item name={["video", "unit"]} label="供应商计费单位" rules={[{ required: true }]}><Select options={Object.entries(videoUnitLabels).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
                         {videoUnit === "token" ? <Col xs={24} sm={12}><Form.Item name={["video", "tokenField"]} label="供应商 Token 字段" rules={[{ required: true, message: "请选择计费 Token 字段" }]}><Select options={[{ value: "output", label: "输出 Token" }, { value: "total", label: "总 Token" }]} /></Form.Item></Col> : null}
                     </Row>
-                    <Typography.Paragraph type="secondary">仅完成的视频结算；按秒支持毫秒精度。720p 与 1280x720 等价，音频档位优先精确匹配，其次使用“不限”。</Typography.Paragraph>
+                    <Typography.Paragraph type="secondary">仅完成的视频结算；按秒支持毫秒精度。auto 表示通用规格，无需为每个比例配置价格；720p 与 1280x720 等价。具体规格优先，其次为 auto；同规格下音频档位优先精确匹配，其次使用“不限”。请求省略规格时不会套用具体规格价格。</Typography.Paragraph>
                     <Form.List name={["video", "rules"]}>{(fields, { add, remove }) => <>
                         {fields.map((field) => <Row gutter={12} key={field.key} align="top">
                             <Col xs={24} sm={8}><Form.Item name={[field.name, "size"]} label="规格" rules={requiredRules}><Input placeholder="720p / 1080p / auto" /></Form.Item></Col>

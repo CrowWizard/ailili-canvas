@@ -36,7 +36,7 @@ export function CanvasProjectCoverDialog({ project, onClose }: { project: Canvas
             {mode === "image" ? (
                 <Radio.Group className={styles.coverChoices} aria-label="选择封面图片" value={nodeId} onChange={(event) => setNodeId(event.target.value)}>
                     {images.map((node, index) => <Radio key={node.id} value={node.id} className={styles.coverChoice}>
-                        <ControlledImage src={node.metadata?.content} storageKey={node.metadata?.storageKey} alt="" loading="lazy" className={styles.coverChoiceImage} />
+                        <ControlledImage src={node.metadata?.content} storageKey={node.metadata?.storageKey} thumbnail={640} alt="" loading="lazy" className={styles.coverChoiceImage} />
                         <span>{node.title || `图片 ${index + 1}`}</span>
                     </Radio>)}
                 </Radio.Group>

@@ -1,5 +1,5 @@
 "use client";
-import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
+import { ControlledImage } from "@/components/controlled-media";
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Dropdown, Input, Pagination, Spin, Tooltip } from "antd";
@@ -311,7 +311,7 @@ function CanvasNodesTab({ nodes, selectedNodeIds, onFocusNode, theme }: { nodes:
                                         style={{ paddingLeft: `${8 + depth * 16}px` }}
                                     >
                                         <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md">
-                                            {hasImage ? <ControlledImage src={node.metadata?.content} alt={node.title} className="size-full object-cover" /> : <Icon className="size-5 opacity-60" />}
+                                            {hasImage ? <ControlledImage src={node.metadata?.content} storageKey={node.metadata?.storageKey} thumbnail={160} alt={node.title} className="size-full object-cover" /> : <Icon className="size-5 opacity-60" />}
                                         </span>
                                         <span className="min-w-0 flex-1 space-y-0.5">
                                             <span className="block truncate text-sm font-medium leading-snug">{node.title || NODE_TYPE_LABEL[node.type] || "未命名节点"}</span>
@@ -488,7 +488,7 @@ function AssetDragCard({ asset, theme, onAssetDragStart, onAssetDragEnd }: { ass
             title={asset.title}
             payload={assetPayload(asset)}
             kind={asset.kind}
-            imageUrl={asset.kind === "text" ? asset.coverUrl : asset.kind === "image" ? asset.coverUrl || asset.data.dataUrl : asset.kind === "video" ? asset.coverUrl || asset.data.url : ""}
+            imageUrl={asset.kind === "text" || asset.kind === "image" ? asset.coverUrl || (asset.kind === "image" ? asset.data.dataUrl : "") : asset.kind === "video" ? asset.coverUrl : ""}
             text={asset.kind === "text" ? asset.data.content : ""}
             onAssetDragStart={onAssetDragStart}
             onAssetDragEnd={onAssetDragEnd}
@@ -503,7 +503,7 @@ function LibraryAssetDragCard({ asset, theme, onAssetDragStart, onAssetDragEnd }
             title={asset.title}
             payload={libraryPayload(asset)}
             kind={asset.type}
-            imageUrl={asset.coverUrl || asset.url}
+            imageUrl={asset.type === "video" ? asset.coverUrl : asset.coverUrl || asset.url}
             text={asset.content || asset.description}
             onAssetDragStart={onAssetDragStart}
             onAssetDragEnd={onAssetDragEnd}
@@ -546,7 +546,7 @@ function DraggableAssetCard({
             {kind === "text" ? (
                 imageUrl ? (
                     <div className="flex size-full flex-col">
-                        <ControlledImage src={imageUrl} alt={title} className="h-1/2 w-full object-cover" />
+                        <ControlledImage src={imageUrl} thumbnail={640} alt={title} className="h-1/2 w-full object-cover" />
                         <div className="h-1/2 overflow-hidden whitespace-pre-wrap break-words p-2.5 text-[11px] leading-snug opacity-80">{text}</div>
                     </div>
                 ) : (
@@ -557,11 +557,7 @@ function DraggableAssetCard({
                     <Music2 className="size-8 opacity-45" />
                 </span>
             ) : imageUrl ? (
-                kind === "video" ? (
-                    <ControlledVideo src={imageUrl + "#t=0.1"} muted playsInline preload="metadata" className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
-                ) : (
-                    <ControlledImage src={imageUrl} alt={title} className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
-                )
+                <ControlledImage src={imageUrl} thumbnail={640} alt={title} className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
             ) : (
                 <span className="grid size-full place-items-center">
                     <FileText className="size-8 opacity-45" />

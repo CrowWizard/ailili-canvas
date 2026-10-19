@@ -174,7 +174,7 @@ function PickerCard({ theme, title, kind, cover, loading, onClick }: { theme: Ca
             disabled={loading}
         >
             {cover ? (
-                <ControlledImage src={cover} alt={title} className="aspect-[4/3] w-full object-cover" />
+                <ControlledImage src={cover} thumbnail={640} alt={title} className="aspect-[4/3] w-full object-cover" />
             ) : (
                 <div className="flex aspect-[4/3] items-center justify-center bg-[var(--canvas-fill)] p-3 text-center text-xs leading-5 text-[var(--canvas-muted)]">{title}</div>
             )}

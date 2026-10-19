@@ -44,7 +44,7 @@ export function UserModelSettings() {
     const [savingConfig, setSavingConfig] = useState(false);
     const [loadingConfig, setLoadingConfig] = useState(false);
     const persistedConfig = useConfigStore((state) => state.config);
-    const applyConfig = useConfigStore((state) => state.updateConfig);
+    const applyAccountConfig = useConfigStore((state) => state.applyAccountConfig);
     const [draft, setDraft] = useState<Partial<AiConfig> | null>(null);
     const revisionRef = useRef<number | undefined>(undefined);
     const draftSessionRef = useRef(-1);
@@ -86,19 +86,18 @@ export function UserModelSettings() {
             }
             const modelConfig = userModelConfigSnapshot(snapshot.data.modelConfig);
             revisionRef.current = snapshot.revision;
-            useConfigStore.setState({ serverRevision: snapshot.revision });
             draftSessionRef.current = version;
             dirtyRef.current = false;
             setRemoteChanged(false);
             setModelDirectory(directory);
-            setDraft({ ...useConfigStore.getState().config, ...modelConfig });
-            for (const [key, value] of Object.entries(modelConfig)) applyConfig(key as keyof AiConfig, value as never);
+            setDraft(null);
+            applyAccountConfig(modelConfig, snapshot.revision);
         } catch (error) {
             if (useUserStore.getState().sessionVersion === version) message.error(getErrorMessage(error, "读取配置失败"));
         } finally {
             if (sequence === loadSequenceRef.current && useUserStore.getState().sessionVersion === version) setLoadingConfig(false);
         }
-    }, [token, setModelDirectory, applyConfig, message]);
+    }, [token, setModelDirectory, applyAccountConfig, message]);
 
     useEffect(() => {
         revisionRef.current = undefined;
@@ -139,8 +138,7 @@ export function UserModelSettings() {
             if (sessionVersion !== useUserStore.getState().sessionVersion) throw new Error("登录状态已变更，请重新保存配置");
             revisionRef.current = saved.revision;
             dirtyRef.current = false;
-            useConfigStore.setState({ serverRevision: saved.revision });
-            for (const [key, value] of Object.entries(saved.data.modelConfig || cloudConfig)) applyConfig(key as keyof AiConfig, value as never);
+            applyAccountConfig(saved.data.modelConfig || cloudConfig, saved.revision);
             clearImageStorageCache();
             clearFileStorageCache();
             closeSettings();
@@ -166,6 +164,7 @@ export function UserModelSettings() {
                     <h2 className={styles.heading}>默认模型</h2>
                     <Button size="small" type="text" loading={loadingConfig} disabled={savingConfig} onClick={refreshConfig}>刷新配置</Button>
                 </div>
+                <p className="mb-4 text-sm text-(--ant-color-text-secondary)">未保存个人配置时使用系统设置的默认模型；保存后优先使用个人选择。</p>
                 <Form layout="vertical" requiredMark={false} disabled={loadingConfig || savingConfig}>
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             {modelGroups.map((group) => (

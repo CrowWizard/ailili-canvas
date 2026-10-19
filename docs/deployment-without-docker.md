@@ -34,6 +34,7 @@ ansible-playbook -i inventory.ini existing.yml --vault-password-file deployment.
 支持分步执行 `--tags postgres14`、`dependencies`、`database`、`redis`、`storage`、`firewall`、`application`、`nginx` 和 `verify`。验收从控制机检查公网就绪状态和 `8080` 隔离，实际生成 PNG、预签名上传、登记，以当前会话及浏览器票据下载核对 SHA-256，再验证无需 Cookie 的上游票据、Range/ETag，以及旧链接和源站匿名读取拒绝；最终删除验收对象。
 
 访问地址为 `http://<主机IP>:82`。该入口是 HTTP，不申请证书；正式公网使用仍建议配置 HTTPS。真实 AI 生成需要另外配置后台私有渠道和启用模型。服务和端口规则设置了开机自启，但部署不会为了验证而重启共享服务器。
+HTTPS 站点模板使用 `listen 443 ssl http2`，部署 HTTPS 模板后需先 `nginx -t` 再 reload Nginx；HTTP 入口不启用 HTTP/2。检查部署版本支持的 `http2` listen 参数后，用 `curl --http2 -I https://<画布域名>/` 或浏览器 Network Protocol 确认实际协商 `h2`。
 
 ## Ansible 全量单机部署
 

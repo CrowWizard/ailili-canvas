@@ -38,7 +38,7 @@ func TestAnonymousBusinessRoutesRejectBeforeHandler(t *testing.T) {
 		"POST /api/auth/login": true, "POST /api/auth/register": true, "POST /api/admin/login": true,
 		"POST /api/auth/logout": true, "GET /api/auth/options": true,
 		"GET /api/showcase": true, "GET /api/showcase/:id": true,
-		"GET /api/showcase/:id/files/:objectId/content": true,
+		"GET /api/showcase/:id/files/:objectId/content":  true,
 		"HEAD /api/showcase/:id/files/:objectId/content": true,
 	}
 	for _, route := range engine.Routes() {
@@ -55,7 +55,9 @@ func TestAnonymousBusinessRoutesRejectBeforeHandler(t *testing.T) {
 			engine.ServeHTTP(recorder, request)
 			if strings.HasPrefix(route.Path, "/media/files/") {
 				assertAuthStatus(t, recorder, http.StatusForbidden)
-				if body.reads != 0 { t.Fatal("invalid export ticket reached request body") }
+				if body.reads != 0 {
+					t.Fatal("invalid export ticket reached request body")
+				}
 				return
 			}
 			assertAuthStatus(t, recorder, http.StatusUnauthorized)
@@ -96,9 +98,9 @@ func TestPublicLogoutExpiresCookiesWithoutAuthentication(t *testing.T) {
 func assertAuthStatus(t *testing.T, recorder *httptest.ResponseRecorder, want int) {
 	t.Helper()
 	var payload struct {
-		Code int `json:"code"`
-		Data any `json:"data"`
-		Msg string `json:"msg"`
+		Code int    `json:"code"`
+		Data any    `json:"data"`
+		Msg  string `json:"msg"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("invalid auth response: %s", recorder.Body.String())
@@ -111,13 +113,13 @@ func assertAuthStatus(t *testing.T, recorder *httptest.ResponseRecorder, want in
 func assertExpiredAuthCookies(t *testing.T, recorder *httptest.ResponseRecorder) {
 	t.Helper()
 	want := map[string]bool{
-		service.SessionCookieName+" /api": false,
+		service.SessionCookieName + " /api":                      false,
 		"infinite_canvas_anonymous_storage /api/anonymous/files": false,
-		"infinite_canvas_anonymous_storage /api": false,
-		"infinite_canvas_anonymous_storage /": false,
+		"infinite_canvas_anonymous_storage /api":                 false,
+		"infinite_canvas_anonymous_storage /":                    false,
 	}
 	for _, cookie := range recorder.Result().Cookies() {
-		key := cookie.Name+" "+cookie.Path
+		key := cookie.Name + " " + cookie.Path
 		if _, ok := want[key]; ok {
 			if cookie.Value != "" || cookie.MaxAge != -1 || !cookie.Expires.Before(time.Now()) || !cookie.HttpOnly {
 				t.Fatalf("cookie not expired: %+v", cookie)
@@ -149,17 +151,21 @@ func authConsumerDB(t *testing.T) *gorm.DB {
 		_ = sqlDB.Close()
 		t.Fatal(err)
 	}
-	schema := "auth_test_"+strings.ReplaceAll(uuid.NewString(), "-", "")
+	schema := "auth_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	quoted := pgx.Identifier{schema}.Sanitize()
-	if err := base.Exec("CREATE SCHEMA "+quoted).Error; err != nil {
+	if err := base.Exec("CREATE SCHEMA " + quoted).Error; err != nil {
 		_ = sqlDB.Close()
 		t.Fatal(err)
 	}
 	previous := config.Cfg
 	config.Cfg.StorageDriver = "postgres"
+	config.Cfg.DatabaseSlowQueryThresholdMS = 200
+	config.Cfg.AILogDir = t.TempDir() + "/logs/ai-calls"
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		connectionURL, err := url.Parse(dsn)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		parameters := connectionURL.Query()
 		parameters.Set("search_path", schema)
 		connectionURL.RawQuery = parameters.Encode()
@@ -171,7 +177,7 @@ func authConsumerDB(t *testing.T) *gorm.DB {
 	config.Cfg.JWTExpireHours = 24 * 365
 	t.Cleanup(func() {
 		config.Cfg = previous
-		if err := base.Exec("DROP SCHEMA "+quoted+" CASCADE").Error; err != nil {
+		if err := base.Exec("DROP SCHEMA " + quoted + " CASCADE").Error; err != nil {
 			t.Error(err)
 		}
 		_ = sqlDB.Close()
@@ -204,7 +210,7 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 	engine := New()
 	registered := authCall(engine, "POST", "/api/auth/register", "", nil, "http://canvas.test", strings.NewReader(`{"username":"auth-user","password":"strong-test-password"}`))
 	var payload struct {
-		Code int `json:"code"`
+		Code int               `json:"code"`
 		Data model.AuthSession `json:"data"`
 	}
 	if err := json.Unmarshal(registered.Body.Bytes(), &payload); err != nil || registered.Code != 200 || payload.Code != 0 || payload.Data.Token == "" || payload.Data.User.ID == "" {
@@ -234,14 +240,17 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 	}
 	options := authCall(engine, "GET", "/api/auth/options", "", nil, "", nil)
 	var optionPayload struct {
-		Code int `json:"code"`
+		Code int             `json:"code"`
 		Data map[string]bool `json:"data"`
 	}
 	if err := json.Unmarshal(options.Body.Bytes(), &optionPayload); err != nil || options.Code != 200 || optionPayload.Code != 0 || len(optionPayload.Data) != 1 || !optionPayload.Data["allowRegister"] {
 		t.Fatalf("unexpected bootstrap options: %s (%v)", options.Body.String(), err)
 	}
 	assertAuthStatus(t, authCall(engine, "POST", "/api/admin/login", "", nil, "", strings.NewReader(`{"username":"auth-user","password":"strong-test-password"}`)), http.StatusForbidden)
-	for _, credential := range []struct{ token string; cookie *http.Cookie }{{payload.Data.Token, nil}, {"", cookie}} {
+	for _, credential := range []struct {
+		token  string
+		cookie *http.Cookie
+	}{{payload.Data.Token, nil}, {"", cookie}} {
 		me := authCall(engine, "GET", "/api/auth/me", credential.token, credential.cookie, "", nil)
 		if me.Code != 200 || !strings.Contains(me.Body.String(), payload.Data.User.ID) {
 			t.Fatalf("valid session rejected: %s", me.Body.String())
@@ -249,6 +258,33 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 		admin := authCall(engine, "GET", "/api/admin/users", credential.token, credential.cookie, "", nil)
 		assertAuthStatus(t, admin, http.StatusForbidden)
 	}
+	t.Run("video submission lookup distinguishes unknown from accepted", func(t *testing.T) {
+		const id = "client_video_task_recovery_lookup"
+		for _, prefix := range []string{"/api/ai/videos/", "/api/v1/videos/"} {
+			assertAuthStatus(t, authCall(engine, "GET", prefix+id, payload.Data.Token, nil, "", nil), http.StatusNotFound)
+		}
+		task := model.VideoTask{ID: id, UserID: payload.Data.User.ID, Model: "recovery-video", Status: "processing", ProviderStatus: "processing", Progress: 37}
+		if err := db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, prefix := range []string{"/api/ai/videos/", "/api/v1/videos/"} {
+			result := authCall(engine, "GET", prefix+id, payload.Data.Token, nil, "", nil)
+			var confirmed struct {
+				Code int `json:"code"`
+				Data struct {
+					ID       string `json:"id"`
+					Status   string `json:"status"`
+					Progress int    `json:"progress"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(result.Body.Bytes(), &confirmed); err != nil {
+				t.Fatal(err)
+			}
+			if result.Code != http.StatusOK || confirmed.Code != 0 || confirmed.Data.ID != id || confirmed.Data.Status != "processing" || confirmed.Data.Progress != 37 {
+				t.Fatalf("lost confirmed task state: %s", result.Body.String())
+			}
+		}
+	})
 	badBody := &unreadAuthBody{}
 	crossOrigin := authCall(engine, "POST", "/api/v1/files", "", cookie, "https://other.test", badBody)
 	assertAuthStatus(t, crossOrigin, http.StatusForbidden)
@@ -274,7 +310,9 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 	signed := func(claims service.TokenClaims) string {
 		t.Helper()
 		value, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(config.Cfg.JWTSecret))
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		return value
 	}
 	assertAuthStatus(t, authCall(engine, "GET", "/api/auth/me", signed(claims), nil, "", nil), http.StatusUnauthorized)
@@ -303,7 +341,9 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 	config.Cfg.StoragePublicURL = "https://media.example.test"
 	config.Cfg.StoragePathStyle = true
 	object := model.StorageObject{ID: "media", ProviderID: "server-s3", Bucket: "auth-media", ObjectKey: "media.txt", MimeType: "text/plain", CreatedBy: payload.Data.User.ID}
-	if err := db.Create(&object).Error; err != nil { t.Fatal(err) }
+	if err := db.Create(&object).Error; err != nil {
+		t.Fatal(err)
+	}
 	anonymousMedia := authCall(engine, "GET", "/api/files/media/content", "", nil, "", nil)
 	assertAuthStatus(t, anonymousMedia, http.StatusUnauthorized)
 	assertAuthStatus(t, authCall(engine, "GET", "/api/files/media/content", "", restoredCookie, "", nil), http.StatusForbidden)
@@ -314,7 +354,9 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 	adminLogin := authCall(engine, "POST", "/api/admin/login", "", nil, "", strings.NewReader(`{"username":"auth-user","password":"strong-test-password"}`))
 	var adminCookie *http.Cookie
 	for _, item := range adminLogin.Result().Cookies() {
-		if item.Name == service.SessionCookieName { adminCookie = item }
+		if item.Name == service.SessionCookieName {
+			adminCookie = item
+		}
 	}
 	if adminLogin.Code != 200 || adminCookie == nil || !adminCookie.HttpOnly || adminCookie.Value == "" {
 		t.Fatalf("admin login cookie failed: %s", adminLogin.Body.String())
@@ -330,11 +372,15 @@ func TestRealUserCookieAndBearerConsumerBoundaries(t *testing.T) {
 	if err := db.Model(&model.User{}).Where("id = ?", payload.Data.User.ID).Update("role", model.UserRoleUser).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&model.User{}).Where("id = ?", payload.Data.User.ID).Update("status", model.UserStatusBan).Error; err != nil { t.Fatal(err) }
+	if err := db.Model(&model.User{}).Where("id = ?", payload.Data.User.ID).Update("status", model.UserStatusBan).Error; err != nil {
+		t.Fatal(err)
+	}
 	assertAuthStatus(t, authCall(engine, "GET", "/api/auth/me", payload.Data.Token, nil, "", nil), http.StatusUnauthorized)
 	assertAuthStatus(t, authCall(engine, "GET", "/api/auth/me", "", cookie, "", nil), http.StatusUnauthorized)
 	logout := authCall(engine, "POST", "/api/auth/logout", "", cookie, "http://canvas.test", nil)
-	if logout.Code != 200 { t.Fatalf("logout failed: %s", logout.Body.String()) }
+	if logout.Code != 200 {
+		t.Fatalf("logout failed: %s", logout.Body.String())
+	}
 	assertExpiredAuthCookies(t, logout)
 	var stored model.User
 	if err := db.First(&stored, "id = ?", payload.Data.User.ID).Error; err != nil || stored.Status != model.UserStatusBan {

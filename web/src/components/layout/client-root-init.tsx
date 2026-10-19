@@ -8,7 +8,7 @@ import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { fetchModelDirectory } from "@/services/api/models";
 import { fetchUserConfig, userModelConfigSnapshot } from "@/services/api/user-config";
 import { defaultUserStorageProvider, defaultUserWebDAVStorageProvider, saveUserStorageProvider, saveUserWebDAVStorageProvider } from "@/services/image-storage";
-import { useConfigStore, type AiConfig } from "@/stores/use-config-store";
+import { useConfigStore } from "@/stores/use-config-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { startUserSessionSync, useUserStore } from "@/stores/use-user-store";
 import { subscribeBusinessChanges } from "@/services/business-events";
@@ -25,6 +25,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const loadPublicSettings = useConfigStore((state) => state.loadPublicSettings);
     const channelMode = useConfigStore((state) => state.config.channelMode);
     const updateConfig = useConfigStore((state) => state.updateConfig);
+    const applyAccountConfig = useConfigStore((state) => state.applyAccountConfig);
     const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
     const openUserSettings = useUserSettingsStore((state) => state.open);
     const adminRemoteTokenRef = useRef("");
@@ -73,13 +74,8 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
             if (confirmedRevision !== undefined && snapshot.revision < confirmedRevision) return;
                 const syncS3 = payload.modelConfig?.syncStorageConfig === true;
                 const syncWebDAV = payload.modelConfig?.syncWebDAVStorageConfig === true;
-                if (payload.modelConfig && useUserSettingsStore.getState().activeTab !== "models") {
-                    Object.entries(userModelConfigSnapshot(payload.modelConfig)).forEach(([key, value]) => updateConfig(key as keyof AiConfig, value as never));
-                }
                 if (useUserSettingsStore.getState().activeTab !== "models") {
-                    updateConfig("syncStorageConfig", syncS3);
-                    updateConfig("syncWebDAVStorageConfig", syncWebDAV);
-                    useConfigStore.setState({ serverRevision: snapshot.revision });
+                    applyAccountConfig({ ...userModelConfigSnapshot(payload.modelConfig), syncStorageConfig: syncS3, syncWebDAVStorageConfig: syncWebDAV }, snapshot.revision);
                 }
                 if (syncS3 && payload.storageProvider?.s3) {
                     saveUserStorageProvider({
@@ -105,7 +101,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
             if (change.resource === "skills" || change.resource === "all") void useAgentSkillStore.getState().loadSkills(token).catch(() => {});
         });
         return () => { cancelled = true; unsubscribe(); };
-    }, [token, updateConfig, user?.id, message]);
+    }, [token, applyAccountConfig, user?.id, message]);
 
     useEffect(() => {
         if (handledConfigParams.current) return;

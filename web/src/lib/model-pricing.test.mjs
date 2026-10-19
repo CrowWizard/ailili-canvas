@@ -46,3 +46,4 @@ test("JSON mode rejects malformed or absent required tiers without manufacturing
         assert.notEqual(modelPriceError(price), "");
     }
 });
+

@@ -177,37 +177,48 @@ func parseMediaAccessTicket(text, id, purpose string, current time.Time) (mediaA
 	return claims, nil
 }
 
-// StorageObjectContentRedirect authorizes a ticket, then signs an internal transfer.
-// It performs no file GET/HEAD and never opens a response body.
-func StorageObjectContentRedirect(ctx context.Context, id, purpose, ticket, method string) (model.StorageObject, string, error) {
-	current := time.Now()
+// authorizedStorageObjectTicket is shared by original media and derived thumbnails.
+// Callers must complete this boundary before reading any cached object bytes.
+func authorizedStorageObjectTicket(ctx context.Context, id, purpose, ticket string, current time.Time) (model.StorageObject, mediaAccessClaims, error) {
 	claims, ticketErr := parseMediaAccessTicket(ticket, id, purpose, current)
 	if ticketErr != nil && !errors.Is(ticketErr, ErrMediaTicketExpired) {
-		return model.StorageObject{}, "", ticketErr
+		return model.StorageObject{}, mediaAccessClaims{}, ticketErr
 	}
 	if purpose == MediaPurposeBrowser {
 		user, ok := UserFromContext(ctx)
 		hash, _ := ctx.Value(mediaSessionContextKey{}).(string)
 		if !ok || user.ID == "" {
-			return model.StorageObject{}, "", ErrMediaAuthentication
+			return model.StorageObject{}, mediaAccessClaims{}, ErrMediaAuthentication
 		}
 		if user.ID != claims.Subject || hash == "" || hash != claims.SessionHash {
-			return model.StorageObject{}, "", ErrMediaForbidden
+			return model.StorageObject{}, mediaAccessClaims{}, ErrMediaForbidden
 		}
 	} else {
 		ctx = WithUser(ctx, model.AuthUser{ID: claims.Subject})
 	}
 	object, err := ReadableStorageObject(ctx, id)
 	if err != nil {
-		return model.StorageObject{}, "", err
+		return model.StorageObject{}, mediaAccessClaims{}, err
 	}
 	if ticketErr != nil {
-		return model.StorageObject{}, "", ticketErr
+		return model.StorageObject{}, mediaAccessClaims{}, ticketErr
 	}
 	provider := serverStorageProvider()
 	if object.ProviderID != provider.ID || object.Bucket != provider.Bucket || object.Direct {
-		return model.StorageObject{}, "", ErrMediaForbidden
+		return model.StorageObject{}, mediaAccessClaims{}, ErrMediaForbidden
 	}
+	return object, claims, nil
+}
+
+// StorageObjectContentRedirect authorizes a ticket, then signs an internal transfer.
+// It performs no file GET/HEAD and never opens a response body.
+func StorageObjectContentRedirect(ctx context.Context, id, purpose, ticket, method string) (model.StorageObject, string, error) {
+	current := time.Now()
+	object, claims, err := authorizedStorageObjectTicket(ctx, id, purpose, ticket, current)
+	if err != nil {
+		return model.StorageObject{}, "", err
+	}
+	provider := serverStorageProvider()
 	remaining := claims.ExpiresAt.Time.Sub(current)
 	if remaining > 5*time.Minute { remaining = 5*time.Minute }
 	// S3 signs whole seconds; a still-valid sub-second ticket must not produce

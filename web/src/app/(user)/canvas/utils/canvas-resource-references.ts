@@ -1,5 +1,6 @@
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { seedanceReferenceLabel } from "@/lib/seedance-video";
+import { stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
 import { CanvasNodeType, type CanvasAssistantReference, type CanvasConnection, type CanvasNodeData } from "../types";
 import { isCanvasImageNodeType } from "./canvas-panorama";
 
@@ -89,7 +90,7 @@ function labelResourceNodes(nodes: CanvasNodeData[], active: boolean) {
                 kind,
                 label,
                 title: node.title || label,
-                previewUrl: node.metadata?.content,
+                previewUrl: kind === "video" ? node.metadata?.thumbnailUrl || (storageMediaId(node.metadata?.storageKey, node.metadata?.content) ? stableStorageMediaUrl(node.metadata?.storageKey, node.metadata?.content) : undefined) : node.metadata?.content,
                 text: node.type === CanvasNodeType.Text ? node.metadata?.content || node.metadata?.prompt : undefined,
                 active,
             },

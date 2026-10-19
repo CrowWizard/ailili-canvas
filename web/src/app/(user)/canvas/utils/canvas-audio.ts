@@ -1,9 +1,23 @@
+import { StaleSessionError } from "@/lib/auth-required";
+import { storageMediaId } from "@/lib/storage-media";
 import { extractMediaAudio } from "@/services/api/media";
-import { downloadRemoteMedia } from "@/services/file-storage";
+import { downloadRemoteMedia, resolveMediaUrl } from "@/services/file-storage";
 import { fetchStorageMedia } from "@/services/media-access";
+import { useUserStore } from "@/stores/use-user-store";
 
-export async function extractAudioWavFromMedia(url: string) {
-    return extractMediaAudio(await readMediaBlob(url));
+export async function extractAudioWavFromMedia(storageKey: string | undefined, url: string) {
+    const id = storageMediaId(storageKey, url);
+    if (id) return extractMediaAudio({ storageKey: `server:${id}` });
+    const session = useUserStore.getState();
+    const ensureCurrent = () => {
+        const current = useUserStore.getState();
+        if (current.token !== session.token || current.user?.id !== session.user?.id || current.sessionId !== session.sessionId || current.sessionVersion !== session.sessionVersion) throw new StaleSessionError();
+    };
+    const mediaUrl = await resolveMediaUrl(storageKey, url);
+    ensureCurrent();
+    const blob = await readMediaBlob(mediaUrl, ensureCurrent);
+    ensureCurrent();
+    return extractMediaAudio(blob);
 }
 
 export async function trimAudioWav(url: string, startSeconds: number, endSeconds: number) {
@@ -28,7 +42,7 @@ async function decodeAudioBuffer(url: string) {
     }
 }
 
-async function readMediaBlob(url: string) {
+async function readMediaBlob(url: string, ensureCurrent?: () => void) {
     if (url.startsWith("blob:") || url.startsWith("data:")) {
         const response = await fetchStorageMedia(url);
         if (!response.ok) throw new Error("无法读取媒体");
@@ -37,9 +51,11 @@ async function readMediaBlob(url: string) {
     try {
         const response = await fetchStorageMedia(url);
         if (response.ok) return response.blob();
-    } catch {
+    } catch (error) {
+        if (error instanceof StaleSessionError) throw error;
         // Remote CORS often blocks direct fetch; fall through to proxy download.
     }
+    ensureCurrent?.();
     return downloadRemoteMedia(url);
 }
 

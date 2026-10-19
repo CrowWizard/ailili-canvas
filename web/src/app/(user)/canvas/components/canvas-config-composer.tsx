@@ -1,5 +1,5 @@
 "use client";
-import { ControlledImage, ControlledPreviewImage, ControlledVideo } from "@/components/controlled-media";
+import { ControlledImage, ControlledPreviewImage } from "@/components/controlled-media";
 import { loadStorageImage } from "@/services/media-access";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -244,8 +244,8 @@ function MentionMenu({ inputs, allInputs, activeIndex, theme, onSelect }: { inpu
 }
 
 function ResourcePreview({ input }: { input: NodeGenerationInput }) {
-    if (input.type === "image" && input.image) return <ControlledImage src={input.image.dataUrl} alt="" className="size-9 rounded-md object-cover" />;
-    if (input.type === "video" && input.video) return <ControlledVideo src={input.video.url} className="size-9 rounded-md bg-black object-cover" muted preload="metadata" />;
+    if (input.type === "image" && input.image) return <ControlledImage src={input.image.dataUrl} thumbnail={160} alt="" className="size-9 rounded-md object-cover" />;
+    if (input.type === "video" && input.video) return <ControlledImage src={input.video.url} storageKey={input.video.storageKey} thumbnail={160} alt="视频首帧" className="size-9 rounded-md object-cover" />;
     const Icon = input.type === "audio" ? Music2 : input.type === "video" ? Video : input.type === "image" ? ImageIcon : FileText;
     return (
         <span className="grid size-9 shrink-0 place-items-center rounded-md bg-black/10">
@@ -262,7 +262,7 @@ function createReferenceChip(input: NodeGenerationInput, inputs: NodeGenerationI
     Object.assign(wrapper.style, chipStyle(theme));
     if (input.type === "image" && input.image) {
         const image = document.createElement("img");
-        void loadStorageImage(image, input.image.dataUrl, input.image.storageKey).catch(() => image.removeAttribute("src"));
+        void loadStorageImage(image, input.image.dataUrl, input.image.storageKey, 160).catch(() => image.removeAttribute("src"));
         image.alt = input.title;
         image.className = "size-6 rounded object-cover";
         wrapper.className = "mx-px inline-flex size-6 items-center justify-center overflow-hidden rounded align-middle";

@@ -75,7 +75,7 @@ func AIVideo(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if isClientVideoTaskID(id) {
-		OK(w, map[string]any{"id": id, "task_id": id, "object": "video", "status": "queued", "progress": 0})
+		FailWithStatus(w, http.StatusNotFound, "视频任务尚未确认，请稍后查询")
 		return
 	}
 	proxyAIGetRequest(w, r, "/videos/"+id)

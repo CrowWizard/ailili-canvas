@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"mime/multipart"
@@ -89,14 +90,215 @@ func TestBillingImageQuoteMultipartAndPartialOutputs(t *testing.T) {
 	if err != nil || actual != 14 {
 		t.Fatalf("partial settlement: %d %v", actual, err)
 	}
-	if _, _, err = QuoteModelBilling(p, []byte(`{"size":"unknown","quality":"high"}`), "application/json"); err == nil {
-		t.Fatal("missing image tier accepted")
+	if _, fallback, e := QuoteModelBilling(p, []byte(`{"size":"unknown","quality":"high"}`), "application/json"); e != nil || fallback != 2 {
+		t.Fatalf("generic image fallback: %d %v", fallback, e)
 	}
 	for _, raw := range []string{`{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"AA=="}},{"text":"not another image"}]}}]}`, `{"predictions":[{"bytesBase64Encoded":"AA=="}]}`} {
 		u, err = ParseBillingUsage(p.Type, []byte(raw), "application/json")
 		if err != nil || u.Images != 1 {
 			t.Fatalf("native image: %+v %v", u, err)
 		}
+	}
+}
+
+func TestBillingImageWildcardPriority(t *testing.T) {
+	rules := []model.ImagePriceRule{
+		{Size: "auto", Quality: "auto", Credits: 2},
+		{Size: "auto", Quality: "high", Credits: 3},
+		{Size: "1024x1024", Quality: "auto", Credits: 5},
+		{Size: "1024x1024", Quality: "high", Credits: 0},
+	}
+	for rotation := range rules {
+		ordered := append(append([]model.ImagePriceRule{}, rules[rotation:]...), rules[:rotation]...)
+		p := model.ModelCost{Model: "image", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Rules: ordered}}
+		for _, tc := range []struct {
+			size, quality string
+			want          int
+		}{
+			{"1024x1024", "high", 0},
+			{"1024x1024", "medium", 5},
+			{"1536x1024", "high", 3},
+			{"21:9", "low", 2},
+			{"auto", "auto", 2},
+			{"auto", "high", 3},
+			{"1024x1024", "auto", 5},
+		} {
+			body := []byte(fmt.Sprintf(`{"size":%q,"quality":%q,"n":2}`, tc.size, tc.quality))
+			q, reserve, err := QuoteModelBilling(p, body, "application/json")
+			if err != nil || reserve != tc.want*2 {
+				t.Fatalf("order %d quote %+v: %d %v", rotation, tc, reserve, err)
+			}
+			actual, err := CalculateModelBilling(p, q, model.BillingUsage{Reported: true, Images: 2})
+			if err != nil || actual != reserve {
+				t.Fatalf("order %d settlement %+v: %d %v", rotation, tc, actual, err)
+			}
+		}
+	}
+	// Crossing single-dimension overrides prefer size, regardless of storage order.
+	p := model.ModelCost{Model: "image", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Rules: rules[:3]}}
+	if rate, err := imageBillingRate(p, "1024x1024", "high"); err != nil || rate != 5 {
+		t.Fatalf("size override priority: %d %v", rate, err)
+	}
+	p.Image.Rules = rules[3:]
+	for _, body := range []string{`{}`, `{"size":"21:9","quality":"high"}`, `{"size":"1024x1024","quality":"auto"}`} {
+		if _, _, err := QuoteModelBilling(p, []byte(body), "application/json"); err == nil {
+			t.Fatalf("unmatched quote accepted: %s", body)
+		}
+	}
+	if _, err := CalculateModelBilling(p, model.BillingRequest{Size: "auto", Quality: "auto"}, model.BillingUsage{Reported: true, Images: 1}); err == nil {
+		t.Fatal("unmatched settlement accepted")
+	}
+}
+
+func TestBillingVideoWildcardPriority(t *testing.T) {
+	rules := []model.VideoPriceRule{
+		{Size: "auto", Audio: "any", Credits: 2},
+		{Size: "auto", Audio: "on", Credits: 3},
+		{Size: "720p", Audio: "any", Credits: 5},
+		{Size: "720p", Audio: "on", Credits: 0},
+	}
+	for rotation := range rules {
+		ordered := append(append([]model.VideoPriceRule{}, rules[rotation:]...), rules[:rotation]...)
+		p := model.ModelCost{Model: "video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "second", Rules: ordered}}
+		for _, tc := range []struct {
+			size, audio string
+			want        int
+		}{
+			{"1280x720", "true", 0},
+			{"720p", "false", 5},
+			{"1080p", "true", 3},
+			{"1080p", "false", 2},
+			{"auto", "true", 3},
+			{"auto", `"any"`, 2},
+			{"720p", `"any"`, 5},
+		} {
+			body := []byte(fmt.Sprintf(`{"size":%q,"generate_audio":%s,"seconds":2}`, tc.size, tc.audio))
+			q, reserve, err := QuoteModelBilling(p, body, "application/json")
+			if err != nil || reserve != tc.want*2 {
+				t.Fatalf("order %d quote %+v: %d %v", rotation, tc, reserve, err)
+			}
+			actual, err := CalculateModelBilling(p, q, model.BillingUsage{Reported: true, DurationMillis: 2000})
+			if err != nil || actual != reserve {
+				t.Fatalf("order %d settlement %+v: %d %v", rotation, tc, actual, err)
+			}
+		}
+	}
+	p := model.ModelCost{Model: "video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "request", Rules: rules[:3]}}
+	if rate, err := videoBillingRate(p, "720p", "on"); err != nil || rate != 5 {
+		t.Fatalf("size override priority: %d %v", rate, err)
+	}
+	p.Video.Rules = rules[3:]
+	for _, body := range []string{`{}`, `{"size":"1080p","generate_audio":true}`, `{"size":"720p"}`} {
+		if _, _, err := QuoteModelBilling(p, []byte(body), "application/json"); err == nil {
+			t.Fatalf("unmatched quote accepted: %s", body)
+		}
+	}
+	if _, err := CalculateModelBilling(p, model.BillingRequest{Size: "auto", Audio: "any"}, model.BillingUsage{Reported: true}); err == nil {
+		t.Fatal("unmatched settlement accepted")
+	}
+}
+
+func TestBillingSingleGenericRuleQuoteAndSettlement(t *testing.T) {
+	for _, credits := range []int{0, 7} {
+		image := model.ModelCost{Model: "image", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Rules: []model.ImagePriceRule{{Size: "auto", Quality: "auto", Credits: credits}}}}
+		for _, body := range []string{`{"size":"4096x2048","quality":"ultra","n":2}`, `{"size":"21:9","quality":"custom","n":2}`, `{"n":2}`} {
+			q, reserve, err := QuoteModelBilling(image, []byte(body), "application/json")
+			if err != nil || reserve != credits*2 {
+				t.Fatalf("generic image quote %s: %d %v", body, reserve, err)
+			}
+			usage := model.BillingUsage{Reported: true, Images: 2, Size: q.Size, Quality: q.Quality}
+			if q.Size == "auto" {
+				usage.Size, usage.Quality = "4096x2048", "ultra"
+			}
+			actual, err := CalculateModelBilling(image, q, usage)
+			if err != nil || actual != reserve {
+				t.Fatalf("generic image settlement: %d %v", actual, err)
+			}
+		}
+		video := model.ModelCost{Model: "video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "request", Rules: []model.VideoPriceRule{{Size: "auto", Audio: "any", Credits: credits}}}}
+		for _, body := range []string{`{"size":"4k","generate_audio":true}`, `{"size":"1920x1080","generate_audio":false}`, `{}`} {
+			q, reserve, err := QuoteModelBilling(video, []byte(body), "application/json")
+			if err != nil || reserve != credits {
+				t.Fatalf("generic video quote %s: %d %v", body, reserve, err)
+			}
+			actual, err := CalculateModelBilling(video, q, model.BillingUsage{Reported: true})
+			if err != nil || actual != reserve {
+				t.Fatalf("generic video settlement: %d %v", actual, err)
+			}
+		}
+	}
+}
+
+func TestBillingGenericFrozenSnapshotKeepsQuotedRateAndUsesActualUsage(t *testing.T) {
+	image := model.ModelCost{Model: "image", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Rules: []model.ImagePriceRule{
+		{Size: "auto", Quality: "auto", Credits: 3},
+		{Size: "1024x1024", Quality: "high", Credits: 9},
+	}}}
+	video := model.ModelCost{Model: "video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "second", Rules: []model.VideoPriceRule{
+		{Size: "auto", Audio: "any", Credits: 5},
+		{Size: "1080p", Audio: "on", Credits: 11},
+	}}}
+	for _, tc := range []struct {
+		name            string
+		price           model.ModelCost
+		body, response  string
+		reserve, actual int
+	}{
+		{"image-arbitrary", image, `{"size":"21:9","quality":"ultra","n":3}`, `{"size":"21:9","quality":"ultra","data":[{"url":"https://output/one"},{"b64_json":"AA=="},{"error":{"message":"failed"}}]}`, 9, 6},
+		{"image-omitted", image, `{"n":3}`, `{"size":"1024x1024","quality":"high","data":[{"url":"https://output/one"},{"b64_json":"AA=="},{"error":{"message":"failed"}}]}`, 9, 6},
+		{"image-exact", image, `{"size":"1024x1024","quality":"high","n":3}`, `{"size":"1024x1024","quality":"high","data":[{"url":"https://output/one"},{"b64_json":"AA=="},{"error":{"message":"failed"}}]}`, 27, 18},
+		{"video-arbitrary", video, `{"size":"4k","generate_audio":false,"seconds":2.25}`, `{"status":"completed","size":"4k","generate_audio":false,"duration":1.125}`, 12, 6},
+		{"video-omitted", video, `{"seconds":2.25}`, `{"status":"completed","size":"1080p","generate_audio":true,"duration":1.125}`, 12, 6},
+		{"video-exact", video, `{"size":"1080p","generate_audio":true,"seconds":2.25}`, `{"status":"completed","size":"1080p","generate_audio":true,"duration":1.125}`, 25, 13},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := normalizeModelPrice(tc.price)
+			request, reserve, err := QuoteModelBilling(live, []byte(tc.body), "application/json")
+			if err != nil || reserve != tc.reserve {
+				t.Fatalf("quote: %+v, reserve=%d, error=%v", request, reserve, err)
+			}
+			pricingJSON, err := json.Marshal(live)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requestJSON, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			charge := model.BillingCharge{ReservedCredits: reserve, PricingJSON: string(pricingJSON), RequestJSON: string(requestJSON)}
+			// A live settings edit cannot replace either snapshot on the frozen charge.
+			if live.Image != nil {
+				for i := range live.Image.Rules {
+					live.Image.Rules[i].Credits = 1000
+				}
+			} else {
+				for i := range live.Video.Rules {
+					live.Video.Rules[i].Credits = 1000
+				}
+			}
+			var frozen model.ModelCost
+			var quoted model.BillingRequest
+			if err := json.Unmarshal([]byte(charge.PricingJSON), &frozen); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(charge.RequestJSON), &quoted); err != nil {
+				t.Fatal(err)
+			}
+			usage, err := ParseBillingUsage(frozen.Type, []byte(tc.response), "application/json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Omitted request specs keep the generic rate even when actual specs
+			// match an exact override; only output count or duration changes the fee.
+			actual, err := CalculateModelBilling(frozen, quoted, usage)
+			if err != nil || actual != tc.actual {
+				t.Fatalf("frozen settlement=%d, want=%d, error=%v", actual, tc.actual, err)
+			}
+			changed, err := CalculateModelBilling(live, quoted, usage)
+			if err != nil || changed == actual {
+				t.Fatalf("live-price edit did not distinguish the frozen snapshot: %d, error=%v", changed, err)
+			}
+		})
 	}
 }
 func TestBillingVideoActualDurationAndTokenPresence(t *testing.T) {

@@ -28,6 +28,7 @@ export type CanvasProject = {
     flowId?: string;
     flowRevision?: number;
     localOnly?: boolean;
+    cover?: { mode: "canvas" } | { mode: "image"; nodeId: string };
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
     chatSessions: CanvasAssistantSession[];
@@ -72,12 +73,13 @@ type CanvasStore = {
     pendingRestore: CanvasRestoreMediaPayload | null;
     createProject: (title?: string, options?: { agentConfig?: CanvasAgentConfig; pendingAgentRequest?: CanvasPendingAgentRequest }) => string;
     importProject: (project: Partial<CanvasProject>) => string;
+    addCloudProject: (project: CanvasProject) => CanvasProject;
     openProject: (id: string) => CanvasProject | null;
     renameProject: (id: string, title: string) => void;
     deleteProjects: (ids: string[]) => void;
     updateProject: (
         id: string,
-        patch: Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest">>,
+        patch: Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "agentConfig" | "autoTitlePending" | "backgroundMode" | "showImageInfo" | "viewport" | "sidePanel" | "agentPanel" | "pendingAgentRequest" | "cover">>,
     ) => void;
     setPendingRestore: (payload: CanvasRestoreMediaPayload | null) => void;
     consumePendingRestore: (projectId: string) => CanvasRestoreMediaPayload | null;
@@ -273,6 +275,7 @@ export const useCanvasStore = create<CanvasStore>()(
                     updatedAt: now,
                     flowId: source.flowId,
                     flowRevision: source.flowRevision ?? 0,
+                    cover: source.cover,
                     nodes: source.nodes || [],
                     connections: source.connections || [],
                     chatSessions: source.chatSessions || [],
@@ -290,6 +293,16 @@ export const useCanvasStore = create<CanvasStore>()(
                 }));
                 queueProjectSave(project);
                 return project.id;
+            },
+            addCloudProject: (project) => {
+                useUserStore.getState().requireLogin();
+                if (!get().hydrated) throw new Error("画布正在加载，请稍后再试");
+                const existing = get().projects.find((item) => item.id === project.id);
+                if (existing) return existing;
+                project = stableStorageMedia(project);
+                syncedProjects.set(project.id, project);
+                set((state) => ({ projects: [project, ...state.projects] }));
+                return project;
             },
             openProject: (id) => { useUserStore.getState().requireLogin(); return get().projects.find((item) => item.id === id) || null; },
             setPendingRestore: (payload) => set({ pendingRestore: payload }),

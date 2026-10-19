@@ -26,6 +26,7 @@ import {
     parseGrokVideoShotResponse,
 } from "@/lib/grok-video";
 import { channelProtocolForConfig, defaultConfig, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { collectImageStorageKeys, deleteStoredImages, resolveImageSource, resolveImageUrl, uploadImage, uploadRemoteImageToServer, type UploadedImage } from "@/services/image-storage";
 import { downloadRemoteMedia, resolveMediaSource, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer, type UploadedFile } from "@/services/file-storage";
 import { nanoid } from "nanoid";
@@ -497,7 +498,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const userToken = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const addAsset = useAssetStore((state) => state.addAsset);
     const cleanupAssetImages = useAssetStore((state) => state.cleanupImages);
     const hydrated = useCanvasStore((state) => state.hydrated);
@@ -3073,7 +3074,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 size: node.metadata?.size || "auto",
             };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openConfigDialog(true);
+                openUserSettings("models", true);
                 return;
             }
             const userPrompt = payload.prompt.trim();
@@ -3109,7 +3110,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setRunningNodeId(null);
             }
         },
-        [effectiveConfig, isAiConfigReady, message, openConfigDialog, projectId],
+        [effectiveConfig, isAiConfigReady, message, openUserSettings, projectId],
     );
 
     const upscaleImageNode = useCallback(
@@ -3153,7 +3154,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             if (!node.metadata?.content) return;
             const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1" };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openConfigDialog(true);
+                openUserSettings("models", true);
                 return;
             }
             const childId = nanoid();
@@ -3191,7 +3192,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setRunningNodeId(null);
             }
         },
-        [effectiveConfig, message, openConfigDialog, projectId],
+        [effectiveConfig, message, openUserSettings, projectId],
     );
 
     const handleFontSizeChange = useCallback((nodeId: string, fontSize: number) => {
@@ -3468,7 +3469,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             }
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openConfigDialog(true);
+                openUserSettings("models", true);
                 return;
             }
 
@@ -4190,7 +4191,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setRunningNodeId(null);
             }
         },
-        [effectiveConfig, openConfigDialog],
+        [effectiveConfig, openUserSettings],
     );
 
 
@@ -4225,7 +4226,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                       }
                     : { ...buildGenerationConfig(effectiveConfig, sourceNode, node.type === CanvasNodeType.Text ? "text" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "image"), count: "1" };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openConfigDialog(true);
+                openUserSettings("models", true);
                 return;
             }
 
@@ -4390,7 +4391,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setRunningNodeId(null);
             }
         },
-        [effectiveConfig, message, openConfigDialog, projectId, startComposeNode],
+        [effectiveConfig, message, openUserSettings, projectId, startComposeNode],
     );
 
     const insertAssistantImage = useCallback(
@@ -4512,7 +4513,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         canUndo={historyState.canUndo}
         canRedo={historyState.canRedo}
         onHome={() => router.push("/")}
-        onProjects={() => window.location.assign("/canvas")}
+        onProjects={() => router.push("/canvas")}
         onCreateProject={createAndOpenProject}
         onDeleteProject={deleteCurrentProject}
         onImportImage={() => handleUploadRequest()}
@@ -5043,7 +5044,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             setMaskEditModel(model);
                             setMaskEditChannelId(channelId || "");
                         }}
-                        onMissingConfig={() => openConfigDialog(true)}
+                        onMissingConfig={() => openUserSettings("models", true)}
                         onConfirm={(payload) => void maskEditImageNode(maskEditNode, payload)}
                         onClose={() => {
                             setMaskEditNodeId(null);

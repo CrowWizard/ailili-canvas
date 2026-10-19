@@ -36,6 +36,7 @@
 - [待测试](progress/pending-test.md)
 - [TODO](progress/todo.md)
 - [前端视觉改造计划](progress/frontend-visual-plan.md)
+- [视频拆解到画布：研究与实施计划](progress/video-to-canvas-plan.md)
 
 ## 说明
 

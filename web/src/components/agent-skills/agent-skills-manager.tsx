@@ -222,7 +222,7 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
                         children: (
                             <List
                                 loading={loading}
-                                className="max-h-[min(60vh,520px)] overflow-y-auto pr-2"
+                                className="pr-2"
                                 dataSource={systemSkills}
                                 locale={{ emptyText: "暂无可用的通用 Skill" }}
                                 renderItem={(skill) => (

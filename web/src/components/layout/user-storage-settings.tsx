@@ -15,6 +15,7 @@ import type { StorageFileItem, StorageProjectUsage, StorageUsageBucket } from "@
 import { resolveStorageMediaUrl } from "@/services/media-access";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 const emptyFiles: StorageFileItem[] = [];
 
 function sizeLabel(bytes: number) {
@@ -67,6 +68,8 @@ export function StorageFileTable({
 }) {
     return (
         <Table
+            className="min-w-0 max-w-full overflow-hidden"
+            scroll={{ x: 560 }}
             size="small"
             rowKey="id"
             pagination={false}
@@ -116,7 +119,7 @@ export function StorageFileTable({
 function UsageBucketSection({ title, hint, href, onNavigate, bucket, empty }: { title: string; hint: string; href: string; onNavigate: () => void; bucket?: StorageUsageBucket; empty: string }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     return (
-        <section>
+        <section className="min-w-0">
             <div className="mb-3">
                 <Link href={href} onClick={onNavigate} className="m-0 text-sm font-medium text-current hover:underline">
                     {title}
@@ -130,9 +133,10 @@ function UsageBucketSection({ title, hint, href, onNavigate, bucket, empty }: { 
     );
 }
 
-export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function UserStorageSettings() {
     const { message } = App.useApp();
     const router = useRouter();
+    const onClose = useUserSettingsStore((state) => state.close);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const usage = useStorageUsageStore((state) => state.usage);
     const loading = useStorageUsageStore((state) => state.loading);
@@ -145,8 +149,8 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
     const [preview, setPreview] = useState<StorageFileItem | null>(null);
 
     useEffect(() => {
-        if (open) void load();
-    }, [open, load]);
+        void load();
+    }, [load]);
 
     const orphanCount = usage?.orphans.objectCount || 0;
     const projectRows = (usage?.projects || []).map((project) => ({
@@ -176,24 +180,13 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
 
     return (
         <>
-            <Modal
-                title={
-                    <div>
-                        <div className="text-lg font-semibold">云存储</div>
-                        <div className="mt-1 text-xs font-normal" style={{ color: theme.node.muted }}>
-                            仅统计当前账号的云端文件，不包含其他账号或浏览器本地文件
-                        </div>
-                    </div>
-                }
-                open={open}
-                width={840}
-                centered
-                onCancel={onClose}
-                destroyOnHidden
-                footer={null}
-                styles={{ body: { maxHeight: "72vh", overflowY: "auto" } }}
-            >
-                <div className="flex flex-col gap-5 pt-1" style={{ color: theme.node.text }}>
+            <div className="h-full min-h-0 w-full min-w-0 space-y-5 overflow-x-hidden overflow-y-auto p-5 sm:p-6" style={{ color: theme.node.text }}>
+                <header>
+                    <h2 className="m-0 text-lg font-semibold">云存储</h2>
+                    <p className="m-0 mt-1 text-xs leading-5" style={{ color: theme.node.muted }}>
+                        仅统计当前账号的云端文件，不包含其他账号或浏览器本地文件
+                    </p>
+                </header>
                     {error ? (
                         <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
                             <p className="m-0 text-sm">云存储用量加载失败：{error}</p>
@@ -216,7 +209,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                         </p>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         {[
                             { label: "画布", bytes: usage?.canvas?.bytes || 0, count: usage?.canvas?.objectCount || 0, href: "/canvas" },
                             { label: "我的素材", bytes: usage?.assets?.bytes || 0, count: usage?.assets?.objectCount || 0, href: "/assets" },
@@ -247,8 +240,8 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                         })}
                     </div>
 
-                    <section>
-                        <div className="mb-3 flex items-end justify-between gap-3">
+                    <section className="min-w-0">
+                        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                             <div>
                                 <p className="m-0 text-sm font-medium">可清理文件</p>
                                 <p className="m-0 mt-1 text-xs" style={{ color: theme.node.muted }}>
@@ -276,7 +269,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                         <StorageFileTable files={usage?.orphans.files} empty="没有可清理的文件" onPreview={setPreview} onRestore={restoreFile} />
                     </section>
 
-                    <section>
+                    <section className="min-w-0">
                         <div className="mb-3">
                             <Link href="/canvas" onClick={onClose} className="text-sm font-medium text-current hover:underline">
                                 画布项目
@@ -286,6 +279,8 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                             </p>
                         </div>
                         <Table
+                            className="min-w-0 max-w-full overflow-hidden"
+                            scroll={{ x: 560 }}
                             size="small"
                             rowKey="id"
                             pagination={false}
@@ -325,8 +320,7 @@ export function StorageUsageModal({ open, onClose }: { open: boolean; onClose: (
                     <UsageBucketSection title="视频工作台" hint="点击标题打开视频创作台" href="/video" onNavigate={onClose} bucket={usage?.videos} empty="没有视频占用" />
                         </>
                     )}
-                </div>
-            </Modal>
+            </div>
             <Modal
                 title={preview ? fileKind(preview.mimeType) : "观看"}
                 open={Boolean(preview)}

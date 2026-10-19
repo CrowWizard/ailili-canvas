@@ -31,6 +31,9 @@ func APIAuth(c *gin.Context) {
 }
 
 func publicAuthRoute(method, path string) bool {
+	if publicShowcaseRoute(method, path) {
+		return true
+	}
 	switch method {
 	case http.MethodGet:
 		return path == "/api/health" || path == "/api/health/live" || path == "/api/health/ready" || path == "/api/auth/options"
@@ -38,6 +41,32 @@ func publicAuthRoute(method, path string) bool {
 		return path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/admin/login" || path == "/api/auth/logout"
 	}
 	return false
+}
+
+func publicShowcaseRoute(method, path string) bool {
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	if path == "/api/showcase" {
+		return method == http.MethodGet
+	}
+	path, ok := strings.CutPrefix(path, "/api/showcase/")
+	if !ok || path == "" {
+		return false
+	}
+	workID, rest, hasRest := strings.Cut(path, "/")
+	if workID == "" {
+		return false
+	}
+	if !hasRest {
+		return method == http.MethodGet
+	}
+	files, ok := strings.CutPrefix(rest, "files/")
+	if !ok {
+		return false
+	}
+	objectID, suffix, hasSuffix := strings.Cut(files, "/")
+	return objectID != "" && hasSuffix && suffix == "content"
 }
 
 func AdminAuth(c *gin.Context) {

@@ -6,6 +6,7 @@ import { Button, Modal, Tooltip } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { CreditSymbol } from "@/constant/credits";
 import { describeModelPrice } from "@/lib/model-pricing";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -60,7 +61,7 @@ export function CanvasNodePromptPanel({
 }: CanvasNodePromptPanelProps) {
     const globalConfig = useEffectiveConfig();
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const mode = defaultMode(node.type);
     const config = buildNodeConfig(globalConfig, node, mode);
@@ -144,14 +145,14 @@ export function CanvasNodePromptPanel({
                                 channelId={config.imageChannelId}
                                 onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })}
                                 capability="image"
-                                onMissingConfig={() => openConfigDialog(true)}
+                                onMissingConfig={() => openUserSettings("models", true)}
                             />
                             <CanvasImageSettingsPopover
                                 config={config}
                                 placement="topLeft"
                                 buttonClassName="!h-9 !w-[136px] !shrink-0 !justify-start !rounded-xl !px-2.5"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : { [key]: value })}
-                                onMissingConfig={() => openConfigDialog(true)}
+                                onMissingConfig={() => openUserSettings("models", true)}
                                 onOpenChange={onImageSettingsOpenChange}
                                 showSize={!isPanorama}
                             />
@@ -165,7 +166,7 @@ export function CanvasNodePromptPanel({
                                 channelId={config.videoChannelId}
                                 onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })}
                                 capability="video"
-                                onMissingConfig={() => openConfigDialog(true)}
+                                onMissingConfig={() => openUserSettings("models", true)}
                             />
                             <CanvasVideoSettingsPopover
                                 config={config}
@@ -189,7 +190,7 @@ export function CanvasNodePromptPanel({
                                 channelId={config.audioChannelId || config.activeChannelId}
                                 onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })}
                                 capability="audio"
-                                onMissingConfig={() => openConfigDialog(true)}
+                                onMissingConfig={() => openUserSettings("models", true)}
                             />
                             <CanvasAudioSettingsPopover
                                 config={config}
@@ -201,7 +202,7 @@ export function CanvasNodePromptPanel({
                             />
                         </>
                     ) : (
-                        <ModelPicker config={config} value={config.model} channelId={config.textChannelId} onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })} capability="text" onMissingConfig={() => openConfigDialog(true)} />
+                        <ModelPicker config={config} value={config.model} channelId={config.textChannelId} onChange={(model, channelId) => onConfigChange(node.id, { model, channelId })} capability="text" onMissingConfig={() => openUserSettings("models", true)} />
                     )}
                     {mode === "video" || (mode === "image" && !isPanorama) ? (
                         <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-9 !min-w-[80px] !justify-start !rounded-xl !px-2.5" />

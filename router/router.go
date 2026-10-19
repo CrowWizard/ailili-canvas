@@ -41,6 +41,23 @@ func New() *gin.Engine {
 	api.GET("/storage/config", gin.WrapF(handler.StorageConfig))
 	api.POST("/media/extract-audio", gin.WrapF(handler.ExtractMediaAudio))
 
+	api.GET("/showcase", gin.WrapF(handler.ListShowcase))
+	api.GET("/showcase/:id", func(c *gin.Context) {
+		handler.GetShowcase(c.Writer, c.Request, c.Param("id"))
+	})
+	api.POST("/showcase", gin.WrapF(handler.PublishShowcase))
+	api.POST("/showcase/:id/clone", func(c *gin.Context) {
+		handler.CloneShowcase(c.Writer, c.Request, c.Param("id"))
+	})
+	api.DELETE("/showcase/:id", func(c *gin.Context) {
+		handler.DeleteShowcase(c.Writer, c.Request, c.Param("id"))
+	})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		api.Handle(method, "/showcase/:id/files/:objectId/content", func(c *gin.Context) {
+			handler.ShowcaseContent(c.Writer, c.Request, c.Param("id"), c.Param("objectId"))
+		})
+	}
+
 	api.GET("/files/:id", func(c *gin.Context) {
 		handler.FileInfo(c.Writer, c.Request, c.Param("id"))
 	})

@@ -40,6 +40,8 @@ description: 当前后端主要数据表与字段说明
 - `storage_objects`
 - `storage_object_refs`
 - `pending_storage_uploads`
+- `showcase_works`
+- `showcase_files`
 - `ai_models`
 - `user_ai_models`
 - `agent_skills`
@@ -98,6 +100,39 @@ description: 当前后端主要数据表与字段说明
 | `created_at` | string | 创建时间 |
 
 唯一约束：`(flow_id, revision)`。
+
+### showcase_works
+
+作者明确发布的不可变作品快照，不是原画布的实时分享。公共列表、详情和媒体每次读取都要求作者账号仍存在、角色有效且未禁用；作者或管理员可下架。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 独立作品 ID；公开画布使用此 ID，不暴露源项目或 Flow ID |
+| `owner_user_id` | string | 发布者，索引 |
+| `author_name` | string | 发布时的公开显示名快照 |
+| `title` / `description` | string / text | 作品标题和说明 |
+| `type` | string | `canvas`、`image`、`video` |
+| `snapshot_json` | text | 白名单清洗后的独立画布 JSON；内部保存复制后媒体的稳定引用，不保存原 Flow、聊天、密钥、渠道端点、任务或 Agent 运行状态 |
+| `cover_object_id` / `media_object_id` | string | 本作品独立复制的封面和主媒体对象 ID，可为空 |
+| `created_at` / `updated_at` | string | UTC 时间；发布后不提供更新快照接口 |
+
+`coverUrl`、`mediaUrl` 是 service 生成的公开作品文件入口，不落库。图片／视频作品合成一个可编辑媒体节点；源对象没有尺寸时使用发布请求中经校验的原始宽高，复制对象也保留该尺寸。画布快照保留已校验的所有现有节点类型、布局、连线、提示词和安全设置；导演台仅保留 v1 场景、机位、几何与动画白名单，无法独立复制的本地／外部模型资源明确拒绝发布。
+
+派生的本地／外部 `thumbnailUrl` 缓存不进入快照，真实服务器缩略图则独立复制；该规则不放宽主媒体或生成参考的所有权与独立复制要求。
+
+### showcase_files
+
+作品与其专用媒体副本的精确成员关系，是匿名媒体授权的唯一依据；不从用户可提交的 `storage_object_refs` 推导公开权限。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `work_id` | string | 所属作品 ID，与 `object_id` 组成复合主键 |
+| `object_id` | string | 专用 `storage_objects` 副本 ID，索引；不复用源对象 |
+| `owner_user_id` | string | 原发布者，供存储引用重建使用 |
+
+发布通过成熟 S3 SDK `CopyObject` 独立复制媒体，替换源对象元数据，并校验副本实际字节签名；对象、作品、成员关系和 `showcase` 引用在同一数据库事务创建。正常源文件／源画布删除不影响作品。通用文件删除拒绝仍属于作品的副本；引用重建包括禁用作者的作品，避免孤立清理误删。下架先事务删除作品、成员与作品引用，立即撤销公开读取，再清理专用副本。
+
+克隆再次独立复制媒体，并在同一事务创建当前用户的新项目、新 Flow（revision `1`）、对象与项目引用；节点的项目内 ID 保持一致，所有服务器媒体引用重映射。因此源项目或作品下架后，克隆项目仍可独立编辑和读取自己的媒体。
 
 ### pending_storage_uploads
 
@@ -231,8 +266,8 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
-| `width` | number | 预留字段，当前上传链路未写入，默认 `0` |
-| `height` | number | 预留字段，当前上传链路未写入，默认 `0` |
+| `width` | number | 媒体原始宽度；一般上传链路未写入时为 `0`，作品媒体副本可保存经校验的发布尺寸 |
+| `height` | number | 媒体原始高度；一般上传链路未写入时为 `0`，作品媒体副本可保存经校验的发布尺寸 |
 | `sha256` | string | 文件内容摘要 |
 | `direct` | boolean | 是否由登录用户浏览器预签名直传 |
 | `created_by` | string | 创建用户 ID |
@@ -248,16 +283,16 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 
 ### storage_object_refs
 
-对象与画布项目、素材、生图/视频历史、画布任务的多对多引用。画布项目引用由当前 `canvas_projects.workspace_data` 和关联 `flows.data` 合并计算，不读取已清空的旧 `project_data`。启动时全量重建，保存和删除时增量覆盖。
+对象与画布项目、素材、生图/视频历史、画布任务及作品演示的多对多引用。画布项目引用由当前 `canvas_projects.workspace_data` 和关联 `flows.data` 合并计算，不读取已清空的旧 `project_data`。启动时全量重建，保存和删除时增量覆盖；作品引用由服务端专用 `showcase_files` 生成，与作者是否活跃无关。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `object_id` | string | `storage_objects.id`，联合主键 |
-| `ref_type` | string | `project`、`asset`、`image_log`、`video_log`、`canvas_image_task`、`canvas_audio_task` |
-| `ref_id` | string | 项目、素材、记录或任务 ID |
+| `ref_type` | string | `project`、`asset`、`image_log`、`video_log`、`canvas_image_task`、`canvas_audio_task`、`showcase` |
+| `ref_id` | string | 项目、素材、记录、任务或作品 ID |
 | `user_id` | string | 所属用户，联合主键；画布项目 ID 由前端生成，不同用户可以相同 |
 
-联合主键 `(object_id, ref_type, ref_id, user_id)`。索引：`(user_id, ref_type, ref_id)`、`(user_id, object_id)`。只收录 `server:<id>` 引用；上传当时不写引用。
+联合主键 `(object_id, ref_type, ref_id, user_id)`。索引：`(user_id, ref_type, ref_id)`、`(user_id, object_id)`。收录稳定 `server:<id>` 或严格相对 `/api/files/:id/content` 引用，包含生成参考、合成输出及导演台媒体；普通上传当时不写业务引用。引用仅用于生命周期和用量，不授予读取、发布或克隆权限。
 
 
 ### prompts

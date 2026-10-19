@@ -9,6 +9,7 @@ import { fetchModelDirectory } from "@/services/api/models";
 import { fetchUserConfig } from "@/services/api/user-config";
 import { defaultUserStorageProvider, defaultUserWebDAVStorageProvider, saveUserStorageProvider, saveUserWebDAVStorageProvider } from "@/services/image-storage";
 import { useConfigStore, type AiConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { startUserSessionSync, useUserStore } from "@/stores/use-user-store";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
@@ -22,7 +23,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const channelMode = useConfigStore((state) => state.config.channelMode);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const setModelDirectory = useConfigStore((state) => state.setModelDirectory);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const adminRemoteTokenRef = useRef("");
 
     useEffect(() => startUserSessionSync(), []);
@@ -96,9 +97,9 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         searchParams.delete("apiKey");
         searchParams.delete("apikey");
         window.history.replaceState(null, "", `${window.location.pathname}${searchParams.size ? `?${searchParams}` : ""}${window.location.hash}`);
-        openConfigDialog(false);
+        openUserSettings("models", false);
         message.info("当前仅支持使用云端渠道，URL 中的本地渠道参数已忽略");
-    }, [message, openConfigDialog, updateConfig]);
+    }, [message, openUserSettings, updateConfig]);
 
     return <>{children}</>;
 

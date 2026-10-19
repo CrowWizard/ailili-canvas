@@ -362,6 +362,13 @@ func DeleteStorageObject(ctx context.Context, id string, providerInput *StorageO
 	if user, ok := UserFromContext(ctx); ok && object.CreatedBy != "" && object.CreatedBy != user.ID {
 		return errors.New("无权删除该对象")
 	}
+	published, err := repository.StorageObjectInShowcase(id)
+	if err != nil {
+		return err
+	}
+	if published {
+		return errors.New("该文件用于已发布的作品演示，请先取消发布作品后再删除")
+	}
 	provider := serverStorageProvider()
 	provider, ok := findStorageProviderForObject(object, []model.StorageProvider{provider})
 	if !ok {

@@ -21,6 +21,7 @@ import { saveImageGenerationLogs } from "@/services/api/generation-logs";
 import { deleteUserWorkflow, draftUserWorkflow, fetchUserConfig, fetchUserWorkflows, saveUserWorkflow, type CreativeWorkflowRecord } from "@/services/api/user-config";
 import { deleteStoredImages, imageToDataUrl, uploadImage } from "@/services/image-storage";
 import { channelProtocolForConfig, defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
 
@@ -227,7 +228,7 @@ export function CreativeWorkflowWorkspace({
     const theme = workspaceSettingsTheme;
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
     const isUserReady = useUserStore((state) => state.isReady);
@@ -568,7 +569,7 @@ export function CreativeWorkflowWorkspace({
             const textChannelId = agentTextChannelId || effectiveConfig.textChannelId;
             const textConfig = { ...effectiveConfig, model: textModel, textModel, textChannelId, activeChannelId: textChannelId };
             if (!isAiConfigReady(textConfig, textModel)) {
-                openConfigDialog(true);
+                openUserSettings("models", true);
                 return;
             }
             const localChannel = null;
@@ -620,7 +621,7 @@ export function CreativeWorkflowWorkspace({
         const textConfig = { ...effectiveConfig, model: promptModel, textModel: promptModel, textChannelId: promptChannelId, activeChannelId: promptChannelId, systemPrompt: effectiveConfig.systemPrompts.workflow || effectiveConfig.systemPrompt };
         if (!isAiConfigReady(textConfig, promptModel)) {
             message.warning("请先完成文本模型配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return;
         }
         setSeriesDraftLoading(true);
@@ -716,7 +717,7 @@ export function CreativeWorkflowWorkspace({
         const runConfig = buildRunConfig(effectiveConfig, workflow.config, runtime);
         if (!isAiConfigReady(runConfig, model)) {
             message.warning("请先完成 API 配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return;
         }
 
@@ -1105,7 +1106,7 @@ export function CreativeWorkflowWorkspace({
                                             setAgentTextModel(model);
                                             setAgentTextChannelId(channelId || "");
                                         }}
-                                        onMissingConfig={() => openConfigDialog(true)}
+                                        onMissingConfig={() => openUserSettings("models", true)}
                                     />
                                 </div>
                                 <div
@@ -1150,7 +1151,7 @@ export function CreativeWorkflowWorkspace({
                                     setAgentTextModel(model);
                                     setAgentTextChannelId(channelId || "");
                                 }}
-                                onMissingConfig={() => openConfigDialog(true)}
+                                onMissingConfig={() => openUserSettings("models", true)}
                             />
                         </div>
                         <Input.TextArea

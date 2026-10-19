@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/public/logo.svg" width="96" alt="灵犀画布 logo">
+  <img src="web/public/logo.png" width="96" alt="灵犀画布 logo">
 </p>
 
 <h1 align="center">灵犀画布 (infinite-canvas)</h1>

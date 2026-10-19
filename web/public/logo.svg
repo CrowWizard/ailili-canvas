@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
-  <title id="title">灵犀画布</title>
-  <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.5">
-    <rect x="8" y="8" width="48" height="48" rx="12" />
-    <path d="M29 23h-3a9 9 0 0 0 0 18h3M35 23h3a9 9 0 0 1 0 18h-3M25 32h14" />
-  </g>
-</svg>

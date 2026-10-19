@@ -14,6 +14,8 @@ import { useConfigStore } from "@/stores/use-config-store";
 import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useThemeStore } from "@/stores/use-theme-store";
+import { UserSettingsModal } from "@/components/layout/user-settings-modal";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -33,8 +35,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     useEffect(() => useUserStore.subscribe((state, previous) => {
         if (state.token === previous.token && state.user?.id === previous.user?.id) return;
         queryClient.clear();
-        useAgentSkillStore.setState({ skills: [], selectedIds: [], isLoading: false, isManageDialogOpen: false });
+        useAgentSkillStore.setState({ skills: [], selectedIds: [], isLoading: false });
         useConfigStore.getState().resetAccountConfig();
+        useUserSettingsStore.getState().close();
     }), []);
 
     useEffect(() => {
@@ -48,7 +51,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
             <ProConfigProvider dark={dark}>
                 <App className="workspace-surface h-full" style={workspace.style}>
                     <QueryClientProvider client={queryClient}>
-                        <ClientRootInit>{children}<LoginModal /></ClientRootInit>
+                        <ClientRootInit>{children}<LoginModal /><UserSettingsModal /></ClientRootInit>
                     </QueryClientProvider>
                 </App>
             </ProConfigProvider>

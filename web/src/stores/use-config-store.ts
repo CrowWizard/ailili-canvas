@@ -165,14 +165,9 @@ type ConfigStore = {
     isPublicSettingsLoading: boolean;
     isModelDirectoryReady: boolean;
     setModelDirectory: (directory: ModelDirectory) => void;
-    isConfigOpen: boolean;
-    shouldPromptContinue: boolean;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
     loadPublicSettings: () => Promise<void>;
     isAiConfigReady: (config: AiConfig, model: string, capability?: ModelCapability) => boolean;
-    openConfigDialog: (shouldPromptContinue?: boolean) => void;
-    setConfigDialogOpen: (isOpen: boolean) => void;
-    clearPromptContinue: () => void;
     resetAccountConfig: () => void;
     hydrateAccountConfig: (token: string, userId: string) => Promise<void>;
 };
@@ -390,8 +385,6 @@ export const useConfigStore = create<ConfigStore>()(
                 const effective = resolveEffectiveConfig(config, state.publicSettings?.modelChannel || null, true);
                 return { isModelDirectoryReady: true, config: { ...config, model: effective.model, imageModel: effective.imageModel, videoModel: effective.videoModel, textModel: effective.textModel, audioModel: effective.audioModel } };
             }),
-            isConfigOpen: false,
-            shouldPromptContinue: false,
             updateConfig: (key, value) =>
                 set((state) => ({
                     config: {
@@ -412,7 +405,6 @@ export const useConfigStore = create<ConfigStore>()(
                 }
             },
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
-            openConfigDialog: (shouldPromptContinue = false) => set({ isConfigOpen: true, shouldPromptContinue }),
             resetAccountConfig: () => {
                 skipNextConfigPersist = true;
                 set({ config: defaultConfig, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false });
@@ -423,8 +415,6 @@ export const useConfigStore = create<ConfigStore>()(
                 if (!isCurrentUserSession(token, userId)) return;
                 skipNextConfigPersist = false;
             },
-            setConfigDialogOpen: (isConfigOpen) => set({ isConfigOpen }),
-            clearPromptContinue: () => set({ shouldPromptContinue: false }),
         }),
         {
             name: CONFIG_STORE_KEY,

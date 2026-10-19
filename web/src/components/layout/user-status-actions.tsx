@@ -2,23 +2,17 @@
 import { ControlledImage } from "@/components/controlled-media";
 
 import type { CSSProperties, RefObject } from "react";
-import { useEffect, useState } from "react";
 import { Avatar, Dropdown, Tooltip } from "antd";
-import { BookOpen, Cloud, Keyboard, LogOut, Settings2, Shield } from "lucide-react";
+import { Keyboard, LogOut, Settings2, Shield } from "lucide-react";
 import type { ItemType } from "antd/es/menu/interface";
 import Link from "next/link";
 
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
-import { AgentSkillsModal } from "@/components/layout/agent-skills-modal";
-import { StorageUsageModal } from "@/components/layout/storage-usage-modal";
 
 import { CreditSymbol } from "@/constant/credits";
 
 import { canvasThemes } from "@/lib/canvas-theme";
-import { formatBytes } from "@/lib/image-utils";
-import { useConfigStore } from "@/stores/use-config-store";
-import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
-import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -39,17 +33,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
     const user = useUserStore((state) => state.user);
     const logout = useUserStore((state) => state.clearSession);
     const requestLogin = useUserStore((state) => state.requestLogin);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
-    const setManageDialogOpen = useAgentSkillStore((state) => state.setManageDialogOpen);
-    const usedBytes = useStorageUsageStore((state) => state.usage?.usedBytes);
-    const storageLoading = useStorageUsageStore((state) => state.loading);
-    const storageError = useStorageUsageStore((state) => state.error);
-    const loadUsage = useStorageUsageStore((state) => state.load);
-    const [storageOpen, setStorageOpen] = useState(false);
-    useEffect(() => {
-        if (user) void loadUsage();
-        else useStorageUsageStore.setState({ usage: null, loading: false, error: null });
-    }, [user, loadUsage]);
+    const openSettings = useUserSettingsStore((state) => state.open);
     const canvasTheme = canvasThemes[theme];
     const userName = user?.displayName || user?.username || "";
     const credits = user?.credits ?? 0;
@@ -64,9 +48,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
     const menuItems: ItemType[] = [
         { key: "user", disabled: true, label: <span className="font-medium text-current">{userName}</span> },
         { key: "balance", disabled: true, label: <span className="text-xs tabular-nums">总额 {credits.toLocaleString()} · 冻结 {frozenCredits.toLocaleString()} · 可用 {availableCredits.toLocaleString()} 点</span> },
-        { key: "storage", icon: <Cloud className="size-4" />, label: `云存储 ${storageError ? "加载失败" : storageLoading || usedBytes === undefined ? "加载中…" : formatBytes(usedBytes) || "0 B"}`, onClick: () => setStorageOpen(true) },
-        { key: "settings", icon: <Settings2 className="size-4" />, label: "模型配置", onClick: () => openConfigDialog(false) },
-        { key: "skills", icon: <BookOpen className="size-4" />, label: "我的技能", onClick: () => setManageDialogOpen(true) },
+        { key: "settings", icon: <Settings2 className="size-4" />, label: "用户设置", onClick: () => openSettings() },
         ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
         ...(onOpenShortcuts ? [{ key: "shortcuts", icon: <Keyboard className="size-4" />, label: "快捷键", onClick: onOpenShortcuts }] : []),
         { type: "divider" },
@@ -74,10 +56,9 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
     ];
 
     return (
-        <>
             <div className={`inline-flex shrink-0 items-center gap-1 ${className}`}>
                 {showConfig ? (
-                <button type="button" className={naturalIconClass} style={iconStyle} onClick={() => openConfigDialog(false)} aria-label="配置" title="配置">
+                <button type="button" className={naturalIconClass} style={iconStyle} onClick={() => openSettings("models")} aria-label="配置" title="配置">
                     <Settings2 className="size-4" />
                 </button>
                 ) : null}
@@ -119,8 +100,5 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
                 </div>
             ) : null}
             </div>
-            <AgentSkillsModal />
-            <StorageUsageModal open={storageOpen} onClose={() => setStorageOpen(false)} />
-        </>
     );
 }

@@ -40,6 +40,7 @@ import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/c
 import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { CreativeWorkflowWorkspace, type WorkflowExternalTaskFailure, type WorkflowExternalTaskStart, type WorkflowExternalTaskSuccess } from "@/components/workflows/creative-workflow-workspace";
 import { useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, deleteCanvasImageTask, listCanvasImageTasks, requestEdit, requestGeneration, type CanvasImageTask } from "@/services/api/image";
@@ -134,7 +135,7 @@ export default function ImagePage() {
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const addAsset = useAssetStore((state) => state.addAsset);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
@@ -978,7 +979,7 @@ export default function ImagePage() {
         const requestChannelId = resolveImageChannelId(baseConfig, requestModel, configOverride?.imageChannelId, configOverride?.activeChannelId, baseConfig.imageChannelId, baseConfig.activeChannelId);
         if (!isAiConfigReady(baseConfig, requestModel, "image")) {
             message.warning("请先完成配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return null;
         }
         const requestConfig = { ...baseConfig, model: requestModel, imageModel: requestModel, activeChannelId: requestChannelId, imageChannelId: requestChannelId, count: "1" };
@@ -1126,7 +1127,6 @@ export default function ImagePage() {
                             canGenerate={canGenerate}
                             pendingCount={pendingCount}
                             updateConfig={updateConfig}
-                            openConfigDialog={openConfigDialog}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
                             onOpenPromptLibrary={() => setPromptDialogOpen(true)}
@@ -1217,7 +1217,6 @@ export default function ImagePage() {
                             canGenerate={canGenerate}
                             pendingCount={pendingCount}
                             updateConfig={updateConfig}
-                            openConfigDialog={openConfigDialog}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
                             onOpenPromptLibrary={() => setPromptDialogOpen(true)}
@@ -1311,7 +1310,6 @@ function WorkbenchPanel({
     canGenerate,
     pendingCount,
     updateConfig,
-    openConfigDialog,
     onLayoutChange,
     onPromptChange,
     onOpenPromptLibrary,
@@ -1333,7 +1331,6 @@ function WorkbenchPanel({
     canGenerate: boolean;
     pendingCount: number;
     updateConfig: UpdateAiConfig;
-    openConfigDialog: (shouldPromptContinue?: boolean) => void;
     onLayoutChange: (layout: WorkbenchLayout) => void;
     onPromptChange: (value: string) => void;
     onOpenPromptLibrary: () => void;
@@ -1346,6 +1343,7 @@ function WorkbenchPanel({
     onGenerate: () => void;
     uploadingCount: number;
 }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const [bottomSettingsCollapsed, setBottomSettingsCollapsed] = useState(true);
 
     if (layout === "bottom") {
@@ -1395,7 +1393,7 @@ function WorkbenchPanel({
                                         if (channelId) updateConfig("imageChannelId", channelId);
                                     }}
                                     className="canvas-compact-control !h-11 !rounded-xl"
-                                    onMissingConfig={() => openConfigDialog(false)}
+                                    onMissingConfig={() => openUserSettings("models", false)}
                                     fullWidth
                                 />
                             </label>
@@ -1481,7 +1479,7 @@ function WorkbenchPanel({
                 </section>
 
                 <div className="space-y-3">
-                    <GenerationSettings config={config} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
+                    <GenerationSettings config={config} model={model} updateConfig={updateConfig} />
                 </div>
             </div>
             <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
@@ -1860,7 +1858,8 @@ function CategoryCard({
     );
 }
 
-function GenerationSettings({ config, model, updateConfig, openConfigDialog }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void }) {
+function GenerationSettings({ config, model, updateConfig }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const theme = workspaceSettingsTheme;
 
     return (
@@ -1880,7 +1879,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog }: {
                             if (channelId) updateConfig("imageChannelId", channelId);
                         }}
                         fullWidth
-                        onMissingConfig={() => openConfigDialog(false)}
+                        onMissingConfig={() => openUserSettings("models", false)}
                     />
                     <div className="flex items-center justify-between gap-3 pt-1">
                         <div className="text-xs opacity-75">接口模式</div>

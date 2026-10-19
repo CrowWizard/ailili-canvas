@@ -2,13 +2,12 @@
 import { ControlledImage } from "@/components/controlled-media";
 
 import { getErrorMessage } from "@/lib/error-message";
-import { ArrowRight, Library, Plus, Workflow } from "lucide-react";
+import { ArrowRight, Plus } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { App, Empty, Image, Tag } from "antd";
+import { App, Button, Empty, Image, Tag } from "antd";
 import { nanoid } from "nanoid";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { navigationTools } from "@/constant/navigation-tools";
 import { CanvasProjectPreview } from "./canvas/components/canvas-project-preview";
 import styles from "./home.module.css";
 
@@ -24,6 +23,7 @@ import { CanvasAssistantComposer } from "./canvas/components/canvas-assistant-co
 import { useCanvasStore } from "./canvas/stores/use-canvas-store";
 import { canvasResourceLabel } from "./canvas/utils/canvas-resource-references";
 import { HomeBannerCarousel, type HomeBanner } from "./home-banner-carousel";
+import { ShowcaseGallery } from "./showcase/components/ShowcaseGallery";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference, type InsertAssetPayload, type PendingAgentAsset } from "./canvas/types";
 
 const HOME_BANNERS: HomeBanner[] = [
@@ -34,11 +34,6 @@ const HOME_BANNERS: HomeBanner[] = [
     { imageUrl: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/3ddirector.webp", videoUrl: "", linkUrl: "", alt: "3D 镜头编排示例" },
 ];
 
-const homeCapabilities = [
-    ...navigationTools.map((tool) => ({ href: `/${tool.slug}`, label: tool.label, icon: tool.icon })),
-    { href: "/workflows", label: "创作工作流", icon: Workflow },
-    { href: "/asset-library", label: "素材库", icon: Library },
-];
 
 function toPendingAgentAsset(payload: InsertAssetPayload, label: string): PendingAgentAsset {
     const nodeId = nanoid();
@@ -60,6 +55,7 @@ export default function IndexPage() {
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
+    const loggedIn = Boolean(token && userId);
     const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
     const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
     const loadSkills = useAgentSkillStore((state) => state.loadSkills);
@@ -170,37 +166,17 @@ export default function IndexPage() {
         <main className={styles.page}>
             <h1 className="sr-only">首页</h1>
             <div className={styles.pageContent}>
-                <section className={styles.hero} aria-label="新建画布">
-                    <button type="button" className={styles.createCanvas} onClick={createBlankCanvas}>
-                        <span className={styles.createIcon}><Plus className="size-6" aria-hidden /></span>
-                        <span>新建画布创作</span>
-                    </button>
-                </section>
-                <nav className={styles.capabilities} aria-label="创作能力">
-                    {homeCapabilities.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={styles.capability}>
-                        <span className={styles.capabilityIcon}><Icon className="size-6" aria-hidden /></span>
-                        <span className="w-full truncate">{label}</span>
-                    </Link>)}
-                </nav>
-                <section className={styles.section} aria-label="最近项目">
-                    <header className={styles.sectionHeading}><h2>最近项目</h2><a href="/canvas">查看全部 <ArrowRight className="size-4" aria-hidden /></a></header>
-                    <div className={styles.recentGrid} aria-busy={Boolean(userId && !hydrated)}>
-                        {userId && !hydrated ? <p className="text-sm text-muted-foreground">正在加载画布…</p> : recentProjects.length ? recentProjects.map((project) => <a key={project.id} href={`/canvas?id=${encodeURIComponent(project.id)}`} className={styles.recentCard}>
-                            <span className={styles.recentPreview}><CanvasProjectPreview project={project} /></span>
-                            <span className={styles.recentCopy}><strong>{project.title}</strong><small>{new Date(project.updatedAt).toLocaleDateString("zh-CN")}</small></span>
-                        </a>) : <button type="button" className={styles.recentCard} onClick={createBlankCanvas}>
-                            <span className={styles.recentPreview}><Plus className="size-6" aria-hidden /></span>
-                            <span className={styles.recentCopy}><strong>创建第一个画布</strong><small>让灵感有一个开始的地方</small></span>
-                        </button>}
-                    </div>
-                </section>
-                <section className={styles.section} aria-label="创作助手">
-                    <div className="mb-3">
-                        <h2 className="text-base font-medium">从一个想法开始创作</h2>
-                        <p className="mt-1 text-xs leading-5 text-muted-foreground">描述你的构想，结合素材与提示词，在灵犀画布中继续推演。</p>
-                    </div>
-                    <div className="w-full">
+                <section className={styles.hero} aria-label="创作空间">
+                    {!loggedIn ? <header className={styles.guestHeader}>
+                        <div className={styles.greeting}>
+                            <span className={styles.greetingLogo} aria-hidden />
+                            <h2><span>你好，</span>今天要做点什么呢？</h2>
+                        </div>
+                        <Button type="primary" icon={<Plus className="size-4" />} onClick={createBlankCanvas}>创建画布</Button>
+                    </header> : null}
+                    <div className={styles.chat}>
                         <CanvasAssistantComposer
+                            variant="home"
                             prompt={prompt}
                             isRunning={false}
                             references={pendingAssets.map((asset) => asset.reference)}
@@ -218,11 +194,28 @@ export default function IndexPage() {
                         />
                     </div>
                     <input ref={uploadInputRef} hidden type="file" accept="image/*,video/*,audio/*" onChange={onUploadInputChange} />
+                    {loggedIn ? <section className={styles.recent} aria-label="最近项目">
+                        <div className={styles.recentGrid} aria-busy={!hydrated}>
+                            <button type="button" className={`${styles.recentCard} ${styles.createCanvas}`} onClick={createBlankCanvas} aria-label="新建画布">
+                                <span className={styles.createIcon}><Plus className="size-6" aria-hidden /></span>
+                                <span>新建画布</span>
+                            </button>
+                            {!hydrated ? <p className={styles.recentState}>正在加载画布…</p> : recentProjects.map((project) => <Link key={project.id} href={`/canvas?id=${encodeURIComponent(project.id)}`} className={styles.recentCard}>
+                                <span className={styles.recentPreview}><CanvasProjectPreview project={project} /></span>
+                                <span className={styles.recentCopy}><strong>{project.title}</strong><small>{new Date(project.updatedAt).toLocaleDateString("zh-CN")}</small></span>
+                            </Link>)}
+                            {!recentProjects.length && hydrated ? <p className={styles.recentState}>还没有画布，从新建画布开始创作。</p> : null}
+                        </div>
+                        <div className={styles.recentActions}><Link href="/canvas">查看全部 <ArrowRight className="size-4" aria-hidden /></Link></div>
+                    </section> : null}
                 </section>
-                <section className={styles.section} aria-label="功能演示">
+                {loggedIn ? <section className={styles.section} aria-label="功能演示">
                     <header className={styles.sectionHeading}><h2>功能演示</h2></header>
                     <HomeBannerCarousel banners={HOME_BANNERS} />
-                </section>
+                </section> : <section className={styles.section} aria-label="作品演示">
+                    <header className={styles.sectionHeading}><h2>作品演示</h2><Link href="/showcase">查看全部 <ArrowRight className="size-4" aria-hidden /></Link></header>
+                    <ShowcaseGallery preview />
+                </section>}
 
                 <section className={styles.section} aria-label="提示词精选">
                     <header className={styles.sectionHeading}>

@@ -57,6 +57,7 @@ import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGeneratio
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { channelProtocolForConfig, useConfigStore, useEffectiveConfig, type AiConfig, type VideoElementItem, type VideoElementReference } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -191,7 +192,7 @@ export default function VideoPage() {
         [setVideoModel, updateConfig],
     );
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
-    const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const addAsset = useAssetStore((state) => state.addAsset);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
@@ -700,7 +701,7 @@ export default function VideoPage() {
         }
         if (!isAiConfigReady(configValue, modelValue, "video")) {
             message.warning("请先完成配置");
-            openConfigDialog(true);
+            openUserSettings("models", true);
             return null;
         }
         if (kling && referenceItems.length > 2) {
@@ -1302,7 +1303,6 @@ export default function VideoPage() {
                                 taskCount={taskCount}
                                 onTaskCountChange={setTaskCount}
                                 updateConfig={updateVideoConfig}
-                                openConfigDialog={openConfigDialog}
                                 onLayoutChange={setWorkbenchLayout}
                                 onPromptChange={setPrompt}
                                 onNegativePromptChange={(value) => {
@@ -1342,7 +1342,6 @@ export default function VideoPage() {
                                 taskCount={taskCount}
                                 onTaskCountChange={setTaskCount}
                                 updateConfig={updateVideoConfig}
-                                openConfigDialog={openConfigDialog}
                                 onLayoutChange={setWorkbenchLayout}
                                 onPromptChange={setPrompt}
                                 onOpenPromptLibrary={() => setPromptDialogOpen(true)}
@@ -1437,7 +1436,6 @@ export default function VideoPage() {
                             taskCount={taskCount}
                             onTaskCountChange={setTaskCount}
                             updateConfig={updateVideoConfig}
-                            openConfigDialog={openConfigDialog}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
                             onNegativePromptChange={(value) => {
@@ -1537,7 +1535,6 @@ function WorkbenchPanel({
     taskCount,
     onTaskCountChange,
     updateConfig,
-    openConfigDialog,
     onLayoutChange,
     onPromptChange,
     onNegativePromptChange,
@@ -1579,7 +1576,6 @@ function WorkbenchPanel({
     taskCount: number;
     onTaskCountChange: (value: number) => void;
     updateConfig: UpdateAiConfig;
-    openConfigDialog: (shouldPromptContinue?: boolean) => void;
     onLayoutChange: (layout: WorkbenchLayout) => void;
     onPromptChange: (value: string) => void;
     onNegativePromptChange?: (value: string) => void;
@@ -1604,6 +1600,7 @@ function WorkbenchPanel({
     bottomSettingsCollapsed?: boolean;
     setBottomSettingsCollapsed?: (value: boolean) => void;
 }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const frameReferencesEnabled = supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
     const cogVideoX3 = isCogVideoX3Model(model);
     const audioGenerationEnabled = supportsVideoAudioGeneration(model);
@@ -1676,7 +1673,7 @@ function WorkbenchPanel({
                                     }}
                                     capability="video"
                                     className="canvas-compact-control !h-11 !rounded-xl"
-                                    onMissingConfig={() => openConfigDialog(false)}
+                                    onMissingConfig={() => openUserSettings("models", false)}
                                     fullWidth
                                 />
                             </label>
@@ -1815,7 +1812,7 @@ function WorkbenchPanel({
                     </div>
                 </WorkbenchSection>
                 {motionControl ? <CharacterOrientationSetting value={config.videoCharacterOrientation} onChange={(value) => updateConfig("videoCharacterOrientation", value)} /> : null}
-                <GenerationSettings config={config} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
+                <GenerationSettings config={config} model={model} updateConfig={updateConfig} />
                 <WorkbenchSection title="任务数量">
                     <TaskCountControl value={taskCount} onChange={onTaskCountChange} />
                 </WorkbenchSection>
@@ -2163,7 +2160,8 @@ function QuickSwitch({ label, checked, onChange }: { label: string; checked: boo
     );
 }
 
-function GenerationSettings({ config, model, updateConfig, openConfigDialog }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void }) {
+function GenerationSettings({ config, model, updateConfig }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const theme = workspaceSettingsTheme;
 
     return (
@@ -2179,7 +2177,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog }: {
                     }}
                     capability="video"
                     fullWidth
-                    onMissingConfig={() => openConfigDialog(false)}
+                    onMissingConfig={() => openUserSettings("models", false)}
                 />
             </WorkbenchSection>
             <VideoSettingsPanel config={config} modelName={model} onConfigChange={(key, value) => updateConfig(key, value)} theme={theme} showTitle={false} className="space-y-3" />

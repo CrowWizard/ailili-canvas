@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { Button, Modal } from "antd";
 
 import { formatBytes } from "@/lib/image-utils";
-import { StorageFileTable } from "@/components/layout/storage-usage-modal";
+import { StorageFileTable } from "@/components/layout/user-storage-settings";
 import { deleteCanvasProjects, deleteCanvasTasks } from "@/services/api/canvas-tasks";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";

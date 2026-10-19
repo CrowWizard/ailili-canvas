@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { ModelPicker } from "@/components/model-picker";
 import { boolConfig } from "@/lib/seedance-video";
 import type { AiConfig, VideoElementItem, VideoElementReference, VideoMultiPromptItem } from "@/stores/use-config-store";
+import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import type { ReferenceImage } from "@/types/image";
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
@@ -81,7 +82,6 @@ export function KlingV26WorkbenchPanel({
     taskCount,
     onTaskCountChange,
     updateConfig,
-    openConfigDialog,
     onLayoutChange,
     onPromptChange,
     onNegativePromptChange,
@@ -116,7 +116,6 @@ export function KlingV26WorkbenchPanel({
     taskCount: number;
     onTaskCountChange: (value: number) => void;
     updateConfig: UpdateAiConfig;
-    openConfigDialog: (shouldPromptContinue?: boolean) => void;
     onLayoutChange: (layout: WorkbenchLayout) => void;
     onPromptChange: (value: string) => void;
     onNegativePromptChange: (value: string) => void;
@@ -135,6 +134,7 @@ export function KlingV26WorkbenchPanel({
     onMoveElementReference: (elementIndex: number, index: number, offset: number) => void;
     onGenerate: () => void;
 }) {
+    const openUserSettings = useUserSettingsStore((state) => state.open);
     const { message } = App.useApp();
     const mode = isKlingV3 && config.videoMode === "4k" ? "4k" : config.videoMode === "pro" ? "pro" : "std";
     const seconds = isKlingV3 ? String(config.videoSeconds ?? "") : config.videoSeconds === "10" ? "10" : "5";
@@ -376,7 +376,7 @@ export function KlingV26WorkbenchPanel({
                         }}
                         capability="video"
                         fullWidth
-                        onMissingConfig={() => openConfigDialog(false)}
+                        onMissingConfig={() => openUserSettings("models", false)}
                     />
                 </KlingSection>
                 <KlingSection title={TEXT.mode}>

@@ -145,6 +145,13 @@ func RebuildStorageObjectRefs() error {
 	for _, task := range audioTasks {
 		add(task.UserID, model.StorageRefCanvasAudioTask, task.ID, serverStorageObjectID(task.StorageKey))
 	}
+	showcaseFiles, err := repository.ListShowcaseFilesForStorageRefs()
+	if err != nil {
+		return err
+	}
+	for _, file := range showcaseFiles {
+		add(file.OwnerUserID, model.StorageRefShowcase, file.WorkID, file.ObjectID)
+	}
 
 	return repository.ReplaceAllStorageObjectRefs(refs)
 }
@@ -349,17 +356,21 @@ func collectServerStorageObjectIDs(raw []byte) []string {
 	walk = func(value any) {
 		switch item := value.(type) {
 		case map[string]any:
-			if key, ok := item["storageKey"].(string); ok {
-				if id := serverStorageObjectID(key); id != "" {
-					seen[id] = struct{}{}
-				}
-			}
 			for _, child := range item {
 				walk(child)
 			}
 		case []any:
 			for _, child := range item {
 				walk(child)
+			}
+		case string:
+			if id := serverStorageObjectID(item); id != "" {
+				seen[id] = struct{}{}
+			} else if strings.HasPrefix(item, "/api/files/") {
+				id, suffix, ok := strings.Cut(strings.TrimPrefix(item, "/api/files/"), "/")
+				if ok && id != "" && suffix == "content" && !strings.ContainsAny(id, "?#%\\ \t\r\n") {
+					seen[id] = struct{}{}
+				}
 			}
 		}
 	}

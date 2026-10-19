@@ -29,6 +29,7 @@ const (
 	StorageRefVideoLog        = "video_log"
 	StorageRefCanvasImageTask = "canvas_image_task"
 	StorageRefCanvasAudioTask = "canvas_audio_task"
+	StorageRefShowcase        = "showcase"
 )
 
 // StorageObjectRef 存储对象与业务数据的引用。

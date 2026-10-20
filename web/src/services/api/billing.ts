@@ -13,6 +13,7 @@ export type ModelPrice = {
 
 export type BillingUsage = {
     reported: boolean;
+    estimated?: boolean;
     inputTokens: number;
     outputTokens: number;
     cachedInputTokens: number;

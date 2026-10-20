@@ -4,13 +4,21 @@ export const modelTypeLabels: Record<ModelType, string> = { text: "文本", imag
 export const videoUnitLabels = { second: "点/秒", request: "点/条", token: "点/百万 Token" };
 const audioLabels = { any: "不限音频", on: "有音频", off: "无音频" };
 
+export function normalizeModelPrice(price: ModelPrice): ModelPrice {
+    const normalized = { ...price, reserveCredits: price.type === "video" && price.video?.unit === "token" ? price.reserveCredits : 0 };
+    if (price.video && price.video.unit !== "token") {
+        const { tokenField: _tokenField, ...video } = price.video;
+        normalized.video = video;
+    }
+    return normalized;
+}
+
 export function modelPriceError(price: ModelPrice): string {
     const nonnegative = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
     if (!price || typeof price.model !== "string" || !price.model.trim()) return "请输入模型 ID";
     if (!nonnegative(price.reserveCredits)) return "预冻结点数必须为非负整数";
     if (price.type === "text") {
         if (!price.text || ![price.text.inputCredits, price.text.outputCredits, price.text.cachedInputCredits].every(nonnegative)) return "文本输入、输出和缓存输入单价均为必填非负整数（允许 0）";
-        if (Object.values(price.text).some((value) => value > 0) && price.reserveCredits <= 0) return "非零文本计费必须配置大于 0 的预冻结点数";
     } else if (price.type === "image") {
         if (!price.image || !Array.isArray(price.image.rules) || !price.image.rules.length) return "请至少配置一条图像尺寸/质量价格";
         const keys = new Set<string>();
@@ -43,7 +51,7 @@ export function modelPriceError(price: ModelPrice): string {
 export function describeModelPrice(price: ModelPrice | undefined): string {
     if (!price || modelPriceError(price)) return "未定价";
     if (price.type === "text" && price.text) {
-        return `输入 ${price.text.inputCredits} / 输出 ${price.text.outputCredits} / 缓存输入 ${price.text.cachedInputCredits} 点/百万 Token · 预冻结 ${price.reserveCredits} 点`;
+        return `输入 ${price.text.inputCredits} / 输出 ${price.text.outputCredits} / 缓存输入 ${price.text.cachedInputCredits} 点/百万 Token · 按预计输入费用自动预冻结`;
     }
     if (price.type === "image" && price.image) return price.image.rules.map((rule) => `${rule.size.trim().toLowerCase() === "auto" ? "通用尺寸（auto）" : rule.size} / ${rule.quality.trim().toLowerCase() === "auto" ? "通用质量（auto）" : rule.quality}：${rule.credits} 点/张`).join("；");
     if (price.type === "video" && price.video) {

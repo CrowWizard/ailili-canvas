@@ -36,6 +36,7 @@ func run() error {
 	if err := service.RebuildStorageObjectRefs(); err != nil {
 		return err
 	}
+	if err := service.ReconcileImageOperationsAfterRestart(); err != nil { return err }
 	if config.Cfg.StorageNormalizePublicURL {
 		if err := service.NormalizeStorageObjectPublicURLs(); err != nil {
 			return err

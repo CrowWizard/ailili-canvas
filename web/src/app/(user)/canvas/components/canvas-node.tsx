@@ -12,6 +12,8 @@ import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, LoaderCircle, Max
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { stableStorageMediaUrl, storageMediaId } from "@/lib/storage-media";
+import type { StorageImageSize } from "@/lib/storage-media";
+import { useCanvasPreviewSize } from "../use-canvas-preview-size";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
@@ -75,6 +77,7 @@ type CanvasNodeProps = {
 };
 type NodeContentRendererProps = {
     node: CanvasNodeData;
+    previewSize: StorageImageSize;
     theme: (typeof canvasThemes)[keyof typeof canvasThemes];
     isSelected: boolean;
     isEditingContent: boolean;
@@ -150,6 +153,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onContextMenu,
 }: CanvasNodeProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const previewSize = useCanvasPreviewSize(data.width, data.height, scale);
     const { message } = App.useApp();
     const [hovered, setHovered] = useState(false);
     const [isEditingContent, setIsEditingContent] = useState(false);
@@ -531,12 +535,13 @@ export const CanvasNode = React.memo(function CanvasNode({
                     }
                 >
                     {isGroup && data.metadata?.imageGroup ? (
-                        <GroupImagePreview node={groupPreview} batchCount={groupChildCount} batchExpanded={Boolean(data.metadata?.imageBatchExpanded)} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
+                        <GroupImagePreview node={groupPreview} previewSize={previewSize} batchCount={groupChildCount} batchExpanded={Boolean(data.metadata?.imageBatchExpanded)} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
                     ) : isVideoSequenceGroup ? (
-                        <GroupVideoSequencePreview node={groupPreview} batchCount={groupChildCount} batchExpanded={batchExpanded} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
+                        <GroupVideoSequencePreview node={groupPreview} previewSize={previewSize} batchCount={groupChildCount} batchExpanded={batchExpanded} onToggleBatch={() => onToggleBatch?.(data.id)} theme={theme} />
                     ) : !isGroup ? (
                         <NodeContent
                             node={data}
+                            previewSize={previewSize}
                             theme={theme}
                             isSelected={isSelected}
                             now={now}
@@ -647,13 +652,13 @@ export const CanvasNode = React.memo(function CanvasNode({
     );
 });
 
-function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
+function GroupImagePreview({ node, previewSize, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; previewSize: StorageImageSize; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
     const visibleCount = Math.max(batchCount, 1);
     return (
         <BatchFrame batchCount={visibleCount} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-3xl" style={{ background: theme.node.fill }}>
                 {node?.metadata?.content ? (
-                    <ControlledImage src={node.metadata.content} storageKey={node.metadata.storageKey} thumbnail={640} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
+                    <ControlledImage src={node.metadata.content} storageKey={node.metadata.storageKey} thumbnail={previewSize} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
                 ) : (
                     <div className="text-xs opacity-55" style={{ color: theme.node.muted }}>
                         拖入图片
@@ -681,7 +686,7 @@ function GroupImagePreview({ node, batchCount, batchExpanded, onToggleBatch, the
     );
 }
 
-function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
+function GroupVideoSequencePreview({ node, previewSize, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; previewSize: StorageImageSize; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
     const src = node?.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node?.metadata?.storageKey, node?.metadata?.content || "");
     const isServerVideo = Boolean(storageMediaId(undefined, src));
     const posterSrc = node?.metadata?.thumbnailUrl || (isServerVideo ? src : undefined);
@@ -689,7 +694,7 @@ function GroupVideoSequencePreview({ node, batchCount, batchExpanded, onToggleBa
         <BatchFrame batchCount={Math.max(batchCount, 1)} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl" style={{ background: theme.node.fill, color: theme.node.text }}>
                 {posterSrc ? (
-                    <ControlledImage src={posterSrc} thumbnail={640} loading="lazy" alt="视频序列首帧" draggable={false} className="pointer-events-none block h-full w-full object-cover opacity-80" />
+                    <ControlledImage src={posterSrc} thumbnail={previewSize} loading="lazy" alt="视频序列首帧" draggable={false} className="pointer-events-none block h-full w-full object-cover opacity-80" />
                 ) : (
                     <Video className="size-10 opacity-45" />
                 )}
@@ -875,6 +880,7 @@ function ImageNodeContent(props: NodeContentRendererProps) {
     return (
         <ImageContent
             node={props.node}
+            previewSize={props.previewSize}
             isBatchRoot={props.isBatchRoot}
             batchCount={props.batchCount}
             batchExpanded={props.batchExpanded}
@@ -894,6 +900,7 @@ function PanoramaNodeContent(props: NodeContentRendererProps) {
     return (
         <ImageContent
             node={props.node}
+            previewSize={props.previewSize}
             isBatchRoot={props.isBatchRoot}
             batchCount={props.batchCount}
             batchExpanded={props.batchExpanded}
@@ -905,6 +912,7 @@ function PanoramaNodeContent(props: NodeContentRendererProps) {
                 <CanvasPanoramaViewer
                     src={src}
                     alt={props.node.title}
+                    previewSize={props.previewSize}
                     proxyGeneratedPanorama={proxyGeneratedPanorama}
                     expandOnDoubleClick={!props.isBatchRoot}
                     onMoveStart={props.onMoveStart}
@@ -933,7 +941,7 @@ function EmptyImageContent({ node, theme, isBatchRoot, batchCount, batchExpanded
     return content;
 }
 
-function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "theme" | "isSelected" | "onViewImage">) {
+function VideoNodeContent({ node, previewSize, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "previewSize" | "theme" | "isSelected" | "onViewImage">) {
     const src = node.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node.metadata?.storageKey, node.metadata?.content || "");
     if (!src)
         return (
@@ -942,7 +950,7 @@ function VideoNodeContent({ node, theme, isSelected, onViewImage }: Pick<NodeCon
                 <span className="text-sm">{node.metadata?.storageKey || node.metadata?.content ? "正在加载视频..." : "空视频节点"}</span>
             </div>
         );
-    return <VideoNodePlayer key={src} src={src} node={node} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
+    return <VideoNodePlayer key={src} src={src} node={node} previewSize={previewSize} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
 }
 
 function watchVideoIdle(video: HTMLVideoElement, onTimeout: () => void) {
@@ -1002,7 +1010,7 @@ function watchVideoIdle(video: HTMLVideoElement, onTimeout: () => void) {
     return stop;
 }
 
-function VideoNodePlayer({ src, node, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "theme" | "isSelected" | "onViewImage"> & { src: string }) {
+function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImage }: Pick<NodeContentRendererProps, "node" | "previewSize" | "theme" | "isSelected" | "onViewImage"> & { src: string }) {
     const containerRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
     const seekingRef = useRef(false);
@@ -1117,7 +1125,7 @@ function VideoNodePlayer({ src, node, theme, isSelected, onViewImage }: Pick<Nod
             }}
         >
             {!hasFrame ? posterSrc ? (
-                <ControlledImage src={posterSrc} thumbnail={1600} loading="lazy" alt={`${node.title}首帧`} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                <ControlledImage src={posterSrc} thumbnail={previewSize} loading="lazy" alt={`${node.title}首帧`} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             ) : (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center" style={{ color: theme.node.placeholder }}><Video className="size-7 opacity-35" /></div>
             ) : null}
@@ -1264,8 +1272,8 @@ function VideoNodePlayer({ src, node, theme, isSelected, onViewImage }: Pick<Nod
     );
 }
 
-function VideoComposeContent({ node, theme, isSelected, composeSources = [], onCompose, onMoveComposeSource, onViewImage }: NodeContentRendererProps) {
-    if (node.metadata?.content) return <VideoNodeContent node={node} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
+function VideoComposeContent({ node, previewSize, theme, isSelected, composeSources = [], onCompose, onMoveComposeSource, onViewImage }: NodeContentRendererProps) {
+    if (node.metadata?.content) return <VideoNodeContent node={node} previewSize={previewSize} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
     const readyCount = composeSources.filter((source) => source.ready).length;
     const canCompose = composeSources.length >= 2 && readyCount === composeSources.length && node.metadata?.status !== "loading";
     return (
@@ -1367,6 +1375,7 @@ function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
 
 function ImageContent({
     node,
+    previewSize,
     isBatchRoot,
     batchCount,
     batchExpanded,
@@ -1377,6 +1386,7 @@ function ImageContent({
     media,
 }: {
     node: CanvasNodeData;
+    previewSize: StorageImageSize;
     isBatchRoot: boolean;
     batchCount: number;
     batchExpanded: boolean;
@@ -1395,7 +1405,7 @@ function ImageContent({
                 {media ?? (
                     <ControlledImage src={node.metadata!.content!}
                     storageKey={node.metadata?.storageKey}
-                    thumbnail={1600}
+                    thumbnail={previewSize}
                     alt={node.title}
                     draggable={false}
                     onDragStart={(event) => event.preventDefault()}

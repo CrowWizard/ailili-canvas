@@ -80,6 +80,7 @@ func DB() (*gorm.DB, error) {
 			&model.VideoGenerationLog{},
 			&model.ImageGenerationLog{},
 			&model.CanvasImageTask{},
+			&model.ImageOperation{},
 			&model.CanvasAudioTask{},
 			&model.CanvasProject{},
 			&model.Flow{},

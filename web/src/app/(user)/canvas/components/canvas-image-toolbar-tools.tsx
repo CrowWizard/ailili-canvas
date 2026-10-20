@@ -1,11 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Brush, Camera, Copy, FileText, Grid2x2, Lock, LockOpen, Maximize2, Scissors, Sparkles, Upload, ZoomIn } from "lucide-react";
+import { Brush, Camera, Copy, FileText, Grid2x2, Grid3x3, Lock, LockOpen, Maximize2, Scissors, Sparkles, Sun, Upload, ZoomIn } from "lucide-react";
 
 import type { CanvasNodeData } from "../types";
 
-export type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "replace" | "resize" | "maskEdit" | "crop" | "split" | "upscale" | "superResolve" | "angle" | "view";
+export type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "replace" | "resize" | "maskEdit" | "crop" | "split" | "upscale" | "enhance" | "angle" | "lighting" | "nineGrid" | "view";
 export type ImageQuickToolId = "info" | "delete" | "saveAsset" | "download" | "edit" | ImageNodeActionToolId;
 
 export type ImageToolHandlers = {
@@ -15,8 +15,10 @@ export type ImageToolHandlers = {
     onCrop: (node: CanvasNodeData) => void;
     onSplit: (node: CanvasNodeData) => void;
     onUpscale: (node: CanvasNodeData) => void;
-    onSuperResolve: (node: CanvasNodeData) => void;
+    onEnhance: (node: CanvasNodeData) => void;
     onAngle: (node: CanvasNodeData) => void;
+    onLighting: (node: CanvasNodeData) => void;
+    onNineGrid: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onCopyPrompt: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
@@ -84,9 +86,9 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     {
         id: "maskEdit",
         defaultVisible: true,
-        panelLabel: "局部编辑",
-        label: "局部编辑",
-        title: "对图片进行局部修改",
+        panelLabel: "元素编辑",
+        label: "元素编辑",
+        title: "通过独立蒙版修改或移动元素",
         icon: () => <Brush className="size-4" />,
         run: (node, handlers) => handlers.onMaskEdit(node),
     },
@@ -102,29 +104,29 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     {
         id: "split",
         defaultVisible: true,
-        panelLabel: "切图",
-        label: "切图",
-        title: "按行列切分图片",
+        panelLabel: "宫格切分",
+        label: "宫格切分",
+        title: "选择宫格并创建独立图片",
         icon: () => <Grid2x2 className="size-4" />,
         run: (node, handlers) => handlers.onSplit(node),
     },
     {
         id: "upscale",
         defaultVisible: true,
-        panelLabel: "放大",
-        label: "放大",
-        title: "放大图片分辨率",
+        panelLabel: "像素放大",
+        label: "像素放大",
+        title: "本地插值放大，不恢复真实细节",
         icon: () => <ZoomIn className="size-4" />,
         run: (node, handlers) => handlers.onUpscale(node),
     },
     {
-        id: "superResolve",
+        id: "enhance",
         defaultVisible: false,
-        panelLabel: "超分",
-        label: "超分",
-        title: "AI 超分",
+        panelLabel: "高清增强",
+        label: "高清增强",
+        title: "使用用户默认图片模型增强清晰度，输出尺寸由模型决定",
         icon: () => <Sparkles className="size-4" />,
-        run: (node, handlers) => handlers.onSuperResolve(node),
+        run: (node, handlers) => handlers.onEnhance(node),
     },
     {
         id: "angle",
@@ -134,6 +136,24 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
         title: "生成角度",
         icon: () => <Camera className="size-4" />,
         run: (node, handlers) => handlers.onAngle(node),
+    },
+    {
+        id: "lighting",
+        defaultVisible: false,
+        panelLabel: "打光",
+        label: "打光",
+        title: "调整主光与补光并生成新图片",
+        icon: () => <Sun className="size-4" />,
+        run: (node, handlers) => handlers.onLighting(node),
+    },
+    {
+        id: "nineGrid",
+        defaultVisible: false,
+        panelLabel: "九宫格",
+        label: "九宫格",
+        title: "生成同场景的多机位九宫格",
+        icon: () => <Grid3x3 className="size-4" />,
+        run: (node, handlers) => handlers.onNineGrid(node),
     },
     {
         id: "view",

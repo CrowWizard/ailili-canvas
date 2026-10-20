@@ -86,6 +86,30 @@ description: 业务接口统一响应结构与前端处理约定
 
 同源判定同时比较协议、主机和端口（省略端口按 HTTP 80／HTTPS 443 处理）。反向代理必须保留完整请求 Host，例如 `10.0.11.6:82`，使用 `proxy_set_header Host $http_host`，并覆盖 `X-Forwarded-Proto $scheme`；仅传 `$host` 会丢失非默认端口并误拒绝登录。修复代理配置，不通过删除浏览器 Origin 或接受任意 `X-Forwarded-Host` 来绕过校验。
 
+## 图片高级操作
+
+以下路径前缀为 `/api/v1/canvas/image-operations`，全部需要真实账号认证，沿用 `{ code, data, msg }`：
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| `GET /models` | 返回已启用、具备操作能力且渠道／计费可用的模型 |
+| `GET ?projectId=...&limit=...` | 按当前用户和项目查询操作 |
+| `POST` | 创建冻结操作及对应任务／节点 |
+| `GET /:id` | 查询状态、输入快照、结果与失败原因 |
+| `POST /:id/complete-local` | 确认本地切分成功或登记失败 |
+| `POST /:id/retry` | 使用冻结输入创建新操作，保留原失败事实 |
+| `DELETE /:id` | 删除无结果节点依赖的终态记录 |
+
+创建提交 `projectId`、`expectedFlowRevision`、`sourceNodeId`、`sourceStorageKey`、`kind`、`parameters`，模型操作另带 `model/channelId`，附加输入使用 `inputs[{storageKey,role}]`。源与输入必须是当前账号拥有、可解码的 `server:` 对象；规格由服务端重新读取。创建／本地完成／重试成功返回 `{ operation, project }`，前端只在确认后应用项目快照。Flow CAS 冲突返回 409，不重放收费请求。
+
+本地完成提交 `expectedFlowRevision`、`outcome=completed|failed`；成功另带 `results[{storageKey,cellIndex}]`，失败带 `errorMessage`。服务端核对格索引、数量与实际解码尺寸，不接受客户端自报成功状态。重试提交当前 `expectedFlowRevision`；新操作保留 `retryOfId`。浏览器关闭不会继续执行本地切分，用户可主动重新执行未完成记录。
+
+高清增强提交 `kind=enhance`、`parameters={}`，使用前端已解析的用户默认图片模型（未单独设置时继承系统默认），由服务端重新校验启用状态、共享渠道和计费。该动作复用普通参考图生成，不要求 `capabilities.imageOperations`，不接受倍率参数，也不宣称严格 2×／4×；同尺寸结果可以成功，但必须是实际可解码、已托管的图片。操作冻结提交时的模型和渠道，手动重试不随之后的默认模型变化。已移除专用超分请求及其模型版本／倍率字段。
+
+元素编辑提交 `kind=element_edit`，`parameters.selections` 仅支持框选 `rect` 和笔刷／橡皮擦 `stroke`；修改需指令，移动需目标。使用前端已解析的用户默认图片模型，不要求专用 `capabilities.imageOperations` 声明；仍通过 OpenAI 兼容原生 mask 编辑协议提交独立原图 PNG 与同尺寸蒙版，由服务端校验模型、渠道、账号所有权和非空编辑区域，并转换 mask 极性／alpha。不支持原生 mask 时明确失败，不降级整图重绘，不下载或调用分割模型。重试使用冻结模型、输入和蒙版。
+
+机位、打光和九宫格仍需 `capabilities.imageOperations` 声明 `adapter/kinds/maxPixels/maxEdge/maxInputs/mimeTypes`，使用 `openai-image-edit`。坏图或仅成功文本均失败，不以本地插值伪造产图。
+
 ## 业务版本与跨标签通知
 
 以下接口沿用 `{ code, data, msg }` 正文，成功读取／写入同时返回强 `ETag: "<非负整数版本>"`。客户端写入必须发送实际编辑快照对应的 `If-Match`；新建也先读取对应列表版本。不能保存前临时读取最新版本，再用它提交旧草稿。
@@ -198,11 +222,13 @@ description: 业务接口统一响应结构与前端处理约定
 
 后台文本推理统一请求上游流式响应：Chat Completions 和 Responses 使用 `stream=true`，Gemini 使用 `streamGenerateContent?alt=sse`。图片、视频、语音及媒体生成工具请求保留原传输方式。
 
-调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败。共享文本成功终态在费用结算完成后才放行，不能先发成功终态再补发计费错误。供应商明确失败解除冻结；传输中断、取消且结果未知、缺失/无效用量保留冻结待核对，已开始的响应不重试。
+调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败。共享文本成功终态在费用结算完成后才放行，不能先发成功终态再补发计费错误。供应商明确失败解除冻结；传输中断、取消且结果未知或无效用量保留冻结待核对，已开始的响应不重试。仅完整成功且完全未提供 usage 的文本允许按本地 Token 估算结算，不向上游响应伪造 usage。
 
 ## 模型账单与余额
 
 计价规则由公开配置 `modelChannel.modelCosts` 提供，结构见[系统设置](system-settings.md#模型算力点)。未配置价格、规格未定价、账户可用余额不足或存在待补款账单时，拒绝发起新的共享渠道调用；不会默认免费。
+
+文本预冻结按服务端估算的输入 Token 与输入单价计算，收费模型至少冻结 1 点，显式全零费率冻结 0 点；不读取文本固定 `reserveCredits`。最终优先采用供应商 usage，明确零值不会被估算覆盖。仅完整成功且未提供任何 usage 时才本地估算输入和聚合后的输出；`null`、字段缺失、无效 usage、截断、超限及网络失败不触发估算，保留冻结待核对。
 
 `/api/auth/me` 和登录返回的用户信息包含 `credits`（总余额）、`frozenCredits`（冻结余额）、`availableCredits`（可用余额）。冻结不扣总余额；终态结算按价格快照扣实际金额并解冻，失败返还仅释放冻结。流水新增 `frozenChange`、`frozenBalance` 及 `ai_freeze`/`ai_unfreeze`，原消费流水 `amount` 只表示实际余额变化。
 
@@ -212,9 +238,9 @@ description: 业务接口统一响应结构与前端处理约定
 | GET | `/api/admin/billing` | 管理员查询全部账单 |
 | POST | `/api/admin/billing/:id/resolve` | 管理员核对账单、补录用量结算或退还冻结 |
 
-列表沿用 `keyword`、`page`、`pageSize`，额外支持 `status=reserved/awaiting_usage/awaiting_payment/settled/refunded`；返回 `{ items, total }`。订单含 `reservedCredits`、`actualCredits`、原始价格 `pricing`、请求计价规格 `request`、已知用量 `usage` 和核对原因 `reason`；三个快照字段是 JSON 字符串，不包含渠道密钥、提示词或媒体内容。
+列表沿用 `keyword`、`page`、`pageSize`，额外支持 `status=reserved/awaiting_usage/awaiting_payment/settled/refunded`；返回 `{ items, total }`。订单含 `reservedCredits`、`actualCredits`、原始价格 `pricing`、请求计价规格 `request`、已知用量 `usage` 和核对原因 `reason`；三个快照字段是 JSON 字符串，不包含渠道密钥、提示词或媒体内容。文本 `request.estimatedInputTokens` 固定本次输入估算，`usage.reported: true` 表示供应商／人工确认用量，`usage.estimated: true` 表示本地估算，两者互斥；本地估算不声明缓存用量。
 
-核对入参为 `{ action: "settle" | "refund", reason: string, usage?: object }`。`reason` 必填；首次结算需要供应商确认的真实 `usage`，待补款重试可省略以复用已保存的用量。用量结构包含 `reported`、`inputTokens`、`outputTokens`、`cachedInputTokens`、`totalTokens`、`images`、`durationMillis`、`size`、`quality`、`audio`。视频 Token 输入必须同时设置对应的 `outputTokensReported` 或 `totalTokensReported`，以区分明确零值与未报告。文本 `inputTokens` 包含缓存部分。
+核对入参为 `{ action: "settle" | "refund", reason: string, usage?: object }`。`reason` 必填；首次人工结算需要确认的真实 `usage`，待补款重试可省略以复用已保存用量及其来源。用量结构包含 `reported`、`estimated`、`inputTokens`、`outputTokens`、`cachedInputTokens`、`totalTokens`、`images`、`durationMillis`、`size`、`quality`、`audio`。视频 Token 输入必须同时设置对应的 `outputTokensReported` 或 `totalTokensReported`，以区分明确零值与未报告。文本 `inputTokens` 包含缓存部分；人工补录真实用量使用 `reported: true`，不能同时声明本地估算。
 
 重复处理同一终态不会重复扣费或解冻；已退款不能再结算，已结算不能用未完成调用退款接口退费。实际费用超过余额时保存 `awaiting_payment` 和用量快照，业务接口返回待补款错误，不把订单改为已结算或负余额。
 

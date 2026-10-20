@@ -32,6 +32,7 @@ description: 当前后端主要数据表与字段说明
 - `video_generation_logs`
 - `image_generation_logs`
 - `canvas_image_tasks`
+- `image_operations`
 - `canvas_audio_tasks`
 - `canvas_projects`
 - `flows`
@@ -57,6 +58,26 @@ description: 当前后端主要数据表与字段说明
 - `canvas_agent_workspaces`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### image_operations
+
+图片高级编辑的冻结操作记录；模型执行仍关联 `canvas_image_tasks`，不建立第二套任务表。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id`、`user_id` | string | 操作主键与账号范围 |
+| `project_id`、`flow_id`、`source_node_id` | string | 所属项目、Flow 与原节点 |
+| `result_node_ids` | JSON text | 衍生图片节点 ID |
+| `kind`、`execution` | string | 六种操作；`image-edit` 或 `local-transform` |
+| `spec` | JSON text | 源对象、Flow revision、角色化输入、参数、最终 prompt、模型／渠道／适配器与输出规格 |
+| `task_id` | string | 模型操作关联图片任务，本地切分为空；独立索引 |
+| `status`、`results` | string / JSON text | `queued/processing/completed/failed` 与已校验结果对象 |
+| `error_code`、`error_message`、`retry_of_id` | string | 失败事实与手动重试来源 |
+| `created_at`、`started_at`、`completed_at` | string | 生命周期 |
+
+复合索引为 `(user_id, project_id, created_at)`。创建时将 Flow CAS、操作、衍生节点、图片任务和输入引用放在同一事务；本地切分完成确认才创建结果节点。模型输出先解码、核验规格并保存对象，再更新图片任务及操作状态。
+
+`storage_object_refs.ref_type=image_operation`、`ref_id=操作 ID` 保护源图、标准 PNG、独立 mask、打光参考和结果；加入启动引用重建及项目空间统计。保留失败记录时保留重试输入。终态记录仍有结果节点时禁止显式删除；项目／结果生命周期清理解除其引用，不影响其他项目、历史或素材仍引用的对象。运行中记录不能显式删除。
 
 ### canvas_projects
 
@@ -558,7 +579,7 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `model` | string | 主键，实际调用模型名 |
 | `type` | string | `text` / `image` / `video` / `audio` |
 | `position` | number | 价格显示顺序 |
-| `reserve_credits` | number | 预冻结点数 |
+| `reserve_credits` | number | 非零视频 Token 模式的固定预冻结点数；文本保存为 0，按预计输入费用自动冻结 |
 | `input_credits` / `output_credits` / `cached_input_credits` | bigint | 文本输入、输出、缓存单价，点/百万 Token |
 | `audio_credits` | number | 音频成功请求单价 |
 | `video_unit` / `video_token_field` | string | 视频计费单位及明确的 Token 字段 |
@@ -662,8 +683,8 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `reserved_credits` | number | 冻结点数 |
 | `actual_credits` | number | 实际应付点数；待补款时保留已确认的费用，不代表已扣款 |
 | `pricing_json` | text | `ModelCost` 价格快照 |
-| `request_json` | text | 仅含尺寸、质量、音频档位、数量和预计时长等计价规格 |
-| `usage_json` | text | 供应商确认或管理员核对的 Token、图片张数、视频实际时长/规格 |
+| `request_json` | text | 尺寸、质量、音频档位、数量、预计时长及文本 `estimatedInputTokens` 等计价规格 |
+| `usage_json` | text | Token、图片张数、视频实际时长／规格；`reported` 与 `estimated` 区分确认用量和本地估算，互斥 |
 | `reason` | text | 待核对、退款及人工处理依据 |
 | `created_at` / `updated_at` | string | 创建及最近变更时间 |
 

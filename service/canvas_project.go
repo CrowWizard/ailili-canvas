@@ -74,7 +74,9 @@ func splitCanvasProject(raw json.RawMessage, userID string) (model.CanvasProject
 		return model.CanvasProject{}, model.Flow{}, 0, errors.New("画布 Flow 数据无效")
 	}
 	nodes, layouts, runtime, err := splitCanvasNodes(nodes)
-	if err != nil { return model.CanvasProject{}, model.Flow{}, 0, err }
+	if err != nil {
+		return model.CanvasProject{}, model.Flow{}, 0, err
+	}
 	var config json.RawMessage
 	if value, ok := values["agentConfig"]; ok {
 		config, _ = json.Marshal(map[string]json.RawMessage{"agentConfig": value})
@@ -89,8 +91,12 @@ func splitCanvasProject(raw json.RawMessage, userID string) (model.CanvasProject
 	workspace := map[string]json.RawMessage{"nodeLayouts": layouts, "nodeRuntime": runtime}
 	metadataValues := map[string]json.RawMessage{}
 	for key, value := range values {
-		if canvasWorkspaceFields[key] { workspace[key] = value }
-		if key == "cover" || key == "autoTitlePending" { metadataValues[key] = value }
+		if canvasWorkspaceFields[key] {
+			workspace[key] = value
+		}
+		if key == "cover" || key == "autoTitlePending" {
+			metadataValues[key] = value
+		}
 	}
 	metadataJSON, _ := json.Marshal(metadataValues)
 	workspaceJSON, err := json.Marshal(workspace)
@@ -105,15 +111,15 @@ func splitCanvasProject(raw json.RawMessage, userID string) (model.CanvasProject
 		flowID = newID("flow")
 	}
 	return model.CanvasProject{
-			UserID:        strings.TrimSpace(userID),
-			ID:            metadata.ID,
-			Title:         metadata.Title,
-			WorkspaceData: string(workspaceJSON),
-			MetadataData: string(metadataJSON),
-			MetadataRevision: 1,
+			UserID:            strings.TrimSpace(userID),
+			ID:                metadata.ID,
+			Title:             metadata.Title,
+			WorkspaceData:     string(workspaceJSON),
+			MetadataData:      string(metadataJSON),
+			MetadataRevision:  1,
 			WorkspaceRevision: 1,
-			CreatedAt:     metadata.CreatedAt,
-			UpdatedAt:     metadata.UpdatedAt,
+			CreatedAt:         metadata.CreatedAt,
+			UpdatedAt:         metadata.UpdatedAt,
 		}, model.Flow{
 			ID:        flowID,
 			UserID:    strings.TrimSpace(userID),
@@ -172,19 +178,29 @@ func composeCanvasProject(project model.CanvasProject, flow model.Flow) (json.Ra
 	values["metadataRevision"], _ = json.Marshal(project.MetadataRevision)
 	values["workspaceRevision"], _ = json.Marshal(project.WorkspaceRevision)
 	values["nodes"], err = expandCanvasNodes(data.Nodes, values)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	delete(values, "nodeLayouts")
 	delete(values, "nodeRuntime")
 	if project.MetadataData != "" {
 		metadata, err := canvasObject([]byte(project.MetadataData))
-		if err != nil { return nil, err }
-		for key, value := range metadata { values[key] = value }
+		if err != nil {
+			return nil, err
+		}
+		for key, value := range metadata {
+			values[key] = value
+		}
 	}
 	values["connections"] = data.Connections
 	if len(data.Config) > 0 {
 		var config map[string]json.RawMessage
-		if json.Unmarshal(data.Config, &config) != nil { return nil, errors.New("画布配置无效") }
-		if value, ok := config["agentConfig"]; ok { values["agentConfig"] = value }
+		if json.Unmarshal(data.Config, &config) != nil {
+			return nil, errors.New("画布配置无效")
+		}
+		if value, ok := config["agentConfig"]; ok {
+			values["agentConfig"] = value
+		}
 	}
 	result, err := json.Marshal(values)
 	if err != nil {
@@ -209,7 +225,9 @@ func canvasProjectData(projects []model.CanvasProject, flows map[string]model.Fl
 	result := make([]json.RawMessage, 0, len(projects))
 	for _, project := range projects {
 		flow := flows[project.ID]
-		if flow.ProjectID == "" { return nil, errors.New("画布 Flow 不存在") }
+		if flow.ProjectID == "" {
+			return nil, errors.New("画布 Flow 不存在")
+		}
 		data, err := composeCanvasProject(project, flow)
 		if err != nil {
 			return nil, err
@@ -278,7 +296,6 @@ func SaveCurrentUserCanvasProject(ctx context.Context, raw json.RawMessage, expe
 	syncCanvasStorageOrigins(user.ID, savedProject.ID, string(result))
 	return result, nil
 }
-
 
 func ListCurrentUserFlowVersions(ctx context.Context, projectID string) ([]CanvasFlowVersion, error) {
 	user, ok := UserFromContext(ctx)
@@ -384,9 +401,17 @@ func collectProjectReleaseObjectIDs(userID string, projectIDs []string) ([]strin
 		return nil, err
 	}
 	objectIDs := make([]string, 0)
+	operationProjects, err := canvasTaskSourceByID(userID)
+	if err != nil {
+		return nil, err
+	}
 	for _, ref := range refs {
 		if ref.RefType == model.StorageRefProject {
 			if _, ok := projectSet[ref.RefID]; ok {
+				objectIDs = append(objectIDs, ref.ObjectID)
+			}
+		} else if ref.RefType == model.StorageRefImageOperation {
+			if _, ok := projectSet[operationProjects[ref.RefID]]; ok {
 				objectIDs = append(objectIDs, ref.ObjectID)
 			}
 		}

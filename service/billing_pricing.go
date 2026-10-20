@@ -56,6 +56,9 @@ func normalizeModelPrice(p model.ModelCost) model.ModelCost {
 		}
 		p.Video = &v
 	}
+	if p.Type != model.AIModelTypeVideo || p.Video == nil || p.Video.Unit != "token" {
+		p.ReserveCredits = 0
+	}
 	return p
 }
 func ValidateModelCost(p model.ModelCost) error {
@@ -79,7 +82,7 @@ func ValidateModelCost(p model.ModelCost) error {
 			return invalid()
 		}
 		t := p.Text
-		if t.InputCredits < 0 || t.OutputCredits < 0 || t.CachedInputCredits < 0 || ((t.InputCredits > 0 || t.OutputCredits > 0 || t.CachedInputCredits > 0) && p.ReserveCredits == 0) {
+		if t.InputCredits < 0 || t.OutputCredits < 0 || t.CachedInputCredits < 0 {
 			return invalid()
 		}
 	case model.AIModelTypeImage:
@@ -408,7 +411,15 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 		return q, 0, err
 	}
 	if p.Type == model.AIModelTypeText {
-		return q, p.ReserveCredits, nil
+		q.EstimatedInputTokens, err = EstimateBillingInputTokens(p.Model, m)
+		if err != nil {
+			return q, 0, err
+		}
+		reserved, err := billingRounded(1000000, [2]int64{q.EstimatedInputTokens, p.Text.InputCredits})
+		if err == nil && (p.Text.InputCredits > 0 || p.Text.OutputCredits > 0 || p.Text.CachedInputCredits > 0) {
+			reserved = max(1, reserved)
+		}
+		return q, reserved, err
 	}
 	if p.Type == model.AIModelTypeAudio {
 		return q, p.Audio.Credits, nil
@@ -505,8 +516,11 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 	return q, 0, errors.New("计价类型无效")
 }
 func validateBillingUsage(u model.BillingUsage) error {
-	if !u.Reported {
-		return errors.New("供应商未报告可结算用量")
+	if !u.Reported && !u.Estimated {
+		return errors.New("缺少可结算用量")
+	}
+	if u.Estimated && (u.Reported || u.CachedInputTokens != 0) {
+		return errors.New("本地估算不能标记为供应商报告或推测缓存命中")
 	}
 	if u.InputTokens < 0 || u.OutputTokens < 0 || u.CachedInputTokens < 0 || u.TotalTokens < 0 || u.Images < 0 || u.DurationMillis < 0 || u.CachedInputTokens > u.InputTokens {
 		return errors.New("供应商用量计数无效")
@@ -522,6 +536,9 @@ func CalculateModelBilling(p model.ModelCost, q model.BillingRequest, u model.Bi
 	}
 	if err := validateBillingUsage(u); err != nil {
 		return 0, err
+	}
+	if u.Estimated && p.Type != model.AIModelTypeText {
+		return 0, errors.New("本地 Token 估算仅用于文本模型")
 	}
 	p = normalizeModelPrice(p)
 	switch p.Type {

@@ -8,12 +8,14 @@ import { SYSTEM, Viewer } from "@photo-sphere-viewer/core";
 import "@photo-sphere-viewer/core/index.css";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import type { StorageImageSize } from "@/lib/storage-media";
 import { getProxyUrl } from "@/services/image-storage";
 import { useThemeStore } from "@/stores/use-theme-store";
 
 type CanvasPanoramaViewerProps = {
     src: string;
     alt: string;
+    previewSize?: StorageImageSize;
     proxyGeneratedPanorama?: boolean;
     expandOnDoubleClick?: boolean;
     immersive?: boolean;
@@ -27,6 +29,7 @@ type PanoramaSurfaceProps = {
     proxyGeneratedPanorama: boolean;
     viewerEntry: PanoramaViewerEntry;
     immersive: boolean;
+    previewSize: StorageImageSize;
 };
 
 const MAX_ACTIVE_PANORAMA_VIEWERS = 4;
@@ -66,7 +69,7 @@ function releasePanoramaViewer(entry: PanoramaViewerEntry) {
     if (index >= 0) activePanoramaViewers.splice(index, 1);
 }
 
-function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry, immersive }: PanoramaSurfaceProps) {
+function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry, immersive, previewSize }: PanoramaSurfaceProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
     const media = useControlledMediaSource(proxyGeneratedPanorama ? getProxyUrl(src) : src, undefined, undefined, immersive ? undefined : 1600);
@@ -141,7 +144,7 @@ function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry, immers
     return (
         <div className="relative h-full w-full overflow-hidden">
             {status === "error" ? (
-                <ControlledImage src={src} thumbnail={immersive ? undefined : 1600} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                <ControlledImage src={src} thumbnail={immersive ? undefined : previewSize} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             ) : null}
             <div ref={containerRef} className="absolute inset-0 transition-opacity duration-200" style={{ opacity: status === "ready" ? 1 : 0 }} />
             {status === "loading" ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-xs text-white/80">正在加载全景图...</div> : null}
@@ -150,7 +153,7 @@ function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry, immers
     );
 }
 
-export default function CanvasPanoramaViewer({ src, alt, proxyGeneratedPanorama = false, expandOnDoubleClick = false, immersive = false, onMoveStart, onOpen }: CanvasPanoramaViewerProps) {
+export default function CanvasPanoramaViewer({ src, alt, previewSize = 1600, proxyGeneratedPanorama = false, expandOnDoubleClick = false, immersive = false, onMoveStart, onOpen }: CanvasPanoramaViewerProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const controlStyle = { background: theme.toolbar.panel, color: theme.toolbar.item };
     const [active, setActive] = useState<boolean | null>(null);
@@ -172,9 +175,9 @@ export default function CanvasPanoramaViewer({ src, alt, proxyGeneratedPanorama 
     };
     const surface =
         active === null ? null : active ? (
-            <PanoramaSurface key={surfaceKey} src={src} alt={alt} proxyGeneratedPanorama={proxyGeneratedPanorama} viewerEntry={viewerEntryRef.current} immersive={immersive} />
+            <PanoramaSurface key={surfaceKey} src={src} alt={alt} previewSize={previewSize} proxyGeneratedPanorama={proxyGeneratedPanorama} viewerEntry={viewerEntryRef.current} immersive={immersive} />
         ) : (
-            <ControlledImage src={src} thumbnail={immersive ? undefined : 1600} alt={alt} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
+            <ControlledImage src={src} thumbnail={immersive ? undefined : previewSize} alt={alt} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
         );
 
     if (immersive)

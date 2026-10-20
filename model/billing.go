@@ -35,16 +35,19 @@ type VideoPriceRule struct {
 
 // BillingRequest 只保留计价参数，不保存提示词、媒体数据或渠道凭据。
 type BillingRequest struct {
-	Size           string `json:"size"`
-	Quality        string `json:"quality"`
-	Audio          string `json:"audio"`
-	Count          int    `json:"count"`
-	DurationMillis int64  `json:"durationMillis"`
+	Size                 string `json:"size"`
+	Quality              string `json:"quality"`
+	Audio                string `json:"audio"`
+	Count                int    `json:"count"`
+	DurationMillis       int64  `json:"durationMillis"`
+	EstimatedInputTokens int64  `json:"estimatedInputTokens"`
 }
 
 // Reported 区分供应商明确报告零用量与缺失用量。
+// Estimated 标识成功完整响应缺少供应商用量时的本地 Token 估算。
 type BillingUsage struct {
 	Reported             bool   `json:"reported"`
+	Estimated            bool   `json:"estimated,omitempty"`
 	InputTokens          int64  `json:"inputTokens"`
 	OutputTokens         int64  `json:"outputTokens"`
 	CachedInputTokens    int64  `json:"cachedInputTokens"`

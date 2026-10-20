@@ -308,11 +308,17 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 	var payload []byte
 	var capture *service.BillingUsageCapture
 	var billingErr error
+	var completion *service.BillingStreamGate
+	responseWriter := w
 	var reader io.Reader = response.Body
 	if logContext.Billing != nil {
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 			capture = service.NewBillingUsageCapture(logContext.Billing.Charge.Type)
 			reader = io.TeeReader(response.Body, capture)
+			if logContext.Billing.Charge.Type == model.AIModelTypeText {
+				completion = service.NewBillingStreamGate(w)
+				responseWriter = completion
+			}
 		} else {
 			payload, err = io.ReadAll(io.LimitReader(response.Body, (80<<20)+1))
 			if err != nil || len(payload) > 80<<20 {
@@ -332,6 +338,11 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 				return
 			}
 			billingErr = settleAIProxyBilling(logContext, payload, response.Header.Get("Content-Type"))
+			if billingErr != nil {
+				saveAIProxyLog(logContext, response.StatusCode, string(payload[:min(len(payload), 64*1024)]), billingErr.Error())
+				FailError(w, billingErr)
+				return
+			}
 		}
 		setAIProxyBillingHeaders(w, logContext)
 	}
@@ -349,20 +360,24 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 		saveAIProxyLog(logContext, response.StatusCode, string(payload[:min(len(payload), 64*1024)]), billingErrorText(billingErr))
 		return
 	}
-	responseBody, copyErr := copyAIResponseBody(w, reader)
+	responseBody, copyErr := copyAIResponseBody(responseWriter, reader)
 	if logContext.Billing != nil {
 		if copyErr != nil {
 			failAIProxyBilling(logContext, "模型响应传输中断，需核对实际费用", false)
 			billingErr = copyErr
 		} else if capture != nil {
-			usage, usageErr := capture.Usage()
-			if usageErr != nil {
-				failAIProxyBilling(logContext, "模型响应缺少可核实用量", service.IsDefiniteTextFailure(usageErr))
-				billingErr = usageErr
-			} else {
-				billingErr = logContext.Billing.Settle(usage)
-			}
+			billingErr = logContext.Billing.SettleCapture(capture)
 			logAIBillingError(logContext, billingErr)
+		}
+	}
+	if completion != nil {
+		if copyErr != nil || billingErr != nil {
+			completion.Discard()
+			if copyErr == nil {
+				noteAIProxyStreamBillingFailure(w)
+			}
+		} else {
+			copyErr = completion.Commit()
 		}
 	}
 	if copyErr != nil && onFailure != nil {

@@ -19,13 +19,14 @@ import (
 // CanvasMediaRequest is an already-authorized request. BYOK credentials are kept
 // only in Channel, never in the persisted task or request log.
 type CanvasMediaRequest struct {
-	User        model.AuthUser
-	Channel     model.ModelChannel
-	BYOK        bool
-	Model       string
-	Endpoint    string
-	Body        []byte
-	ContentType string
+	User                model.AuthUser
+	Channel             model.ModelChannel
+	BYOK                bool
+	Model               string
+	Endpoint            string
+	Body                []byte
+	ContentType         string
+	ValidateImageOutput func([]string) error
 }
 
 func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
@@ -88,6 +89,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 				billingErr = billing.Hold(err.Error())
 			}
 		}
+		err = errors.Join(err, billingErr)
 		message := ""
 		if err != nil || billingErr != nil {
 			message = redactMediaError(errors.Join(err, billingErr).Error(), input.Channel.APIKey)
@@ -228,6 +230,9 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	urls, _, _, imageErr := MediaImageURLsFromAIResponse(payload, responseType, true, input.Endpoint == "/chat/completions")
 	err = imageErr
+	if err == nil && input.ValidateImageOutput != nil {
+		err = input.ValidateImageOutput(urls)
+	}
 	if err == nil {
 		if imageUsage.Reported {
 			imageUsage.Images = min(imageUsage.Images, len(urls))

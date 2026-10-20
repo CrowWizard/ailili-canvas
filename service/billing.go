@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,17 +137,94 @@ func (billing *ModelBilling) SettleResponse(payload []byte, contentType string) 
 	if billing == nil {
 		return nil
 	}
-	billing.mu.Lock()
-	kind := billing.Charge.Type
-	billing.mu.Unlock()
-	usage, err := ParseBillingUsage(kind, payload, contentType)
-	if err != nil {
+	if strings.Contains(strings.ToLower(contentType), "text/event-stream") || bytes.HasPrefix(bytes.TrimSpace(payload), []byte("data:")) || bytes.HasPrefix(bytes.TrimSpace(payload), []byte("event:")) {
 		billing.mu.Lock()
-		defer billing.mu.Unlock()
-		usageJSON, _ := json.Marshal(usage)
-		return billing.holdUnavailableUsage("供应商未返回可靠用量，预授权已保留，需管理员核对", string(usageJSON))
+		kind := billing.Charge.Type
+		billing.mu.Unlock()
+		capture := NewBillingUsageCapture(kind)
+		_, _ = capture.Write(payload)
+		return billing.SettleCapture(capture)
 	}
-	return billing.Settle(usage)
+	billing.mu.Lock()
+	charge := billing.Charge
+	billing.mu.Unlock()
+	if charge.Status == model.BillingSettled || charge.Status == model.BillingRefunded || charge.Status == model.BillingAwaitingPayment {
+		return billing.Settle(model.BillingUsage{})
+	}
+	usage, err := billingResponseUsage(charge, payload, contentType)
+	return billing.settleResponseUsage(usage, err)
+}
+
+// SettleCapture is called only after the upstream copy/conversion completed.
+// Transport failures must hold the reservation without attempting local fallback.
+func (billing *ModelBilling) SettleCapture(capture *BillingUsageCapture) error {
+	if billing == nil {
+		return nil
+	}
+	billing.mu.Lock()
+	charge := billing.Charge
+	billing.mu.Unlock()
+	if charge.Status == model.BillingSettled || charge.Status == model.BillingRefunded || charge.Status == model.BillingAwaitingPayment {
+		return billing.Settle(model.BillingUsage{})
+	}
+	usage, err := billingCaptureUsage(charge, capture)
+	return billing.settleResponseUsage(usage, err)
+}
+
+func (billing *ModelBilling) settleResponseUsage(usage model.BillingUsage, err error) error {
+	if err == nil {
+		return billing.Settle(usage)
+	}
+	billing.mu.Lock()
+	defer billing.mu.Unlock()
+	usageJSON, _ := json.Marshal(usage)
+	return billing.holdUnavailableUsage("供应商未返回可靠用量，预授权已保留，需管理员核对", string(usageJSON))
+}
+
+func billingResponseUsage(charge model.BillingCharge, payload []byte, contentType string) (model.BillingUsage, error) {
+	usage, err := ParseBillingUsage(charge.Type, payload, contentType)
+	if err == nil || charge.Type != model.AIModelTypeText {
+		return usage, err
+	}
+	root, parseErr := billingJSONObject(payload)
+	if parseErr != nil || billingHasUsage(root) {
+		return usage, err
+	}
+	return estimateTextBillingUsage(charge, payload)
+}
+
+func billingCaptureUsage(charge model.BillingCharge, capture *BillingUsageCapture) (model.BillingUsage, error) {
+	if capture == nil {
+		return model.BillingUsage{}, errBillingUsageMissing
+	}
+	usage, err := capture.Usage()
+	if err == nil || charge.Type != model.AIModelTypeText || capture.hasUsage {
+		return usage, err
+	}
+	payload, err := capture.textResponse()
+	if err != nil {
+		return usage, err
+	}
+	return estimateTextBillingUsage(charge, payload)
+}
+
+func estimateTextBillingUsage(charge model.BillingCharge, payload []byte) (model.BillingUsage, error) {
+	var request struct {
+		EstimatedInputTokens *int64 `json:"estimatedInputTokens"`
+	}
+	if json.Unmarshal([]byte(charge.RequestJSON), &request) != nil || request.EstimatedInputTokens == nil || *request.EstimatedInputTokens < 0 {
+		return model.BillingUsage{}, errors.New("账单缺少可靠的输入 Token 估算快照")
+	}
+	output, err := EstimateBillingOutputTokens(charge.Model, payload)
+	if err != nil {
+		return model.BillingUsage{}, err
+	}
+	input := *request.EstimatedInputTokens
+	if output < 0 || input > int64(^uint64(0)>>1)-output {
+		return model.BillingUsage{}, errors.New("估算 Token 用量溢出")
+	}
+	usage := model.BillingUsage{Estimated: true, InputTokens: input, OutputTokens: output, TotalTokens: input + output}
+	return usage, validateBillingUsage(usage)
 }
 
 // holdUnavailableUsage is called with mu held. The error is returned after the

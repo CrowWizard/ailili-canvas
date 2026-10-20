@@ -8,7 +8,7 @@ import { storageMediaId } from "@/lib/storage-media";
 import type { StorageImageSize } from "@/lib/storage-media";
 import type { StorageThumbnailStatus } from "@/services/api/storage";
 import { authenticatedFetch } from "@/services/api/request";
-import { mediaAccessExpiresAt, resolveStorageMediaUrl, storageMediaPreviewUrl, watchStorageThumbnailStatus } from "@/services/media-access";
+import { cachedStorageMediaUrl, mediaAccessExpiresAt, resolveStorageMediaUrl, storageMediaPreviewUrl, watchStorageThumbnailStatus } from "@/services/media-access";
 import { useUserStore } from "@/stores/use-user-store";
 
 type ControlledMediaState = { identity: string; url: string; revision: number; thumbnailStatus?: StorageThumbnailStatus };
@@ -16,15 +16,15 @@ type ControlledMediaState = { identity: string; url: string; revision: number; t
 export function useControlledMediaSource(source = "", storageKey?: string, beforeRenew?: () => void, thumbnail?: StorageImageSize, enabled = true, watchEnabled = enabled) {
     const session = useUserStore((state) => `${state.sessionId}:${state.sessionVersion}:${state.token}:${state.user?.id || ""}:${state.isReady}`);
     const id = storageMediaId(storageKey, source);
-    const identity = `${storageKey || ""}:${source}:${session}:${thumbnail}:${enabled}`;
+    const identity = `${storageKey || ""}:${source}:${session}:${enabled}`;
     const currentIdentity = useRef(identity);
     currentIdentity.current = identity;
     const mounted = useRef(false);
-    const [resolved, setResolved] = useState<ControlledMediaState>({ identity, url: id ? "" : source, revision: 0 });
+    const [resolved, setResolved] = useState<ControlledMediaState>(() => ({ identity, url: cachedStorageMediaUrl(storageKey, source), revision: 0 }));
     const attempted = useRef("");
     const renewCallback = useRef(beforeRenew);
     renewCallback.current = beforeRenew;
-    const url = enabled ? resolved.identity === identity ? resolved.url : id ? "" : source : "";
+    const url = enabled ? resolved.identity === identity ? resolved.url : cachedStorageMediaUrl(storageKey, source) : "";
     const thumbnailStatus = resolved.identity === identity ? resolved.thumbnailStatus : undefined;
     const displayUrl = storageMediaPreviewUrl(url, thumbnail, resolved.identity === identity ? resolved.revision : 0);
     useEffect(() => {
@@ -88,7 +88,7 @@ type MediaIdentity = { storageKey?: string };
 export const ControlledImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement> & MediaIdentity & { thumbnail?: StorageImageSize }>(function ControlledImage({ src, storageKey, thumbnail, loading = "lazy", onError, ...props }, ref) {
     const imageRef = useRef<HTMLImageElement>(null);
     const [visible, setVisible] = useState(loading !== "lazy");
-    const [seen, setSeen] = useState(loading !== "lazy");
+    const [seen, setSeen] = useState(() => loading !== "lazy" || Boolean(cachedStorageMediaUrl(storageKey, src)));
     useEffect(() => {
         if (loading !== "lazy") return;
         if (typeof IntersectionObserver === "undefined") { setVisible(true); setSeen(true); return; }

@@ -65,7 +65,7 @@
 
     - name: 配置独立 Nginx 端口
       ansible.builtin.import_tasks: tasks/nginx-config.yml
-      tags: [nginx]
+      tags: [application, nginx]
 
     - name: 验证发布结果
       ansible.builtin.import_tasks: tasks/existing-verify.yml

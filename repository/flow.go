@@ -173,6 +173,7 @@ func saveCanvasProjectBundle(db *gorm.DB, project model.CanvasProject, flow mode
 				return versionErr
 			}
 		}
+		if err := PruneProjectImageOperations(tx, project.UserID, project.ID, flow.Data, false); err != nil { return err }
 		if err := tx.Where("user_id = ? AND id = ?", project.UserID, project.ID).First(&savedProject).Error; err != nil {
 			return err
 		}

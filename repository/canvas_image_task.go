@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -21,10 +22,12 @@ func UpdateCanvasImageTask(task model.CanvasImageTask) (model.CanvasImageTask, e
 		return task, err
 	}
 
-	return task, db.Model(&model.CanvasImageTask{}).
+	result := db.Model(&model.CanvasImageTask{}).
 		Where("user_id = ? AND id = ?", task.UserID, task.ID).
-		Select("*").
-		Updates(&task).Error
+		Select("*").Updates(&task)
+	if result.Error != nil { return task, result.Error }
+	if result.RowsAffected != 1 { return task, gorm.ErrRecordNotFound }
+	return task, nil
 }
 
 func GetUserCanvasImageTask(userID string, id string) (model.CanvasImageTask, bool, error) {
@@ -34,9 +37,8 @@ func GetUserCanvasImageTask(userID string, id string) (model.CanvasImageTask, bo
 	}
 	var task model.CanvasImageTask
 	err = db.First(&task, "user_id = ? AND id = ?", userID, id).Error
-	if err != nil {
-		return model.CanvasImageTask{}, false, nil
-	}
+	if errors.Is(err, gorm.ErrRecordNotFound) { return model.CanvasImageTask{}, false, nil }
+	if err != nil { return model.CanvasImageTask{}, false, err }
 	return task, true, nil
 }
 
@@ -80,6 +82,9 @@ func DeleteUserCanvasImageTask(userID string, id string) error {
 	if err != nil {
 		return err
 	}
+	var count int64
+	if err := db.Model(&model.ImageOperation{}).Where("user_id = ? AND task_id = ?", userID, strings.TrimSpace(id)).Count(&count).Error; err != nil { return err }
+	if count > 0 { return errors.New("请通过图片操作或删除结果节点来释放关联任务") }
 	return db.Where("user_id = ? AND id = ?", userID, strings.TrimSpace(id)).Delete(&model.CanvasImageTask{}).Error
 }
 
@@ -101,6 +106,9 @@ func DeleteUserCanvasTasks(userID string, sourceID string, nodeIDs []string) err
 			)
 			if len(nodeIDs) > 0 {
 				query = query.Where("node_id IN ?", nodeIDs)
+			}
+			if _, imageTask := task.(*model.CanvasImageTask); imageTask {
+				query = query.Where("id NOT IN (?)", tx.Model(&model.ImageOperation{}).Select("task_id").Where("user_id = ? AND task_id <> ''", userID))
 			}
 			return query.Delete(task).Error
 		}

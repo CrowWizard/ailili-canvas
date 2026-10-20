@@ -232,6 +232,15 @@ systemctl status certbot.timer --no-pager
 - 未执行真实收费生成／结算、全设备与浏览器矩阵、完整故障交互、原生音视频播放和 IPv6／外部端口扫描；这些仍列入[待测试](pending-test.md)。固定 SHA 之后的多设备 CAS 必须另行同批发布前后端，不能混用本轮产物。
 
 
+### 7.4 配套更新执行结果
+
+- 当前生产已由 `f68e68e00a7470e1b15f` 配套更新到源码 `4095f1d92db2e76af5f25434603b07476566a8f1`／产物 `5673b152ebe70b8364d8`；API 镜像为 `infinite-canvas-api:5673b152ebe70b8364d8`，就绪后才切换静态 current，已解除维护。PostgreSQL 自动维护新增后台预览队列表；原 app.env／密钥不变，Nginx 站点已恢复升级前原文件。
+- 更新前四类生成任务均为 0，完成 PostgreSQL／对象及 IAM／Redis／app-data／配置与证书的一致备份。服务器保留 `/opt/infinite-canvas-docker/backups/update-5673b152ebe70b8364d8/backup.p7m`，控制机保留 `.deploy-artifacts/deploy-4095f1d/backup.p7m`；完整 SHA256 和实际解密结果与服务器明文归档一致，私钥以受限权限另存。独立无网络／无端口／无生产挂载的 PostgreSQL 容器实际恢复通过，恢复库身份在写入前确认，3 个账号／7 个项目／6 个 Flow／44 个对象计数一致；只清理本轮恢复容器及匿名卷。
+- 专属临时账号验证真实 Origin 登录、访客拒绝与普通用户管理边界，五个读取接口、首次空配置 ETag `0` 且无个人配置自动落库，三种媒体预签名上传、PNG 原字节／Range／匿名拒绝、三张 JPEG 后台就绪及 FFmpeg 解码、JSON 存储引用音轨提取和无音轨失败。五个接口在服务器本机 HTTPS 烟测约 `23～71ms`，不是用户网络时延承诺。
+- Chromium 在隔离登录上下文中验证正式首页、真实登录、画布私有图片／视频首帧解码、同项目刷新恢复，以及浏览器改名并从 API 确认落库；改名只推进 metadata revision，内容 revision 不变。真实提取的 PCM WAV 原生播放推进至 `0.197s`，总时长 `1.088s`。无缓存公网页面包含新的批量签票／状态和存储引用提取逻辑，不再包含旧 8 秒 Axios 路径；先前浏览器配置中观察到旧静态缓存，因此已有会话应强制刷新。
+- 本轮临时 1 个账号、1 个项目、3 个对象及其版本／引用／队列／配置残留已按显式清单清理，未调用桶枚举删除或通用孤立清理。解除维护前 22 张原业务表指纹、44 个原对象索引及桶内 81 个原物理文件摘要全部一致；恢复业务后的实时计数允许继续变化。依赖容器镜像／卷身份保留，NewAPI 容器 ID、镜像与启动时间不变；Nginx、画布及 NewAPI 公网核对通过。
+- 证据保留在 `.deploy-artifacts/deploy-4095f1d/` 的 `offsite-backup-verification.json`、`restore-verification.json`、`smoke-verification.json`、`browser-verification.json`、`cleanup-verification.json`、`preservation-verification.json`、`final-verification.json`、`public-verification.json`。目录含备份／私钥，不可整体公开或提交；未执行收费生成、供应商账单或设备／浏览器全矩阵，不把此次上线等同于全部待测项通过。
+
 ## 8. 回滚
 
 ### 触发条件

@@ -228,6 +228,17 @@ export async function cacheMediaAccess(storageKey: string, access: StorageMediaA
     }
 }
 
+/** Synchronous, session-scoped fast path for remounting already-seen media. */
+export function cachedStorageMediaUrl(storageKey?: string, source = "") {
+    const id = storageMediaId(storageKey, source);
+    if (!id) return source;
+    const { token, user, isReady } = useUserStore.getState();
+    if (!isReady || !token || !user?.id) return "";
+    const key = `browser:${id}`;
+    const cached = accesses.get(key);
+    return !renewals.has(key) && cached && Date.parse(cached.expiresAt) > Date.now() + 250 ? cached.url : "";
+}
+
 export async function resolveStorageMediaUrl(storageKey?: string, fallback = "", options: MediaAccessOptions = {}) {
     const id = storageMediaId(storageKey, fallback);
     if (!id) return fallback;

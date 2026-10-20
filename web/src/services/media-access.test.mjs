@@ -19,7 +19,7 @@ function setup() {
     const stores = new Map();
     const calls = [];
     let sequence = 0;
-    let state = { token: "token-a", sessionId: "session-a", sessionVersion: 0, user: { id: "user-a" } };
+    let state = { token: "token-a", sessionId: "session-a", sessionVersion: 0, user: { id: "user-a" }, isReady: true };
     state.requireLogin = () => { if (!state.token || !state.user) throw new Error("Login required"); return state.token; };
     const accessFor = (id, session = state.sessionId) => ({ url: `/api/files/${id}/content?ticket=${session}-${++sequence}`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
     const statusCalls = [];
@@ -103,6 +103,34 @@ test("page reload reuses the same valid browser URL and concurrent readers share
     assert.equal(await restored.resolveStorageMediaUrl("server:image"), urls[0]);
     assert.equal(app.calls.length, 1);
     assert.ok(restored.mediaAccessExpiresAt(urls[0]) > Date.now());
+});
+
+test("synchronous remount access excludes expired, renewing, and switched-session tickets", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const app = setup();
+    const media = app.load();
+    assert.equal(media.cachedStorageMediaUrl("server:image"), "");
+    const url = await media.resolveStorageMediaUrl("server:image");
+    assert.equal(media.cachedStorageMediaUrl("server:image"), url);
+    assert.equal(media.cachedStorageMediaUrl(undefined, "/api/files/image/content"), url);
+    t.mock.timers.tick(60_000);
+    assert.equal(media.cachedStorageMediaUrl("server:image"), "");
+    let release;
+    let issued;
+    const requestStarted = new Promise((resolve) => { issued = resolve; });
+    app.api.getStorageObjectAccessBatch = () => new Promise((resolve) => { release = resolve; issued(); });
+    const renewing = media.resolveStorageMediaUrl("server:image", "", { force: true });
+    assert.equal(media.cachedStorageMediaUrl("server:image"), "");
+    await requestStarted;
+    const renewed = { url: `${url}-renewed`, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    release({ items: { image: renewed }, errors: {} });
+    await renewing;
+    assert.equal(media.cachedStorageMediaUrl("server:image"), renewed.url);
+    app.change({ isReady: false });
+    assert.equal(media.cachedStorageMediaUrl("server:image"), "");
+    app.change({ isReady: true, token: "token-b", user: { id: "user-b" }, sessionId: "session-b" });
+    assert.equal(media.cachedStorageMediaUrl("server:image"), "");
+    assert.equal(app.calls.length, 1);
 });
 
 test("expired and explicitly renewed tickets are replaced, while upstream tickets are not persisted", async () => {

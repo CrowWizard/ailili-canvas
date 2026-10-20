@@ -58,6 +58,7 @@ func softDeleteUserCanvasProjects(db *gorm.DB, userID string, ids []string, dele
 		}).Create(&records).Error; err != nil {
 			return err
 		}
+		for _, id := range ids { if err := PruneProjectImageOperations(tx, userID, id, "", true); err != nil { return err } }
 		if err := tx.Where("flow_id IN (?)", tx.Model(&model.Flow{}).Select("id").Where("user_id = ? AND project_id IN ?", strings.TrimSpace(userID), ids)).Delete(&model.FlowVersion{}).Error; err != nil {
 			return err
 		}

@@ -3,6 +3,13 @@ map $request_uri $canvas_media_corp {
     ~^/api/ same-origin;
 }
 
+map $status $canvas_standalone_static_cache {
+    default "no-store";
+    200 "public, max-age=31536000, immutable";
+    206 "public, max-age=31536000, immutable";
+    304 "public, max-age=31536000, immutable";
+}
+
 log_format canvas_standalone_media_access '$remote_addr [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent $request_time';
 
 {% if canvas_tls_active %}
@@ -89,7 +96,14 @@ server {
         return 404;
     }
 
+    location ^~ /_next/static/ {
+        try_files $uri =404;
+        add_header Cache-Control $canvas_standalone_static_cache always;
+    }
+
     location / {
+        # HTML (including extensionless routes) and exported RSC .txt must revalidate.
+        add_header Cache-Control "no-cache" always;
         try_files $uri $uri.html $uri/ =404;
     }
 }

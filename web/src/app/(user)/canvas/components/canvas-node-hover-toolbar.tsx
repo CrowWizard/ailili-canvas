@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { App, Modal, Segmented, Tooltip } from "antd";
-import { AudioLines, Copy, Download, Ellipsis, FolderPlus, GalleryHorizontalEnd, Globe2, Info, Maximize2, MessageSquare, Minus, MousePointer2, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Upload, Video } from "lucide-react";
+import { App, Dropdown, Modal, Segmented, Tooltip } from "antd";
+import { AudioLines, Copy, Download, Ellipsis, FolderPlus, GalleryHorizontalEnd, Globe2, Info, Maximize2, MessageSquare, Minus, MousePointer2, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Upload, Video, WandSparkles } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { getErrorMessage } from "@/lib/error-message";
@@ -37,8 +37,11 @@ type CanvasNodeHoverToolbarProps = {
     onCrop: (node: CanvasNodeData) => void;
     onSplit: (node: CanvasNodeData) => void;
     onUpscale: (node: CanvasNodeData) => void;
-    onSuperResolve: (node: CanvasNodeData) => void;
+    onEnhance: (node: CanvasNodeData) => void;
     onAngle: (node: CanvasNodeData) => void;
+    onLighting: (node: CanvasNodeData) => void;
+    onNineGrid: (node: CanvasNodeData) => void;
+    onImageOperations: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
@@ -83,8 +86,11 @@ export function CanvasNodeHoverToolbar({
     onCrop,
     onSplit,
     onUpscale,
-    onSuperResolve,
+    onEnhance,
     onAngle,
+    onLighting,
+    onNineGrid,
+    onImageOperations,
     onViewImage,
     onReversePrompt,
     onRetry,
@@ -161,8 +167,8 @@ export function CanvasNodeHoverToolbar({
         }
         copyText(prompt, "提示词已复制");
     };
-    const imageTools = buildImageToolbarTools(node, { onUpload, onToggleFreeResize, onMaskEdit, onCrop, onSplit, onUpscale, onSuperResolve, onAngle, onViewImage, onCopyPrompt: copyImagePrompt, onReversePrompt }).filter(
-        (tool) => !isPanorama || tool.id !== "replace",
+    const imageTools = buildImageToolbarTools(node, { onUpload, onToggleFreeResize, onMaskEdit, onCrop, onSplit, onUpscale, onEnhance, onAngle, onLighting, onNineGrid, onViewImage, onCopyPrompt: copyImagePrompt, onReversePrompt }).filter(
+        (tool) => !isPanorama || !["replace", "angle", "lighting", "nineGrid", "maskEdit"].includes(tool.id),
     );
 
     function openImageToolSettings() {
@@ -250,6 +256,15 @@ export function CanvasNodeHoverToolbar({
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
             >
+                {hasImage ? (
+                    <Dropdown trigger={["click"]} onOpenChange={(open) => open ? onKeep(node.id) : onLeave()} menu={{ items: [
+                        ...imageTools.filter((tool) => ["angle", "lighting", "nineGrid", "enhance", "maskEdit", "split", "upscale", "crop"].includes(tool.id)).map((tool) => ({ key: tool.id, label: tool.label, icon: tool.icon, onClick: tool.onClick })),
+                        { type: "divider" },
+                        { key: "operations", label: "操作记录", icon: <Info className="size-4" />, onClick: () => onImageOperations(node) },
+                    ] }}>
+                        <button type="button" aria-label="图片工具" className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 hover:bg-[var(--canvas-hover)]"><WandSparkles className="size-4" /><span>图片工具</span></button>
+                    </Dropdown>
+                ) : null}
                 {toolbarTools.map((tool) => (
                     <ToolbarAction key={tool.id} {...tool} showLabel={isText ? false : showImageToolLabels} />
                 ))}
@@ -343,6 +358,12 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
                             <InfoRow label="尺寸" value={`${Math.round(node.width)} x ${Math.round(node.height)}`} />
                             <InfoRow label="位置" value={`${Math.round(node.position.x)}, ${Math.round(node.position.y)}`} />
                             <InfoRow label="状态" value={node.metadata?.status || "idle"} />
+                            {node.metadata?.imageOperation ? <>
+                                <InfoRow label="操作" value={node.metadata.imageOperation.kind} />
+                                <InfoRow label="来源节点" value={node.metadata.imageOperation.sourceNodeId} />
+                                <InfoRow label="来源资产" value={node.metadata.imageOperation.sourceStorageKey} />
+                                <InfoRow label="操作参数" value={JSON.stringify(node.metadata.imageOperation.parameters, null, 2)} />
+                            </> : null}
                             {batchCount > 1 ? <InfoRow label="图片组" value={`${batchCount} 张`} /> : null}
                             {(isPanoramaNodeType(node.type) ? node.metadata?.panoramaSourcePrompt : node.metadata?.prompt) ? (
                                 <InfoRow label="提示词" value={isPanoramaNodeType(node.type) ? node.metadata?.panoramaSourcePrompt : node.metadata?.prompt} />

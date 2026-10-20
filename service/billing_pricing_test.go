@@ -13,7 +13,7 @@ import (
 )
 
 func billingTestTextPrice() model.ModelCost {
-	return model.ModelCost{Model: "typed-model", Type: model.AIModelTypeText, ReserveCredits: 10, Text: &model.TextModelPrice{InputCredits: 1000000, OutputCredits: 2000000, CachedInputCredits: 100000}}
+	return model.ModelCost{Model: "typed-model", Type: model.AIModelTypeText, Text: &model.TextModelPrice{InputCredits: 1000000, OutputCredits: 2000000, CachedInputCredits: 100000}}
 }
 func TestBillingTextCacheAndOnceRounding(t *testing.T) {
 	p := billingTestTextPrice()
@@ -441,11 +441,6 @@ func TestBillingTypedValidationAndExplicitFreeAudio(t *testing.T) {
 	normalized := normalizePublicSetting(model.PublicSetting{ModelChannel: model.PublicModelChannelSetting{ModelCosts: []model.ModelCost{image}}})
 	if normalized.ModelChannel.ModelCosts[0].Image.Rules[0].Credits != -1 {
 		t.Fatal("normalization silently made invalid price free")
-	}
-	text := billingTestTextPrice()
-	text.ReserveCredits = 0
-	if ValidateModelCost(text) == nil {
-		t.Fatal("paid token model without reserve accepted")
 	}
 	if ValidateModelCost(model.ModelCost{Model: "unset", Type: model.AIModelTypeImage}) == nil {
 		t.Fatal("absent price accepted")

@@ -23,19 +23,42 @@ func billingCounter(m map[string]any, required bool, keys ...string) (int64, err
 	}
 	return 0, nil
 }
+
+// Presence is deliberately different from a non-null, complete usage object.
+// A malformed provider report must never turn into a local estimate.
+func billingHasUsage(root map[string]any) bool {
+	for _, key := range []string{"usage", "usageMetadata", "billingUsage"} {
+		if _, exists := root[key]; exists {
+			return true
+		}
+	}
+	if response, ok := root["response"].(map[string]any); ok {
+		for _, key := range []string{"usage", "usageMetadata", "billingUsage"} {
+			if _, exists := response[key]; exists {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func billingTextUsage(root map[string]any) (model.BillingUsage, error) {
 	var u model.BillingUsage
 	if response, ok := root["response"].(map[string]any); ok {
 		root = response
 	}
-	m, ok := root["usage"].(map[string]any)
+	value, exists := root["usage"]
 	gemini := false
-	if !ok {
-		m, ok = root["usageMetadata"].(map[string]any)
-		gemini = ok
+	if !exists {
+		value, exists = root["usageMetadata"]
+		gemini = exists
 	}
-	if !ok {
+	if !exists {
 		return u, errBillingUsageMissing
+	}
+	m, ok := value.(map[string]any)
+	if !ok {
+		return u, errors.New("供应商 Token 用量对象无效")
 	}
 	var err error
 	if gemini {
@@ -319,6 +342,9 @@ func ParseBillingUsage(kind model.AIModelType, payload []byte, contentType strin
 		if e = json.Unmarshal(encoded, &u); e != nil {
 			return u, e
 		}
+		if u.Estimated {
+			return model.BillingUsage{}, errors.New("供应商不能声明本地估算用量")
+		}
 		return u, validateBillingUsage(u)
 	}
 	switch kind {
@@ -367,9 +393,9 @@ func billingHasAudio(v any, depth int) bool {
 	return false
 }
 
-// BillingUsageCapture retains only bounded current framing scratch and the latest
-// canonical usage. Text deltas and media are discarded as soon as an event ends.
-// Oversized records are skipped, never truncated into an apparently valid charge.
+// BillingUsageCapture retains bounded framing scratch and the latest usage.
+// Until a usage field appears, text-only responses also retain a bounded decoded
+// accumulator for local fallback; no complete SSE wire or unbounded media is kept.
 type BillingUsageCapture struct {
 	kind           model.AIModelType
 	line           []byte
@@ -381,6 +407,10 @@ type BillingUsageCapture struct {
 	nativeOverflow bool
 	usage          model.BillingUsage
 	err            error
+	hasUsage       bool
+	text           *textStreamState
+	textBytes      int
+	textErr        error
 }
 
 const billingUsageCaptureLimit = 256 << 10
@@ -391,29 +421,86 @@ func NewBillingUsageCapture(kind model.AIModelType) *BillingUsageCapture {
 func (c *BillingUsageCapture) consumeEvent() {
 	if c.droppingEvent {
 		c.err = errors.New("供应商流式记录过大，缺少可核实最终用量")
-	}
-	if !c.droppingEvent && len(bytes.TrimSpace(c.event)) > 0 && !bytes.Equal(bytes.TrimSpace(c.event), []byte("[DONE]")) {
-		u, err := ParseBillingUsage(c.kind, c.event, "application/json")
-		root, _ := billingJSONObject(c.event)
-		hasUsage := root["usage"] != nil || root["usageMetadata"] != nil || root["billingUsage"] != nil
-		if response, ok := root["response"].(map[string]any); ok {
-			hasUsage = hasUsage || response["usage"] != nil
-		}
-		if root["error"] != nil || billingString(root["type"]) == "response.failed" || billingString(root["type"]) == "error" {
-			err = errors.New("供应商流式返回失败，需核对实际用量")
-		}
-		if err == nil {
-			if c.kind == model.AIModelTypeImage {
-				u.Images += c.usage.Images
+		c.textErr = c.err
+		c.text = nil
+	} else if event := bytes.TrimSpace(c.event); len(event) > 0 {
+		if bytes.Equal(event, []byte("[DONE]")) {
+			c.captureText(event, nil)
+		} else {
+			u, err := ParseBillingUsage(c.kind, event, "application/json")
+			root, _ := billingJSONObject(event)
+			hasUsage := billingHasUsage(root)
+			if hasUsage {
+				c.hasUsage = true
+				c.text = nil
 			}
-			c.usage = u
-			c.err = nil
-		} else if hasUsage || !errors.Is(err, errBillingUsageMissing) {
-			c.err = fmt.Errorf("供应商用量记录无效: %w", err)
+			c.captureText(event, root)
+			if root["error"] != nil || billingString(root["type"]) == "response.failed" || billingString(root["type"]) == "error" {
+				err = errors.New("供应商流式返回失败，需核对实际用量")
+			}
+			if err == nil {
+				if c.kind == model.AIModelTypeImage {
+					u.Images += c.usage.Images
+				}
+				c.usage = u
+				c.err = nil
+			} else if hasUsage || !errors.Is(err, errBillingUsageMissing) {
+				c.err = fmt.Errorf("供应商用量记录无效: %w", err)
+			}
 		}
 	}
 	c.event = c.event[:0]
 	c.droppingEvent = false
+}
+
+func (c *BillingUsageCapture) captureText(event []byte, root map[string]any) {
+	if c.kind != model.AIModelTypeText || c.hasUsage || c.textErr != nil {
+		return
+	}
+	c.textBytes += len(event)
+	if c.textBytes > billingUsageCaptureLimit {
+		c.textErr = errors.New("供应商文本输出超过本地用量估算上限")
+		c.text = nil
+		return
+	}
+	if c.text == nil {
+		protocol := "chat"
+		if strings.HasPrefix(billingString(root["type"]), "response.") {
+			protocol = "responses"
+		} else if _, ok := root["candidates"]; ok {
+			protocol = "gemini"
+		}
+		c.text = newTextStreamState(protocol)
+	}
+	if err := c.text.accept(event); err != nil {
+		c.textErr = err
+		c.text = nil
+	}
+}
+
+// textResponse is used only after Usage has established that no usage field was
+// present. finish reuses the normal decoder's terminal and completeness checks.
+func (c *BillingUsageCapture) textResponse() ([]byte, error) {
+	if c.kind != model.AIModelTypeText || c.hasUsage {
+		return nil, errBillingUsageMissing
+	}
+	if c.mode == 'j' {
+		if c.nativeOverflow {
+			return nil, errors.New("供应商文本输出超过本地用量估算上限")
+		}
+		return c.native, nil
+	}
+	if c.textErr != nil {
+		return nil, c.textErr
+	}
+	if c.text == nil {
+		return nil, errBillingUsageMissing
+	}
+	root, err := c.text.finish()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(root)
 }
 func (c *BillingUsageCapture) consumeLine() {
 	line := bytes.TrimSuffix(c.line, []byte("\r"))
@@ -475,6 +562,8 @@ func (c *BillingUsageCapture) Usage() (model.BillingUsage, error) {
 		if c.nativeOverflow {
 			return model.BillingUsage{}, errors.New("供应商原生用量记录过大，需人工核对")
 		}
+		root, _ := billingJSONObject(c.native)
+		c.hasUsage = billingHasUsage(root)
 		return ParseBillingUsage(c.kind, c.native, "application/json")
 	}
 	if len(c.line) > 0 || c.droppingLine {

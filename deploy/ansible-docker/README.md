@@ -81,6 +81,8 @@ canvas_server_name: 43.255.159.8
 
 四个命名卷保存数据库、缓存、Silo 对象及 `/app/data`（包括 AI 日志）。静态版本位于 `releases/发布摘要/web`，`current` 链接切换当前站点。重复部署校验归档 SHA256、复用同版本镜像、恢复缺失静态文件，不清空数据。
 
+页面入口（裸路由、HTML、目录首页及 Next 导出 RSC `.txt`）使用 `Cache-Control: no-cache`，普通导航需校验当前版本；`/_next/static/` 成功及 304 响应可长期 `immutable`，缺失脚本为 `no-store`。更新前端时必须应用当前 Nginx 模板并校验、重载配置；只切换 `current` 或沿用仅 reload 的旧更新包不会改变旧缓存规则。曾按旧策略缓存的浏览器可能仍需一次强制刷新；不会自动重载正在编辑的页面。
+
 ```bash
 # 在目标机查看本项目状态/日志
 cd /opt/infinite-canvas-docker

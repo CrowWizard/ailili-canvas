@@ -6,7 +6,7 @@ import { App, Button, Col, Form, Input, InputNumber, Modal, Row, Select, Space, 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { describeModelPrice, modelPriceError, modelTypeLabels, videoUnitLabels } from "@/lib/model-pricing";
+import { describeModelPrice, modelPriceError, modelTypeLabels, normalizeModelPrice, videoUnitLabels } from "@/lib/model-pricing";
 import { fetchAdminModels, type AdminModelCost } from "@/services/api/admin";
 import type { ModelType } from "@/services/api/billing";
 import { useUserStore } from "@/stores/use-user-store";
@@ -26,8 +26,7 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
         return { model, type: entry?.modelType, price: value.find((price) => price.model === model) };
     });
     const save = async () => {
-        const price = await form.validateFields();
-        if (price.video && price.video.unit !== "token") delete price.video.tokenField;
+        const price = normalizeModelPrice(await form.validateFields());
         const error = modelPriceError(price);
         if (error) { message.error(getErrorMessage(error)); return; }
         onChange([...value.filter((item) => item.model !== price.model), price]);
@@ -58,14 +57,14 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
             <Form form={form} layout="vertical" clearOnDestroy>
                 <Form.Item name="model" hidden><Input /></Form.Item>
                 <Form.Item name="type" hidden><Input /></Form.Item>
-                <Form.Item name="reserveCredits" label="预冻结算力点" rules={integerRules} extra="文本和视频 Token 非零计价必须大于 0；其它模式按请求规格自动冻结。最终按真实用量结算，多退少补。">
+                {editing?.type === "video" && videoUnit === "token" ? <Form.Item name="reserveCredits" label="预冻结算力点" rules={integerRules} extra="视频 Token 非零计价必须大于 0。最终按供应商真实用量结算，多退少补。">
                     <InputNumber min={0} max={Number.MAX_SAFE_INTEGER} precision={0} style={{ width: "100%" }} />
-                </Form.Item>
+                </Form.Item> : null}
                 {editing?.type === "text" ? <Row gutter={16}>
                     {([{ field: "inputCredits", label: "输入（不含缓存）" }, { field: "outputCredits", label: "输出（含推理）" }, { field: "cachedInputCredits", label: "缓存输入" }] as const).map(({ field, label }) => <Col key={field} xs={24} sm={8}>
                         <Form.Item name={["text", field]} label={`${label} · 点/百万 Token`} rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item>
                     </Col>)}
-                    <Col span={24}><Typography.Paragraph type="secondary">缓存属于输入的一部分，不重复计费。每个请求汇总后只向上取整一次，最低结算单位为 1 点。</Typography.Paragraph></Col>
+                    <Col span={24}><Typography.Paragraph type="secondary">服务端按预计输入费用自动预冻结，收费请求至少冻结 1 点，无需填写固定点数。最终优先按供应商 usage 结算；未提供 usage 且响应完整成功时，才按本地 Token 估算结算。缓存属于输入的一部分，不重复计费；每个请求汇总后只向上取整一次，最低结算单位为 1 点。</Typography.Paragraph></Col>
                 </Row> : null}
                 {editing?.type === "image" ? <>
                     <Typography.Paragraph type="secondary">每张成功输出图像计费，失败图片和参考图不计费。auto 表示该维度通用；只配 auto / auto 即可覆盖所有尺寸、比例和质量。优先使用尺寸与质量均匹配的规则，其次为具体尺寸、具体质量，最后为通用规则。请求省略规格时使用 auto，不会套用具体规格价格。</Typography.Paragraph>

@@ -51,6 +51,7 @@ function mountMedia() {
         },
     };
     const media = {
+        cachedStorageMediaUrl: () => "",
         mediaAccessExpiresAt: () => 0,
         resolveStorageMediaUrl: async (key, fallback, options) => {
             resolutions.push({ key, options });

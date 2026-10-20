@@ -15,6 +15,17 @@ const statuses: Record<BillingStatus, string> = { reserved: "已冻结", awaitin
 const statusColors: Record<BillingStatus, string> = { reserved: "processing", awaiting_usage: "warning", awaiting_payment: "error", settled: "success", refunded: "default" };
 type ResolutionForm = { reason: string; usage: Partial<BillingUsage> };
 
+function BillingUsageSource({ snapshot }: { snapshot: string }) {
+    try {
+        const usage = JSON.parse(snapshot || "{}") as Partial<BillingUsage> | null;
+        if (usage?.estimated === true) return <Tag color="gold">本地 Token 估算</Tag>;
+        if (usage?.reported === true) return <Tag color="blue">供应商报告</Tag>;
+        return <Tag>未记录用量来源</Tag>;
+    } catch {
+        return <Tag color="warning">用量快照无法解析</Tag>;
+    }
+}
+
 export function BillingReconciliation() {
     const token = useUserStore((state) => state.token);
     const { message } = App.useApp();
@@ -44,7 +55,7 @@ export function BillingReconciliation() {
             const request = JSON.parse(bill.request || "{}") as Partial<BillingUsage>;
             const known = JSON.parse(bill.usage || "{}") as Partial<BillingUsage>;
             usage = { size: request.size, quality: request.quality, audio: request.audio };
-            if (known.reported) usage = { ...usage, ...known };
+            if (known.reported === true || known.estimated === true) usage = { ...usage, ...known };
             if (bill.type === "video" && !known.outputTokensReported) delete usage.outputTokens;
             if (bill.type === "video" && !known.totalTokensReported) delete usage.totalTokens;
         } catch { /* 原始快照仍显示在账单详情，不能将解析失败当成零用量。 */ }
@@ -108,6 +119,7 @@ export function BillingReconciliation() {
             expandable={{ expandedRowRender: (bill) => <Flex vertical gap={8}>
                 <Typography.Text copyable>账单 ID：{bill.id}</Typography.Text>
                 <Typography.Text>接口：{bill.endpoint}</Typography.Text>
+                <div><Typography.Text>用量来源：</Typography.Text><BillingUsageSource snapshot={bill.usage} /></div>
                 {([{ label: "价格快照", value: bill.pricing }, { label: "请求规格", value: bill.request }, { label: "已知用量", value: bill.usage }] as const).map(({ label, value }) => <div key={label}><Typography.Text strong>{label}</Typography.Text><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflow: "auto", margin: "4px 0", padding: 12, borderRadius: 6, border: `1px solid ${antToken.colorBorderSecondary}`, background: antToken.colorFillQuaternary, color: antToken.colorText, fontSize: 13, lineHeight: 1.6 }}>{value || "未报告"}</pre></div>)}
                 <Typography.Text type="secondary">原因：{bill.reason || "—"}</Typography.Text>
             </Flex> }}
@@ -115,6 +127,7 @@ export function BillingReconciliation() {
                 { title: "用户 ID", dataIndex: "userId", width: 180, ellipsis: true },
                 { title: "模型", dataIndex: "model", width: 180, render: (_, bill) => <Space direction="vertical" size={0}><Typography.Text>{bill.model}</Typography.Text><Typography.Text type="secondary">{modelTypeLabels[bill.type]}</Typography.Text></Space> },
                 { title: "状态", width: 130, render: (_, bill) => <Tag color={statusColors[bill.status]}>{statuses[bill.status]}</Tag> },
+                { title: "用量来源", width: 150, render: (_, bill) => <BillingUsageSource snapshot={bill.usage} /> },
                 { title: "预冻结", dataIndex: "reservedCredits", width: 100 },
                 { title: "实际应付", width: 100, render: (_, bill) => ["settled", "awaiting_payment"].includes(bill.status) ? bill.actualCredits : "待核算" },
                 { title: "更新时间", width: 170, render: (_, bill) => dayjs(bill.updatedAt).format("YYYY-MM-DD HH:mm:ss") },
@@ -126,9 +139,10 @@ export function BillingReconciliation() {
         </Card>
         <Modal title={selected?.action === "refund" ? "确认退还冻结算力点" : "核对用量并结算"} open={Boolean(selected)} onCancel={() => setSelected(null)} onOk={() => void resolve()} confirmLoading={mutation.isPending} okText={selected?.action === "refund" ? "确认退还" : "确认结算"} okButtonProps={{ danger: selected?.action === "refund" }} cancelText="取消" width={680}>
             <Typography.Paragraph>模型：{selected?.bill.model} · 原预冻结：{selected?.bill.reservedCredits} 点</Typography.Paragraph>
+            {selected ? <Typography.Paragraph>已记录用量来源：<BillingUsageSource snapshot={selected.bill.usage} /></Typography.Paragraph> : null}
             {selected?.action === "refund" ? <Typography.Paragraph type="warning">仅在确认失败或不应收费时退还。未明确失败的已完成请求应补录用量，不应直接退款。</Typography.Paragraph> : null}
             <Form form={form} layout="vertical">
-                {selected?.action === "settle" && selected.bill.status === "awaiting_payment" ? <Form.Item label="修正供应商用量" extra="关闭时直接重试已记录用量的结算；用户需先补足可用余额。"><Switch checked={editUsage} onChange={setEditUsage} /></Form.Item> : null}
+                {selected?.action === "settle" && selected.bill.status === "awaiting_payment" ? <Form.Item label="修正已记录用量" extra="关闭时直接重试已记录用量的结算；开启后请按核对的供应商真实用量补录。用户需先补足可用余额。"><Switch checked={editUsage} onChange={setEditUsage} /></Form.Item> : null}
                 {selected?.action === "settle" && editUsage ? <Row gutter={16}>
                     {numericFields.map(({ name, label }) => <Col xs={24} sm={12} key={name}><Form.Item name={["usage", name]} label={label} rules={[{ required: true, type: "integer", min: 0, max: Number.MAX_SAFE_INTEGER, message: "请填真实非负整数用量，明确 0 也必须填写" }]}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>)}
                     {selected.bill.type === "image" || selected.bill.type === "video" ? <>

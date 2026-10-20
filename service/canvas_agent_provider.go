@@ -434,12 +434,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				return
 			}
 			if capture != nil {
-				usage, usageErr := capture.Usage()
-				if usageErr != nil {
-					e = errors.Join(usageErr, billing.Hold("inference usage unavailable"))
-				} else {
-					e = billing.Settle(usage)
-				}
+				e = billing.SettleCapture(capture)
 				if e != nil {
 					gate.Discard()
 					fail(http.StatusPaymentRequired, "inference settlement failed", e)

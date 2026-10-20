@@ -255,3 +255,10 @@ type UploadedImage = {
 5. 删除时会同时 `URL.revokeObjectURL`，并从内存缓存 `objectUrls` 移除。
 
 这套方式可以避免同一张图片被画布、素材或助手同时引用时误删。
+
+## 图片高级操作快照
+
+六项图片工具继续产出普通 `image` 节点，不覆盖原节点。`metadata.imageOperation` 保存操作 ID、kind、execution、源节点／存储键与参数快照；完整冻结输入和结果位于服务端 `image_operations`，模型执行关联现有 `canvas_image_tasks`。源身份是 `server:` 存储键，不是过期票据或 `blob:` 地址。
+
+服务端事务确认操作与 Flow 后才应用衍生节点；切分需上传并完成确认后才插入结果。重新打开项目按操作记录恢复仍存在节点的状态，不插回已删除节点。复制／导出清除可控制原任务的 operation/task ID，保留来源显示快照；运行中副本明确为失败，不接管或重放原收费任务。独立 mask、参考和源图由操作引用保护，删除规则见[数据库结构](backend-database.md#image_operations)。
+

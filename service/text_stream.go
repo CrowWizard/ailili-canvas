@@ -332,7 +332,7 @@ func streamIndex(value any) (int, error) {
 
 func (s *textStreamState) acceptChat(event map[string]any) error {
 	for key, value := range event {
-		if key != "choices" && value != nil {
+		if key != "choices" && (value != nil || key == "usage" || key == "usageMetadata" || key == "billingUsage") {
 			s.payload[key] = value
 		}
 	}

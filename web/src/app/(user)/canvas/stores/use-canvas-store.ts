@@ -12,6 +12,7 @@ import { stableStorageMedia } from "@/lib/storage-media";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import type { CanvasAgentConfig, CanvasAssistantSession, CanvasConnection, CanvasNodeData, CanvasPendingAgentRequest, ViewportTransform } from "../types";
 import { applyCanvasWorkspace, canvasContentChanged, canvasMetadataPatch, canvasWorkspacePatch, mergeCanvasProjectSnapshots, mergeCanvasWorkspacePatches, type CanvasMetadataPatch, type CanvasWorkspacePatch } from "../utils/canvas-project-state";
+import { detachImageOperation } from "../image-operation";
 
 export type CanvasSidePanelState = { open: boolean; width: number };
 export const DEFAULT_CANVAS_SIDE_PANEL: CanvasSidePanelState = { open: false, width: 260 };
@@ -364,7 +365,7 @@ export const useCanvasStore = create<CanvasStore>()(
             if (!source) throw new Error("没有可另存的画布草稿");
             const draft = captureProjectDraft(applyCanvasWorkspace(source, state.workspaceDrafts[id] || {}));
             const now = new Date().toISOString();
-            const copy: CanvasProject = { ...draft, id: nanoid(), title: `${draft.title}（草稿副本）`, flowId: undefined, flowRevision: 0, metadataRevision: 0, workspaceRevision: 0, createdAt: now, updatedAt: now, pendingAgentRequest: undefined, autoTitlePending: false };
+            const copy: CanvasProject = { ...draft, nodes: draft.nodes.map((node) => detachImageOperation(node)), id: nanoid(), title: `${draft.title}（草稿副本）`, flowId: undefined, flowRevision: 0, metadataRevision: 0, workspaceRevision: 0, createdAt: now, updatedAt: now, pendingAgentRequest: undefined, autoTitlePending: false };
             const saved = await commitCanvasProject(copy.id, () => copy);
             return saved.id;
         },
@@ -388,7 +389,7 @@ export const useCanvasStore = create<CanvasStore>()(
                 id: nanoid(), title: source.title || "导入画布", createdAt: now, updatedAt: now, flowRevision: 0,
                 cover: source.cover,
                 assistantDraft: source.assistantDraft,
-                nodes: source.nodes || [], connections: source.connections || [], chatSessions: source.chatSessions || [], activeChatId: source.activeChatId || null,
+                nodes: (source.nodes || []).map((node) => detachImageOperation(node)), connections: source.connections || [], chatSessions: source.chatSessions || [], activeChatId: source.activeChatId || null,
                 agentConfig: source.agentConfig || null, autoTitlePending: false,
                 backgroundMode: source.backgroundMode || "dots", showImageInfo: source.showImageInfo || false,
                 viewport: source.viewport || initialViewport, sidePanel: source.sidePanel || DEFAULT_CANVAS_SIDE_PANEL, agentPanel: source.agentPanel || DEFAULT_CANVAS_AGENT_PANEL,

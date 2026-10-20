@@ -103,9 +103,13 @@ func RebuildStorageObjectRefs() error {
 		}
 	}
 	versions, err := repository.ListLiveFlowVersionDataForStorageRefs()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	for _, version := range versions {
-		for _, objectID := range collectServerStorageObjectIDs([]byte(version.Data)) { add(version.UserID, model.StorageRefProject, version.ProjectID, objectID) }
+		for _, objectID := range collectServerStorageObjectIDs([]byte(version.Data)) {
+			add(version.UserID, model.StorageRefProject, version.ProjectID, objectID)
+		}
 	}
 	configs, err := repository.ListUserConfigsForStorageRefs()
 	if err != nil {
@@ -145,6 +149,15 @@ func RebuildStorageObjectRefs() error {
 	}
 	for _, task := range imageTasks {
 		add(task.UserID, model.StorageRefCanvasImageTask, task.ID, serverStorageObjectID(task.StorageKey))
+	}
+	operations, err := repository.ListImageOperationsForStorageRefs()
+	if err != nil {
+		return err
+	}
+	for _, operation := range operations {
+		for _, id := range repository.ImageOperationStorageIDs(operation) {
+			add(operation.UserID, model.StorageRefImageOperation, operation.ID, id)
+		}
 	}
 	audioTasks, err := repository.ListCanvasAudioTasksForStorageRefs()
 	if err != nil {
@@ -221,7 +234,7 @@ func CurrentUserStorageUsage(ctx context.Context) (StorageUsage, error) {
 			switch ref.RefType {
 			case model.StorageRefProject:
 				projectIDs[ref.RefID] = struct{}{}
-			case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask:
+			case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask, model.StorageRefImageOperation:
 				if sourceID := taskSource[ref.RefID]; sourceID != "" {
 					projectIDs[sourceID] = struct{}{}
 				}
@@ -304,7 +317,9 @@ func syncJSONStorageRefs(ctx context.Context, userID, refType, refID string, raw
 
 func canvasProjectStorageObjectIDs(payloads []string) []string {
 	ids := make([]string, 0)
-	for _, payload := range payloads { ids = append(ids, collectServerStorageObjectIDs([]byte(payload))...) }
+	for _, payload := range payloads {
+		ids = append(ids, collectServerStorageObjectIDs([]byte(payload))...)
+	}
 	return uniqueTrimmedStorageIDs(ids)
 }
 
@@ -499,7 +514,7 @@ func exclusiveProjectID(refs []model.StorageObjectRef, taskSource map[string]str
 				return ""
 			}
 			projectID = ref.RefID
-		case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask:
+		case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask, model.StorageRefImageOperation:
 			sourceID := taskSource[ref.RefID]
 			if sourceID == "" {
 				continue
@@ -536,7 +551,7 @@ func primaryStorageCategory(refs []model.StorageObjectRef, taskSource map[string
 			if videoID == "" {
 				videoID = ref.RefID
 			}
-		case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask:
+		case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask, model.StorageRefImageOperation:
 			hasCanvasTask = true
 			if projectID == "" {
 				projectID = taskSource[ref.RefID]
@@ -569,6 +584,13 @@ func canvasTaskSourceByID(userID string) (map[string]string, error) {
 	}
 	for _, task := range audios {
 		result[task.ID] = task.SourceID
+	}
+	operations, err := repository.ListUserImageOperationSources(userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, operation := range operations {
+		result[operation.ID] = operation.ProjectID
 	}
 	return result, nil
 }

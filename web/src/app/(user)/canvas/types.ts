@@ -1,3 +1,5 @@
+import type { ImageOperationSnapshot } from "./image-operation";
+
 export type Position = {
     x: number;
     y: number;
@@ -103,6 +105,7 @@ export type CanvasNodeMetadata = {
     startedAt?: number;
     progress?: number;
     imageTaskId?: string;
+    imageOperation?: ImageOperationSnapshot;
     imageTaskResultId?: string;
     videoTaskId?: string;
     videoTaskVideoId?: string;

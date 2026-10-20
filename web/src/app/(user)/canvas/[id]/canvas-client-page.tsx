@@ -16,6 +16,8 @@ import { PendingGenerationTaskError } from "@/services/api/generation-task";
 import { createCanvasImageTask, pollCanvasImageTaskStatus, requestImageQuestion, requestStructuredText, type CanvasImageTask } from "@/services/api/image";
 import { createCanvasAudioTask, pollCanvasAudioTaskStatus, type CanvasAudioTask } from "@/services/api/audio";
 import { concatCanvasVideos, createVideoGenerationTask, formatVideoTaskError, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, type VideoResponse } from "@/services/api/video";
+import { completeLocalImageOperation, createImageOperation, deleteImageOperation, getImageOperation, listImageOperationModels, listImageOperations, retryImageOperation, type ImageOperationResult } from "@/services/api/image-operations";
+import { detachImageOperation, projectImageOperations, type ImageOperation, type ImageOperationInput, type ImageOperationModel, type ImageOperationParameters } from "../image-operation";
 import {
     GROK_VIDEO_MAX_SECONDS,
     GROK_VIDEO_PROMPT_SPLIT_FAILED,
@@ -64,10 +66,9 @@ import { CanvasDirector } from "../components/canvas-director";
 import { CanvasDirectorNodePanel } from "../components/canvas-director-node-panel";
 import { CanvasAssistantPanel } from "../components/canvas-assistant-panel";
 import { CanvasNodeContextMenu } from "../components/canvas-context-menu";
-import { CanvasNodeAngleDialog, type CanvasImageAngleParams } from "../components/canvas-node-angle-dialog";
+import type { ImageCamera, ImageElementEdit, ImageLighting } from "../image-operation";
 import { CanvasNodeCropDialog, type CanvasImageCropRect } from "../components/canvas-node-crop-dialog";
-import { CanvasNodeMaskEditDialog, type CanvasImageMaskEditPayload } from "../components/canvas-node-mask-edit-dialog";
-import { CanvasNodeSplitDialog, type CanvasImageSplitParams } from "../components/canvas-node-split-dialog";
+import type { CanvasImageSplitParams, CanvasImageSplitOptions } from "../components/canvas-node-split-dialog";
 import { CanvasNodeUpscaleDialog, type CanvasImageUpscaleParams } from "../components/canvas-node-upscale-dialog";
 import { buildNodeChatMessages, buildNodeGenerationContext, buildNodeGenerationInputs, hydrateNodeGenerationContext, type NodeGenerationContext, type NodeGenerationInput } from "../components/canvas-node-generation";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "../components/canvas-node-hover-toolbar";
@@ -110,6 +111,12 @@ import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio } from "@/types/media";
 
 const CanvasPanoramaViewer = dynamic(() => import("../components/canvas-panorama-viewer"), { ssr: false, loading: () => null });
+const CanvasNodeAngleDialog = dynamic(() => import("../components/canvas-node-angle-dialog").then((module) => module.CanvasNodeAngleDialog), { ssr: false });
+const CanvasNodeMaskEditDialog = dynamic(() => import("../components/canvas-node-mask-edit-dialog").then((module) => module.CanvasNodeMaskEditDialog), { ssr: false });
+const CanvasNodeSplitDialog = dynamic(() => import("../components/canvas-node-split-dialog").then((module) => module.CanvasNodeSplitDialog), { ssr: false });
+const CanvasNodeLightingDialog = dynamic(() => import("../components/canvas-node-lighting-dialog").then((module) => module.CanvasNodeLightingDialog), { ssr: false });
+const CanvasNodeImageEnhanceDialog = dynamic(() => import("../components/canvas-node-image-enhance-dialog").then((module) => module.CanvasNodeImageEnhanceDialog), { ssr: false });
+const CanvasNodeNineGridDialog = dynamic(() => import("../components/canvas-node-nine-grid-dialog").then((module) => module.CanvasNodeNineGridDialog), { ssr: false });
 
 type CanvasClipboard = {
     nodes: CanvasNodeData[];
@@ -580,12 +587,16 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
     const [maskEditNodeId, setMaskEditNodeId] = useState<string | null>(null);
-    const [maskEditModel, setMaskEditModel] = useState("");
-    const [maskEditChannelId, setMaskEditChannelId] = useState("");
     const [splitNodeId, setSplitNodeId] = useState<string | null>(null);
     const [upscaleNodeId, setUpscaleNodeId] = useState<string | null>(null);
-    const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(null);
+    const [enhanceNodeId, setEnhanceNodeId] = useState<string | null>(null);
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
+    const [lightingNodeId, setLightingNodeId] = useState<string | null>(null);
+    const [nineGridNodeId, setNineGridNodeId] = useState<string | null>(null);
+    const [operationsNodeId, setOperationsNodeId] = useState<string | null>(null);
+    const [imageOperationModels, setImageOperationModels] = useState<ImageOperationModel[]>([]);
+    const [imageOperations, setImageOperations] = useState<ImageOperation[]>([]);
+    const [imageOperationError, setImageOperationError] = useState("");
     const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
     const [trimAudioNodeId, setTrimAudioNodeId] = useState<string | null>(null);
     const [trimAudioSubmitting, setTrimAudioSubmitting] = useState(false);
@@ -604,8 +615,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const resolvingDraftRef = useRef(false);
     const assistantDraftRef = useRef<CanvasProject["assistantDraft"]>(undefined);
     const editorPendingRef = useRef(0);
-    const editorGuardStateRef = useRef({ titleEditing, titleDraft, chatSessions, activeChatId, sidePanel, agentPanel, projectLoaded, runningNodeId, editingNodeId, openDirectorNodeId, cropNodeId, maskEditNodeId, splitNodeId, upscaleNodeId, superResolveNodeId, angleNodeId, trimAudioNodeId });
-    editorGuardStateRef.current = { titleEditing, titleDraft, chatSessions, activeChatId, sidePanel, agentPanel, projectLoaded, runningNodeId, editingNodeId, openDirectorNodeId, cropNodeId, maskEditNodeId, splitNodeId, upscaleNodeId, superResolveNodeId, angleNodeId, trimAudioNodeId };
+    const editorGuardStateRef = useRef({ titleEditing, titleDraft, chatSessions, activeChatId, sidePanel, agentPanel, projectLoaded, runningNodeId, editingNodeId, openDirectorNodeId, cropNodeId, maskEditNodeId, splitNodeId, upscaleNodeId, enhanceNodeId, angleNodeId, lightingNodeId, nineGridNodeId, operationsNodeId, trimAudioNodeId });
+    editorGuardStateRef.current = { titleEditing, titleDraft, chatSessions, activeChatId, sidePanel, agentPanel, projectLoaded, runningNodeId, editingNodeId, openDirectorNodeId, cropNodeId, maskEditNodeId, splitNodeId, upscaleNodeId, enhanceNodeId, angleNodeId, lightingNodeId, nineGridNodeId, operationsNodeId, trimAudioNodeId };
     const resolvedAgentConfig = useMemo<CanvasAgentConfig>(
         () =>
             agentConfig || {
@@ -745,7 +756,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const state = editorGuardStateRef.current;
                 const active = document.activeElement;
                 return !state.projectLoaded || editorPendingRef.current > 0 || resolvingDraftRef.current || nodeDraggingRef.current || dragRef.current.isDraggingNode || resizingNodeRef.current !== null || Boolean(
-                    state.titleEditing || state.editingNodeId || state.openDirectorNodeId || state.cropNodeId || state.maskEditNodeId || state.splitNodeId || state.upscaleNodeId || state.superResolveNodeId || state.angleNodeId || state.trimAudioNodeId ||
+                    state.titleEditing || state.editingNodeId || state.openDirectorNodeId || state.cropNodeId || state.maskEditNodeId || state.splitNodeId || state.upscaleNodeId || state.enhanceNodeId || state.angleNodeId || state.lightingNodeId || state.nineGridNodeId || state.operationsNodeId || state.trimAudioNodeId ||
                     state.runningNodeId || uploadingMediaNodeIdsRef.current.size || uploadingImageNodeIdsRef.current.size ||
                     state.chatSessions.some((session) => session.messages.some((item) => item.status === "thinking" || item.status === "running" || item.status === "waiting")) ||
                     assistantDraftRef.current?.prompt.trim() || assistantDraftRef.current?.referenceIds.length ||
@@ -892,8 +903,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setMaskEditNodeId(null);
         setSplitNodeId(null);
         setUpscaleNodeId(null);
-        setSuperResolveNodeId(null);
+        setEnhanceNodeId(null);
         setAngleNodeId(null);
+        setLightingNodeId(null);
+        setNineGridNodeId(null);
+        setOperationsNodeId(null);
+        setImageOperations([]);
+        setImageOperationModels([]);
         setTrimAudioNodeId(null);
         setSelectedNodeIds(new Set());
         setSelectedConnectionId(null);
@@ -1016,7 +1032,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         pollingVideoNodeIdsRef.current.delete(node.id);
                     });
             });
-            const imageTargets = nodesRef.current.filter((node) => isCanvasImageNodeType(node.type) && node.metadata?.status === NODE_STATUS_LOADING && node.metadata.imageTaskId);
+            const imageTargets = nodesRef.current.filter((node) => isCanvasImageNodeType(node.type) && node.metadata?.status === NODE_STATUS_LOADING && node.metadata.imageTaskId && !node.metadata.imageOperation);
             imageTargets.forEach((node) => {
                 if (pollingImageNodeIdsRef.current.has(node.id) || !node.metadata?.imageTaskId) return;
                 const taskId = node.metadata.imageTaskId;
@@ -1463,13 +1479,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const cropNode = cropNodeId ? nodeById.get(cropNodeId) || null : null;
     const maskEditNode = maskEditNodeId ? nodeById.get(maskEditNodeId) || null : null;
     const trimAudioNode = trimAudioNodeId ? nodeById.get(trimAudioNodeId) || null : null;
-    const maskEditConfig = maskEditNode ? buildGenerationConfig(effectiveConfig, maskEditNode, "image") : null;
-    const currentMaskEditModel = maskEditModel || maskEditConfig?.model || "";
-    const currentMaskEditChannelId = maskEditChannelId || maskEditConfig?.imageChannelId || "";
     const splitNode = splitNodeId ? nodeById.get(splitNodeId) || null : null;
     const upscaleNode = upscaleNodeId ? nodeById.get(upscaleNodeId) || null : null;
-    const superResolveNode = superResolveNodeId ? nodeById.get(superResolveNodeId) || null : null;
+    const enhanceNode = enhanceNodeId ? nodeById.get(enhanceNodeId) || null : null;
     const angleNode = angleNodeId ? nodeById.get(angleNodeId) || null : null;
+    const lightingNode = lightingNodeId ? nodeById.get(lightingNodeId) || null : null;
+    const nineGridNode = nineGridNodeId ? nodeById.get(nineGridNodeId) || null : null;
     const contextMenuNode = contextMenu?.type === "node" ? nodeById.get(contextMenu.nodeId) || null : null;
     const previewNode = previewNodeId ? nodeById.get(previewNodeId) || null : null;
     const openDirectorNode = openDirectorNodeId ? nodeById.get(openDirectorNodeId) || null : null;
@@ -1832,6 +1847,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 };
             });
             const remappedNodes = nextNodes.map((node) => {
+                node = detachImageOperation(node, idMap);
                 if (!node.metadata) return node;
                 const remap = (id: string) => idMap.get(id) || id;
                 return {
@@ -2010,6 +2026,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             });
 
             const pastedNodes = nextNodes.map((node) => {
+                node = detachImageOperation(node, idMap);
                 const groupId = node.metadata?.groupId;
                 const nextGroupId = groupId ? idMap.get(groupId) : undefined;
                 if (!groupId || nextGroupId) return nextGroupId ? { ...node, metadata: { ...node.metadata, groupId: nextGroupId } } : node;
@@ -3298,136 +3315,124 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         setCropNodeId(null);
     }, []);
 
-    const splitImageNode = useCallback(
-        async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
-            if (!node.metadata?.content) return;
-            setSplitNodeId(null);
-            const hideSplitLoading = message.loading("正在处理切图...", 0);
-            let uploadedImages: UploadedImage[] = [];
-
-            try {
-                const pieces = await splitDataUrl(node.metadata.content, params);
-                const rows = params.horizontalLines.length + 1;
-                const columns = params.verticalLines.length + 1;
-                const gap = 16;
-                const cellWidth = node.width / columns;
-                const cellHeight = node.height / rows;
-                const startX = node.position.x + node.width + 96;
-                const startY = node.position.y;
-                const uploadResults = await Promise.allSettled(
-                    pieces.map(async (piece) => ({
-                        piece,
-                        image: await uploadImage(piece.dataUrl),
-                    })),
-                );
-                const uploadedPieces = uploadResults.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-                uploadedImages = uploadedPieces.map(({ image }) => image);
-                const failedUpload = uploadResults.find((result) => result.status === "rejected");
-
-                if (failedUpload?.status === "rejected") throw failedUpload.reason;
-
-                const childNodes = uploadedPieces.map(({ piece, image }) => {
-                    const id = nanoid();
-                    return {
-                        id,
-                        type: CanvasNodeType.Image,
-                        title: `${node.title || "图片"} ${piece.row + 1}-${piece.column + 1}`,
-                        position: { x: startX + piece.column * (cellWidth + gap), y: startY + piece.row * (cellHeight + gap) },
-                        width: cellWidth,
-                        height: cellHeight,
-                        metadata: {
-                            ...imageMetadata(image),
-                            prompt: node.metadata?.prompt,
-                        },
-                    } satisfies CanvasNodeData;
-                });
-
-                setNodes((prev) => [...prev, ...childNodes]);
-                setConnections((prev) => [...prev, ...childNodes.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
-                setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
-                setSelectedConnectionId(null);
-                setDialogNodeId(null);
-                await editorWriteRef.current;
-                uploadedImages = [];
-                message.success(`已切分为 ${childNodes.length} 个子节点`);
-            } catch (error) {
-                let cleanupFailed = false;
-
-                if (uploadedImages.length) {
-                    try {
-                        await deleteStoredImages(uploadedImages.map((image) => image.storageKey));
-                    } catch {
-                        cleanupFailed = true;
-                    }
+    const mutateImageOperation = useCallback((mutation: (project: CanvasProject) => Promise<ImageOperationResult>) => {
+        const epoch = editorEpochRef.current;
+        const sessionVersion = useUserStore.getState().sessionVersion;
+        editorPendingRef.current += 1;
+        const operation = editorWriteRef.current.then(async () => {
+            const project = await useCanvasStore.getState().flushProjectSave(projectId);
+            if (!project || resolvingDraftRef.current) throw new Error("请先保存或加载最新画布");
+            if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            const result = await mutation(project);
+            if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            if (result.project) {
+                const applied = useCanvasStore.getState().applyAgentProject(result.project);
+                if (applied) {
+                    const visible = visibleProject(applied);
+                    nodesRef.current = visible.nodes;
+                    connectionsRef.current = visible.connections;
+                    setLocalNodes(visible.nodes);
+                    setLocalConnections(visible.connections);
                 }
-
-                const errorMessage = getErrorMessage(error, "切图失败");
-                message.error(cleanupFailed ? `${errorMessage}；部分临时图片清理失败` : errorMessage);
-            } finally {
-                hideSplitLoading();
             }
-        },
-        [message],
-    );
+            setImageOperations((items) => [result.operation, ...items.filter((item) => item.id !== result.operation.id)]);
+            return result;
+        });
+        editorWriteRef.current = operation.then(() => undefined, () => undefined);
+        void operation.then(() => { editorPendingRef.current -= 1; }, () => { editorPendingRef.current -= 1; });
+        return operation;
+    }, [projectId, visibleProject]);
 
-    const maskEditImageNode = useCallback(
-        async (node: CanvasNodeData, payload: CanvasImageMaskEditPayload) => {
-            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
-            if (!node.metadata?.content) return;
-            const baseGenerationConfig = buildGenerationConfig(effectiveConfig, node, "image");
-            const generationConfig = {
-                ...baseGenerationConfig,
-                model: payload.model || baseGenerationConfig.model,
-                activeChannelId: payload.channelId || baseGenerationConfig.imageChannelId || baseGenerationConfig.activeChannelId,
-                imageChannelId: payload.channelId || baseGenerationConfig.imageChannelId,
-                count: "1",
-                size: node.metadata?.size || "auto",
-            };
-            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openUserSettings("models", true);
-                return;
+    const submitImageOperation = useCallback(async (node: CanvasNodeData, parameters: ImageOperationParameters, model = "", blobs: Array<{ role: ImageOperationInput["role"]; blob: Blob }> = []) => {
+        useUserStore.getState().requireLogin();
+        const epoch = editorEpochRef.current;
+        const sessionVersion = useUserStore.getState().sessionVersion;
+        let sourceStorageKey = node.metadata?.storageKey;
+        const sourceContent = node.metadata?.content;
+        if (!sourceContent) throw new Error("源图片为空");
+        if (!sourceStorageKey?.startsWith("server:")) {
+            const uploaded = await uploadImage(await resolveImageSource(sourceStorageKey, sourceContent));
+            if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            await commitEditorPatch((project) => {
+                const current = project.nodes.find((item) => item.id === node.id);
+                if (current?.metadata?.content !== sourceContent || current.metadata.storageKey !== sourceStorageKey) throw new Error("源图片已变化，请重新打开工具");
+                return { nodes: project.nodes.map((item) => item.id === node.id ? { ...item, metadata: { ...item.metadata, ...imageMetadata(uploaded) } } : item) };
+            });
+            sourceStorageKey = uploaded.storageKey;
+        }
+        const inputs: ImageOperationInput[] = [];
+        for (const input of blobs) {
+            if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+            const uploaded = await uploadImage(input.blob);
+            inputs.push({ role: input.role, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, mimeType: uploaded.mimeType });
+        }
+        if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+        const frozenKey = sourceStorageKey;
+        const result = await mutateImageOperation((project) => createImageOperation({ ...parameters, projectId, expectedFlowRevision: project.flowRevision ?? 0, sourceNodeId: node.id, sourceStorageKey: frozenKey!, inputs, model }));
+        setSelectedNodeIds(new Set(result.operation.resultNodeIds));
+        setSelectedConnectionId(null);
+        setDialogNodeId(null);
+        return result;
+    }, [commitEditorPatch, mutateImageOperation, projectId]);
+
+    const splitImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageSplitParams, options: CanvasImageSplitOptions, retry?: ImageOperation) => {
+        const epoch = editorEpochRef.current;
+        const sessionVersion = useUserStore.getState().sessionVersion;
+        const assertCurrent = () => {
+            if (epoch !== editorEpochRef.current || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
+        };
+        const created = retry ? await mutateImageOperation((project) => retryImageOperation(retry.id, project.flowRevision ?? 0)) : await submitImageOperation(node, { kind: "grid_split", parameters: params });
+        let completed = false;
+        try {
+            const source = created.operation.spec.source;
+            const pieces = await splitDataUrl(await resolveImageSource(source.storageKey), params);
+            const results: Array<{ storageKey: string; cellIndex: number }> = [];
+            // Bounded batches avoid 144 simultaneous private uploads.
+            for (let index = 0; index < pieces.length; index += 3) {
+                assertCurrent();
+                const batch = await Promise.allSettled(pieces.slice(index, index + 3).map(async (piece) => ({ storageKey: (await uploadImage(piece.blob)).storageKey, cellIndex: piece.cellIndex })));
+                for (const entry of batch) if (entry.status === "fulfilled") results.push(entry.value);
+                const failed = batch.find((entry) => entry.status === "rejected");
+                if (failed?.status === "rejected") throw failed.reason;
             }
-            const userPrompt = payload.prompt.trim();
-            const prompt = `参考图中蓝色高亮覆盖区域是需要修改的位置，蓝色只是编辑标记，不要保留在最终图像中。只修改蓝色高亮区域，其他区域的构图、人物、文字、光影和风格保持不变。修改要求：${userPrompt}`;
-            const childId = nanoid();
-            const clientTaskId = `client_image_task_${childId}`;
-            const markedReference = { id: `${node.id}-marked`, name: `image-${node.id}-marked.png`, type: "image/png", dataUrl: payload.markedDataUrl };
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [markedReference]);
-            const childNode: CanvasNodeData = {
-                id: childId,
-                type: CanvasNodeType.Image,
-                title: userPrompt.slice(0, 32) || "局部编辑结果",
-                position: { x: node.position.x + node.width + 96, y: node.position.y },
-                width: node.width,
-                height: node.height,
-                metadata: { prompt, status: NODE_STATUS_LOADING, startedAt: Date.now(), progress: 0, imageTaskId: clientTaskId, ...generationMetadata },
-            };
-            setMaskEditNodeId(null);
-            setRunningNodeId(childId);
-            setNodes((prev) => [...prev, childNode]);
-            setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
-            setSelectedNodeIds(new Set([childId]));
+            assertCurrent();
+            const confirmed = await mutateImageOperation((project) => completeLocalImageOperation(created.operation.id, { expectedFlowRevision: project.flowRevision ?? 0, outcome: "completed", results }));
+            completed = true;
+            const ids = confirmed.operation.resultNodeIds;
+            setSelectedNodeIds(new Set(ids));
             setSelectedConnectionId(null);
-            setDialogNodeId(childId);
-            try {
+            setSplitNodeId(null);
+            if (options.group && ids.length > 1) {
+                createGroupFromSelection(ids, true);
                 await editorWriteRef.current;
-                const task = await createCanvasImageTask(generationConfig, prompt, [markedReference], { nodeId: childId, sourceId: projectId, clientTaskId });
-                setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, childNode.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
-            } catch (error) {
-                if (error instanceof PendingGenerationTaskError) {
-                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
-                    message.warning(error.message);
-                    return;
-                }
-                const errorDetails = error instanceof Error ? error.message : "局部修改失败";
-                message.error(getErrorMessage(errorDetails));
-                setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
-            } finally {
-                setRunningNodeId(null);
             }
-        },
-        [effectiveConfig, isAiConfigReady, message, openUserSettings, projectId],
-    );
+            if (options.enhance) {
+                const model = effectiveConfig.imageModel;
+                if (!model) throw new Error("切片已保存，请先设置默认图片模型再提交高清增强");
+                const failures: string[] = [];
+                for (const id of ids) {
+                    assertCurrent();
+                    const piece = nodesRef.current.find((item) => item.id === id);
+                    if (!piece) continue;
+                    try { await submitImageOperation(piece, { kind: "enhance", parameters: {} }, model); }
+                    catch (error) { failures.push(getErrorMessage(error, "高清增强任务创建失败")); }
+                }
+                if (failures.length) throw new Error(`切片已保存，${failures.length} 项高清增强提交失败：${failures[0]}`);
+            }
+            message.success(`已保存 ${ids.length} 个切片${options.enhance ? "并提交独立高清增强任务" : ""}`);
+        } catch (error) {
+            if (!completed && epoch === editorEpochRef.current && sessionVersion === useUserStore.getState().sessionVersion) {
+                try { await mutateImageOperation((project) => completeLocalImageOperation(created.operation.id, { expectedFlowRevision: project.flowRevision ?? 0, outcome: "failed", results: [], errorMessage: getErrorMessage(error, "切分失败") })); }
+                catch { /* Keep the confirmed operation queryable if reporting the failure also fails. */ }
+            }
+            throw error;
+        }
+    }, [createGroupFromSelection, effectiveConfig.imageModel, message, mutateImageOperation, submitImageOperation]);
+
+    const maskEditImageNode = useCallback(async (node: CanvasNodeData, payload: { parameters: ImageElementEdit; model: string; sourcePng: Blob; mask: Blob }) => {
+        await submitImageOperation(node, { kind: "element_edit", parameters: payload.parameters }, payload.model, [{ role: "source_png", blob: payload.sourcePng }, { role: "mask", blob: payload.mask }]);
+        setMaskEditNodeId(null);
+    }, [submitImageOperation]);
 
     const upscaleImageNode = useCallback(
         async (node: CanvasNodeData, params: CanvasImageUpscaleParams) => {
@@ -3464,58 +3469,59 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [message],
     );
 
-    const generateAngleNode = useCallback(
-        async (node: CanvasNodeData, params: CanvasImageAngleParams) => {
-            if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
-            if (!node.metadata?.content) return;
-            const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1" };
-            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openUserSettings("models", true);
-                return;
-            }
-            const childId = nanoid();
-            const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
-            const title = buildAngleLabel(params);
-            const prompt = buildAnglePrompt(params);
-            const referenceImages = [{ id: node.id, name: `image-${node.id}.png`, type: node.metadata.mimeType || "image/png", dataUrl: node.metadata.content, storageKey: node.metadata.storageKey }];
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, referenceImages);
-            const clientTaskId = `client_image_task_${childId}`;
-            const startedAt = Date.now();
-            setAngleNodeId(null);
-            setRunningNodeId(childId);
-            setNodes((prev) => [
-                ...prev,
-                {
-                    id: childId,
-                    type: CanvasNodeType.Image,
-                    title,
-                    position: { x: node.position.x + node.width + 96, y: node.position.y },
-                    width: imageConfig.width,
-                    height: imageConfig.height,
-                    metadata: { prompt, status: NODE_STATUS_LOADING, imageTaskId: clientTaskId, startedAt, progress: 0, ...generationMetadata },
-                },
-            ]);
-            setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
-            setSelectedNodeIds(new Set([childId]));
-            setDialogNodeId(childId);
+    const generateAngleNode = useCallback(async (node: CanvasNodeData, parameters: ImageCamera, model: string) => {
+        await submitImageOperation(node, { kind: "camera_reframe", parameters }, model);
+        setAngleNodeId(null);
+    }, [submitImageOperation]);
+
+    const retryAdvancedImageOperation = useCallback(async (operation: ImageOperation) => {
+        if (operation.kind === "grid_split") {
+            const source = nodesRef.current.find((node) => node.id === operation.sourceNodeId);
+            if (!source) throw new Error("来源节点已删除，无法重新切分");
+            await splitImageNode(source, operation.spec.parameters as CanvasImageSplitParams, { enhance: false, group: false }, operation);
+        } else {
+            const result = await mutateImageOperation((project) => retryImageOperation(operation.id, project.flowRevision ?? 0));
+            setSelectedNodeIds(new Set(result.operation.resultNodeIds));
+            setSelectedConnectionId(null);
+            setDialogNodeId(null);
+        }
+    }, [mutateImageOperation, splitImageNode]);
+
+    const imageEditorOpen = Boolean(angleNodeId || lightingNodeId || nineGridNodeId);
+    useEffect(() => {
+        if (!imageEditorOpen) return;
+        let cancelled = false;
+        void listImageOperationModels().then((models) => { if (!cancelled) setImageOperationModels(models); }).catch((error) => {
+            if (!cancelled) { setImageOperationModels([]); message.error(getErrorMessage(error, "读取图片操作模型失败")); }
+        });
+        return () => { cancelled = true; };
+    }, [imageEditorOpen, message, userId]);
+
+    useEffect(() => {
+        if (!projectLoaded || !userId) return;
+        let cancelled = false;
+        let timer: number;
+        const sessionVersion = useUserStore.getState().sessionVersion;
+        const refresh = async () => {
             try {
-                await editorWriteRef.current;
-                const task = await createCanvasImageTask(generationConfig, prompt, referenceImages, { nodeId: childId, sourceId: projectId, clientTaskId });
-                setNodes((prev) => applyCanvasImageTaskUpdate(prev, childId, task, startedAt, { width: imageConfig.width, height: imageConfig.height }));
+                const operations = await listImageOperations(projectId);
+                const found = new Set(operations.map((operation) => operation.id));
+                const missing = [...new Set(nodesRef.current.flatMap((node) => node.metadata?.imageOperation?.id && node.metadata.status === "loading" && !found.has(node.metadata.imageOperation.id) ? [node.metadata.imageOperation.id] : []))];
+                for (const id of missing) operations.push(await getImageOperation(id));
+                if (cancelled || sessionVersion !== useUserStore.getState().sessionVersion) return;
+                setImageOperations(operations);
+                setImageOperationError("");
+                const before = nodesRef.current;
+                if (projectImageOperations(before, operations) !== before) await commitEditorPatch((project) => ({ nodes: projectImageOperations(project.nodes, operations) }));
             } catch (error) {
-                if (error instanceof PendingGenerationTaskError) {
-                    setNodes((prev) => applyCanvasTaskUncertainty(prev, error.taskId, error.message));
-                    message.warning(error.message);
-                    return;
-                }
-                const errorDetails = error instanceof Error ? error.message : "生成失败";
-                setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails } } : item)));
+                if (!cancelled && sessionVersion === useUserStore.getState().sessionVersion) setImageOperationError(getErrorMessage(error, "读取图片操作失败，保留原任务状态"));
             } finally {
-                setRunningNodeId(null);
+                if (!cancelled) timer = window.setTimeout(refresh, 3000);
             }
-        },
-        [effectiveConfig, message, openUserSettings, projectId],
-    );
+        };
+        void refresh();
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [commitEditorPatch, projectId, projectLoaded, userId]);
 
     const handleFontSizeChange = useCallback((nodeId: string, fontSize: number) => {
         setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, fontSize } } : node)));
@@ -4564,6 +4570,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const handleRetryNode = useCallback(
         async (node: CanvasNodeData) => {
             if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
+            if (node.metadata?.imageOperation) {
+                const operation = imageOperations.find((item) => item.id === node.metadata?.imageOperation?.id);
+                if (!operation) { setOperationsNodeId(node.id); return; }
+                modal.confirm({ title: "按原参数重新执行？", content: "将保留失败记录并创建新操作；模型任务可能再次计费，费用以实际模型计费为准。", okText: "确认重新执行", cancelText: "取消", onOk: () => retryAdvancedImageOperation(operation) });
+                return;
+            }
             if (node.type === CanvasNodeType.VideoCompose) {
                 startComposeNode(node.id);
                 return;
@@ -4764,7 +4776,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 setRunningNodeId(null);
             }
         },
-        [effectiveConfig, message, openUserSettings, projectId, startComposeNode],
+        [effectiveConfig, imageOperations, message, modal, openUserSettings, projectId, retryAdvancedImageOperation, startComposeNode],
     );
 
     const insertAssistantImage = useCallback(
@@ -5232,17 +5244,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onSaveAsset={(node) => void saveNodeAsset(node)}
                     onUploadMediaToCloud={(node) => void uploadNodeMediaToCloud(node)}
                     onUploadImageToCloud={(node) => void uploadNodeImageToCloud(node)}
-                    onMaskEdit={(node) => {
-                        const nodeConfig = buildGenerationConfig(effectiveConfig, node, "image");
-                        setMaskEditModel(nodeConfig.model);
-                        setMaskEditChannelId(nodeConfig.imageChannelId || nodeConfig.activeChannelId || "");
-                        setMaskEditNodeId(node.id);
-                    }}
+                    onMaskEdit={(node) => setMaskEditNodeId(node.id)}
                     onCrop={(node) => setCropNodeId(node.id)}
                     onSplit={(node) => setSplitNodeId(node.id)}
                     onUpscale={(node) => setUpscaleNodeId(node.id)}
-                    onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
+                    onEnhance={(node) => setEnhanceNodeId(node.id)}
                     onAngle={(node) => setAngleNodeId(node.id)}
+                    onLighting={(node) => setLightingNodeId(node.id)}
+                    onNineGrid={(node) => setNineGridNodeId(node.id)}
+                    onImageOperations={(node) => setOperationsNodeId(node.id)}
                     onViewImage={(node) => setPreviewNodeId(node.id)}
                     onReversePrompt={createImageReversePromptNodes}
                     onRetry={(node) => void handleRetryNode(node)}
@@ -5426,40 +5436,41 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
                 <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} />
 
+                <Modal title="图片操作记录（最近 200 项）" open={Boolean(operationsNodeId)} onCancel={() => setOperationsNodeId(null)} footer={null} width={720}>
+                    <div className="thin-scrollbar max-h-[65vh] space-y-3 overflow-auto">
+                        {imageOperationError ? <p role="alert" style={{ color: theme.status.danger }}>{imageOperationError}</p> : null}
+                        {imageOperations.filter((operation) => operation.sourceNodeId === operationsNodeId || operation.resultNodeIds.includes(operationsNodeId || "")).map((operation) => <section key={operation.id} className="space-y-2 rounded-lg border p-3" style={{ borderColor: theme.node.stroke }}>
+                            <div className="flex items-center justify-between gap-3"><strong>{{ camera_reframe: "多角度", lighting_edit: "打光", multi_camera_grid: "九宫格", enhance: "高清增强", element_edit: "元素编辑", grid_split: "宫格切分" }[operation.kind]}</strong><span>{{ queued: "排队中", processing: "处理中", completed: "已完成", failed: "失败" }[operation.status]}</span></div>
+                            <p className="break-all text-xs opacity-60">{operation.id} · {operation.spec.model || "本地像素处理"} · 来源 {operation.sourceNodeId}</p>
+                            <pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(operation.spec.parameters, null, 2)}</pre>
+                            {operation.errorMessage ? <p role="alert" style={{ color: theme.status.danger }}>{operation.errorMessage}</p> : null}
+                            <div className="flex gap-2">
+                                {operation.execution === "local-transform" && operation.status === "queued" ? <Button size="small" onClick={async () => { try { await mutateImageOperation((project) => completeLocalImageOperation(operation.id, { expectedFlowRevision: project.flowRevision ?? 0, outcome: "failed", results: [], errorMessage: "用户确认本地切分已中断，可按冻结参数重试" })); } catch (error) { message.error(getErrorMessage(error, "标记中断失败")); } }}>标记中断以便重试</Button> : null}
+                                {operation.status === "failed" ? <Button size="small" onClick={() => modal.confirm({ title: "确认重新执行？", content: "新任务使用冻结输入与参数，可能再次计费。", okText: "重新执行", cancelText: "取消", onOk: () => retryAdvancedImageOperation(operation) })}>按原参数重试</Button> : null}
+                                {operation.status === "failed" || operation.status === "completed" ? <Button size="small" danger onClick={() => modal.confirm({ title: "删除操作记录？", content: "仍有关联结果节点时服务端会拒绝删除。不会删除其他记录共用的文件。", okText: "删除", cancelText: "取消", onOk: async () => { await deleteImageOperation(operation.id); setImageOperations((items) => items.filter((item) => item.id !== operation.id)); } })}>删除记录</Button> : null}
+                            </div>
+                        </section>)}
+                        {!imageOperations.some((operation) => operation.sourceNodeId === operationsNodeId || operation.resultNodeIds.includes(operationsNodeId || "")) ? <p className="py-6 text-center opacity-60">暂无操作记录</p> : null}
+                    </div>
+                </Modal>
+
                 {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open={Boolean(cropNode)} onClose={() => setCropNodeId(null)} onConfirm={(crop) => cropImageNode(cropNode!, crop)} /> : null}
 
-                {maskEditNode?.metadata?.content && maskEditConfig ? (
-                    <CanvasNodeMaskEditDialog
-                        dataUrl={maskEditNode.metadata.content}
-                        open={Boolean(maskEditNode)}
-                        config={{ ...maskEditConfig, model: currentMaskEditModel, imageChannelId: currentMaskEditChannelId }}
-                        model={currentMaskEditModel}
-                        channelId={currentMaskEditChannelId}
-                        onModelChange={(model, channelId) => {
-                            setMaskEditModel(model);
-                            setMaskEditChannelId(channelId || "");
-                        }}
-                        onMissingConfig={() => openUserSettings("models", true)}
-                        onConfirm={(payload) => void maskEditImageNode(maskEditNode, payload)}
-                        onClose={() => {
-                            setMaskEditNodeId(null);
-                            setMaskEditModel("");
-                            setMaskEditChannelId("");
-                        }}
-                    />
-                ) : null}
+                {maskEditNode?.metadata?.content ? <CanvasNodeMaskEditDialog dataUrl={maskEditNode.metadata.content} storageKey={maskEditNode.metadata.storageKey} open onConfirm={(payload) => maskEditImageNode(maskEditNode, payload)} onClose={() => setMaskEditNodeId(null)} /> : null}
 
-                {splitNode?.metadata?.content ? <CanvasNodeSplitDialog dataUrl={splitNode.metadata.content} open={Boolean(splitNode)} onClose={() => setSplitNodeId(null)} onConfirm={(params) => splitImageNode(splitNode!, params)} /> : null}
+                {splitNode?.metadata?.content ? <CanvasNodeSplitDialog dataUrl={splitNode.metadata.content} open onClose={() => setSplitNodeId(null)} onApply={(params, options) => splitImageNode(splitNode, params, options)} /> : null}
 
                 {upscaleNode?.metadata?.content ? (
                     <CanvasNodeUpscaleDialog dataUrl={upscaleNode.metadata.content} open={Boolean(upscaleNode)} onClose={() => setUpscaleNodeId(null)} onConfirm={(params) => void upscaleImageNode(upscaleNode!, params)} />
                 ) : null}
 
-                <Modal title="AI 超分" open={Boolean(superResolveNode?.metadata?.content)} centered footer={null} onCancel={() => setSuperResolveNodeId(null)}>
-                    <div className="py-8 text-center text-base font-medium">暂未实现</div>
-                </Modal>
+                {enhanceNode?.metadata?.content ? <CanvasNodeImageEnhanceDialog dataUrl={enhanceNode.metadata.content} storageKey={enhanceNode.metadata.storageKey} open onClose={() => setEnhanceNodeId(null)} onConfirm={async (model) => { await submitImageOperation(enhanceNode, { kind: "enhance", parameters: {} }, model); setEnhanceNodeId(null); }} /> : null}
 
-                {angleNode?.metadata?.content ? <CanvasNodeAngleDialog dataUrl={angleNode.metadata.content} open={Boolean(angleNode)} onClose={() => setAngleNodeId(null)} onConfirm={(params) => void generateAngleNode(angleNode!, params)} /> : null}
+                {angleNode?.metadata?.content ? <CanvasNodeAngleDialog dataUrl={angleNode.metadata.content} storageKey={angleNode.metadata.storageKey} open models={imageOperationModels} onClose={() => setAngleNodeId(null)} onConfirm={(params, model) => generateAngleNode(angleNode, params, model)} /> : null}
+
+                {lightingNode?.metadata?.content ? <CanvasNodeLightingDialog dataUrl={lightingNode.metadata.content} storageKey={lightingNode.metadata.storageKey} open models={imageOperationModels} onClose={() => setLightingNodeId(null)} onConfirm={async (payload: { parameters: ImageLighting; model: string; reference?: Blob }) => { await submitImageOperation(lightingNode, { kind: "lighting_edit", parameters: payload.parameters }, payload.model, payload.reference ? [{ role: "reference", blob: payload.reference }] : []); setLightingNodeId(null); }} /> : null}
+
+                {nineGridNode?.metadata?.content ? <CanvasNodeNineGridDialog dataUrl={nineGridNode.metadata.content} storageKey={nineGridNode.metadata.storageKey} open models={imageOperationModels} onClose={() => setNineGridNodeId(null)} onConfirm={async (model) => { await submitImageOperation(nineGridNode, { kind: "multi_camera_grid", parameters: { presetKey: "multi-camera-9", presetVersion: 1 } }, model); setNineGridNodeId(null); }} /> : null}
 
                 {previewNode?.metadata?.content
                     ? (() => {
@@ -6659,12 +6670,3 @@ function isHiddenBatchConnectionEndpoint(node: CanvasNodeData, nodes: CanvasNode
     return Boolean(root && !expanded);
 }
 
-function buildAngleLabel(params: CanvasImageAngleParams) {
-    const horizontal = params.horizontalAngle === 0 ? "正面视角" : params.horizontalAngle > 0 ? `向右旋转 ${params.horizontalAngle} 度` : `向左旋转 ${Math.abs(params.horizontalAngle)} 度`;
-    const pitch = params.pitchAngle === 0 ? "水平视角" : params.pitchAngle > 0 ? `俯视 ${params.pitchAngle} 度` : `仰视 ${Math.abs(params.pitchAngle)} 度`;
-    return `AI 多角度：${horizontal}，${pitch}，镜头距离 ${params.cameraDistance.toFixed(1)}，${params.wideAngle ? "广角" : "标准"}镜头`;
-}
-
-function buildAnglePrompt(params: CanvasImageAngleParams) {
-    return `基于参考图重新生成同一主体的新视角，保持主体、颜色、材质和画面风格一致，不要只做透视变形。${buildAngleLabel(params)}。`;
-}

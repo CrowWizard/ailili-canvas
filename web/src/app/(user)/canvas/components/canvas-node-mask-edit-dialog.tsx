@@ -1,333 +1,117 @@
 "use client";
-import { ControlledImage } from "@/components/controlled-media";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Button, Input, Modal, Slider } from "antd";
-import { Brush, Eraser, RotateCcw, WandSparkles, X } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Alert, Button, Input, Modal, Segmented, Slider } from "antd";
+import { useEffectiveConfig } from "@/stores/use-config-store";
+import type { ElementSelection, ImageElementEdit, NormalizedPoint } from "../image-operation";
+import { buildEditMask, canvasPng, decodeEditorImage, normalizedCanvasPoint, selectionBounds } from "../utils/image-editor-utils";
+import type { ImageEditorProps } from "./image-editor-controls";
 
-import { ModelPicker } from "@/components/model-picker";
-import { canvasThemes } from "@/lib/canvas-theme";
-import { readImageMeta } from "@/lib/image-utils";
-import { downloadRemoteMedia } from "@/services/file-storage";
-import { loadStorageImage } from "@/services/media-access";
-import type { AiConfig } from "@/stores/use-config-store";
-import { useThemeStore } from "@/stores/use-theme-store";
+type Tool = "rect" | "paint" | "erase" | "target";
+export type CanvasImageMaskEditPayload = { parameters: ImageElementEdit; model: string; sourcePng: Blob; mask: Blob };
 
-export type CanvasImageMaskEditPayload = {
-    prompt: string;
-    markedDataUrl: string;
-    model: string;
-    channelId?: string;
-};
-
-type DrawMode = "paint" | "erase";
-
-const defaultBrushSize = 100;
-const maskFillColor = "rgba(37, 99, 235, .38)";
-const maskBorderColor = "rgba(255, 255, 255, .72)";
-
-export function CanvasNodeMaskEditDialog({
-    dataUrl,
-    open,
-    config,
-    model,
-    channelId,
-    onModelChange,
-    onMissingConfig,
-    onClose,
-    onConfirm,
-}: {
-    dataUrl: string;
-    open: boolean;
-    config: AiConfig;
-    model: string;
-    channelId?: string;
-    onModelChange: (model: string, channelId?: string) => void;
-    onMissingConfig: () => void;
-    onClose: () => void;
-    onConfirm: (payload: CanvasImageMaskEditPayload) => void;
-}) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const maskCanvasRef = useRef<HTMLCanvasElement>(null);
-    const previewCanvasRef = useRef<HTMLCanvasElement>(null);
-    const drawingRef = useRef<{ active: boolean; last: { x: number; y: number } | null }>({ active: false, last: null });
-    const [image, setImage] = useState<{ width: number; height: number } | null>(null);
-    const [prompt, setPrompt] = useState("");
-    const [brushSize, setBrushSize] = useState(defaultBrushSize);
-    const [mode, setMode] = useState<DrawMode>("paint");
+export function CanvasNodeMaskEditDialog({ dataUrl, storageKey, open, onClose, onConfirm }: Omit<ImageEditorProps, "models"> & { onConfirm: (payload: CanvasImageMaskEditPayload) => Promise<void> }) {
+    const { imageModel } = useEffectiveConfig();
+    const base = useRef<HTMLCanvasElement>(null);
+    const selection = useRef<HTMLCanvasElement>(null);
+    const original = useRef<HTMLCanvasElement | null>(null);
+    const epoch = useRef(0);
+    const drawing = useRef<{ start: NormalizedPoint; points: NormalizedPoint[]; before: ImageData } | null>(null);
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    const [tool, setTool] = useState<Tool>("rect");
+    const [brush, setBrush] = useState(0.04);
+    const [selections, setSelections] = useState<ElementSelection[]>([]);
+    const [action, setAction] = useState<"modify" | "move">("modify");
+    const [target, setTarget] = useState<NormalizedPoint | null>(null);
+    const [label, setLabel] = useState("");
+    const [instruction, setInstruction] = useState("");
+    const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-    const [submitting, setSubmitting] = useState(false);
 
     useEffect(() => {
         if (!open) return;
-        setPrompt("");
-        setBrushSize(defaultBrushSize);
-        setMode("paint");
-        setError("");
-        setSubmitting(false);
-        void readImageMeta(dataUrl).then(setImage);
-    }, [dataUrl, open]);
+        const captured = ++epoch.current;
+        setSelections([]); setTarget(null); setError(""); setTool("rect"); setAction("modify"); setInstruction(""); setLabel(""); setSize({ width: 0, height: 0 });
+        void decodeEditorImage(dataUrl, storageKey).then((canvas) => {
+            if (captured !== epoch.current) { canvas.width = 0; return; }
+            if (canvas.width * canvas.height > 64_000_000) throw new Error("源图超过 6400 万像素，请先裁剪");
+            original.current = canvas;
+            for (const layer of [base.current, selection.current]) if (layer) { layer.width = canvas.width; layer.height = canvas.height; }
+            base.current?.getContext("2d")?.drawImage(canvas, 0, 0);
+            setSize({ width: canvas.width, height: canvas.height });
+        }).catch((cause) => { if (captured === epoch.current) setError(cause instanceof Error ? cause.message : "原图解码失败"); });
+        return () => {
+            epoch.current++;
+            if (original.current) original.current.width = 0;
+            original.current = null; drawing.current = null;
+        };
+    }, [dataUrl, storageKey, open]);
 
-    useEffect(() => {
-        clearCanvas(maskCanvasRef.current);
-        clearCanvas(previewCanvasRef.current);
-    }, [image]);
 
-    const draw = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-        const point = readCanvasPoint(event.currentTarget, event.clientX, event.clientY);
-        const maskCanvas = maskCanvasRef.current;
-        const context = maskCanvas?.getContext("2d");
-        if (!maskCanvas || !context) return;
-        context.lineCap = "round";
-        context.lineJoin = "round";
-        context.lineWidth = brushSize;
-        context.globalCompositeOperation = mode === "paint" ? "source-over" : "destination-out";
-        context.strokeStyle = "#000";
-        context.fillStyle = "#000";
-        if (!drawingRef.current.last) {
-            drawMaskStroke(context, point, point, brushSize);
+    const paint = (event: PointerEvent<HTMLCanvasElement>, finishing = false) => {
+        const current = drawing.current;
+        const canvas = selection.current;
+        if (!current || !canvas) return;
+        const point = normalizedCanvasPoint(canvas, event.clientX, event.clientY);
+        const context = canvas.getContext("2d")!;
+        if (tool === "rect") {
+            context.putImageData(current.before, 0, 0); context.fillStyle = "#fff";
+            context.fillRect(Math.min(current.start.x, point.x) * size.width, Math.min(current.start.y, point.y) * size.height, Math.abs(point.x - current.start.x) * size.width, Math.abs(point.y - current.start.y) * size.height);
         } else {
-            drawMaskStroke(context, drawingRef.current.last, point, brushSize);
+            const previous = current.points.at(-1)!;
+            context.globalCompositeOperation = tool === "erase" ? "destination-out" : "source-over";
+            context.strokeStyle = "#fff"; context.fillStyle = "#fff"; context.lineWidth = brush * Math.min(size.width, size.height); context.lineCap = "round";
+            context.beginPath(); context.moveTo(previous.x * size.width, previous.y * size.height); context.lineTo(point.x * size.width, point.y * size.height); context.stroke();
+            context.beginPath(); context.arc(point.x * size.width, point.y * size.height, context.lineWidth / 2, 0, Math.PI * 2); context.fill();
+            context.globalCompositeOperation = "source-over";
         }
-        renderMaskPreview(maskCanvas, previewCanvasRef.current);
-        drawingRef.current.last = point;
-        if (mode === "paint") {
-            setError("");
+        current.points.push(point);
+        if (finishing) {
+            const entry: ElementSelection = tool === "rect" ? { kind: "rect", start: current.start, end: point } : { kind: "stroke", points: current.points, width: brush, mode: tool === "erase" ? "erase" : "paint" };
+            if (entry.kind !== "rect" || entry.start.x !== entry.end.x && entry.start.y !== entry.end.y) setSelections((items) => [...items, entry]);
+            drawing.current = null;
         }
     };
-
-    const startDraw = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-        event.preventDefault();
-        event.stopPropagation();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drawingRef.current = { active: true, last: null };
-        if (maskCanvasRef.current) renderMaskPreview(maskCanvasRef.current, previewCanvasRef.current);
-        draw(event);
-    };
-
-    const moveDraw = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-        if (!drawingRef.current.active) return;
-        event.preventDefault();
-        draw(event);
-    };
-
-    const stopDraw = () => {
-        drawingRef.current = { active: false, last: null };
-        const maskCanvas = maskCanvasRef.current;
-        if (maskCanvas) renderMaskPreview(maskCanvas, previewCanvasRef.current, canvasHasPaint(maskCanvas));
-    };
-
-    const resetMask = () => {
-        clearCanvas(maskCanvasRef.current);
-        clearCanvas(previewCanvasRef.current);
-        setError("");
-    };
-
     const submit = async () => {
-        const nextPrompt = prompt.trim();
-        const canvas = maskCanvasRef.current;
-        if (!nextPrompt) return setError("请输入修改要求");
-        if (!canvas) return;
-        if (!canvasHasPaint(canvas)) return setError("请先涂抹局部区域");
-        setSubmitting(true);
+        if (!original.current || !selection.current || !imageModel || busy) return;
+        setError("");
         try {
-            onConfirm({ prompt: nextPrompt, markedDataUrl: await buildMarkedReference(dataUrl, canvas), model, channelId });
-        } catch {
-            setSubmitting(false);
-            setError("生成标记参考图失败");
-        }
+            if (!selectionBounds(selection.current)) throw new Error("请先选择有效编辑区域");
+            if (action === "modify" && !instruction.trim()) throw new Error("请填写修改指令");
+            if (action === "move" && !target) throw new Error("请点击目标位置");
+            setBusy(true);
+            const maskCanvas = buildEditMask(selection.current, action === "move" ? target : null);
+            try {
+                const [sourcePng, mask] = await Promise.all([canvasPng(original.current), canvasPng(maskCanvas)]);
+                await onConfirm({ model: imageModel, sourcePng, mask, parameters: { action, selections, label: label.trim(), instruction: instruction.trim(), moveTarget: action === "move" ? target : null } });
+            } finally { maskCanvas.width = 0; }
+        } catch (cause) { setError(cause instanceof Error ? cause.message : "元素编辑提交失败"); }
+        finally { setBusy(false); }
     };
-
-    return (
-        <Modal title={null} open={open && Boolean(dataUrl)} onCancel={onClose} footer={null} width={980} centered destroyOnHidden>
-            <div className="grid gap-5 lg:grid-cols-[minmax(360px,1fr)_320px]">
-                <div className="flex min-h-[360px] items-center justify-center rounded-xl border bg-transparent p-0" style={{ borderColor: theme.toolbar.border }}>
-                    <div className="relative inline-block max-w-full overflow-hidden rounded-lg bg-transparent select-none">
-                        <ControlledImage src={dataUrl} alt="" className="block max-h-[68vh] max-w-full bg-transparent" draggable={false} />
-                        {image ? (
-                            <>
-                                <canvas ref={maskCanvasRef} width={image.width} height={image.height} className="hidden" />
-                                <canvas
-                                    ref={previewCanvasRef}
-                                    width={image.width}
-                                    height={image.height}
-                                    className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-                                    onPointerDown={startDraw}
-                                    onPointerMove={moveDraw}
-                                    onPointerUp={stopDraw}
-                                    onPointerCancel={stopDraw}
-                                />
-                            </>
-                        ) : null}
-                    </div>
-                </div>
-
-                <div className="flex min-h-[360px] flex-col gap-5">
-                    <div>
-                        <h2 className="text-xl font-semibold">局部遮罩编辑</h2>
-                        <div className="mt-2 text-sm opacity-60">{image ? `${image.width} x ${image.height}px` : "读取中"}</div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                        <Button type={mode === "paint" ? "primary" : "default"} icon={<Brush className="size-4" />} onClick={() => setMode("paint")}>
-                            画笔
-                        </Button>
-                        <Button type={mode === "erase" ? "primary" : "default"} icon={<Eraser className="size-4" />} onClick={() => setMode("erase")}>
-                            擦除
-                        </Button>
-                    </div>
-
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between text-sm">
-                            <span className="font-medium opacity-75">笔刷大小</span>
-                            <span className="font-semibold">{brushSize}px</span>
-                        </div>
-                        <Slider min={8} max={160} step={2} value={brushSize} onChange={setBrushSize} />
-                    </div>
-
-                    <div className="space-y-2">
-                        <div className="text-sm font-medium opacity-75">修改要求</div>
-                        <Input.TextArea
-                            rows={6}
-                            value={prompt}
-                            status={error && !prompt.trim() ? "error" : undefined}
-                            placeholder="例如：把选中区域改成金属材质，保持原图光影"
-                            onChange={(event) => {
-                                setPrompt(event.target.value);
-                                setError("");
-                            }}
-                        />
-                        {error ? <div className="text-xs font-medium text-[#ef4444]">{error}</div> : null}
-                    </div>
-
-                    <div className="space-y-2">
-                        <div className="text-sm font-medium opacity-75">模型</div>
-                        <ModelPicker className="canvas-compact-control h-10" config={{ ...config, model, imageChannelId: channelId || config.imageChannelId }} value={model} channelId={channelId || config.imageChannelId} onChange={onModelChange} capability="image" onMissingConfig={onMissingConfig} fullWidth />
-                    </div>
-
-                    <div className="mt-auto flex items-center justify-between gap-2">
-                        <Button icon={<RotateCcw className="size-4" />} onClick={resetMask} disabled={submitting}>
-                            重置
-                        </Button>
-                        <div className="flex items-center gap-2">
-                            <Button icon={<X className="size-4" />} onClick={onClose} disabled={submitting}>
-                                取消
-                            </Button>
-                            <Button type="primary" icon={<WandSparkles className="size-4" />} onClick={submit} loading={submitting} disabled={submitting}>
-                                AI 修改
-                            </Button>
-                        </div>
-                    </div>
-                </div>
+    return <Modal title="元素编辑" open={open} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} keyboard={!busy} footer={null} width={1000} centered destroyOnHidden>
+        <div className="max-h-[78vh] space-y-4 overflow-auto overscroll-contain" onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+            <div className="flex flex-wrap gap-2"><Segmented value={tool} disabled={busy} onChange={(value) => setTool(value as Tool)} options={[{ label: "框选", value: "rect" }, { label: "笔刷", value: "paint" }, { label: "橡皮擦", value: "erase" }, { label: "移动目标", value: "target", disabled: action !== "move" }]} /><Button disabled={busy} onClick={() => { selection.current?.getContext("2d")?.clearRect(0, 0, size.width, size.height); setSelections([]); setTarget(null); }}>清空选区</Button></div>
+            <div className="relative mx-auto w-fit max-w-full touch-none" style={{ aspectRatio: size.width && size.height ? `${size.width}/${size.height}` : "4/3" }}>
+                <canvas ref={base} className="block max-h-[400px] max-w-full" />
+                <canvas ref={selection} aria-label="元素选区画布" className="absolute inset-0 h-full w-full cursor-crosshair opacity-50" style={{ touchAction: "none" }} onPointerDown={(event) => {
+                    if (!size.width || busy || event.button !== 0) return;
+                    event.preventDefault(); const point = normalizedCanvasPoint(event.currentTarget, event.clientX, event.clientY);
+                    if (tool === "target") { setTarget(point); return; }
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    drawing.current = { start: point, points: [point], before: event.currentTarget.getContext("2d")!.getImageData(0, 0, size.width, size.height) };
+                    if (tool !== "rect") paint(event);
+                }} onPointerMove={(event) => { if (drawing.current) paint(event); }} onPointerUp={(event) => { if (drawing.current) paint(event, true); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => { if (drawing.current) selection.current?.getContext("2d")?.putImageData(drawing.current.before, 0, 0); drawing.current = null; }} />
+                {target ? <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-xl font-bold" style={{ left: `${target.x * 100}%`, top: `${target.y * 100}%`, color: "var(--canvas-danger)" }}>＋</span> : null}
             </div>
-        </Modal>
-    );
+            {tool === "paint" || tool === "erase" ? <label className="block text-sm">笔宽（原图短边比例）<Slider min={0.005} max={0.2} step={0.005} value={brush} onChange={setBrush} disabled={busy} /></label> : null}
+            <Segmented value={action} disabled={busy} options={[{ label: "修改", value: "modify" }, { label: "移动", value: "move" }]} onChange={(value) => { setAction(value as "modify" | "move"); if (value === "modify" && tool === "target") setTool("rect"); }} />
+            <Input aria-label="元素名称" placeholder="元素名称（可选）" value={label} maxLength={500} disabled={busy} onChange={(event) => setLabel(event.target.value)} />
+            <Input.TextArea aria-label="元素修改指令" placeholder={action === "modify" ? "描述如何修改所选元素" : "选择移动目标，可补充背景修复要求"} value={instruction} maxLength={4000} disabled={busy} onChange={(event) => setInstruction(event.target.value)} />
+            <p className="text-sm">默认图片模型：<strong>{imageModel || "尚未设置"}</strong></p>
+            {!imageModel ? <Alert type="warning" showIcon title="请先在用户设置中配置默认图片模型" /> : null}
+            <p className="text-xs opacity-60">用框选或笔刷标出范围，再填写修改指令。原图 PNG 与独立蒙版提交给默认图片模型；不下载识别模型，也不做自动对象分割。默认渠道必须支持原生蒙版，否则明确报错，不退回整图重绘。未选区域并非像素锁定，输出 1 张衍生图片，费用以实际模型计费为准。</p>
+            {error ? <Alert type="error" showIcon title={error} /> : null}
+            <div className="flex justify-end"><Button type="primary" loading={busy} disabled={!size.width || !imageModel} onClick={submit}>确认生成新图片</Button></div>
+        </div>
+    </Modal>;
 }
-
-function readCanvasPoint(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-        x: ((clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
-        y: ((clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
-    };
-}
-
-function clearCanvas(canvas: HTMLCanvasElement | null) {
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-}
-
-function drawMaskStroke(context: CanvasRenderingContext2D, from: { x: number; y: number }, to: { x: number; y: number }, size: number) {
-    if (from.x === to.x && from.y === to.y) {
-        context.beginPath();
-        context.arc(to.x, to.y, size / 2, 0, Math.PI * 2);
-        context.fill();
-        return;
-    }
-    context.beginPath();
-    context.moveTo(from.x, from.y);
-    context.lineTo(to.x, to.y);
-    context.stroke();
-}
-
-function canvasHasPaint(canvas: HTMLCanvasElement) {
-    const context = canvas.getContext("2d");
-    if (!context) return false;
-    const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    for (let index = 3; index < data.length; index += 4) {
-        if (data[index] > 0) return true;
-    }
-    return false;
-}
-
-function renderMaskPreview(maskCanvas: HTMLCanvasElement, previewCanvas: HTMLCanvasElement | null, withBorder = false) {
-    const context = previewCanvas?.getContext("2d");
-    if (!previewCanvas || !context) return;
-    context.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-    context.fillStyle = maskFillColor;
-    context.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
-    context.globalCompositeOperation = "destination-in";
-    context.drawImage(maskCanvas, 0, 0);
-    context.globalCompositeOperation = "source-over";
-    if (withBorder) drawDashedMaskBorder(context, maskCanvas);
-}
-
-function drawDashedMaskBorder(context: CanvasRenderingContext2D, maskCanvas: HTMLCanvasElement) {
-    const maskContext = maskCanvas.getContext("2d");
-    if (!maskContext) return;
-    const { width, height } = maskCanvas;
-    const data = maskContext.getImageData(0, 0, width, height).data;
-    const step = Math.max(1, Math.round(Math.max(width, height) / 1200));
-    const dash = step * 8;
-    const gap = step * 5;
-    const period = dash + gap;
-
-    context.save();
-    context.fillStyle = maskBorderColor;
-    context.shadowColor = "rgba(0, 0, 0, .24)";
-    context.shadowBlur = step * 1.5;
-    for (let y = step; y < height - step; y += step) {
-        for (let x = step; x < width - step; x += step) {
-            const offset = (y * width + x) * 4 + 3;
-            if (data[offset] === 0 || !isMaskEdge(data, width, x, y, step)) continue;
-            if ((x + y) % period > dash) continue;
-            context.fillRect(x - step / 2, y - step / 2, Math.max(1.5, step), Math.max(1.5, step));
-        }
-    }
-    context.restore();
-}
-
-function isMaskEdge(data: Uint8ClampedArray, width: number, x: number, y: number, step: number) {
-    return data[((y - step) * width + x) * 4 + 3] === 0 || data[((y + step) * width + x) * 4 + 3] === 0 || data[(y * width + x - step) * 4 + 3] === 0 || data[(y * width + x + step) * 4 + 3] === 0;
-}
-
-async function buildMarkedReference(sourceDataUrl: string, selectionCanvas: HTMLCanvasElement) {
-    const canvas = document.createElement("canvas");
-    canvas.width = selectionCanvas.width;
-    canvas.height = selectionCanvas.height;
-    const context = canvas.getContext("2d");
-    if (!context) return selectionCanvas.toDataURL("image/png");
-    const image = await loadStorageImage(new Image(), await toDrawableDataUrl(sourceDataUrl));
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    context.fillStyle = maskFillColor;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.globalCompositeOperation = "destination-in";
-    context.drawImage(selectionCanvas, 0, 0);
-    context.globalCompositeOperation = "destination-over";
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    context.globalCompositeOperation = "source-over";
-    return canvas.toDataURL("image/png");
-}
-
-async function toDrawableDataUrl(src: string) {
-    if (/^(data|blob):/i.test(src)) return src;
-    const blob = await downloadRemoteMedia(src);
-    return new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("读取图片失败"));
-        reader.readAsDataURL(blob);
-    });
-}
-

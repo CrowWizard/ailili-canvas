@@ -29,6 +29,7 @@ const (
 	StorageRefVideoLog        = "video_log"
 	StorageRefCanvasImageTask = "canvas_image_task"
 	StorageRefCanvasAudioTask = "canvas_audio_task"
+	StorageRefImageOperation = "image_operation"
 	StorageRefShowcase        = "showcase"
 )
 

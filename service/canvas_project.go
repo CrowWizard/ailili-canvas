@@ -9,6 +9,7 @@ import (
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
+	"gorm.io/gorm"
 )
 
 type canvasProjectMetadata struct {
@@ -255,6 +256,32 @@ func CurrentUserCanvasProjects(ctx context.Context) ([]json.RawMessage, error) {
 		flowByProject[flow.ProjectID] = flow
 	}
 	return canvasProjectData(projects, flowByProject)
+}
+
+func CurrentUserCanvasProjectRevisions(ctx context.Context) ([]model.CanvasProjectRevision, error) {
+	user, ok := UserFromContext(ctx)
+	if !ok || user.ID == "" {
+		return nil, errors.New("请先登录")
+	}
+	return repository.ListUserCanvasProjectRevisions(user.ID)
+}
+
+func CurrentUserCanvasProject(ctx context.Context, projectID string) (json.RawMessage, error) {
+	user, ok := UserFromContext(ctx)
+	if !ok || user.ID == "" {
+		return nil, errors.New("请先登录")
+	}
+	project, flow, err := repository.GetUserCanvasProjectBundle(user.ID, projectID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, repository.ErrCanvasProjectDeleted
+	}
+	if err != nil {
+		return nil, err
+	}
+	if flow.ProjectID == "" {
+		return nil, errors.New("画布 Flow 不存在")
+	}
+	return composeCanvasProject(project, flow)
 }
 
 func SaveCurrentUserCanvasProject(ctx context.Context, raw json.RawMessage, expectedRevision int, changeType string) (json.RawMessage, error) {

@@ -116,7 +116,7 @@ function setup(initialNodes) {
 function toolbarAction(node, canExtractAudio, onExtractAudio) {
     const jsx = (type, props) => ({ type, props });
     const toolbar = load("app/(user)/canvas/components/canvas-node-hover-toolbar.tsx", {
-        react: { useEffect: () => {}, useMemo: (fn) => fn(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
+        react: { useEffect: () => {}, useLayoutEffect: () => {}, useRef: () => ({ current: null }), useMemo: (fn) => fn(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
         "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
         antd: { App: { useApp: () => ({ message: {} }) } },
         "lucide-react": new Proxy({}, { get: (_target, name) => name }),
@@ -126,8 +126,7 @@ function toolbarAction(node, canExtractAudio, onExtractAudio) {
         "@/stores/use-theme-store": { useThemeStore: (select) => select({ theme: "test" }) },
         "../types": types,
         "../utils/canvas-panorama": { isPanoramaNodeType: () => false, isCanvasImageNodeType: () => false },
-        "./canvas-image-toolbar-settings-modal": {},
-        "./canvas-image-toolbar-tools": { IMAGE_QUICK_TOOLS_STORAGE_KEY: "image", PANORAMA_QUICK_TOOLS_STORAGE_KEY: "panorama", defaultImageQuickToolIds: [], defaultPanoramaQuickToolIds: [], buildImageToolbarTools: () => [] },
+        "./canvas-image-toolbar-tools": { buildImageToolbarTools: () => [] },
     });
     const tree = toolbar.CanvasNodeHoverToolbar({ node, canExtractAudio, onExtractAudio, viewport: { x: 0, y: 0, k: 1 } });
     function find(element) {

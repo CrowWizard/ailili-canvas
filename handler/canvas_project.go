@@ -19,6 +19,24 @@ func UserCanvasProjects(w http.ResponseWriter, r *http.Request) {
 	OK(w, projects)
 }
 
+func UserCanvasProjectRevisions(w http.ResponseWriter, r *http.Request) {
+	revisions, err := service.CurrentUserCanvasProjectRevisions(r.Context())
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, revisions)
+}
+
+func UserCanvasProject(w http.ResponseWriter, r *http.Request, projectID string) {
+	project, err := service.CurrentUserCanvasProject(r.Context(), projectID)
+	if err != nil {
+		writeCanvasProjectError(w, err)
+		return
+	}
+	OK(w, project)
+}
+
 func SaveUserCanvasProject(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Data          json.RawMessage `json:"data"`

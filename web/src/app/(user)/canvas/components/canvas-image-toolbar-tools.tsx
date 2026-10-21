@@ -6,7 +6,6 @@ import { Brush, Camera, Copy, FileText, Grid2x2, Grid3x3, Lock, LockOpen, Maximi
 import type { CanvasNodeData } from "../types";
 
 export type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "replace" | "resize" | "maskEdit" | "crop" | "split" | "upscale" | "enhance" | "angle" | "lighting" | "nineGrid" | "view";
-export type ImageQuickToolId = "info" | "delete" | "saveAsset" | "download" | "edit" | ImageNodeActionToolId;
 
 export type ImageToolHandlers = {
     onUpload: (node: CanvasNodeData) => void;
@@ -26,8 +25,6 @@ export type ImageToolHandlers = {
 
 export type ImageToolDefinition = {
     id: ImageNodeActionToolId;
-    defaultVisible: boolean;
-    panelLabel: string;
     label: string | ((node: CanvasNodeData) => string);
     title: string | ((node: CanvasNodeData) => string);
     icon: (node: CanvasNodeData) => ReactNode;
@@ -35,21 +32,10 @@ export type ImageToolDefinition = {
     run: (node: CanvasNodeData, handlers: ImageToolHandlers) => void;
 };
 
-export type ImageQuickToolsConfig = {
-    ids: ImageQuickToolId[];
-    showLabels: boolean;
-};
-
-export const IMAGE_QUICK_TOOLS_STORAGE_KEY = "canvas-image-quick-tools-v6";
-export const PANORAMA_QUICK_TOOLS_STORAGE_KEY = "canvas-panorama-quick-tools-v1";
-
-const defaultBaseToolIds: ImageQuickToolId[] = ["info", "delete", "saveAsset", "download"];
 
 export const imageToolDefinitions: ImageToolDefinition[] = [
     {
         id: "copyPrompt",
-        defaultVisible: true,
-        panelLabel: "复制提示词",
         label: "复制提示词",
         title: "复制生成该图片的提示词",
         icon: () => <Copy className="size-4" />,
@@ -57,8 +43,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "reversePrompt",
-        defaultVisible: true,
-        panelLabel: "反推提示词",
         label: "反推提示词",
         title: "创建反推提示词的文本和配置节点",
         icon: () => <FileText className="size-4" />,
@@ -66,8 +50,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "replace",
-        defaultVisible: true,
-        panelLabel: "替换图片",
         label: "替换图片",
         title: "替换图片",
         icon: () => <Upload className="size-4" />,
@@ -75,8 +57,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "resize",
-        defaultVisible: false,
-        panelLabel: "锁比例",
         label: (node) => (node.metadata?.freeResize ? "自由比例" : "锁比例"),
         title: (node) => (node.metadata?.freeResize ? "切换为等比缩放" : "切换为自由比例"),
         icon: (node) => (node.metadata?.freeResize ? <LockOpen className="size-4" /> : <Lock className="size-4" />),
@@ -85,8 +65,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "maskEdit",
-        defaultVisible: true,
-        panelLabel: "元素编辑",
         label: "元素编辑",
         title: "通过独立蒙版修改或移动元素",
         icon: () => <Brush className="size-4" />,
@@ -94,8 +72,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "crop",
-        defaultVisible: true,
-        panelLabel: "裁剪",
         label: "裁剪",
         title: "裁剪并生成新节点",
         icon: () => <Scissors className="size-4" />,
@@ -103,8 +79,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "split",
-        defaultVisible: true,
-        panelLabel: "宫格切分",
         label: "宫格切分",
         title: "选择宫格并创建独立图片",
         icon: () => <Grid2x2 className="size-4" />,
@@ -112,8 +86,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "upscale",
-        defaultVisible: true,
-        panelLabel: "像素放大",
         label: "像素放大",
         title: "本地插值放大，不恢复真实细节",
         icon: () => <ZoomIn className="size-4" />,
@@ -121,8 +93,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "enhance",
-        defaultVisible: false,
-        panelLabel: "高清增强",
         label: "高清增强",
         title: "使用用户默认图片模型增强清晰度，输出尺寸由模型决定",
         icon: () => <Sparkles className="size-4" />,
@@ -130,8 +100,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "angle",
-        defaultVisible: false,
-        panelLabel: "多角度",
         label: "多角度",
         title: "生成角度",
         icon: () => <Camera className="size-4" />,
@@ -139,8 +107,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "lighting",
-        defaultVisible: false,
-        panelLabel: "打光",
         label: "打光",
         title: "调整主光与补光并生成新图片",
         icon: () => <Sun className="size-4" />,
@@ -148,8 +114,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "nineGrid",
-        defaultVisible: false,
-        panelLabel: "九宫格",
         label: "九宫格",
         title: "生成同场景的多机位九宫格",
         icon: () => <Grid3x3 className="size-4" />,
@@ -157,8 +121,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
     {
         id: "view",
-        defaultVisible: false,
-        panelLabel: "查看大图",
         label: "查看大图",
         title: "查看图片详情",
         icon: () => <Maximize2 className="size-4" />,
@@ -166,8 +128,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     },
 ];
 
-export const defaultImageQuickToolIds: ImageQuickToolId[] = [...defaultBaseToolIds, ...imageToolDefinitions.filter((tool) => tool.defaultVisible).map((tool) => tool.id)];
-export const defaultPanoramaQuickToolIds: ImageQuickToolId[] = defaultImageQuickToolIds.filter((id) => id !== "replace");
 
 export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers) {
     return imageToolDefinitions.map((tool) => ({
@@ -180,21 +140,6 @@ export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageTool
     }));
 }
 
-export function normalizeImageQuickToolIds(value: unknown[]) {
-    const allIds: ImageQuickToolId[] = [...defaultBaseToolIds, ...imageToolDefinitions.map((tool) => tool.id)];
-    const ids = new Set(allIds);
-    return allIds.filter((id) => value.includes(id) && ids.has(id));
-}
-
-export function readImageQuickToolsConfig(value: unknown): ImageQuickToolsConfig {
-    if (Array.isArray(value)) return { ids: normalizeImageQuickToolIds(value), showLabels: true };
-    if (!value || typeof value !== "object") return { ids: defaultImageQuickToolIds, showLabels: true };
-    const data = value as Partial<ImageQuickToolsConfig>;
-    return {
-        ids: Array.isArray(data.ids) ? normalizeImageQuickToolIds(data.ids) : defaultImageQuickToolIds,
-        showLabels: data.showLabels !== false,
-    };
-}
 
 function resolveToolText(value: string | ((node: CanvasNodeData) => string), node: CanvasNodeData) {
     return typeof value === "function" ? value(node) : value;

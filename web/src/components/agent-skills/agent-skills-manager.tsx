@@ -120,7 +120,7 @@ export function AgentSkillsManager({ active = true }: { active?: boolean }) {
     useEffect(() => { void load(); }, [active, token, sessionVersion]);
 
     useEffect(() => subscribeBusinessChanges((change) => {
-        if (change.resource === "skills" || change.resource === "all") void load();
+        if (change.resource === "skills") void load();
     }), [active, token, sessionVersion]);
 
     const refresh = () => {

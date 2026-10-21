@@ -1016,56 +1016,91 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
     const seekingRef = useRef(false);
     const wantsPlaybackRef = useRef(false);
     const playRequestRef = useRef(0);
+    const pendingPlayRef = useRef<{ video: HTMLVideoElement; request: number } | null>(null);
+    const sourceLoadingRef = useRef(false);
+    const loadingHintTimerRef = useRef<number | null>(null);
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+    const [loadingHintVisible, setLoadingHintVisible] = useState(false);
+    const [wantsPlayback, setWantsPlayback] = useState(false);
+    const [awaitingPlayback, setAwaitingPlayback] = useState(false);
     const [error, setError] = useState("");
     const [hasFrame, setHasFrame] = useState(false);
-    const [isPlaying, setIsPlaying] = useState(false);
     const [mediaDurationMs, setMediaDurationMs] = useState(0);
     const [currentTime, setCurrentTime] = useState(0);
     const isServerVideo = Boolean(storageMediaId(undefined, src));
     const posterSrc = node.metadata?.thumbnailUrl || (isServerVideo ? src : undefined);
-    const failPlayback = useCallback((message: string) => {
+    const clearLoadingHint = useCallback(() => {
+        if (loadingHintTimerRef.current !== null) window.clearTimeout(loadingHintTimerRef.current);
+        loadingHintTimerRef.current = null;
+        setLoadingHintVisible(false);
+    }, []);
+    const beginLoading = useCallback(() => {
+        setStatus("loading");
+        if (loadingHintTimerRef.current !== null) return;
+        loadingHintTimerRef.current = window.setTimeout(() => setLoadingHintVisible(true), 200);
+    }, []);
+    const pausePlayback = useCallback(() => {
         wantsPlaybackRef.current = false;
         playRequestRef.current += 1;
-        videoRef.current?.pause();
-        setIsPlaying(false);
+        pendingPlayRef.current = null;
+        seekingRef.current = false;
+        setWantsPlayback(false);
+        setAwaitingPlayback(false);
+        const video = videoRef.current;
+        video?.pause();
+        clearLoadingHint();
+        setStatus((value) => value === "loading" ? (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? "ready" : "idle") : value);
+    }, [clearLoadingHint]);
+    const failPlayback = useCallback((message: string) => {
+        pausePlayback();
+        sourceLoadingRef.current = false;
         setHasFrame(false);
         setError(message);
         setStatus("error");
-    }, []);
+    }, [pausePlayback]);
     const playVideo = (video: HTMLVideoElement) => {
         wantsPlaybackRef.current = true;
+        setWantsPlayback(true);
+        if (pendingPlayRef.current?.video === video) return;
+        setAwaitingPlayback(true);
         const request = ++playRequestRef.current;
-        setStatus("loading");
-        void video.play().catch((reason: unknown) => {
+        const source = video.getAttribute("src");
+        pendingPlayRef.current = { video, request };
+        // Buffered resume goes straight to play(); only actual data waits need a hint.
+        if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA || video.seeking) beginLoading();
+        void video.play().then(() => {
+            if (pendingPlayRef.current?.request === request) pendingPlayRef.current = null;
+        }, (reason: unknown) => {
+            if (pendingPlayRef.current?.request === request) pendingPlayRef.current = null;
             if (videoRef.current !== video || request !== playRequestRef.current || !wantsPlaybackRef.current) return;
+            if (reason instanceof DOMException && reason.name === "AbortError" && (sourceLoadingRef.current || video.getAttribute("src") !== source)) {
+                beginLoading();
+                return;
+            }
             failPlayback(reason instanceof DOMException && reason.name === "NotAllowedError" ? "浏览器未允许播放，请重试" : "视频播放失败，请重试");
         });
     };
-    const pausePlayback = () => {
-        wantsPlaybackRef.current = false;
-        playRequestRef.current += 1;
-        videoRef.current?.pause();
-        setIsPlaying(false);
-        setStatus((value) => value === "loading" ? hasFrame ? "ready" : "idle" : value);
-    };
     const togglePlayback = () => {
-        if (status === "loading" && !hasFrame) return;
+        if (wantsPlaybackRef.current) {
+            pausePlayback();
+            return;
+        }
         const video = videoRef.current;
         if (!video || status === "error") {
             wantsPlaybackRef.current = true;
             playRequestRef.current += 1;
+            pendingPlayRef.current = null;
             seekingRef.current = false;
+            sourceLoadingRef.current = true;
+            setWantsPlayback(true);
             setError("");
             setHasFrame(false);
-            setIsPlaying(false);
             setMediaDurationMs(0);
             setCurrentTime(0);
-            setStatus("loading");
+            beginLoading();
             setLoadAttempt((value) => value + 1);
-        } else if (video.paused) playVideo(video);
-        else pausePlayback();
+        } else playVideo(video);
     };
     const seekFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
         const video = videoRef.current;
@@ -1078,27 +1113,33 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
     useEffect(() => {
         if (isSelected) containerRef.current?.focus({ preventScroll: true });
         else {
-            wantsPlaybackRef.current = false;
-            playRequestRef.current += 1;
-            videoRef.current?.pause();
-            setIsPlaying(false);
-            setStatus((value) => value === "loading" ? "idle" : value);
+            pausePlayback();
             if (document.activeElement === containerRef.current) containerRef.current?.blur();
             if (document.activeElement === videoRef.current) videoRef.current?.blur();
         }
-    }, [isSelected]);
+    }, [isSelected, pausePlayback]);
+    // Pending play promises need the same idle deadline as data waits, even when a
+    // buffered resume never emits waiting and never shows the delayed loading hint.
+    const shouldMonitor = awaitingPlayback || status === "loading";
     useEffect(() => {
         const video = videoRef.current;
-        if (status !== "loading" || !isSelected || !wantsPlaybackRef.current || !video) return;
+        if (!shouldMonitor || !isSelected || !video) return;
         return watchVideoIdle(video, () => {
-            if (videoRef.current === video && wantsPlaybackRef.current) failPlayback("视频加载超时，请重试");
+            if (videoRef.current === video && (wantsPlaybackRef.current || video.seeking)) failPlayback("视频加载超时，请重试");
         });
-    }, [status, isSelected, loadAttempt, failPlayback]);
-    useEffect(() => () => { playRequestRef.current += 1; }, []);
+    }, [shouldMonitor, isSelected, loadAttempt, failPlayback]);
+    useEffect(() => () => {
+        wantsPlaybackRef.current = false;
+        playRequestRef.current += 1;
+        pendingPlayRef.current = null;
+        if (loadingHintTimerRef.current !== null) window.clearTimeout(loadingHintTimerRef.current);
+        videoRef.current?.pause();
+    }, []);
     const controlStyle = { background: theme.toolbar.panel, color: theme.toolbar.item };
     const controlClassName = "absolute bottom-2 z-20 flex size-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--canvas-hover)]";
     const keepVideoFocus = (event: React.MouseEvent<HTMLButtonElement>) => {
         event.preventDefault();
+        if (!isSelected && event.button === 0) return;
         event.stopPropagation();
         if (isSelected) containerRef.current?.focus({ preventScroll: true });
     };
@@ -1129,7 +1170,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
             ) : (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center" style={{ color: theme.node.placeholder }}><Video className="size-7 opacity-35" /></div>
             ) : null}
-            {loadAttempt > 0 && status !== "error" ? (
+            {loadAttempt > 0 ? (
                 <ControlledVideo
                     key={loadAttempt}
                     ref={videoRef}
@@ -1138,52 +1179,95 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
                     playsInline
                     preload="auto"
                     className={`h-full w-full object-contain outline-none ${hasFrame ? "" : "opacity-0"}`}
-                    onLoadStart={() => { if (wantsPlaybackRef.current) setStatus("loading"); }}
-                    onLoadedMetadata={(event) => setMediaDurationMs(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration * 1000 : 0)}
+                    onEmptied={() => {
+                        sourceLoadingRef.current = true;
+                        playRequestRef.current += 1;
+                        pendingPlayRef.current = null;
+                        if (wantsPlaybackRef.current) beginLoading();
+                    }}
+                    onLoadStart={() => {
+                        sourceLoadingRef.current = true;
+                        playRequestRef.current += 1;
+                        pendingPlayRef.current = null;
+                        if (wantsPlaybackRef.current) beginLoading();
+                    }}
+                    onLoadedMetadata={(event) => {
+                        const video = event.currentTarget;
+                        setMediaDurationMs(Number.isFinite(video.duration) ? video.duration * 1000 : 0);
+                        // ControlledVideo restores a renewed URL before this callback.
+                        // A pause/deselection made during renewal must override that saved intent.
+                        if (!isSelected || !wantsPlaybackRef.current) video.pause();
+                    }}
+                    onLoadedData={() => { if (status !== "error") setHasFrame(true); }}
                     onCanPlay={(event) => {
+                        sourceLoadingRef.current = false;
                         if (wantsPlaybackRef.current) {
                             if (event.currentTarget.paused) playVideo(event.currentTarget);
-                        } else {
+                        } else if (status !== "error") {
+                            clearLoadingHint();
                             setHasFrame(true);
                             setStatus("ready");
                         }
                     }}
                     onPlaying={(event) => {
                         if (!isSelected || !wantsPlaybackRef.current) {
-                            event.currentTarget.pause();
+                            pausePlayback();
                             return;
                         }
+                        sourceLoadingRef.current = false;
+                        clearLoadingHint();
+                        setAwaitingPlayback(false);
                         setHasFrame(true);
-                        setIsPlaying(true);
                         setStatus("ready");
                     }}
-                    onWaiting={() => { if (wantsPlaybackRef.current) setStatus("loading"); }}
+                    onWaiting={(event) => {
+                        if (isSelected && status !== "error" && (wantsPlaybackRef.current || event.currentTarget.seeking)) beginLoading();
+                    }}
                     onStalled={(event) => {
-                        if (wantsPlaybackRef.current && event.currentTarget.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) setStatus("loading");
+                        if (isSelected && status !== "error" && (wantsPlaybackRef.current || event.currentTarget.seeking) && event.currentTarget.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) beginLoading();
+                    }}
+                    onSeeking={(event) => {
+                        if (!isSelected || status === "error") return;
+                        const video = event.currentTarget;
+                        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+                            for (let index = 0; index < video.buffered.length; index += 1) {
+                                if (video.currentTime >= video.buffered.start(index) && video.currentTime <= video.buffered.end(index)) return;
+                            }
+                        }
+                        beginLoading();
+                    }}
+                    onSeeked={(event) => {
+                        const video = event.currentTarget;
+                        if (status === "error" || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+                        setCurrentTime(video.currentTime);
+                        setHasFrame(true);
+                        if (!wantsPlaybackRef.current || video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+                            clearLoadingHint();
+                            setStatus("ready");
+                        }
+                        if (wantsPlaybackRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) playVideo(video);
                     }}
                     onError={() => failPlayback("视频加载失败，请重试")}
                     onTimeUpdate={(event) => {
                         if (!seekingRef.current) setCurrentTime(event.currentTarget.currentTime);
                     }}
                     onPause={(event) => {
-                        setIsPlaying(false);
+                        // A queued pause from a rapid pause/play pair is no longer current.
+                        if (!event.currentTarget.paused) return;
                         // A renewed private URL resets the element before restoring playback.
-                        if (wantsPlaybackRef.current && event.currentTarget.readyState === HTMLMediaElement.HAVE_NOTHING) {
-                            setStatus("loading");
+                        if (wantsPlaybackRef.current && (sourceLoadingRef.current || event.currentTarget.readyState === HTMLMediaElement.HAVE_NOTHING)) {
+                            beginLoading();
                             return;
                         }
-                        wantsPlaybackRef.current = false;
-                        playRequestRef.current += 1;
-                        setStatus((value) => value === "loading" ? hasFrame ? "ready" : "idle" : value);
+                        pausePlayback();
                     }}
                     onEnded={() => {
-                        wantsPlaybackRef.current = false;
-                        setIsPlaying(false);
+                        pausePlayback();
                         setStatus("ready");
                     }}
                 />
             ) : null}
-            {loading ? (
+            {loading && loadingHintVisible ? (
                 <div role="status" aria-label="正在加载视频" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                     <div className="flex flex-col items-center gap-2 rounded-2xl px-4 py-3 text-[11px]" style={controlStyle}>
                         <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -1199,7 +1283,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
                         </button>
                     </div>
                 </div>
-            ) : !hasFrame ? (
+            ) : !hasFrame && !wantsPlayback ? (
                 <button type="button" aria-label="播放视频" title="播放视频" className="absolute left-1/2 top-1/2 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full opacity-85 transition-opacity hover:opacity-100" style={controlStyle} onClick={(event) => { event.stopPropagation(); togglePlayback(); }} onMouseDown={keepVideoFocus} onDoubleClick={(event) => event.stopPropagation()}>
                     <Play className="size-5" />
                 </button>
@@ -1238,10 +1322,9 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
             ) : null}
             <button
                 type="button"
-                title={loading && !hasFrame ? "正在加载视频" : isPlaying ? "暂停" : status === "error" ? "重试播放" : "播放"}
-                aria-label={loading && !hasFrame ? "正在加载视频" : isPlaying ? "暂停" : status === "error" ? "重试播放" : "播放"}
-                disabled={loading && !hasFrame}
-                className={`${controlClassName} left-2 disabled:opacity-50`}
+                title={wantsPlayback ? "暂停" : status === "error" ? "重试播放" : "播放"}
+                aria-label={wantsPlayback ? "暂停" : status === "error" ? "重试播放" : "播放"}
+                className={`${controlClassName} left-2`}
                 style={controlStyle}
                 onClick={(event) => {
                     event.stopPropagation();
@@ -1250,7 +1333,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
                 onMouseDown={keepVideoFocus}
                 onDoubleClick={(event) => event.stopPropagation()}
             >
-                {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                {wantsPlayback ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
             </button>
             <button
                 type="button"

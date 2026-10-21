@@ -20,6 +20,14 @@ description: 当前后端主要数据表与字段说明
 - `users`
 - `credit_logs`
 - `billing_charges`
+- `promotion_settings`
+- `promotion_accounts`
+- `daily_check_ins`
+- `phone_verifications`
+- `phone_verification_quota`
+- `recharge_cards`
+- `promotion_transfers`
+- `promotion_commissions`
 - `prompts`
 - `assets`
 - `settings`
@@ -58,6 +66,25 @@ description: 当前后端主要数据表与字段说明
 - `canvas_agent_workspaces`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### 推广、手机验证与充值
+
+| 表 | 主要字段与约束 | 职责 |
+| --- | --- | --- |
+| `promotion_settings` | 单行 `id=1`；`invite_reward`、`check_in_reward`、`commission_bps`、`purchase_url`；阿里云 AccessKey、签名和模板 | 推广奖励与短信配置；BPS 为万分比，1000 表示 10% |
+| `promotion_accounts` | `user_id` 主键；可空 `phone` 唯一；`phone_verified_at`、`agent_status`、`application`、`review_remark`、`reviewed_at`、`commission_bps` | 手机绑定与代理申请；`none/pending/approved/rejected`；审核通过保存代理比例快照 |
+| `daily_check_ins` | `id` 主键，`(user_id, day)` 唯一；`reward`、`created_at` | 北京时间日历日签到，记录当次实际奖励 |
+| `phone_verifications` | `user_id` 主键；`phone`、`code_hash`、`attempts`、`expires_at`、`sent_at`、`daily_count`、`day` | 六位验证码的带随机 nonce 的 HMAC 摘要；发送成功才激活，验证成功原子消费 |
+| `phone_verification_quota` | `phone` 主键；`sent_at`、`daily_count`、`day` | 跨账号的手机号发送频率与每日额度 |
+| `recharge_cards` | `id` 主键，`code_hash` 唯一；`batch`、`credits`、`redeemed_by`、`redeemed_at` | 192 位随机卡密仅保存 SHA-256；明文仅生成时返回，单次兑换 |
+| `promotion_transfers` | 客户端 `id` 主键；`agent_id`、`customer_id`、`credits`、`created_at` | 转币幂等记录；同编号必须匹配原代理、客户与金额 |
+| `promotion_commissions` | `id` 主键，`recharge_id` 唯一；`agent_id`、`customer_id`、`credits`、`rate_bps`、`created_at` | 直属客户充值卡兑换返积分，保留结算比例与金额 |
+
+`users.aff_code/inviter_id/aff_count` 复用为邀请关系：注册时一次性绑定，邀请奖励与注册、邀请人数在同一事务；后续登录或管理员修改资料不会覆盖关系和人数。积分统一进入 `credit_logs`，新增类型 `invite_reward/check_in/recharge/commission/transfer_out/transfer_in`。
+
+转币和兑换按用户 ID 升序锁定涉及用户，之后锁推广账号和充值卡；余额、流水、卡密消费和返佣在同一事务中提交。只能向自己的有效直属客户转可用积分，保留冻结余额。返佣仅一层，按兑换时有效代理的审核比例向下取整；同用户重试已兑换卡只返回原记录，跨用户不能兑换。
+
+手机号绑定不可自行换绑；账号与手机号分别限制 60 秒一次、北京时间每日 10 次，验证码 5 分钟有效、最多尝试 5 次。发送失败不激活验证码且保留发送频次。后台配置响应始终不返回短信 Secret，空 Secret 保存时保留已有值。
 
 ### image_operations
 

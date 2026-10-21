@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChangeEvent as ReactChangeEvent, CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Download, Globe2, Home, ImageIcon, Images, Layers3, List, Maximize, Menu, Bot, Music2, Pause, Play, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Globe2, Home, ImageIcon, Images, Layers3, List, Maximize, Menu, Music2, Pause, Play, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, Volume2, VolumeX, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
 import { deleteCanvasTasks } from "@/services/api/canvas-tasks";
@@ -72,6 +72,7 @@ import type { CanvasImageSplitParams, CanvasImageSplitOptions } from "../compone
 import { CanvasNodeUpscaleDialog, type CanvasImageUpscaleParams } from "../components/canvas-node-upscale-dialog";
 import { buildNodeChatMessages, buildNodeGenerationContext, buildNodeGenerationInputs, hydrateNodeGenerationContext, type NodeGenerationContext, type NodeGenerationInput } from "../components/canvas-node-generation";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "../components/canvas-node-hover-toolbar";
+import { CanvasNodeContentHistory } from "../components/canvas-node-content-history";
 import { CanvasAudioTrimModal } from "../components/canvas-audio-trim-modal";
 import { InfiniteCanvas } from "../components/infinite-canvas";
 import { Minimap } from "../components/canvas-mini-map";
@@ -1406,18 +1407,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         [screenToCanvas],
     );
 
-    const visibleNodes = useMemo(() => {
-        const padding = 280;
-        const rect = containerRef.current?.getBoundingClientRect();
-        const width = rect?.width || size.width;
-        const height = rect?.height || size.height;
-        const viewLeft = -viewport.x / viewport.k - padding;
-        const viewTop = -viewport.y / viewport.k - padding;
-        const viewRight = viewLeft + width / viewport.k + padding * 2;
-        const viewBottom = viewTop + height / viewport.k + padding * 2;
-
-        return nodes.filter((node) => !isHiddenBatchChild(node, nodes, collapsingBatchIds) && node.position.x + node.width > viewLeft && node.position.x < viewRight && node.position.y + node.height > viewTop && node.position.y < viewBottom);
-    }, [collapsingBatchIds, nodes, size.height, size.width, viewport.k, viewport.x, viewport.y]);
+    const renderedNodes = useMemo(() => nodes.filter((node) => !isHiddenBatchChild(node, nodes, collapsingBatchIds)), [collapsingBatchIds, nodes]);
 
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
     const composeSourcesByNodeId = useMemo(() => {
@@ -3213,20 +3203,24 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 message.success("已加入我的素材");
                 return;
             }
-            if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) {
-                if (!node.metadata?.content) return message.error("没有可保存的视频");
+            if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose || node.type === CanvasNodeType.Audio) {
+                const isAudio = node.type === CanvasNodeType.Audio;
+                if (!node.metadata?.content) return message.error(isAudio ? "没有可保存的音频" : "没有可保存的视频");
                 await addAsset({
-                    kind: "video",
-                    title: node.metadata?.prompt?.slice(0, 24) || "画布视频",
+                    kind: isAudio ? "audio" : "video",
+                    title: node.metadata?.prompt?.slice(0, 24) || (isAudio ? "画布音频" : "画布视频"),
                     coverUrl: "",
                     tags: [],
                     source: "Canvas",
-                    data: { url: node.metadata.content, storageKey: node.metadata.storageKey, width: node.width, height: node.height, bytes: node.metadata.bytes || 0, mimeType: node.metadata.mimeType || "video/mp4" },
+                    data: isAudio
+                        ? { url: node.metadata.content, storageKey: node.metadata.storageKey, bytes: node.metadata.bytes || 0, mimeType: node.metadata.mimeType || "audio/mpeg", durationMs: node.metadata.durationMs }
+                        : { url: node.metadata.content, storageKey: node.metadata.storageKey, width: node.width, height: node.height, bytes: node.metadata.bytes || 0, mimeType: node.metadata.mimeType || "video/mp4" },
                     metadata: { source: "canvas", nodeId: node.id, prompt: node.metadata?.prompt },
                 });
                 message.success("已加入我的素材");
                 return;
             }
+            if (!isCanvasImageNodeType(node.type)) return message.error("该节点不支持上传到素材");
             if (!node.metadata?.content) return message.error("没有可保存的图片");
             const dataUrl = node.metadata.storageKey ? "" : node.metadata.content;
             await addAsset({
@@ -3497,12 +3491,17 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         return () => { cancelled = true; };
     }, [imageEditorOpen, message, userId]);
 
+    const hasPendingImageOperations = nodes.some((node) => node.metadata?.status === "loading" && node.metadata.imageOperation?.id && node.metadata.imageOperation.execution === "image-edit")
+        || imageOperations.some((operation) => operation.execution === "image-edit" && (operation.status === "queued" || operation.status === "processing"));
+    const hasOpenImageOperations = nodes.some((node) => node.id === operationsNodeId && isCanvasImageNodeType(node.type));
+
     useEffect(() => {
-        if (!projectLoaded || !userId) return;
+        if (!projectLoaded || !userId || (!hasPendingImageOperations && !hasOpenImageOperations)) return;
         let cancelled = false;
         let timer: number;
         const sessionVersion = useUserStore.getState().sessionVersion;
         const refresh = async () => {
+            if (cancelled || sessionVersion !== useUserStore.getState().sessionVersion) return;
             try {
                 const operations = await listImageOperations(projectId);
                 const found = new Set(operations.map((operation) => operation.id));
@@ -3516,12 +3515,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             } catch (error) {
                 if (!cancelled && sessionVersion === useUserStore.getState().sessionVersion) setImageOperationError(getErrorMessage(error, "读取图片操作失败，保留原任务状态"));
             } finally {
-                if (!cancelled) timer = window.setTimeout(refresh, 3000);
+                if (!cancelled && hasPendingImageOperations && sessionVersion === useUserStore.getState().sessionVersion) timer = window.setTimeout(refresh, 3000);
             }
         };
         void refresh();
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [commitEditorPatch, projectId, projectLoaded, userId]);
+    }, [commitEditorPatch, hasOpenImageOperations, hasPendingImageOperations, operationsNodeId, projectId, projectLoaded, userId, userToken]);
 
     const handleFontSizeChange = useCallback((nodeId: string, fontSize: number) => {
         setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, fontSize } } : node)));
@@ -4899,7 +4898,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         canUndo={historyState.canUndo}
         canRedo={historyState.canRedo}
         onHome={() => router.push("/")}
-        onProjects={() => router.push("/canvas")}
+        onProjects={() => window.history.pushState(null, "", "/canvas")}
         onCreateProject={createAndOpenProject}
         onDeleteProject={deleteCurrentProject}
         onImportImage={() => handleUploadRequest()}
@@ -4939,14 +4938,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 }}
             />
             <section className="relative min-w-0 flex-1 overflow-hidden">
-                <CanvasTopBar
-                    header={!sidePanel.open ? projectHeader : undefined}
-                    assistantCollapsed={!agentPanel.open}
-                    onExpandAssistant={() => {
-                        setAssistantMounted(true);
-                        setAgentPanel((current) => ({ ...current, open: true }));
-                    }}
-                />
+                <CanvasTopBar header={!sidePanel.open ? projectHeader : undefined} />
                 {conflict || hasRemoteUpdate || hasFailedDraft ? (
                     <div role="status" aria-live="polite" className="absolute left-3 right-3 top-16 z-[90] mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 shadow-[var(--canvas-shadow)]" style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}>
                         <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm font-semibold" style={{ borderColor: theme.node.stroke }}>!</span>
@@ -5025,7 +5017,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         {connectingParams ? <ActiveConnectionPath node={nodeById.get(connectingParams.nodeId)} handle={connectingParams} mouseWorld={mouseWorld} target={connectionTargetNodeId ? nodeById.get(connectionTargetNodeId) : undefined} /> : null}
                     </svg>
 
-                    {visibleNodes.map((node) => (
+                    {renderedNodes.map((node) => (
                         <CanvasNode
                             key={`${remoteSnapshotVersion}:${node.id}`}
                             data={node}
@@ -5252,7 +5244,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onAngle={(node) => setAngleNodeId(node.id)}
                     onLighting={(node) => setLightingNodeId(node.id)}
                     onNineGrid={(node) => setNineGridNodeId(node.id)}
-                    onImageOperations={(node) => setOperationsNodeId(node.id)}
+                    onOperations={(node) => setOperationsNodeId(node.id)}
                     onViewImage={(node) => setPreviewNodeId(node.id)}
                     onReversePrompt={createImageReversePromptNodes}
                     onRetry={(node) => void handleRetryNode(node)}
@@ -5308,6 +5300,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onOpenMyAssets={() => {
                         setAssetPickerTab("my-assets");
                         setAssetPickerOpen(true);
+                    }}
+                    assistantCollapsed={!assistantMounted}
+                    onExpandAssistant={() => {
+                        setAssistantMounted(true);
+                        setAgentPanel((current) => ({ ...current, open: true }));
                     }}
                 />
 
@@ -5436,8 +5433,11 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
                 <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} />
 
-                <Modal title="图片操作记录（最近 200 项）" open={Boolean(operationsNodeId)} onCancel={() => setOperationsNodeId(null)} footer={null} width={720}>
+                <Modal title="节点操作记录" open={Boolean(operationsNodeId)} onCancel={() => setOperationsNodeId(null)} footer={null} width={720} destroyOnHidden>
                     <div className="thin-scrollbar max-h-[65vh] space-y-3 overflow-auto">
+                        {operationsNodeId ? <CanvasNodeContentHistory projectId={projectId} nodeId={operationsNodeId} /> : null}
+                        {hasOpenImageOperations ? <div className="space-y-3">
+                        <h3 className="font-medium">图片处理（最近 200 项）</h3>
                         {imageOperationError ? <p role="alert" style={{ color: theme.status.danger }}>{imageOperationError}</p> : null}
                         {imageOperations.filter((operation) => operation.sourceNodeId === operationsNodeId || operation.resultNodeIds.includes(operationsNodeId || "")).map((operation) => <section key={operation.id} className="space-y-2 rounded-lg border p-3" style={{ borderColor: theme.node.stroke }}>
                             <div className="flex items-center justify-between gap-3"><strong>{{ camera_reframe: "多角度", lighting_edit: "打光", multi_camera_grid: "九宫格", enhance: "高清增强", element_edit: "元素编辑", grid_split: "宫格切分" }[operation.kind]}</strong><span>{{ queued: "排队中", processing: "处理中", completed: "已完成", failed: "失败" }[operation.status]}</span></div>
@@ -5451,6 +5451,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             </div>
                         </section>)}
                         {!imageOperations.some((operation) => operation.sourceNodeId === operationsNodeId || operation.resultNodeIds.includes(operationsNodeId || "")) ? <p className="py-6 text-center opacity-60">暂无操作记录</p> : null}
+                        </div> : null}
                     </div>
                 </Modal>
 
@@ -5557,7 +5558,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         setAssetPickerTab("my-assets");
                         setAssetPickerOpen(true);
                     }}
-                    project={currentProject}
+                    project={assistantDraftRef.current ? { ...currentProject, assistantDraft: assistantDraftRef.current } : currentProject}
                     localWorkspace={false}
                     onProjectSnapshot={handleAgentProjectSnapshot}
                     onFocusNode={focusNode}
@@ -5912,15 +5913,7 @@ function CanvasProjectHeader({
     );
 }
 
-function CanvasTopBar({
-    header,
-    assistantCollapsed,
-    onExpandAssistant,
-}: {
-    header?: ReactNode;
-    assistantCollapsed: boolean;
-    onExpandAssistant: () => void;
-}) {
+function CanvasTopBar({ header }: { header?: ReactNode }) {
     const colorTheme = useThemeStore((state) => state.theme);
     const theme = canvasThemes[colorTheme];
     const accountRef = useRef<HTMLDivElement>(null);
@@ -5953,21 +5946,6 @@ function CanvasTopBar({
                             setAccountOpen(false);
                         }}
                     />
-                    {assistantCollapsed ? (
-                        <>
-                            <span className="h-6 w-px" style={{ background: theme.toolbar.border }} />
-                            <Button
-                                type="text"
-                                aria-label="展开画布助手"
-                                title="展开画布助手"
-                                style={{ height: 36, paddingInline: 10, borderRadius: 6, fontWeight: 500, color: theme.node.text }}
-                                icon={<Bot className="size-4" aria-hidden />}
-                                onClick={onExpandAssistant}
-                            >
-                                <span className="hidden sm:inline">助手</span>
-                            </Button>
-                        </>
-                    ) : null}
                 </div>
             </div>
             <Modal title="快捷键" open={shortcutsOpen} onCancel={() => setShortcutsOpen(false)} footer={null} centered>

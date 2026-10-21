@@ -3,7 +3,7 @@ import { ControlledImage } from "@/components/controlled-media";
 
 import type { CSSProperties, RefObject } from "react";
 import { App, Avatar, Dropdown, Tooltip } from "antd";
-import { Keyboard, LogOut, Settings2, Shield } from "lucide-react";
+import { Keyboard, LogOut, Settings2, Shield, Gift } from "lucide-react";
 import type { ItemType } from "antd/es/menu/interface";
 import Link from "next/link";
 
@@ -51,8 +51,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
         { key: "user", disabled: true, label: <span className="font-medium text-current">{userName}</span> },
         { key: "balance", disabled: true, label: <span className="text-xs tabular-nums">总额 {credits.toLocaleString()} · 冻结 {frozenCredits.toLocaleString()} · 可用 {availableCredits.toLocaleString()} 点</span> },
         { key: "settings", icon: <Settings2 className="size-4" />, label: "用户设置", onClick: () => openSettings() },
-        ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
-        ...(onOpenShortcuts ? [{ key: "shortcuts", icon: <Keyboard className="size-4" />, label: "快捷键", onClick: onOpenShortcuts }] : []),
+        { key: "promotion", icon: <Gift className="size-4" />, label: "推广与充值", onClick: () => openSettings("promotion") },
         { type: "divider" },
         { key: "logout", icon: <LogOut className="size-4" />, label: "退出登录", onClick: () => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); } },
     ];

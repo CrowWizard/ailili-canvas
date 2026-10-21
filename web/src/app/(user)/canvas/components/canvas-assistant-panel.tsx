@@ -1,9 +1,9 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, History, Bot, PanelRightClose, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, CirclePlus, History, Minus, PanelRight, PanelsTopLeft, Pencil, Sparkles, Trash2, X } from "lucide-react";
 import { App, Button, Input, Modal, Tooltip, theme as antdTheme } from "antd";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useDragControls, useMotionValue, useReducedMotion } from "motion/react";
 import { nanoid } from "nanoid";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { getErrorMessage } from "@/lib/error-message";
@@ -38,6 +38,7 @@ import { CanvasAssistantProcess } from "./canvas-assistant-process";
 
 const PANEL_MOTION_MS = 500;
 const PANEL_MOTION_SECONDS = PANEL_MOTION_MS / 1000;
+const PANEL_DOCKED_STORAGE_KEY = "canvas:assistant:docked:v1";
 
 type CanvasAssistantPanelProps = {
     nodes: CanvasNodeData[];
@@ -121,6 +122,15 @@ export function CanvasAssistantPanel({
     const consumedInitialRequestRef = useRef<typeof initialRequest>(null);
     const pendingApprovalRef = useRef<{ runId: string; token: string } | null>(null);
     const messageListRef = useRef<HTMLDivElement>(null);
+    const panelRef = useRef<HTMLElement>(null);
+    const dragBoundsRef = useRef<HTMLElement>(null);
+    const dragControls = useDragControls();
+    const floatingX = useMotionValue(0);
+    const floatingY = useMotionValue(0);
+    const setPanelRef = useCallback((element: HTMLElement | null) => {
+        panelRef.current = element;
+        dragBoundsRef.current = element?.parentElement?.parentElement || null;
+    }, []);
     const nearBottomRef = useRef(true);
     const [showLatest, setShowLatest] = useState(false);
     const consumedReferenceNodeClickVersionRef = useRef(0);
@@ -129,6 +139,10 @@ export function CanvasAssistantPanel({
     const [checkedChatIds, setCheckedChatIds] = useState<string[]>([]);
     const [deleteChatIds, setDeleteChatIds] = useState<string[]>([]);
     const [closing, setClosing] = useState(false);
+    const [docked, setDocked] = useState(() => {
+        try { return typeof window !== "undefined" && window.localStorage.getItem(PANEL_DOCKED_STORAGE_KEY) === "true"; }
+        catch { return false; }
+    });
     const [resizing, setResizing] = useState(false);
     const [composerReferenceIds, setComposerReferenceIds] = useState<string[]>(project.assistantDraft?.referenceIds || []);
     const [removedReferenceIds, setRemovedReferenceIds] = useState<Set<string>>(new Set());
@@ -550,7 +564,8 @@ export function CanvasAssistantPanel({
     }, [applyRunSnapshot, localWorkspace, token]);
 
     const startResize = () => {
-        const move = (event: MouseEvent) => onWidthChange(Math.min(760, Math.max(320, window.innerWidth - event.clientX)));
+        const right = panelRef.current?.getBoundingClientRect().right ?? window.innerWidth - 12;
+        const move = (event: MouseEvent) => onWidthChange(Math.min(760, Math.max(320, right - event.clientX)));
         const stop = () => {
             setResizing(false);
             document.body.style.cursor = "";
@@ -571,98 +586,113 @@ export function CanvasAssistantPanel({
         window.setTimeout(onCollapse, PANEL_MOTION_MS);
     };
 
+    const toggleDocked = () => {
+        const next = !docked;
+        floatingX.set(0);
+        floatingY.set(0);
+        setDocked(next);
+        try { window.localStorage.setItem(PANEL_DOCKED_STORAGE_KEY, String(next)); }
+        catch { antdMessage.warning("无法保存助手停靠偏好"); }
+    };
+
     return (
         <motion.div
-            className="flex max-w-[100vw] shrink-0"
+            className={docked ? "flex max-w-full shrink-0 p-3" : "absolute bottom-40 right-0 z-[60] flex h-[800px] max-h-[calc(100%_-_172px)] max-w-full p-3 lg:bottom-24 lg:max-h-[calc(100%_-_108px)]"}
+            drag={!docked}
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={dragBoundsRef}
+            dragMomentum={false}
+            dragElastic={0}
             initial={{ width: 0, opacity: reducedMotion ? 1 : 0 }}
-            animate={{ width: closing ? 0 : width + 1, opacity: closing ? 0 : 1 }}
+            animate={{ width: closing ? 0 : width + 24, opacity: closing ? 0 : 1 }}
             transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
-            style={{ overflow: "clip", pointerEvents: closing ? "none" : undefined }}
+            style={{ x: floatingX, y: floatingY, overflow: "clip", pointerEvents: closing ? "none" : undefined }}
         >
             <motion.aside
+                ref={setPanelRef}
+                aria-label="画布助手"
+                data-docked={docked}
                 data-canvas-agent-panel
-                className="relative flex max-w-[100vw] shrink-0 flex-col border-l"
+                className="relative flex min-h-0 max-w-[calc(100vw-24px)] shrink-0 flex-col overflow-hidden rounded-[28px] border"
                 initial={{ x: reducedMotion ? 0 : 48 }}
                 animate={{ x: closing ? 28 : 0 }}
                 transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
                 style={{ width, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             >
-                <button type="button" className="absolute inset-y-0 left-0 z-40 w-4 -translate-x-1/2 cursor-col-resize" onMouseDown={startResize} aria-label="调整右侧面板宽度" />
-                <div className="flex h-14 shrink-0 items-center justify-between border-b px-3" style={{ borderColor: theme.node.stroke }}>
-                    <div className="flex items-center gap-2 text-sm font-medium">
-                        <Bot className="size-4" />
-                        {view === "history" ? "历史记录" : "创作 Agent"}
+                <button type="button" className="absolute inset-y-3 left-0 z-40 w-2 cursor-col-resize" onMouseDown={startResize} aria-label="调整助手面板宽度" />
+                <header className={`flex h-12 shrink-0 items-center gap-3 px-4 ${docked ? "" : "cursor-grab touch-none select-none active:cursor-grabbing"}`} onPointerDown={(event) => {
+                    if (docked || event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    dragControls.start(event);
+                }}>
+                    <div className="min-w-0 flex-1 truncate text-sm font-medium" title={view === "history" ? "历史记录" : activeSession?.title || "新对话"}>
+                        {view === "history" ? "历史记录" : activeSession?.title || "新对话"}
                     </div>
-                    <div className="flex items-center gap-1">
-                        {view === "history" ? (
-                            <>
-                                <Tooltip title="删除选中">
-                                    <Button type="text" shape="circle" aria-label="删除选中对话" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<Trash2 className="size-4" />} disabled={!checkedChatIds.length} onClick={() => setDeleteChatIds(checkedChatIds)} />
-                                </Tooltip>
-                                <Tooltip title="删除全部">
-                                    <Button
-                                        type="text"
-                                        aria-label="删除全部对话"
-                                        shape="circle"
-                                        className="!h-8 !w-8 !min-w-8"
-                                        style={iconButtonStyle}
-                                        icon={<X className="size-4" />}
-                                        disabled={!historySessions.length}
-                                        onClick={() => setDeleteChatIds(historySessions.map((session) => session.id))}
-                                    />
-                                </Tooltip>
-                            </>
-                        ) : null}
-                        <Tooltip title={view === "history" ? "返回对话" : "历史记录"}>
-                            <Button type="text" shape="circle" aria-label={view === "history" ? "返回对话" : "历史记录"} className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<History className="size-4" />} onClick={() => setView(view === "history" ? "chat" : "history")} />
-                        </Tooltip>
-                        <Tooltip title="新对话">
+                    <div className="flex shrink-0 items-center gap-0.5">
+                        <Tooltip title="新会话">
                             <Button
                                 type="text"
-                                aria-label="新对话"
+                                aria-label="新会话"
                                 shape="circle"
-                                className="!h-8 !w-8 !min-w-8"
+                                className="!h-7 !w-7 !min-w-7"
                                 style={iconButtonStyle}
-                                icon={<Plus className="size-4" />}
-                                disabled={!hasMessages}
+                                icon={<CirclePlus className="size-3.5" strokeWidth={1.5} />}
+                                disabled={!hasMessages && view !== "history"}
                                 onClick={() => {
                                     startChatSession();
                                     setView("chat");
                                 }}
                             />
                         </Tooltip>
-                        <Tooltip title="收起对话">
-                            <Button type="text" shape="circle" aria-label="收起对话" className="!h-8 !w-8 !min-w-8" style={iconButtonStyle} icon={<PanelRightClose className="size-4" />} onClick={collapse} />
+                        <Tooltip title={view === "history" ? "返回对话" : "历史"}>
+                            <Button type="text" shape="circle" aria-label="历史" aria-pressed={view === "history"} className="!h-7 !w-7 !min-w-7" style={iconButtonStyle} icon={<History className="size-3.5" strokeWidth={1.5} />} onClick={() => setView(view === "history" ? "chat" : "history")} />
+                        </Tooltip>
+                        <Tooltip title={docked ? "浮动显示" : "停靠在右侧"}>
+                            <Button type="text" shape="circle" aria-label={docked ? "浮动显示" : "停靠在右侧"} aria-pressed={docked} className="!h-7 !w-7 !min-w-7" style={iconButtonStyle} icon={docked ? <PanelsTopLeft className="size-3.5" strokeWidth={1.5} /> : <PanelRight className="size-3.5" strokeWidth={1.5} />} onClick={toggleDocked} />
+                        </Tooltip>
+                        <Tooltip title="最小化">
+                            <Button type="text" shape="circle" aria-label="最小化" className="!h-7 !w-7 !min-w-7" style={iconButtonStyle} icon={<Minus className="size-3.5" strokeWidth={1.5} />} onClick={collapse} />
                         </Tooltip>
                     </div>
-                </div>
+                </header>
 
-                <div ref={messageListRef} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-3 [overflow-anchor:none]" onScroll={(event) => {
+                <div ref={messageListRef} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3 [overflow-anchor:none]" onScroll={(event) => {
                     const element = event.currentTarget;
                     const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
                     nearBottomRef.current = nearBottom;
                     setShowLatest(!nearBottom);
                 }}>
                     {view === "history" ? (
-                        <AssistantHistory
-                            sessions={historySessions}
-                            activeSession={activeSession}
-                            checkedIds={checkedChatIds.filter((id) => historySessions.some((session) => session.id === id))}
-                            onToggleChecked={(id, checked) => setCheckedChatIds((previous) => (checked ? [...new Set([...previous, id])] : previous.filter((item) => item !== id)))}
-                            onOpen={(id) => {
-                                commitSessions(sessionsRef.current, id);
-                                setView("chat");
-                            }}
-                            onRename={(id, title) => {
-                                const nextTitle = title.trim();
-                                if (!nextTitle) return;
-                                updateSession(id, (session) => ({ ...session, title: nextTitle, updatedAt: new Date().toISOString() }));
-                                void (async () => {
-                                    if (token && userId) await renameCanvasAgentSession(id, nextTitle, { token }).catch(() => undefined);
-                                })();
-                            }}
-                            onDelete={(id) => setDeleteChatIds([id])}
-                        />
+                        <>
+                            <div className="mb-3 flex items-center justify-between gap-2 text-xs" style={{ color: theme.node.muted }}>
+                                <span>{checkedChatIds.length ? `已选 ${checkedChatIds.length} 条` : `共 ${historySessions.length} 条对话`}</span>
+                                <div className="flex items-center gap-1">
+                                    <Button type="text" size="small" style={iconButtonStyle} icon={<Trash2 className="size-3.5" />} disabled={!checkedChatIds.length} onClick={() => setDeleteChatIds(checkedChatIds)}>删除选中</Button>
+                                    <Button type="text" size="small" style={iconButtonStyle} icon={<X className="size-3.5" />} disabled={!historySessions.length} onClick={() => setDeleteChatIds(historySessions.map((session) => session.id))}>清空历史</Button>
+                                </div>
+                            </div>
+                            <AssistantHistory
+                                sessions={historySessions}
+                                activeSession={activeSession}
+                                checkedIds={checkedChatIds.filter((id) => historySessions.some((session) => session.id === id))}
+                                onToggleChecked={(id, checked) => setCheckedChatIds((previous) => (checked ? [...new Set([...previous, id])] : previous.filter((item) => item !== id)))}
+                                onOpen={(id) => {
+                                    commitSessions(sessionsRef.current, id);
+                                    setView("chat");
+                                }}
+                                onRename={(id, title) => {
+                                    const nextTitle = title.trim();
+                                    if (!nextTitle) return;
+                                    updateSession(id, (session) => ({ ...session, title: nextTitle, updatedAt: new Date().toISOString() }));
+                                    void (async () => {
+                                        if (token && userId) await renameCanvasAgentSession(id, nextTitle, { token }).catch(() => undefined);
+                                    })();
+                                }}
+                                onDelete={(id) => setDeleteChatIds([id])}
+                            />
+                        </>
                     ) : messages.length ? (
                         <AssistantMessages messages={messages} skills={skills} nodes={nodes} onFocusNode={focusNode} onRetry={retryMessage} retryDisabled={isRunning} />
                     ) : (

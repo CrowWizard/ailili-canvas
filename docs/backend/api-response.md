@@ -52,6 +52,32 @@ description: 业务接口统一响应结构与前端处理约定
 
 `POST /api/auth/logout` 无需已登录，清会话及旧匿名存储 cookie。手动登出等待接口成功后才清本地 token 并同步其他标签页；失败显示错误并保留当前会话。收到当前会话 401 时仍立即清认证，不等待登出请求。两者均不删除账号 IndexedDB 缓存或云端业务数据。Cookie 业务写请求及公开认证 POST 拒绝非同源 Origin，无 Origin 的 CLI 请求仍可使用。受保护控制接口使用 `no-store`；媒体内容走下述私有票据入口。
 
+## 推广、签到、代理与卡密充值
+
+以下接口均使用统一响应；用户接口按当前会话确定用户 ID，管理接口另要求管理员。
+
+| 方法与路径 | 请求／返回 |
+| --- | --- |
+| GET `/api/v1/promotion` | 邀请码、真实邀请人数、奖励配置、本人手机及代理状态、当天签到状态、累计返佣积分；不包含短信密钥 |
+| POST `/api/v1/promotion/check-in` | `{}`；必须已验证手机，按北京时间每天一次，返回本次签到记录 |
+| POST `/api/v1/promotion/phone/send` | `{ phone }`；真实阿里云短信，验证码模板变量为 `code` |
+| POST `/api/v1/promotion/phone/verify` | `{ phone, code }`；一次性校验并绑定大陆手机号 |
+| POST `/api/v1/promotion/agent/apply` | `{ application }`；验证手机后申请；待审核／已通过不能重复申请，驳回后可重新申请 |
+| GET `/api/v1/promotion/customers` | `page/pageSize/keyword`；仅审核通过代理查看有效直属客户 ID、账号、显示名、注册时间及积分余额，不暴露密码和手机 |
+| POST `/api/v1/promotion/transfer` | `{ customerId, requestId, credits }`；仅向直属有效客户转正整数可用积分，双边余额与流水原子更新 |
+| GET `/api/v1/promotion/commissions` | `page/pageSize`；本人充值返佣记录与总数 |
+| POST `/api/v1/promotion/redeem` | `{ code }`；48 位十六进制充值卡；返回兑换记录，不返回卡密摘要 |
+| GET／POST `/api/admin/promotion/settings` | 奖励、默认返佣 BPS、购卡 HTTPS 链接、阿里云配置；响应 Secret 为空，`smsConfigured` 表示配置完整；提交空 Secret 保留原值 |
+| GET `/api/admin/promotion/agents` | `page/pageSize/keyword`；代理申请与审核状态 |
+| POST `/api/admin/promotion/agents/review` | `{ userId, status, remark, commissionBps }`；`approved/rejected`，只处理待审核申请，通过时冻结代理返佣比例 |
+| POST `/api/admin/promotion/cards` | `{ count, credits, batch }`；每批 1–1000 张，返回 `{ codes, batch }`，明文仅此一次供保存并导入寄售平台 |
+
+注册 `POST /api/auth/register` 增加可选 `inviteCode`；无效邀请码拒绝注册，成功后给邀请人发奖励。邀请链接为 `/login?invite=邀请码`。邀请码只在注册时绑定，不允许后来修改推荐人。
+
+转币 `requestId` 必须在同一次操作的显式重试中保持不变，重试相同参数返回原记录，改变金额／客户／代理则失败；成功响应前不能本地扣减或增加积分。充值卡同用户重试返回原兑换记录且不再次发积分／返佣，其他用户使用已兑换卡失败。佣金以积分入账，不提供现金提现；审核通过代理的直属客户兑换充值卡时按核定比例返积分，转币与邀请奖励不触发返佣。
+
+当前链动小铺流程为外部购卡链接及站内卡密兑换，不将返回站点当作支付成功。商户在线下单、通知验签与查单尚缺平台接口协议，未实现支付后自动到账；填购卡链接不会启用自动支付回调。
+
 ## 服务端优先写入
 
 画布创建/导入/重命名/编辑/删除、我的素材、图片/视频生成历史、图片分类、工作流及用户配置均先等待对应业务 API 成功，再更新本地已确认状态、IndexedDB 缓存和成功提示。失败不修改已确认数据，不回退为“本地已保存”；对话框及编辑草稿保留，供用户明确重试。无服务端接口的纯界面偏好及编辑过程预览不在此约束内。
@@ -69,11 +95,15 @@ description: 业务接口统一响应结构与前端处理约定
 | 方法与路径 | 写入范围 | 确认与版本 |
 | --- | --- | --- |
 | GET `/api/v1/canvas/projects` | 当前账号的展开项目快照 | 返回 `flowRevision`、`metadataRevision`、`workspaceRevision`；节点合并布局和运行状态供渲染 |
+| GET `/api/v1/canvas/projects/revisions` | 当前账号未删除项目的轻量版本索引 | `[{ id, flowRevision, metadataRevision, workspaceRevision }]`，空为 `[]`；只查询 ID 和版本，不读取节点、聊天或工作区正文 |
+| GET `/api/v1/canvas/projects/:id` | 当前账号单个展开项目快照 | 单语句读取项目与 Flow 的一致快照；不存在、已删除或属于其他账号均返回 404 |
 | POST `/api/v1/canvas/projects` | 创建／导入项目，或修改已有项目内容 | `{ data, flowRevision, changeType? }`；已有项目只保存语义内容，新节点初始布局随创建写入；服务器确认后才更新已确认内容与缓存 |
 | POST `/api/v1/canvas/projects/:id/workspace` | 持久布局、运行状态和显式工作区字段补丁 | 即时本地预览、异步合并同步；仅推进内部 `workspaceRevision`，不改变内容版本和历史 |
 | POST `/api/v1/canvas/projects/:id/metadata` | 项目 `title`、`cover`、`autoTitlePending` | 请求携表单打开时的 `metadataRevision`；独立 CAS，过期返回 409／`CANVAS_METADATA_CONFLICT`，不变成内容冲突 |
 | GET `/api/v1/canvas/projects/:id/flow/versions` 及 `/:revision` | 内容历史及具体快照 | 快照不含节点布局、运行进度、设备偏好或聊天 |
 | POST `/api/v1/canvas/projects/:id/flow/restore` | 恢复指定内容快照 | `{ revision, expectedRevision }`；内容发生变化才生成新 revision，保留当前布局和项目元数据 |
+
+首次登录加载仍读取项目列表。恢复窗口焦点／标签页可见时只检查项目版本索引；与已确认数据及保留的远端快照相比，三个版本都未变则不读取正文，也不刷新素材、Skill、个人配置或生成历史。仅新增项目或任一版本变高时读取对应项目快照；索引中消失的项目进入既有删除／草稿保护流程。并发检查共用在途请求，账号切换或旧响应不回写新状态。具体业务的真实跨标签修改通知、首次加载与手动刷新保持有效，不新增固定间隔轮询。
 
 内容包括节点增删、文字／媒体／提示词、模型和生成参数、媒体实际 `durationMs`、参考和组成员关系、连线及合成顺序。位置、显示尺寸、字号、自由缩放和展开／折叠独立存储；拖动造成分组或连线变化时仍是内容提交。任务 `status`／`progress`／`startedAt`／`generationDurationMs` 等不进内容历史，生成结果写入节点才形成内容变化。旧 `createVersion` 开关和整表 `/sync` 写入入口已移除，客户端不能关闭内容历史。
 

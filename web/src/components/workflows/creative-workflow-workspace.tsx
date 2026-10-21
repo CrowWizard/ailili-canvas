@@ -368,7 +368,7 @@ export function CreativeWorkflowWorkspace({
         if (!isUserReady || !token || !userId) return;
         return subscribeBusinessChanges((change) => {
             if (change.userId !== userId || !isWorkflowSessionCurrent()) return;
-            if (change.resource !== "workflows" && change.resource !== "image-history" && change.resource !== "all") return;
+            if (change.resource !== "workflows" && change.resource !== "image-history") return;
             void runWorkflowMutation(() => loadWorkspaceSnapshots(change.resource !== "image-history", change.resource !== "workflows")).catch((error) => {
                 if (!isWorkflowSessionCurrent()) return;
                 setSnapshotNotice(workspaceErrorMessage(error, "工作区更新复核失败，请刷新后重试"));

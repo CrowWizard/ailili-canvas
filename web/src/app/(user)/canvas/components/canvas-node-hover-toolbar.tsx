@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { App, Dropdown, Modal, Segmented, Tooltip } from "antd";
-import { AudioLines, Copy, Download, Ellipsis, FolderPlus, GalleryHorizontalEnd, Globe2, Info, Maximize2, MessageSquare, Minus, MousePointer2, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Upload, Video, WandSparkles } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { App, Dropdown, Modal, Segmented, Tooltip, type MenuProps } from "antd";
+import { AudioLines, ChevronDown, Copy, Download, GalleryHorizontalEnd, Globe2, History, Info, Maximize2, Menu, MessageSquare, Minus, MousePointer2, Music2, Plus, RefreshCw, Scissors, Settings2, Trash2, Upload, Video, WandSparkles } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { getErrorMessage } from "@/lib/error-message";
@@ -11,8 +11,7 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasNodeType, type CanvasNodeData, type ViewportTransform } from "../types";
 import { isCanvasImageNodeType, isPanoramaNodeType } from "../utils/canvas-panorama";
-import { ImageToolSettingsModal, type ImageToolbarSettingsTool } from "./canvas-image-toolbar-settings-modal";
-import { IMAGE_QUICK_TOOLS_STORAGE_KEY, PANORAMA_QUICK_TOOLS_STORAGE_KEY, buildImageToolbarTools, defaultImageQuickToolIds, defaultPanoramaQuickToolIds, readImageQuickToolsConfig, type ImageQuickToolId } from "./canvas-image-toolbar-tools";
+import { buildImageToolbarTools } from "./canvas-image-toolbar-tools";
 
 type CanvasNodeHoverToolbarProps = {
     node: CanvasNodeData | null;
@@ -41,7 +40,7 @@ type CanvasNodeHoverToolbarProps = {
     onAngle: (node: CanvasNodeData) => void;
     onLighting: (node: CanvasNodeData) => void;
     onNineGrid: (node: CanvasNodeData) => void;
-    onImageOperations: (node: CanvasNodeData) => void;
+    onOperations: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
@@ -90,7 +89,7 @@ export function CanvasNodeHoverToolbar({
     onAngle,
     onLighting,
     onNineGrid,
-    onImageOperations,
+    onOperations,
     onViewImage,
     onReversePrompt,
     onRetry,
@@ -102,50 +101,52 @@ export function CanvasNodeHoverToolbar({
     onDelete,
 }: CanvasNodeHoverToolbarProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const [quickToolsConfigs, setQuickToolsConfigs] = useState(() => ({
-        [IMAGE_QUICK_TOOLS_STORAGE_KEY]: { ids: defaultImageQuickToolIds, showLabels: true },
-        [PANORAMA_QUICK_TOOLS_STORAGE_KEY]: { ids: defaultPanoramaQuickToolIds, showLabels: true },
-    }));
-    const [draftImageToolIds, setDraftImageToolIds] = useState<ImageQuickToolId[]>(defaultImageQuickToolIds);
-    const [draftShowImageToolLabels, setDraftShowImageToolLabels] = useState(true);
-    const [imageToolSettingsOpen, setImageToolSettingsOpen] = useState(false);
+    const toolbarRef = useRef<HTMLDivElement>(null);
+    const dropdownOpenRef = useRef(false);
     const { message } = App.useApp();
     const copyText = useCopyText();
     const isPanorama = isPanoramaNodeType(node?.type);
-    const quickToolsStorageKey = isPanorama ? PANORAMA_QUICK_TOOLS_STORAGE_KEY : IMAGE_QUICK_TOOLS_STORAGE_KEY;
-    const { ids: quickImageToolIds, showLabels: showImageToolLabels } = quickToolsConfigs[quickToolsStorageKey];
+    const [openMenu, setOpenMenu] = useState<"tools" | "management" | null>(null);
 
     useEffect(() => {
-        const readQuickToolsConfig = (storageKey: string, defaultIds: ImageQuickToolId[]) => {
-            try {
-                const stored = window.localStorage.getItem(storageKey);
-                if (stored === null) return { ids: defaultIds, showLabels: true };
-                const config = readImageQuickToolsConfig(JSON.parse(stored) as unknown);
-                return storageKey === PANORAMA_QUICK_TOOLS_STORAGE_KEY ? { ...config, ids: config.ids.filter((id) => id !== "replace") } : config;
-            } catch {
-                try {
-                    window.localStorage.removeItem(storageKey);
-                } catch {
-                    // Ignore unavailable storage and use defaults.
-                }
-                return { ids: defaultIds, showLabels: true };
-            }
-        };
-
-        setQuickToolsConfigs({
-            [IMAGE_QUICK_TOOLS_STORAGE_KEY]: readQuickToolsConfig(IMAGE_QUICK_TOOLS_STORAGE_KEY, defaultImageQuickToolIds),
-            [PANORAMA_QUICK_TOOLS_STORAGE_KEY]: readQuickToolsConfig(PANORAMA_QUICK_TOOLS_STORAGE_KEY, defaultPanoramaQuickToolIds),
-        });
-    }, []);
-
-    useEffect(() => {
-        setImageToolSettingsOpen(false);
+        dropdownOpenRef.current = false;
+        setOpenMenu(null);
     }, [node?.id]);
+
+    useLayoutEffect(() => {
+        const toolbar = toolbarRef.current;
+        const section = toolbar?.closest("section");
+        if (!toolbar || !section || !node) return;
+        const position = () => {
+            const bounds = section.getBoundingClientRect();
+            const offsetParent = toolbar.offsetParent;
+            const origin = offsetParent instanceof HTMLElement ? offsetParent.getBoundingClientRect() : bounds;
+            const width = toolbar.getBoundingClientRect().width;
+            const height = toolbar.getBoundingClientRect().height;
+            const inset = 8;
+            const center = viewport.x + (node.position.x + node.width / 2) * viewport.k;
+            const nodeTop = viewport.y + node.position.y * viewport.k;
+            const above = nodeTop - height - 10;
+            const below = nodeTop + node.height * viewport.k + 10;
+            const left = Math.max(inset, Math.min(center - width / 2, bounds.width - width - inset));
+            const top = Math.max(inset, Math.min(above >= inset ? above : below, bounds.height - height - inset));
+            toolbar.style.left = `${bounds.left - origin.left + left}px`;
+            toolbar.style.top = `${bounds.top - origin.top + top}px`;
+            toolbar.style.visibility = "visible";
+        };
+        position();
+        const observer = new ResizeObserver(position);
+        observer.observe(section);
+        observer.observe(toolbar);
+        window.addEventListener("resize", position);
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", position);
+        };
+    }, [node, viewport.x, viewport.y, viewport.k]);
 
     if (!node) return null;
 
-    const left = viewport.x + (node.position.x + node.width / 2) * viewport.k;
-    const top = viewport.y + node.position.y * viewport.k - 14;
     const isImage = isCanvasImageNodeType(node.type);
     const isVideo = node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose;
     const isAudio = node.type === CanvasNodeType.Audio;
@@ -158,7 +159,6 @@ export function CanvasNodeHoverToolbar({
     const isSequenceOutput = node.type === CanvasNodeType.Video && Boolean(node.metadata?.sequenceOutput);
     const canRetry = node.metadata?.status === "error";
     const canOpenDialog = !isSequenceOutput && node.type !== CanvasNodeType.VideoCompose && (isText || hasImage || isVideo);
-    const quickImageToolIdSet = new Set(quickImageToolIds);
     const copyImagePrompt = (target: CanvasNodeData) => {
         const prompt = (isPanoramaNodeType(target.type) ? target.metadata?.panoramaSourcePrompt : target.metadata?.prompt)?.trim();
         if (!prompt) {
@@ -171,17 +171,7 @@ export function CanvasNodeHoverToolbar({
         (tool) => !isPanorama || !["replace", "angle", "lighting", "nineGrid", "maskEdit"].includes(tool.id),
     );
 
-    function openImageToolSettings() {
-        onKeep(node!.id);
-        setDraftImageToolIds(quickImageToolIds);
-        setDraftShowImageToolLabels(showImageToolLabels);
-        setImageToolSettingsOpen(true);
-    }
 
-    const baseToolbarTools: ToolbarTool[] = [
-        { id: "info", title: "查看节点信息", label: "信息", icon: <Info className="size-4" />, onClick: () => onInfo(node) },
-        { id: "delete", title: "移除节点", label: "删除", icon: <Trash2 className="size-4" />, onClick: () => onDelete(node), danger: true },
-    ];
     const textToolbarTools: ToolbarTool[] = [
         { id: "selectText", title: "选择文字", label: "选择", icon: <MousePointer2 className="size-3.5" />, active: textSelectionEnabled, onClick: () => onSelectText(node) },
         { id: "copyText", title: "复制全文", label: "复制", icon: <Copy className="size-3.5" />, onClick: () => onCopyText(node) },
@@ -189,7 +179,6 @@ export function CanvasNodeHoverToolbar({
     ];
     const nodeToolbarTools: ToolbarTool[] = [
         ...(canRetry ? [{ id: "retry", title: "重新生成", label: "重试", icon: <RefreshCw className="size-4" />, onClick: () => onRetry(node) }] : []),
-        ...(hasImage || hasVideo || isText ? [{ id: "saveAsset", title: "加入我的素材", label: "存素材", icon: <FolderPlus className="size-4" />, onClick: () => onSaveAsset(node) }] : []),
         ...((hasVideo || hasAudio) && !node.metadata?.storageKey?.startsWith("server:") ? [{ id: "uploadMediaToCloud", title: "上传至云存储", label: "上传至云存储", icon: <Upload className="size-4" />, onClick: () => onUploadMediaToCloud(node) }] : []),
         ...(hasImage && !node.metadata?.storageKey?.startsWith("server:") ? [{ id: "uploadImageToCloud", title: "上传至云存储", label: "上传至云存储", icon: <Upload className="size-4" />, onClick: () => onUploadImageToCloud(node) }] : []),
         ...(hasImage || hasVideo || hasAudio ? [{ id: "download", title: hasAudio ? "下载音频" : hasVideo ? "下载视频" : "下载图片", label: "下载", icon: <Download className="size-4" />, onClick: () => onDownload(node) }] : []),
@@ -206,83 +195,86 @@ export function CanvasNodeHoverToolbar({
         ...(isImageGroup ? [{ id: "generatePanorama", title: "用组内图片生成全景图", label: "生成全景", icon: <Globe2 className="size-4" />, onClick: () => onGeneratePanorama?.(node) }] : []),
         ...(hasImage ? imageTools.map((tool) => ({ id: tool.id, title: tool.title, label: tool.label, icon: tool.icon, active: tool.active, onClick: tool.onClick })) : []),
     ];
-    const toolbarTools = isText
-        ? textToolbarTools
-        : isImageGroup
-          ? [...baseToolbarTools, ...nodeToolbarTools]
-          : hasImage
-            ? [...baseToolbarTools, ...nodeToolbarTools].filter((tool) => tool.id === "uploadImageToCloud" || quickImageToolIdSet.has(tool.id as ImageQuickToolId))
-            : [...baseToolbarTools, ...nodeToolbarTools];
-    const selectableImageToolbarTools = [...baseToolbarTools, ...nodeToolbarTools].filter((tool) => tool.id !== "retry" && tool.id !== "uploadImageToCloud") as ImageToolbarSettingsTool[];
-
-    const closeImageToolSettings = () => {
-        setImageToolSettingsOpen(false);
-        onLeave();
+    const toolbarTools = isText ? textToolbarTools : nodeToolbarTools;
+    const primaryImageTool = imageTools.find((tool) => tool.id === "enhance");
+    const downloadTool = toolbarTools.find((tool) => tool.id === "download");
+    const changeMenu = (menu: "tools" | "management", open: boolean) => {
+        if (!open && openMenu !== menu) return;
+        dropdownOpenRef.current = open;
+        setOpenMenu(open ? menu : null);
+        if (open) onKeep(node.id);
+        else onLeave();
     };
-
-    const setDraftImageToolVisible = (id: ImageQuickToolId, visible: boolean) => {
-        setDraftImageToolIds((current) => {
-            const selected = new Set(current);
-            if (visible) selected.add(id);
-            else selected.delete(id);
-            return selectableImageToolbarTools.filter((tool) => selected.has(tool.id)).map((tool) => tool.id);
-        });
-    };
-
-    const saveImageToolSettings = () => {
-        const config = {
-            ids: isPanorama ? draftImageToolIds.filter((id) => id !== "replace") : draftImageToolIds,
-            showLabels: draftShowImageToolLabels,
-        };
-        try {
-            window.localStorage.setItem(quickToolsStorageKey, JSON.stringify(config));
-        } catch {
-            message.error("快捷工具配置保存失败");
-            return;
-        }
-        setQuickToolsConfigs((current) => ({ ...current, [quickToolsStorageKey]: config }));
-        closeImageToolSettings();
-    };
+    const findTools = (ids: string[]) => ids.flatMap((id) => {
+        const tool = toolbarTools.find((candidate) => candidate.id === id);
+        return tool ? [{ key: tool.id, label: tool.label, icon: tool.icon, danger: tool.danger, onClick: tool.onClick }] : [];
+    });
+    const imageMenuItems: MenuProps["items"] = [
+        { type: "group", key: "generation", label: "生成编辑", children: findTools(["enhance", "angle", "lighting", "nineGrid", "maskEdit"]) },
+        { type: "group", key: "local", label: "本地处理", children: findTools(["crop", "split", "upscale"]) },
+        { type: "group", key: "actions", label: "图片操作", children: findTools(["copyPrompt", "reversePrompt", "replace", "view", "resize", "edit", "uploadImage", "uploadImageToCloud"]) },
+        { type: "group", key: "output", label: "结果", children: findTools(["download", "retry"]) },
+    ].filter((group) => group.children.length > 0) as MenuProps["items"];
+    const canSaveAsset = (isImage || isVideo || isAudio || isText) && Boolean(node.metadata?.content?.trim());
+    const managementMenuItems: MenuProps["items"] = [
+        { key: "operations", label: "操作记录", icon: <History className="size-4" />, onClick: () => onOperations(node) },
+        { key: "info", label: "信息", icon: <Info className="size-4" />, onClick: () => onInfo(node) },
+        { key: "saveAsset", label: "上传到素材", icon: <Upload className="size-4" />, disabled: !canSaveAsset, onClick: () => onSaveAsset(node) },
+        { type: "divider" },
+        { key: "delete", label: "删除", icon: <Trash2 className="size-4" />, danger: true, onClick: () => onDelete(node) },
+    ];
 
     return (
-        <>
-            <div
-                className="absolute z-[70] flex h-9 -translate-x-1/2 -translate-y-full items-center justify-center gap-0.5 rounded-lg border px-1.5 text-[13px]"
-                style={{ left, top, maxWidth: "min(800px, calc(100vw - 32px))", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item, boxShadow: theme.overlay.shadow }}
-                onMouseEnter={() => onKeep(node.id)}
-                onMouseLeave={() => {
-                    if (!imageToolSettingsOpen) onLeave();
-                }}
-                onMouseDown={(event) => event.stopPropagation()}
-                onPointerDown={(event) => event.stopPropagation()}
-            >
-                {hasImage ? (
-                    <Dropdown trigger={["click"]} onOpenChange={(open) => open ? onKeep(node.id) : onLeave()} menu={{ items: [
-                        ...imageTools.filter((tool) => ["angle", "lighting", "nineGrid", "enhance", "maskEdit", "split", "upscale", "crop"].includes(tool.id)).map((tool) => ({ key: tool.id, label: tool.label, icon: tool.icon, onClick: tool.onClick })),
-                        { type: "divider" },
-                        { key: "operations", label: "操作记录", icon: <Info className="size-4" />, onClick: () => onImageOperations(node) },
-                    ] }}>
-                        <button type="button" aria-label="图片工具" className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 hover:bg-[var(--canvas-hover)]"><WandSparkles className="size-4" /><span>图片工具</span></button>
+        <div
+            ref={toolbarRef}
+            role="toolbar"
+            aria-label={isImage ? "图片节点快捷工具" : "节点快捷工具"}
+            className="absolute z-[70] flex h-8 flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border px-1 text-xs"
+            style={{ maxWidth: "calc(100% - 16px)", visibility: "hidden", background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.item, boxShadow: theme.overlay.shadow }}
+            onMouseEnter={() => onKeep(node.id)}
+            onMouseLeave={() => { if (!dropdownOpenRef.current) onLeave(); }}
+            onMouseDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()}
+        >
+            {isImage ? (
+                <>
+                    {hasImage && primaryImageTool ? <ToolbarAction {...primaryImageTool} showLabel /> : null}
+                    <Dropdown
+                        key={node.id}
+                        open={openMenu === "tools"}
+                        trigger={["click"]}
+                        autoAdjustOverflow
+                        placement="bottomLeft"
+                        getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-app") || document.body}
+                        overlayStyle={{ maxHeight: "calc(100dvh - 16px)", overflowY: "auto" }}
+                        onOpenChange={(open) => changeMenu("tools", open)}
+                        menu={{ items: imageMenuItems }}
+                    >
+                        <button type="button" title="图片工具" aria-label="图片工具" className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 hover:bg-[var(--canvas-hover)]">
+                            <WandSparkles className="size-3.5" /><span>工具</span><ChevronDown className="size-3" />
+                        </button>
                     </Dropdown>
-                ) : null}
-                {toolbarTools.map((tool) => (
-                    <ToolbarAction key={tool.id} {...tool} showLabel={isText ? false : showImageToolLabels} />
-                ))}
-                {hasImage ? <ToolbarAction id="more" title="配置快捷工具" label="更多" icon={<Ellipsis className="size-4" />} active={imageToolSettingsOpen} onClick={openImageToolSettings} showLabel={showImageToolLabels} /> : null}
-            </div>
-            {hasImage ? (
-                <ImageToolSettingsModal
-                    open={imageToolSettingsOpen}
-                    tools={selectableImageToolbarTools}
-                    selectedIds={draftImageToolIds}
-                    showLabels={draftShowImageToolLabels}
-                    onToggle={setDraftImageToolVisible}
-                    onShowLabelsChange={setDraftShowImageToolLabels}
-                    onCancel={closeImageToolSettings}
-                    onSave={saveImageToolSettings}
-                />
-            ) : null}
-        </>
+                    {downloadTool ? <ToolbarAction {...downloadTool} showLabel={false} /> : null}
+                </>
+            ) : (
+                <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+                    {toolbarTools.map((tool) => <ToolbarAction key={tool.id} {...tool} showLabel={!isText} />)}
+                </div>
+            )}
+            <Dropdown
+                key={`management-${node.id}`}
+                open={openMenu === "management"}
+                trigger={["click"]}
+                placement="bottom"
+                getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-app") || document.body}
+                onOpenChange={(open) => changeMenu("management", open)}
+                menu={{ items: managementMenuItems }}
+            >
+                <button type="button" title="记录与管理" aria-label="节点菜单" className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 hover:bg-[var(--canvas-hover)]">
+                    <Menu className="size-3.5" /><span>菜单</span><ChevronDown className="size-3" />
+                </button>
+            </Dropdown>
+        </div>
     );
 }
 
@@ -390,8 +382,8 @@ function ToolbarAction({ title, label, icon, onClick, showLabel, active = false,
     const hasText = showLabel && Boolean(label);
     return (
         <Tooltip title={title} placement="top" mouseEnterDelay={0.2}>
-            <button type="button" className={`group relative flex h-9 items-center whitespace-nowrap ${danger ? "text-[var(--canvas-danger)]" : ""}`} onClick={onClick} aria-label={title}>
-                <span className={`flex h-7 items-center ${hasText ? "gap-1.5 px-2" : "w-7 justify-center"} rounded-md transition group-hover:bg-[var(--canvas-hover)] ${active ? "bg-[var(--canvas-selected)]" : ""}`}>
+            <button type="button" className={`group relative flex h-7 shrink-0 items-center whitespace-nowrap ${danger ? "text-[var(--canvas-danger)]" : ""}`} onClick={onClick} aria-label={title}>
+                <span className={`flex h-7 items-center ${hasText ? "gap-1 px-2" : "w-7 justify-center"} rounded-md transition group-hover:bg-[var(--canvas-hover)] ${active ? "bg-[var(--canvas-selected)]" : ""}`}>
                     {icon}
                     {hasText ? <span>{label}</span> : null}
                 </span>

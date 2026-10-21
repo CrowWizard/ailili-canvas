@@ -23,6 +23,46 @@ func ListUserCanvasProjects(userID string) ([]model.CanvasProject, error) {
 	return projects, err
 }
 
+func ListUserCanvasProjectRevisions(userID string) ([]model.CanvasProjectRevision, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	return listUserCanvasProjectRevisions(db, userID)
+}
+
+func listUserCanvasProjectRevisions(db *gorm.DB, userID string) ([]model.CanvasProjectRevision, error) {
+	revisions := make([]model.CanvasProjectRevision, 0)
+	err := db.Table("canvas_projects AS projects").
+		Select("projects.id, COALESCE(flows.revision, 0) AS flow_revision, projects.metadata_revision, projects.workspace_revision").
+		Joins("LEFT JOIN flows ON flows.user_id = projects.user_id AND flows.project_id = projects.id").
+		Where("projects.user_id = ? AND projects.deleted_at = ''", strings.TrimSpace(userID)).
+		Order("projects.id").Find(&revisions).Error
+	return revisions, err
+}
+
+func GetUserCanvasProjectBundle(userID, projectID string) (model.CanvasProject, model.Flow, error) {
+	db, err := DB()
+	if err != nil {
+		return model.CanvasProject{}, model.Flow{}, err
+	}
+	return getUserCanvasProjectBundle(db, userID, projectID)
+}
+
+func getUserCanvasProjectBundle(db *gorm.DB, userID, projectID string) (model.CanvasProject, model.Flow, error) {
+	var bundle struct {
+		Project model.CanvasProject `gorm:"embedded"`
+		Flow    model.Flow          `gorm:"embedded;embeddedPrefix:flow_"`
+	}
+	// One statement gives project state and flow content the same database snapshot.
+	err := db.Table("canvas_projects AS projects").
+		Select("projects.*, flows.id AS flow_id, flows.user_id AS flow_user_id, flows.project_id AS flow_project_id, flows.name AS flow_name, flows.data AS flow_data, flows.revision AS flow_revision, flows.created_at AS flow_created_at, flows.updated_at AS flow_updated_at").
+		Joins("LEFT JOIN flows ON flows.user_id = projects.user_id AND flows.project_id = projects.id").
+		Where("projects.user_id = ? AND projects.id = ? AND projects.deleted_at = ''", strings.TrimSpace(userID), strings.TrimSpace(projectID)).
+		Take(&bundle).Error
+	return bundle.Project, bundle.Flow, err
+}
+
 
 func SoftDeleteUserCanvasProjects(userID string, ids []string, deletedAt string) error {
 	ids = uniqueTrimmedValues(ids...)

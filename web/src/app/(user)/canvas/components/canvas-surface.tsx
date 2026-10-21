@@ -115,6 +115,14 @@ export function CanvasSurface({ children }: { children: ReactNode }) {
                     outline: 2px solid var(--ring);
                     outline-offset: 3px;
                 }
+                .canvas-surface main[aria-labelledby="canvas-editor-title"] :is(input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea, [contenteditable="true"]):is(:focus, :focus-visible) {
+                    outline: none;
+                    box-shadow: none;
+                }
+                .canvas-surface main[aria-labelledby="canvas-editor-title"] :is(.ant-input-outlined, .ant-input-affix-wrapper-outlined):not(.ant-input-status-error):not(.ant-input-status-warning):is(:hover, :focus, :focus-within) {
+                    border-color: var(--border);
+                    box-shadow: none;
+                }
                 .canvas-surface .canvas-topbar .ant-btn {
                     background: transparent;
                     border-color: transparent;

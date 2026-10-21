@@ -3,7 +3,7 @@ import { persist, type PersistStorage, type StorageValue } from "zustand/middlew
 import { nanoid } from "nanoid";
 import { localForageStorage } from "@/lib/localforage-storage";
 import { StaleSessionError } from "@/lib/auth-required";
-import { listCanvasProjects, saveCanvasProject, saveCanvasMetadata, saveCanvasWorkspace, deleteCanvasProjects } from "@/services/api/canvas-tasks";
+import { listCanvasProjects, listCanvasProjectRevisions, getCanvasProject, saveCanvasProject, saveCanvasMetadata, saveCanvasWorkspace, deleteCanvasProjects } from "@/services/api/canvas-tasks";
 import { ApiRequestError } from "@/services/api/request";
 import { publishBusinessChange } from "@/services/business-events";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
@@ -103,6 +103,7 @@ let persistedProjects: CanvasProject[] | null = null;
 let skipNextCanvasPersist = false;
 const editorGuards = new Map<string, CanvasEditorGuard>();
 let remoteReadVersion = 0;
+let remoteRefresh: { sessionVersion: number; promise: Promise<void> } | null = null;
 
 function captureProjectDraft(project: CanvasProject) {
     return editorGuards.get(project.id)?.captureDraft(project) || project;
@@ -284,48 +285,71 @@ export const useCanvasStore = create<CanvasStore>()(
             editorGuards.set(id, guard);
             return () => { if (editorGuards.get(id) === guard) editorGuards.delete(id); };
         },
-        refreshRemoteProjects: async () => {
+        refreshRemoteProjects: () => {
             const { token, user, sessionVersion } = useUserStore.getState();
-            if (!token || !user?.id || !get().hydrated) return;
+            if (!token || !user?.id || !get().hydrated) return Promise.resolve();
+            if (remoteRefresh?.sessionVersion === sessionVersion) return remoteRefresh.promise;
             const readVersion = ++remoteReadVersion;
             const projectsAtRead = new Map(get().projects.map((project) => [project.id, project]));
-            const remote = await listCanvasProjects(token);
-            if (readVersion !== remoteReadVersion || !isCurrentUserSession(token, user.id) || sessionVersion !== useUserStore.getState().sessionVersion) return;
-            set((state) => {
-                const remoteById = new Map(remote.map((project) => [project.id, project]));
-                const remoteUpdates = { ...state.remoteUpdates };
-                const conflicts = { ...state.conflicts };
-                const remoteSnapshotVersions = { ...state.remoteSnapshotVersions };
-                const projects = state.projects.flatMap((current) => {
-                    const latest = remoteById.get(current.id);
-                    remoteById.delete(current.id);
-                    if (!latest && projectsAtRead.get(current.id) !== current) return [current];
-                    if (latest) {
-                        const contentAdvanced = (latest.flowRevision ?? 0) > (current.flowRevision ?? 0);
-                        if (contentAdvanced && projectIsProtected(current.id)) {
-                            const pending = remoteUpdates[current.id];
-                            remoteUpdates[current.id] = pending ? mergeCanvasProjectSnapshots(pending, latest) : latest;
-                            return [mergeCanvasProjectSnapshots(current, { ...latest, flowRevision: current.flowRevision })];
-                        }
-                        const changed = contentAdvanced || (latest.metadataRevision ?? 0) > (current.metadataRevision ?? 0) || (latest.workspaceRevision ?? 0) > (current.workspaceRevision ?? 0);
-                        if (!changed) return [current];
-                        if (contentAdvanced) {
-                            delete remoteUpdates[current.id];
-                            remoteSnapshotVersions[current.id] = (remoteSnapshotVersions[current.id] || 0) + 1;
-                        }
-                        return [mergeCanvasProjectSnapshots(current, latest)];
-                    }
-                    if (projectIsProtected(current.id) || editorGuards.has(current.id)) {
-                        remoteUpdates[current.id] = null;
-                        conflicts[current.id] = { reason: "deleted", draft: captureProjectDraft(applyCanvasWorkspace(conflicts[current.id]?.draft || state.failedDrafts[current.id] || current, state.workspaceDrafts[current.id] || {})) };
-                        return [current];
-                    }
-                    delete remoteUpdates[current.id];
-                    remoteSnapshotVersions[current.id] = (remoteSnapshotVersions[current.id] || 0) + 1;
-                    return [];
+            const refresh = async () => {
+                const revisions = await listCanvasProjectRevisions(token);
+                if (readVersion !== remoteReadVersion || !isCurrentUserSession(token, user.id) || sessionVersion !== useUserStore.getState().sessionVersion) return;
+                const currentState = get();
+                const currentById = new Map(currentState.projects.map((project) => [project.id, project]));
+                const remoteIds = new Set(revisions.map((revision) => revision.id));
+                const changed = revisions.filter((revision) => {
+                    const current = currentById.get(revision.id);
+                    const pending = currentState.remoteUpdates[revision.id];
+                    return !current || (["flowRevision", "metadataRevision", "workspaceRevision"] as const).some((key) => revision[key] > Math.max(current[key] ?? 0, pending?.[key] ?? 0));
                 });
-                return { projects: [...remoteById.values(), ...projects], remoteUpdates, conflicts, remoteSnapshotVersions };
-            });
+                const hasDeletion = currentState.projects.some((project) => !remoteIds.has(project.id) && projectsAtRead.get(project.id) === project && currentState.conflicts[project.id]?.reason !== "deleted");
+                const canApplyPending = revisions.some(({ id }) => currentState.remoteUpdates[id] && !projectIsProtected(id));
+                if (!changed.length && !hasDeletion && !canApplyPending) return;
+                const fetched = await Promise.all(changed.map(async ({ id }) => [id, await getCanvasProject(token, id)] as const));
+                if (readVersion !== remoteReadVersion || !isCurrentUserSession(token, user.id) || sessionVersion !== useUserStore.getState().sessionVersion) return;
+                const snapshots = new Map(fetched);
+                for (const [id, snapshot] of fetched) if (!snapshot) remoteIds.delete(id);
+                set((state) => {
+                    const remoteUpdates = { ...state.remoteUpdates };
+                    const conflicts = { ...state.conflicts };
+                    const remoteSnapshotVersions = { ...state.remoteSnapshotVersions };
+                    const projects = state.projects.flatMap((current) => {
+                        const latest = snapshots.get(current.id) || (remoteIds.has(current.id) ? remoteUpdates[current.id] : null);
+                        snapshots.delete(current.id);
+                        if (remoteIds.has(current.id)) {
+                            if (!latest) return [current];
+                            const contentAdvanced = (latest.flowRevision ?? 0) > (current.flowRevision ?? 0);
+                            if (contentAdvanced && projectIsProtected(current.id)) {
+                                const pending = remoteUpdates[current.id];
+                                remoteUpdates[current.id] = pending ? mergeCanvasProjectSnapshots(pending, latest) : latest;
+                                return [mergeCanvasProjectSnapshots(current, { ...latest, flowRevision: current.flowRevision })];
+                            }
+                            const changed = contentAdvanced || (latest.metadataRevision ?? 0) > (current.metadataRevision ?? 0) || (latest.workspaceRevision ?? 0) > (current.workspaceRevision ?? 0);
+                            if (!changed) return [current];
+                            if (contentAdvanced) {
+                                delete remoteUpdates[current.id];
+                                remoteSnapshotVersions[current.id] = (remoteSnapshotVersions[current.id] || 0) + 1;
+                            }
+                            return [mergeCanvasProjectSnapshots(current, latest)];
+                        }
+                        if (projectsAtRead.get(current.id) !== current) return [current];
+                        if (projectIsProtected(current.id) || editorGuards.has(current.id)) {
+                            remoteUpdates[current.id] = null;
+                            conflicts[current.id] = { reason: "deleted", draft: captureProjectDraft(applyCanvasWorkspace(conflicts[current.id]?.draft || state.failedDrafts[current.id] || current, state.workspaceDrafts[current.id] || {})) };
+                            return [current];
+                        }
+                        delete remoteUpdates[current.id];
+                        remoteSnapshotVersions[current.id] = (remoteSnapshotVersions[current.id] || 0) + 1;
+                        return [];
+                    });
+                    const additions: CanvasProject[] = [];
+                    for (const [id, snapshot] of snapshots) if (snapshot && !projectsAtRead.has(id)) additions.push(snapshot);
+                    return { projects: [...additions, ...projects], remoteUpdates, conflicts, remoteSnapshotVersions };
+                });
+            };
+            const promise = refresh().finally(() => { if (remoteRefresh?.promise === promise) remoteRefresh = null; });
+            remoteRefresh = { sessionVersion, promise };
+            return promise;
         },
         loadLatestProject: async (id) => {
             const token = useUserStore.getState().requireLogin();
@@ -333,9 +357,8 @@ export const useCanvasStore = create<CanvasStore>()(
             const epoch = accountEpoch;
             remoteReadVersion += 1;
             await Promise.all([projectWrites.get(id)?.catch(() => null), workspaceWrites.get(id)?.catch(() => null), metadataWrites.get(id)?.catch(() => null)]);
-            const remote = await listCanvasProjects(token);
+            const incoming = await getCanvasProject(token, id);
             if (epoch !== accountEpoch || !isCurrentUserSession(token, user!.id) || sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
-            const incoming = remote.find((project) => project.id === id) || null;
             const current = get().projects.find((project) => project.id === id);
             const latest = incoming && current ? mergeCanvasProjectSnapshots(current, incoming) : incoming;
             workspaceQueued.delete(id);
@@ -495,6 +518,7 @@ export const useCanvasStore = create<CanvasStore>()(
             accountEpoch += 1;
             persistedProjects = null;
             remoteReadVersion += 1;
+            remoteRefresh = null;
             editorGuards.clear();
             skipNextCanvasPersist = true;
             set({ projects: [], hydrated: false, syncEnabled: false, pendingRestore: null, conflicts: {}, failedDrafts: {}, remoteUpdates: {}, remoteSnapshotVersions: {}, workspaceDrafts: {}, workspaceErrors: {} });

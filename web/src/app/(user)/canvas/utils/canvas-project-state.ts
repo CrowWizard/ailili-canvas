@@ -33,6 +33,10 @@ function semanticNodes(nodes: CanvasNodeData[]) {
     }));
 }
 
+export function canvasNodeContentChanged(before: CanvasNodeData | undefined, after: CanvasNodeData | undefined): boolean {
+    return !equal(semanticNodes(before ? [before] : []), semanticNodes(after ? [after] : []));
+}
+
 export function canvasContentChanged(before: CanvasProject, after: CanvasProject): boolean {
     return !equal(semanticNodes(before.nodes), semanticNodes(after.nodes)) || !equal(before.connections, after.connections) || !equal(before.agentConfig, after.agentConfig);
 }

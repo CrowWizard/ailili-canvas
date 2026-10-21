@@ -2,12 +2,12 @@
 
 import { useUserStore } from "@/stores/use-user-store";
 
-export type BusinessResource = "canvas" | "assets" | "image-history" | "video-history" | "workflows" | "config" | "skills" | "all";
+export type BusinessResource = "canvas" | "assets" | "image-history" | "video-history" | "workflows" | "config" | "skills";
 export type BusinessChange = { resource: BusinessResource; userId: string; id?: string; revision?: number; metadataRevision?: number; workspaceRevision?: number; deleted?: boolean };
 type ChangeDetail = Pick<BusinessChange, "id" | "revision" | "metadataRevision" | "workspaceRevision" | "deleted">;
 
 const channelName = "infinite-canvas:business-changes";
-const resources: Record<BusinessResource, true> = { canvas: true, assets: true, "image-history": true, "video-history": true, workflows: true, config: true, skills: true, all: true };
+const resources: Record<BusinessResource, true> = { canvas: true, assets: true, "image-history": true, "video-history": true, workflows: true, config: true, skills: true };
 const listeners = new Set<(change: BusinessChange) => void>();
 let channel: BroadcastChannel | null = null;
 let listening = false;
@@ -32,7 +32,7 @@ function onFocus() {
     queueMicrotask(() => {
         focusQueued = false;
         const { token, user } = useUserStore.getState();
-        if (token && user?.id) receive({ resource: "all", userId: user.id });
+        if (document.visibilityState === "visible" && token && user?.id) receive({ resource: "canvas", userId: user.id });
     });
 }
 

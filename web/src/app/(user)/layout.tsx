@@ -62,7 +62,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     }, [isReady, message, token, user?.id]);
 
     useEffect(() => subscribeBusinessChanges((change) => {
-        if (change.resource !== "canvas" && change.resource !== "all") return;
+        if (change.resource !== "canvas") return;
         void import("@/app/(user)/canvas/stores/use-canvas-store")
             .then(({ useCanvasStore }) => useCanvasStore.getState().refreshRemoteProjects())
             .catch((error) => message.error(getErrorMessage(error, "读取最新画布失败，当前编辑已保留")));

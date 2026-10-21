@@ -16,15 +16,17 @@ type ControlledMediaState = { identity: string; url: string; revision: number; t
 export function useControlledMediaSource(source = "", storageKey?: string, beforeRenew?: () => void, thumbnail?: StorageImageSize, enabled = true, watchEnabled = enabled) {
     const session = useUserStore((state) => `${state.sessionId}:${state.sessionVersion}:${state.token}:${state.user?.id || ""}:${state.isReady}`);
     const id = storageMediaId(storageKey, source);
-    const identity = `${storageKey || ""}:${source}:${session}:${enabled}`;
+    const mediaKey = id ? `server:${id}` : storageKey;
+    const mediaSource = id ? "" : source;
+    const identity = `${mediaKey || ""}:${mediaSource}:${session}:${enabled}`;
     const currentIdentity = useRef(identity);
     currentIdentity.current = identity;
     const mounted = useRef(false);
-    const [resolved, setResolved] = useState<ControlledMediaState>(() => ({ identity, url: cachedStorageMediaUrl(storageKey, source), revision: 0 }));
+    const [resolved, setResolved] = useState<ControlledMediaState>(() => ({ identity, url: cachedStorageMediaUrl(mediaKey, mediaSource), revision: 0 }));
     const attempted = useRef("");
     const renewCallback = useRef(beforeRenew);
     renewCallback.current = beforeRenew;
-    const url = enabled ? resolved.identity === identity ? resolved.url : cachedStorageMediaUrl(storageKey, source) : "";
+    const url = enabled ? resolved.identity === identity ? resolved.url : cachedStorageMediaUrl(mediaKey, mediaSource) : "";
     const thumbnailStatus = resolved.identity === identity ? resolved.thumbnailStatus : undefined;
     const displayUrl = storageMediaPreviewUrl(url, thumbnail, resolved.identity === identity ? resolved.revision : 0);
     useEffect(() => {
@@ -32,12 +34,12 @@ export function useControlledMediaSource(source = "", storageKey?: string, befor
         let active = true;
         attempted.current = "";
         if (id && enabled && useUserStore.getState().isReady) {
-            void resolveStorageMediaUrl(storageKey, source).then((value) => {
-                if (active) setResolved({ identity, url: value, revision: 0 });
+            void resolveStorageMediaUrl(mediaKey, mediaSource).then((value) => {
+                if (active) setResolved((previous) => previous.identity === identity && previous.url === value ? previous : { identity, url: value, revision: 0 });
             }).catch(() => { if (active) setResolved({ identity, url: "", revision: 0 }); });
         }
         return () => { active = false; mounted.current = false; };
-    }, [source, storageKey, session, identity, id, enabled]);
+    }, [mediaSource, mediaKey, session, identity, id, enabled]);
     const renew = useCallback(async () => {
         if (!id || !enabled) return false;
         const value = await resolveStorageMediaUrl(`server:${id}`, "", { force: true });

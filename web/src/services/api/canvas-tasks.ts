@@ -1,6 +1,6 @@
 import type { CanvasProject } from "@/app/(user)/canvas/stores/use-canvas-store";
 import type { CanvasMetadataPatch, CanvasWorkspacePatch } from "@/app/(user)/canvas/utils/canvas-project-state";
-import { apiGet, apiPost } from "@/services/api/request";
+import { apiGet, apiPost, ApiRequestError } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
 import { stableStorageMedia } from "@/lib/storage-media";
 
@@ -15,6 +15,21 @@ export type CanvasFlowVersion = {
 
 export async function listCanvasProjects(token: string) {
     return stableStorageMedia(await apiGet<CanvasProject[]>("/api/v1/canvas/projects", undefined, token));
+}
+
+export type CanvasProjectRevision = { id: string; flowRevision: number; metadataRevision: number; workspaceRevision: number };
+
+export function listCanvasProjectRevisions(token: string) {
+    return apiGet<CanvasProjectRevision[]>("/api/v1/canvas/projects/revisions", undefined, token);
+}
+
+export async function getCanvasProject(token: string, id: string): Promise<CanvasProject | null> {
+    try {
+        return stableStorageMedia(await apiGet<CanvasProject>(`/api/v1/canvas/projects/${encodeURIComponent(id)}`, undefined, token));
+    } catch (error) {
+        if (error instanceof ApiRequestError && error.status === 404) return null;
+        throw error;
+    }
 }
 
 export async function saveCanvasProject(token: string, project: CanvasProject, options: { changeType?: string } = {}) {

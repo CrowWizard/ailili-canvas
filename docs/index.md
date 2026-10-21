@@ -16,6 +16,7 @@
 
 - [不使用 Docker 的部署与 Ansible 单机配置](deployment-without-docker.md)
 - [Docker PostgreSQL/Redis/Silo/API 与 Nginx 静态部署](../deploy/ansible-docker/README.md)
+- [API 与前端手动更新 Skill](../.agents/skills/canvas-manual-update/SKILL.md)
 - [43.255.159.8 部署与回滚计划](progress/deploy-43.255.159.8-plan.md)
 - [本地开发](backend/local-development.md)
 - [接口响应约定](backend/api-response.md)
@@ -37,7 +38,8 @@
 - [待测试](progress/pending-test.md)
 - [TODO](progress/todo.md)
 - [视频拆解到画布：研究与实施计划](progress/video-to-canvas-plan.md)
-- [图片节点高级功能实施计划](../.autohand/plans/image-node-advanced-features-plan.md)
+- [图片节点高级功能实施计划](../.autohand/plans/finished/image-node-advanced-features-plan.md)
+- [画布 Agent 与媒体任务可靠性改进计划](../.autohand/plans/canvas-agent-media-reliability-plan.md)
 
 ## 说明
 

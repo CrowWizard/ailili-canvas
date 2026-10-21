@@ -138,6 +138,15 @@ func New() *gin.Engine {
 	v1.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
 	v1.GET("/tts/voices", gin.WrapF(handler.AITTSVoices))
 	v1.GET("/billing", gin.WrapF(handler.UserBillingCharges))
+	v1.GET("/promotion", gin.WrapF(handler.UserPromotion))
+	v1.POST("/promotion/check-in", gin.WrapF(handler.UserPromotionCheckIn))
+	v1.POST("/promotion/phone/send", gin.WrapF(handler.UserPromotionSendPhone))
+	v1.POST("/promotion/phone/verify", gin.WrapF(handler.UserPromotionVerifyPhone))
+	v1.POST("/promotion/agent/apply", gin.WrapF(handler.UserPromotionApplyAgent))
+	v1.GET("/promotion/customers", gin.WrapF(handler.UserPromotionCustomers))
+	v1.GET("/promotion/commissions", gin.WrapF(handler.UserPromotionCommissions))
+	v1.POST("/promotion/transfer", gin.WrapF(handler.UserPromotionTransfer))
+	v1.POST("/promotion/redeem", gin.WrapF(handler.UserPromotionRedeem))
 	v1.POST("/canvas/tasks/delete", gin.WrapF(handler.DeleteUserCanvasTasks))
 	operations := v1.Group("/canvas/image-operations")
 	operations.GET("/models", gin.WrapF(handler.UserImageOperationModels))
@@ -202,6 +211,10 @@ func New() *gin.Engine {
 	v1.POST("/user-config/model", gin.WrapF(handler.BusinessRevision("config", handler.SaveUserModelConfig)))
 
 	v1.GET("/canvas/projects", gin.WrapF(handler.UserCanvasProjects))
+	v1.GET("/canvas/projects/revisions", gin.WrapF(handler.UserCanvasProjectRevisions))
+	v1.GET("/canvas/projects/:id", func(c *gin.Context) {
+		handler.UserCanvasProject(c.Writer, c.Request, c.Param("id"))
+	})
 	v1.POST("/canvas/projects", gin.WrapF(handler.SaveUserCanvasProject))
 	v1.POST("/canvas/projects/:id/metadata", func(c *gin.Context) {
 		handler.SaveUserCanvasMetadata(c.Writer, c.Request, c.Param("id"))
@@ -244,6 +257,11 @@ func New() *gin.Engine {
 	api.GET("/assets", gin.WrapF(handler.Assets))
 
 	admin := api.Group("/admin", middleware.AdminAuth)
+	admin.GET("/promotion/settings", gin.WrapF(handler.AdminPromotionSettings))
+	admin.POST("/promotion/settings", gin.WrapF(handler.AdminSavePromotionSettings))
+	admin.GET("/promotion/agents", gin.WrapF(handler.AdminPromotionAgents))
+	admin.POST("/promotion/agents/review", gin.WrapF(handler.AdminReviewPromotionAgent))
+	admin.POST("/promotion/cards", gin.WrapF(handler.AdminPromotionCards))
 	admin.GET("/users", gin.WrapF(handler.AdminUsers))
 	admin.POST("/users", gin.WrapF(handler.AdminSaveUser))
 	admin.POST("/users/:id/credits", func(c *gin.Context) {

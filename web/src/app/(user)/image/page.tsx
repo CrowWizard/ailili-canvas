@@ -285,7 +285,7 @@ export default function ImagePage() {
     useEffect(() => {
         if (!isUserReady || !token || !userId) return;
         return subscribeBusinessChanges((change) => {
-            if (change.userId !== userId || (change.resource !== "image-history" && change.resource !== "all") || !isCurrentUserSession(token, userId)) return;
+            if (change.userId !== userId || change.resource !== "image-history" || !isCurrentUserSession(token, userId)) return;
             void loadAccountImageHistory(token, userId, "background");
         });
     }, [isUserReady, token, userId, sessionId, sessionVersion]);

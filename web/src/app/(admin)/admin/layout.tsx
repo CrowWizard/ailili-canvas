@@ -1,6 +1,6 @@
 "use client";
 
-import { AuditOutlined, FileTextOutlined, HomeOutlined, LogoutOutlined, MenuOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
+import { AuditOutlined, FileTextOutlined, GiftOutlined, HomeOutlined, LogoutOutlined, MenuOutlined, PictureOutlined, SettingOutlined, SlidersOutlined, TransactionOutlined, UserOutlined, ToolOutlined } from "@ant-design/icons";
 import { App, Button, ConfigProvider, Drawer, Flex, Grid, Layout, Menu, Result, Typography, theme } from "antd";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -22,6 +22,7 @@ const adminMenus = [
     { key: "/admin/prompts", icon: <FileTextOutlined />, label: "提示词管理" },
     { key: "/admin/agent-skills", icon: <ToolOutlined />, label: "Agent Skill" },
     { key: "/admin/assets", icon: <PictureOutlined />, label: "素材库" },
+    { key: "/admin/promotion", icon: <GiftOutlined />, label: "推广体系" },
     { key: "/admin/settings", icon: <SettingOutlined />, label: "系统设置" },
 ];
 
@@ -49,36 +50,40 @@ function AdminFrame({ children }: { children: ReactNode }) {
     const requestLogin = useUserStore((state) => state.requestLogin);
     const activeKey = pathname.startsWith("/admin/settings")
         ? "/admin/settings"
-        : pathname.startsWith("/admin/assets")
-          ? "/admin/assets"
-          : pathname.startsWith("/admin/prompts")
-            ? "/admin/prompts"
-            : pathname.startsWith("/admin/agent-skills")
-              ? "/admin/agent-skills"
-              : pathname.startsWith("/admin/ai-logs")
-                ? "/admin/ai-logs"
-                : pathname.startsWith("/admin/credit-logs")
-                  ? "/admin/credit-logs"
-                  : pathname.startsWith("/admin/users")
-                    ? "/admin/users"
-                    : pathname.startsWith("/admin/models")
-                      ? "/admin/models"
-                      : "";
+        : pathname.startsWith("/admin/promotion")
+          ? "/admin/promotion"
+          : pathname.startsWith("/admin/assets")
+            ? "/admin/assets"
+            : pathname.startsWith("/admin/prompts")
+              ? "/admin/prompts"
+              : pathname.startsWith("/admin/agent-skills")
+                ? "/admin/agent-skills"
+                : pathname.startsWith("/admin/ai-logs")
+                  ? "/admin/ai-logs"
+                  : pathname.startsWith("/admin/credit-logs")
+                    ? "/admin/credit-logs"
+                    : pathname.startsWith("/admin/users")
+                      ? "/admin/users"
+                      : pathname.startsWith("/admin/models")
+                        ? "/admin/models"
+                        : "";
     const pageTitle = pathname.startsWith("/admin/settings")
         ? "系统设置"
-        : pathname.startsWith("/admin/assets")
-          ? "素材库管理"
-          : pathname.startsWith("/admin/prompts")
-            ? "提示词管理"
-            : pathname.startsWith("/admin/agent-skills")
-              ? "Agent Skill 管理"
-              : pathname.startsWith("/admin/ai-logs")
-                ? "AI 日志"
-                : pathname.startsWith("/admin/credit-logs")
-                  ? "算力点日志"
-                  : pathname.startsWith("/admin/models")
-                    ? "模型管理"
-                    : "用户管理";
+        : pathname.startsWith("/admin/promotion")
+          ? "推广体系"
+          : pathname.startsWith("/admin/assets")
+            ? "素材库管理"
+            : pathname.startsWith("/admin/prompts")
+              ? "提示词管理"
+              : pathname.startsWith("/admin/agent-skills")
+                ? "Agent Skill 管理"
+                : pathname.startsWith("/admin/ai-logs")
+                  ? "AI 日志"
+                  : pathname.startsWith("/admin/credit-logs")
+                    ? "算力点日志"
+                    : pathname.startsWith("/admin/models")
+                      ? "模型管理"
+                      : "用户管理";
 
     useEffect(() => {
         if (isReady && (!token || !user?.id)) requestLogin();

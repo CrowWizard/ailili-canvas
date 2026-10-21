@@ -241,6 +241,17 @@ systemctl status certbot.timer --no-pager
 - 本轮临时 1 个账号、1 个项目、3 个对象及其版本／引用／队列／配置残留已按显式清单清理，未调用桶枚举删除或通用孤立清理。解除维护前 22 张原业务表指纹、44 个原对象索引及桶内 81 个原物理文件摘要全部一致；恢复业务后的实时计数允许继续变化。依赖容器镜像／卷身份保留，NewAPI 容器 ID、镜像与启动时间不变；Nginx、画布及 NewAPI 公网核对通过。
 - 证据保留在 `.deploy-artifacts/deploy-4095f1d/` 的 `offsite-backup-verification.json`、`restore-verification.json`、`smoke-verification.json`、`browser-verification.json`、`cleanup-verification.json`、`preservation-verification.json`、`final-verification.json`、`public-verification.json`。目录含备份／私钥，不可整体公开或提交；未执行收费生成、供应商账单或设备／浏览器全矩阵，不把此次上线等同于全部待测项通过。
 
+### 7.5 当前工作区批次发布及维护收尾
+
+- 当前发布为 `9adc47d03f681a479333`，来自 `7ef1d3d56bdc8be4cf695e68415c4a5b41df9db6` 基线及打包时的未提交工作区；版本仍为 `v0.5.5`，未提交或打 tag。API 镜像与静态 current 使用同一批次，不把基线提交当作完整源码快照。
+- 一致加密备份保留在服务器 `/opt/infinite-canvas-docker/backups/update-9adc47d03f681a479333/backup.p7m` 与控制机 `.deploy-artifacts/deploy-9adc47d03f681a479333/backup.p7m`。控制机首次解密摘要不符未被忽略，关闭 OpenSSL CPU 优化后解密流与文件均匹配原归档；独立 PostgreSQL 恢复通过，原 3 个账号／8 个项目／5 个 Flow／45 个对象计数一致。
+- 真实专属账号 API／Chromium 验证登录、权限隔离、轻量版本索引、画布改名落库、刷新恢复、同 document 返回列表／重入、空闲 6.5 秒无图片操作查询，以及私有图片／首帧解码、选中视频原生播放与分离 WAV 原生播放。图片和 video 离屏再回屏保持原 DOM；后台模型与系统默认配置页面可用，未修改系统配置或调用收费供应商。
+- 用户反馈访问异常后，只读定位公网首页／画布／readiness 均为 `503`，原因为维护开关尚未撤除；四个容器健康、应用回环 readiness 为 `200`。补齐原 Nginx 站点静态缓存，不覆盖 TLS、路由及私有媒体代理；HTML／裸路由／RSC 为 `no-cache`，成功指纹资源为 `immutable`，缺失 chunk 为 `no-store`，均已实测。
+- 临时普通／管理员账号、项目、三个媒体对象及版本／引用／队列残留已按清单清理；清理脚本按实际管理员版本记录与存储客户端缺对象回执修正，不枚举桶。放行前 22 张原业务表指纹及 83 个原物理媒体文件摘要一致，原 app.env／密钥、依赖镜像／卷和 NewAPI 容器及启动时间不变。
+- 已删除维护开关；无绕行头的公网首页、画布、作品演示、后台及 readiness 均返回 `200`，NewAPI 为 `200`。Chromium 公网画布显示真实登录门禁，不挂载访客编辑器，无页面脚本异常。首次点击未选中视频的播放按钮仍暂停，先选中后可播放；该交互、收费结算、票据到期和跨设备矩阵仍待专门验收。
+- 放行后应用健康、维护开关不存在，生成／图片操作／有效待上传任务均为 0；近 15 分钟应用日志无 panic／fatal 或慢日志写入失败，持久慢查询目录可读，窗口内无慢查询记录。该结果仅代表观测窗口，不等同于负载测试。
+- 证据位于 `.deploy-artifacts/deploy-9adc47d03f681a479333/` 的备份／恢复、API／浏览器、缓存、清理、数据保护及公网验证 JSON 与截图；目录含备份和受限私钥，不整体提交或公开。未因本次故障重跑升级、重建依赖或回滚数据库。
+
 ## 8. 回滚
 
 ### 触发条件

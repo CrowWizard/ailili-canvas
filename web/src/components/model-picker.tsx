@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
-import { Cpu } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import { Gem } from "lucide-react";
+import { Grid, Tooltip } from "antd";
 
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { filterModelsByCapability, useConfigStore, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
-import { describeModelPrice } from "@/lib/model-pricing";
+import { describeModelPrice, modelTypeLabels } from "@/lib/model-pricing";
+import type { ModelPrice } from "@/services/api/billing";
+import { canvasThemes } from "@/lib/canvas-theme";
+import { useThemeStore } from "@/stores/use-theme-store";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -24,6 +28,9 @@ type ModelPickerProps = {
 export function ModelPicker({ config, value, channelId, capability, onChange, className, fullWidth = false, placeholder = "选择模型", disabled = false, onMissingConfig }: ModelPickerProps) {
     const pickerId = useId();
     const [open, setOpen] = useState(false);
+    const [previewKey, setPreviewKey] = useState<string | null>(null);
+    const screens = Grid.useBreakpoint();
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const channelOptions = useMemo(() => {
         const baseModels = capability === "image" ? config.imageModels : capability === "video" ? config.videoModels : capability === "audio" ? config.audioModels : capability === "text" ? config.textModels : config.models;
@@ -87,22 +94,20 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
             <SelectTrigger
                 aria-label={placeholder}
                 className={cn(
-                    "canvas-composer-model-picker h-8 w-fit max-w-full gap-2 rounded-lg border border-input bg-popover px-3 text-sm font-normal text-popover-foreground shadow-none transition-colors",
-                    fullWidth ? "w-full min-w-0 justify-start" : "min-w-[9rem] justify-start",
-                    "data-[state=open]:border-ring data-[state=open]:ring-2 data-[state=open]:ring-ring/20",
+                    "canvas-composer-model-picker h-8 w-fit max-w-full gap-1.5 rounded-md border-0 bg-transparent px-2 text-sm font-medium text-popover-foreground shadow-none transition-colors hover:bg-accent focus-visible:ring-0 dark:bg-transparent dark:hover:bg-accent [&[data-state=open]_.canvas-select-chevron]:rotate-180",
+                    fullWidth ? "w-full min-w-0 justify-start" : "min-w-0 justify-start",
                     className,
                 )}
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
                 title={`${current || placeholder} · ${config.channelMode === "remote" ? describeModelPrice(modelCosts?.find((price) => price.model === current)) : "自有渠道，不扣平台算力点"}`}
             >
-                <ModelIcon model={current} />
                 <span className="canvas-model-picker-text min-w-0 flex-1 truncate text-left">{current || placeholder}</span>
-                {current && config.channelMode === "remote" ? <span className="shrink-0 text-[10px] opacity-60">{describeModelPrice(modelCosts?.find((price) => price.model === current)) === "未定价" ? "未定价" : "按量计费"}</span> : null}
             </SelectTrigger>
             <SelectContent
                 data-canvas-no-zoom
-                className="z-[1200] w-80 max-w-[calc(100vw-24px)] rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-0 data-open:animate-none data-closed:animate-none"
+                className="z-[1200] w-64 max-w-[calc(100vw-24px)] rounded-xl border-0 bg-popover p-1.5 text-popover-foreground shadow-lg ring-0 data-open:animate-none data-closed:animate-none"
+                style={{ background: theme.node.panel, color: theme.node.text, "--accent": theme.toolbar.itemHover, "--accent-foreground": theme.node.text, "--muted-foreground": theme.node.muted, "--model-picker-accent": theme.status.info, "--model-picker-selected": `color-mix(in srgb, ${theme.status.info} 14%, ${theme.node.panel})` } as CSSProperties}
                 position="popper"
                 align="start"
                 side="bottom"
@@ -112,9 +117,22 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
             >
                 {options.length ? (
                     options.map((option) => (
-                        <SelectItem key={option.key} value={option.key} textValue={`${option.model} ${option.channelName}`}>
-                            <ModelLabel model={option.model} channelName={option.channelName} price={config.channelMode === "remote" ? describeModelPrice(modelCosts?.find((price) => price.model === option.model)) : "自有渠道，不扣平台算力点"} />
-                        </SelectItem>
+                        <Tooltip
+                            key={option.key}
+                            title={<ModelPriceDetails model={option.model} channelName={option.channelName} price={modelCosts?.find((price) => price.model === option.model)} platform={config.channelMode === "remote"} />}
+                            open={open && previewKey === option.key}
+                            onOpenChange={(nextOpen) => setPreviewKey((current) => nextOpen ? option.key : current === option.key ? null : current)}
+                            placement={screens.md ? "left" : "top"}
+                            trigger={["hover", "focus"]}
+                            arrow={false}
+                            mouseEnterDelay={0.15}
+                            styles={{ root: { zIndex: 1400, maxWidth: "min(320px, calc(100vw - 24px))" }, container: { background: theme.node.panel, color: theme.node.text, border: `1px solid ${theme.node.stroke}`, borderRadius: 12, padding: "12px 14px", maxHeight: "min(420px, calc(100vh - 24px))", overflowY: "auto" } }}
+                        >
+                            <SelectItem value={option.key} textValue={`${option.model} ${option.channelName}`} className="my-0.5 min-h-9 cursor-pointer rounded-lg border-l-2 border-transparent py-2 pl-2.5 pr-8 font-medium data-[state=checked]:border-l-[var(--model-picker-accent)] data-[state=checked]:bg-[var(--model-picker-selected)] data-[highlighted]:bg-accent">
+                                <span className="min-w-0 truncate">{option.model}</span>
+                                {config.channelMode !== "remote" ? <span className="ml-auto truncate text-xs text-muted-foreground">{option.channelName}</span> : null}
+                            </SelectItem>
+                        </Tooltip>
                     ))
                 ) : (
                     <SelectItem value="__empty__" disabled>
@@ -126,27 +144,26 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
     );
 }
 
-function ModelLabel({ model, channelName, price }: { model: string; channelName?: string; price: string }) {
+function ModelPriceDetails({ model, channelName, price, platform }: { model: string; channelName: string; price?: ModelPrice; platform: boolean }) {
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const description = platform ? describeModelPrice(price) : "自有渠道，不扣平台算力点";
     return (
-        <span className="flex min-w-0 flex-col gap-1 py-0.5">
-            <span className="flex min-w-0 items-center gap-2"><ModelIcon model={model} /><span className="truncate">{model}</span>{channelName ? <span className="ml-auto max-w-24 shrink-0 truncate text-xs text-muted-foreground">{channelName}</span> : null}</span>
-            <span className="whitespace-normal text-xs leading-relaxed text-muted-foreground">{price}</span>
-        </span>
+        <div className="space-y-2 text-xs leading-5">
+            <div className="break-words text-sm font-semibold">{model}</div>
+            <div style={{ color: theme.node.muted }}>{price ? modelTypeLabels[price.type] : "模型"} · {channelName}</div>
+            {platform && description !== "未定价" && price?.type === "text" && price.text ? (
+                <>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {[
+                            { label: "输入", credits: price.text.inputCredits },
+                            { label: "输出", credits: price.text.outputCredits },
+                        ].map((item) => <span key={item.label} className="inline-flex items-center gap-1"><span style={{ color: theme.node.muted }}>{item.label}</span><Gem aria-hidden className="size-3" style={{ color: theme.status.warning }} /><strong>{item.credits.toLocaleString("zh-CN")}</strong></span>)}
+                        <span style={{ color: theme.node.muted }}>点／百万 Token</span>
+                    </div>
+                    <div style={{ color: theme.node.muted }}>缓存输入 {price.text.cachedInputCredits.toLocaleString("zh-CN")} 点／百万 Token</div>
+                    <div className="text-[11px]" style={{ color: theme.node.muted }}>按预计输入费用预冻结</div>
+                </>
+            ) : <div className="whitespace-pre-wrap break-words">{description}</div>}
+        </div>
     );
-}
-
-function ModelIcon({ model }: { model: string }) {
-    const icon = resolveModelIcon(model);
-    return icon ? <img src={icon} alt="" className="size-4 shrink-0 dark:invert" /> : <Cpu className="size-4 shrink-0 opacity-70" />;
-}
-
-function resolveModelIcon(model: string) {
-    const name = model.toLowerCase();
-    if (name.includes("claude") || name.includes("anthropic")) return "/icons/claude.svg";
-    if (name.includes("gemini") || name.includes("google")) return "/icons/gemini.svg";
-    if (name.includes("gpt") || name.includes("openai")) return "/icons/openai.svg";
-    if (name.includes("grok") || name.includes("grok")) return "/icons/grok.svg";
-    if (name.includes("deepseek") || name.includes("deepseek")) return "/icons/deepseek.svg";
-    if (name.includes("glm") || name.includes("glm")) return "/icons/glm.svg";
-    return "";
 }

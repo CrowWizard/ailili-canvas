@@ -95,8 +95,10 @@ func saveUser(db *gorm.DB, user model.User) (model.User, error) {
 		}
 		user.Credits = current.Credits
 		user.FrozenCredits = current.FrozenCredits
+		user.InviterID = current.InviterID
+		user.AffCount = current.AffCount
 		return tx.Model(&model.User{}).Where("id = ?", user.ID).
-			Select("*").Omit("id", "credits", "frozen_credits").Updates(&user).Error
+			Select("*").Omit("id", "credits", "frozen_credits", "inviter_id", "aff_count").Updates(&user).Error
 	})
 	return user, err
 }

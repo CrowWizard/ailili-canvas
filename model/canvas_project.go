@@ -13,6 +13,13 @@ type CanvasProject struct {
 	DeletedAt     string `json:"deletedAt" gorm:"not null;default:'';index:idx_canvas_projects_deleted_at;index:idx_canvas_projects_user_deleted_updated,priority:2"`
 }
 
+type CanvasProjectRevision struct {
+	ID                string `json:"id"`
+	FlowRevision      int    `json:"flowRevision"`
+	MetadataRevision  int    `json:"metadataRevision"`
+	WorkspaceRevision int    `json:"workspaceRevision"`
+}
+
 type Flow struct {
 	ID        string `json:"id" gorm:"primaryKey"`
 	UserID    string `json:"userId" gorm:"index;uniqueIndex:idx_flows_user_project,priority:1"`

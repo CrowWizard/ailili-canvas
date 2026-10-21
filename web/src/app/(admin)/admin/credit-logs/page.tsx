@@ -18,6 +18,12 @@ const creditLogTypeLabels: Record<string, string> = {
     ai_refund: "失败返还",
     ai_freeze: "模型预冻结",
     ai_unfreeze: "解除冻结",
+    invite_reward: "邀请奖励",
+    check_in: "每日签到",
+    transfer_out: "转出积分",
+    transfer_in: "收到转入",
+    recharge: "充值卡兑换",
+    commission: "代理佣金",
 };
 
 export default function AdminCreditLogsPage() {

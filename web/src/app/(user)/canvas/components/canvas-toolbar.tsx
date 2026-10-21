@@ -64,6 +64,8 @@ export function CanvasToolbar({
     onShowImageInfoChange,
     onOpenAssetLibrary,
     onOpenMyAssets,
+    assistantCollapsed,
+    onExpandAssistant,
 }: {
     selectedCount: number;
     canvasTool: "select" | "pan";
@@ -94,6 +96,8 @@ export function CanvasToolbar({
     onShowImageInfoChange: (show: boolean) => void;
     onOpenAssetLibrary: () => void;
     onOpenMyAssets: () => void;
+    assistantCollapsed: boolean;
+    onExpandAssistant: () => void;
 }) {
     const wrapRef = useRef<HTMLDivElement>(null);
     const colorTheme = useThemeStore((state) => state.theme);
@@ -109,7 +113,7 @@ export function CanvasToolbar({
     const tip = hovered ? toolLabel(hovered) : "";
 
     return (
-        <div className="pointer-events-none absolute inset-x-4 bottom-20 z-50 flex justify-center lg:bottom-5 lg:left-[300px]">
+        <div className="pointer-events-none absolute inset-x-4 bottom-20 z-50 flex items-center justify-center gap-3 lg:bottom-5 lg:left-[300px]">
             {tip ? <DockTip label={tip} x={tipX} theme={theme} /> : null}
             <div ref={wrapRef} role="toolbar" aria-label="画布创作工具" className="thin-scrollbar pointer-events-auto flex h-14 max-w-full items-center gap-1 overflow-x-auto rounded-xl border px-2 [&>*]:shrink-0" style={dockStyle}>
                 <ToolbarButton
@@ -210,6 +214,18 @@ export function CanvasToolbar({
                     <Eraser className="size-4.5" />
                 </ToolbarButton>
             </div>
+            {assistantCollapsed ? (
+                <button
+                    type="button"
+                    aria-label="展开画布助手"
+                    title="展开画布助手"
+                    className="pointer-events-auto grid size-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border bg-[var(--canvas-panel)] transition-colors hover:bg-[var(--canvas-hover)] focus-visible:outline-2 focus-visible:outline-offset-4"
+                    style={{ borderColor: theme.toolbar.border, outlineColor: theme.node.text }}
+                    onClick={onExpandAssistant}
+                >
+                    <img src="/assistant-logo.png" alt="" aria-hidden draggable={false} className="h-7 w-10 object-contain" style={{ mixBlendMode: colorTheme === "dark" ? "screen" : "multiply", filter: colorTheme === "dark" ? "invert(1)" : undefined }} />
+                </button>
+            ) : null}
 
             {appearanceOpen ? (
                 <div

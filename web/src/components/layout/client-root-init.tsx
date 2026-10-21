@@ -94,11 +94,11 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         };
         void reloadConfig().catch(() => {});
         const unsubscribe = subscribeBusinessChanges((change) => {
-            if (change.resource === "config" || change.resource === "all") void reloadConfig().catch(() => {});
-            if (change.resource === "assets" || change.resource === "all") {
+            if (change.resource === "config") void reloadConfig().catch(() => {});
+            if (change.resource === "assets") {
                 void useAssetStore.getState().hydrateAccountAssets(token, userId).catch(() => { if (!cancelled && isCurrentUserSession(token, userId)) message.warning("素材更新读取失败，请点击素材页刷新重试"); });
             }
-            if (change.resource === "skills" || change.resource === "all") void useAgentSkillStore.getState().loadSkills(token).catch(() => {});
+            if (change.resource === "skills") void useAgentSkillStore.getState().loadSkills(token).catch(() => {});
         });
         return () => { cancelled = true; unsubscribe(); };
     }, [token, applyAccountConfig, user?.id, message]);

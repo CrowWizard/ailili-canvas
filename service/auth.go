@@ -56,7 +56,7 @@ func AuthOptions() (map[string]bool, error) {
 	return map[string]bool{"allowRegister": allowRegister == nil || *allowRegister}, nil
 }
 
-func Register(username string, password string) (model.AuthSession, error) {
+func Register(username string, password string, inviteCode string) (model.AuthSession, error) {
 	settings, err := repository.GetSettings()
 	if err != nil {
 		return model.AuthSession{}, err
@@ -82,7 +82,11 @@ func Register(username string, password string) (model.AuthSession, error) {
 	if err != nil {
 		return model.AuthSession{}, err
 	}
-	user, err := repository.SaveUser(model.User{
+	promotion, err := promotionSettings()
+	if err != nil {
+		return model.AuthSession{}, err
+	}
+	user, err := repository.RegisterInvitedUser(model.User{
 		ID:        newID("user"),
 		Username:  username,
 		Password:  hash,
@@ -91,9 +95,9 @@ func Register(username string, password string) (model.AuthSession, error) {
 		Status:    model.UserStatusActive,
 		CreatedAt: now(),
 		UpdatedAt: now(),
-	})
+	}, strings.ToUpper(strings.TrimSpace(inviteCode)), promotion.InviteReward)
 	if err != nil {
-		return model.AuthSession{}, err
+		return model.AuthSession{}, promotionError(err)
 	}
 	return newSession(user)
 }

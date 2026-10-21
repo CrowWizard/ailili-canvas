@@ -110,7 +110,7 @@ export function CanvasAssistantComposer({
 
     return (
         <div className={variant === "home" ? undefined : "px-3 pb-3"} onWheelCapture={(event) => event.stopPropagation()}>
-            <div className="rounded-xl border px-3 pb-2.5 pt-2.5 focus-within:ring-1 focus-within:ring-[var(--ring)]" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
+            <div className={`rounded-xl border px-3 pb-2.5 pt-2.5 ${variant === "home" ? "focus-within:ring-1 focus-within:ring-[var(--ring)]" : ""}`} style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
                 {variant === "canvas" ? modelControl : null}
                 {textModelUnavailable ? <div role="alert" className="mb-3 text-xs leading-5 text-[var(--destructive)]">当前文本模型「{textModel}」已停用或移除，请重新选择。</div> : null}
                 <CanvasPromptChipInput

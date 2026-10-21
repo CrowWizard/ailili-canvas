@@ -345,7 +345,7 @@ export default function VideoPage() {
             if (items && isHistorySessionCurrent(token, userId)) void syncBackendVideoTasks(items, token, userId);
         });
         return subscribeBusinessChanges((change) => {
-            if (change.userId !== userId || (change.resource !== "video-history" && change.resource !== "all") || !isHistorySessionCurrent()) return;
+            if (change.userId !== userId || change.resource !== "video-history" || !isHistorySessionCurrent()) return;
             void loadAccountVideoHistory(token, userId);
         });
     }, [isUserReady, token, userId, sessionId, sessionVersion]);

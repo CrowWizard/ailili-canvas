@@ -27,6 +27,7 @@ export type AuthSession = {
 export type AuthPayload = {
     username: string;
     password: string;
+    inviteCode?: string;
 };
 
 let authMutationQueue: Promise<unknown> = Promise.resolve();

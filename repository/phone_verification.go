@@ -1,0 +1,224 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/CrowWizard/canvas/model"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var (
+	ErrPhoneVerificationUser = errors.New("phone verification user unavailable")
+	ErrPhoneVerificationBound = errors.New("phone already bound")
+	ErrPhoneVerificationTaken = errors.New("phone belongs to another account")
+	ErrPhoneVerificationThrottle = errors.New("phone verification resend throttled")
+	ErrPhoneVerificationDailyLimit = errors.New("phone verification daily limit reached")
+	ErrPhoneVerificationInvalid = errors.New("phone verification invalid or unsent")
+	ErrPhoneVerificationExpired = errors.New("phone verification expired")
+	ErrPhoneVerificationAttempts = errors.New("phone verification attempt limit reached")
+)
+
+const phoneVerificationPendingPrefix = "pending:"
+
+var phoneVerificationTimezone = time.FixedZone("Asia/Shanghai", 8*60*60)
+
+// ReservePhoneVerification charges both quotas before contacting the provider.
+// A pending hash can never be used to bind a phone, including after a crash.
+func ReservePhoneVerification(ctx context.Context, userID, phone, codeHash string) error {
+	if userID == "" || phone == "" || codeHash == "" || strings.HasPrefix(codeHash, phoneVerificationPendingPrefix) {
+		return ErrPhoneVerificationInvalid
+	}
+	database, err := DB()
+	if err != nil {
+		return err
+	}
+	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := lockPhoneVerificationAccount(tx, userID); err != nil {
+			return err
+		}
+		quota, err := lockPhoneVerificationQuota(tx, phone)
+		if err != nil {
+			return err
+		}
+		if err := checkPhoneVerificationOwner(tx, userID, phone); err != nil {
+			return err
+		}
+		verification := model.PhoneVerification{UserID: userID}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&verification).Error; err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&verification, "user_id = ?", userID).Error; err != nil {
+			return err
+		}
+		current := time.Now().UTC()
+		day := current.In(phoneVerificationTimezone).Format("2006-01-02")
+		if phoneVerificationTooSoon(verification.SentAt, current) || phoneVerificationTooSoon(quota.SentAt, current) {
+			return ErrPhoneVerificationThrottle
+		}
+		if verification.Day != day {
+			verification.DailyCount = 0
+		}
+		if quota.Day != day {
+			quota.DailyCount = 0
+		}
+		if verification.DailyCount >= 10 || quota.DailyCount >= 10 {
+			return ErrPhoneVerificationDailyLimit
+		}
+		at := current.Format(time.RFC3339Nano)
+		verification.Phone = phone
+		verification.CodeHash = phoneVerificationPendingPrefix + codeHash
+		verification.Attempts = 0
+		verification.ExpiresAt = current.Add(5 * time.Minute).Format(time.RFC3339Nano)
+		verification.SentAt = at
+		verification.Day = day
+		verification.DailyCount++
+		quota.SentAt = at
+		quota.Day = day
+		quota.DailyCount++
+		if err := tx.Save(&quota).Error; err != nil {
+			return err
+		}
+		return tx.Save(&verification).Error
+	})
+}
+
+// FinishPhoneVerificationSend activates only this exact successful reservation.
+// Failed sends retain their quota and resend timestamp, but no usable hash.
+func FinishPhoneVerificationSend(ctx context.Context, userID, phone, codeHash string, sent bool) error {
+	database, err := DB()
+	if err != nil {
+		return err
+	}
+	updates := map[string]any{"code_hash": codeHash}
+	if !sent {
+		updates["code_hash"] = ""
+		updates["expires_at"] = ""
+	}
+	result := database.WithContext(ctx).Model(&model.PhoneVerification{}).
+		Where("user_id = ? AND phone = ? AND code_hash = ?", userID, phone, phoneVerificationPendingPrefix+codeHash).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrPhoneVerificationInvalid
+	}
+	return nil
+}
+
+// ConsumePhoneVerification commits failed-attempt counters as well as successful
+// bindings. The matcher receives only a stored keyed digest, never a raw code.
+func ConsumePhoneVerification(userID, phone string, matches func(string) bool) error {
+	database, err := DB()
+	if err != nil {
+		return err
+	}
+	var outcome error
+	err = database.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockPhoneVerificationAccount(tx, userID); err != nil {
+			return err
+		}
+		if _, err := lockPhoneVerificationQuota(tx, phone); err != nil {
+			return err
+		}
+		if err := checkPhoneVerificationOwner(tx, userID, phone); err != nil {
+			return err
+		}
+		var verification model.PhoneVerification
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&verification, "user_id = ?", userID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrPhoneVerificationInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if verification.Phone != phone || verification.CodeHash == "" || strings.HasPrefix(verification.CodeHash, phoneVerificationPendingPrefix) {
+			return ErrPhoneVerificationInvalid
+		}
+		if verification.Attempts >= 5 {
+			return ErrPhoneVerificationAttempts
+		}
+		current := time.Now().UTC()
+		expires, parseErr := time.Parse(time.RFC3339Nano, verification.ExpiresAt)
+		if parseErr != nil || !current.Before(expires) {
+			outcome = ErrPhoneVerificationExpired
+			return tx.Model(&verification).Update("code_hash", "").Error
+		}
+		if matches == nil || !matches(verification.CodeHash) {
+			verification.Attempts++
+			outcome = ErrPhoneVerificationInvalid
+			if verification.Attempts >= 5 {
+				outcome = ErrPhoneVerificationAttempts
+			}
+			return tx.Model(&verification).Update("attempts", verification.Attempts).Error
+		}
+		at := current.Format(time.RFC3339Nano)
+		if err := tx.Model(&model.PromotionAccount{}).Where("user_id = ?", userID).
+			Updates(map[string]any{"phone": phone, "phone_verified_at": at, "updated_at": at}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&verification).Updates(map[string]any{"code_hash": "", "expires_at": ""}).Error
+	})
+	if errors.Is(err, gorm.ErrDuplicatedKey) || isPostgresError(err, "23505") {
+		return ErrPhoneVerificationTaken
+	}
+	if err != nil {
+		return err
+	}
+	return outcome
+}
+
+func lockPhoneVerificationAccount(tx *gorm.DB, userID string) (model.PromotionAccount, error) {
+	var user model.User
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && user.Status != "" && user.Status != model.UserStatusActive) {
+		return model.PromotionAccount{}, ErrPhoneVerificationUser
+	}
+	if err != nil {
+		return model.PromotionAccount{}, err
+	}
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	account := model.PromotionAccount{UserID: userID, AgentStatus: "none", CreatedAt: at, UpdatedAt: at}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
+		return account, err
+	}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "user_id = ?", userID).Error; err != nil {
+		return account, err
+	}
+	if account.PhoneVerifiedAt != "" || (account.Phone != nil && *account.Phone != "") {
+		return account, ErrPhoneVerificationBound
+	}
+	return account, nil
+}
+
+func lockPhoneVerificationQuota(tx *gorm.DB, phone string) (model.PhoneVerificationQuota, error) {
+	quota := model.PhoneVerificationQuota{Phone: phone}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&quota).Error; err != nil {
+		return quota, err
+	}
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&quota, "phone = ?", phone).Error
+	return quota, err
+}
+
+func checkPhoneVerificationOwner(tx *gorm.DB, userID, phone string) error {
+	var count int64
+	if err := tx.Model(&model.PromotionAccount{}).Where("phone = ? AND user_id <> ?", phone, userID).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return ErrPhoneVerificationTaken
+	}
+	return nil
+}
+
+func phoneVerificationTooSoon(sentAt string, current time.Time) bool {
+	if sentAt == "" {
+		return false
+	}
+	sent, err := time.Parse(time.RFC3339Nano, sentAt)
+	return err != nil || current.Sub(sent) < time.Minute
+}

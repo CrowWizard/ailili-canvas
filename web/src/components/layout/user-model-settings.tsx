@@ -6,8 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
 import { ModelPicker } from "@/components/model-picker";
-import { clearStorageConfigCache as clearFileStorageCache } from "@/services/file-storage";
-import { clearStorageConfigCache as clearImageStorageCache } from "@/services/image-storage";
 import { audioFormatOptions, audioVoiceOptions, glmTtsFormatOptions, glmTtsVoiceOptions, isGlmTtsModel, normalizeAudioSpeedValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
 import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
@@ -111,7 +109,7 @@ export function UserModelSettings() {
     }, [loadConfig, sessionVersion]);
 
     useEffect(() => subscribeBusinessChanges((change) => {
-        if (change.resource === "config" || change.resource === "all") void loadConfig();
+        if (change.resource === "config") void loadConfig();
     }), [loadConfig]);
 
     const refreshConfig = () => {
@@ -139,8 +137,6 @@ export function UserModelSettings() {
             revisionRef.current = saved.revision;
             dirtyRef.current = false;
             applyAccountConfig(saved.data.modelConfig || cloudConfig, saved.revision);
-            clearImageStorageCache();
-            clearFileStorageCache();
             closeSettings();
             if (modelIncomplete) message.warning("部分模型尚未配置完整，配置已保存");
             else message.success(shouldPromptContinue ? "配置已保存，请继续刚才的请求" : "配置已保存");

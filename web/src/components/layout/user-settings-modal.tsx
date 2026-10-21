@@ -1,10 +1,11 @@
 "use client";
 
 import { Modal, Tabs } from "antd";
-import { BookOpen, Cloud, Settings2 } from "lucide-react";
+import { BookOpen, Cloud, Gift, Settings2 } from "lucide-react";
 import { AgentSkillsManager } from "@/components/agent-skills/agent-skills-manager";
 import { UserModelSettings } from "@/components/layout/user-model-settings";
 import { UserStorageSettings } from "@/components/layout/user-storage-settings";
+import { UserPromotionSettings } from "@/components/layout/user-promotion-settings";
 import { useUserSettingsStore, type UserSettingsTab } from "@/stores/use-user-settings-store";
 import styles from "./user-settings-modal.module.css";
 
@@ -27,6 +28,7 @@ export function UserSettingsModal() {
                 </div> },
                 { key: "models", label: "模型配置", icon: <Settings2 className="size-4" aria-hidden />, children: <UserModelSettings /> },
                 { key: "storage", label: "云存储", icon: <Cloud className="size-4" aria-hidden />, children: <UserStorageSettings /> },
+                { key: "promotion", label: "推广与充值", icon: <Gift className="size-4" aria-hidden />, children: <UserPromotionSettings active={activeTab === "promotion"} /> },
             ]} /> : null}
         </Modal>
     );

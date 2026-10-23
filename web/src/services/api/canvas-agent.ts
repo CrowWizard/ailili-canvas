@@ -1,4 +1,4 @@
-import type { CanvasAgentBlock, CanvasAgentConfig, CanvasAgentPlanItem, CanvasAgentState, CanvasAssistantReference, CanvasAssistantSession } from "@/app/(user)/canvas/types";
+import type { CanvasAgentBlock, CanvasAgentConfig, CanvasAgentPlanItem, CanvasAgentRecovery, CanvasAgentState, CanvasAssistantReference, CanvasAssistantSession } from "@/app/(user)/canvas/types";
 import type { CanvasProject } from "@/app/(user)/canvas/stores/use-canvas-store";
 import type { AiConfig } from "@/stores/use-config-store";
 import { authenticatedFetch } from "@/services/api/request";
@@ -16,31 +16,33 @@ export type AgentRunStatus = "running" | "waiting" | "success" | "error" | "canc
 export type AgentRunApproval = { token: string; title: string; nodeId?: string };
 
 export type AgentRunSnapshot = {
-    id: string;
-    sessionId: string;
-    status: AgentRunStatus;
-    text: string;
-    activity?: string;
-    error?: string;
-    project?: CanvasProject;
-    state?: CanvasAgentState;
-    approval?: AgentRunApproval;
-    eventId: number;
-    blocks: CanvasAgentBlock[];
-    plan: CanvasAgentPlanItem[];
-};
+	 id: string;
+	 sessionId: string;
+	 status: AgentRunStatus;
+	 text: string;
+	 activity?: string;
+	 error?: string;
+	 recovery?: CanvasAgentRecovery;
+	 project?: CanvasProject;
+	 state?: CanvasAgentState;
+	 approval?: AgentRunApproval;
+	 eventId: number;
+	 blocks: CanvasAgentBlock[];
+	 plan: CanvasAgentPlanItem[];
+ };
 
 export type AgentEvent =
     | { id: number; kind: "snapshot" | "done"; data: AgentRunSnapshot }
     | { id: number; kind: "block"; data: { runId: string; block: CanvasAgentBlock } }
     | { id: number; kind: "plan"; data: { runId: string; plan: CanvasAgentPlanItem[] } }
-    | { id: number; kind: "status"; data: { status: AgentRunStatus; activity?: string } }
+    | { id: number; kind: "status"; data: { status: AgentRunStatus; activity?: string; recovery?: CanvasAgentRecovery } }
     | { id: number; kind: "canvas"; data: { project?: CanvasProject; state?: CanvasAgentState } }
     | { id: number; kind: "approval"; data: AgentRunApproval };
 
 export type AgentRunRequest = {
     prompt: string;
     local: boolean;
+    resumeRunId?: string;
     references?: CanvasAssistantReference[];
     skillIds?: string[];
     selectedNodeIds?: string[];

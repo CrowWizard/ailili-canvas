@@ -112,7 +112,7 @@ export function CanvasAssistantPanel({
     const controllersRef = useRef(new Set<AbortController>());
     const liveRunIdsRef = useRef(new Set<string>());
     const requestsRef = useRef(new Map<string, { sessionId: string; assistantId: string; runId?: string; stopRequested: boolean }>());
-    const sendMessageRef = useRef<((text: string, references?: CanvasAssistantReference[], skillIds?: string[]) => Promise<void>) | null>(null);
+    const sendMessageRef = useRef<((text: string, references?: CanvasAssistantReference[], skillIds?: string[], resumeRunId?: string) => Promise<void>) | null>(null);
     const onSessionsChangeRef = useRef(onSessionsChange);
     const onProjectSnapshotRef = useRef(onProjectSnapshot);
     const onFocusNodeRef = useRef(onFocusNode);
@@ -193,7 +193,7 @@ export function CanvasAssistantPanel({
             cancelled = true;
         };
     }, [localWorkspace, project.id, token, userId]);
-    const recoverableRunKey = useMemo(() => sessions.map((session) => `${session.id}:${session.activeRunId || ""}:${session.lastRunId || ""}:${session.messages.filter((message) => message.runId).map((message) => message.runId).join(",")}`).join("|"), [sessions]);
+    const recoverableRunKey = useMemo(() => sessions.map((session) => `${session.id}:${session.activeRunId || ""}:${session.lastRunId || ""}:${session.messages.filter((message) => message.runId).map((message) => `${message.runId}:${message.recovery?.canResume ? "1" : "0"}:${message.recovery?.currentStep ?? ""}`).join(",")}`).join("|"), [sessions]);
 
     useEffect(
         () => () => {
@@ -362,7 +362,7 @@ export function CanvasAssistantPanel({
             patch.blocks = upsertRunBlock(message.blocks, event.data.block);
             if (event.data.block.kind === "final" && event.data.block.status === "success") patch.text = event.data.block.text || "";
         } else if (event.kind === "plan") patch.plan = event.data.plan;
-        else if (event.kind === "status") { patch.status = event.data.status; patch.activity = event.data.activity; }
+        else if (event.kind === "status") { patch.status = event.data.status; patch.activity = event.data.activity; if (event.data.recovery) patch.recovery = event.data.recovery; }
         updateMessage(sessionId, assistantId, patch);
         if (event.kind === "approval" && sessionId === activeSessionIdRef.current) {
             pendingApprovalRef.current = { runId, token: event.data.token };
@@ -399,7 +399,7 @@ export function CanvasAssistantPanel({
     }, [applyRunSnapshot, localWorkspace, project.id, recoverableRunKey, token, userId]);
 
 
-    const sendMessage = async (rawText: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[]) => {
+    const sendMessage = async (rawText: string, savedReferences?: CanvasAssistantReference[], savedSkillIds?: string[], resumeRunId?: string) => {
         const text = normalizeSubmittedText(rawText);
         const session = sessionsRef.current.find((item) => item.id === activeSessionIdRef.current) || createSession();
         if (!text.trim() || session.messages.some((item) => item.role === "assistant" && (item.status === "thinking" || item.status === "running" || item.status === "waiting"))) return;
@@ -446,6 +446,7 @@ export function CanvasAssistantPanel({
                 {
                     prompt: text,
                     local: localWorkspace,
+                    ...(resumeRunId ? { resumeRunId } : {}),
                     references,
                     skillIds,
                     selectedNodeIds: Array.from(selectedNodeIds),
@@ -524,11 +525,14 @@ export function CanvasAssistantPanel({
         await sendMessage(text, resolveReferences(referenceIds));
     };
 
-    const retryMessage = useCallback((messageId: string) => {
+    const retryMessage = useCallback((messageId: string, resume = false) => {
         const current = sessionsRef.current.find((session) => session.id === activeSessionIdRef.current);
+        const assistant = current?.messages.find((item) => item.id === messageId && item.role === "assistant");
         const index = current?.messages.findIndex((item) => item.id === messageId) ?? -1;
         const user = current?.messages.slice(0, index).filter((item) => item.role === "user").at(-1);
-        if (index >= 0 && user) void sendMessageRef.current?.(user.text, user.references, user.skillIds);
+        if (index >= 0 && assistant && user && (!resume || (assistant.status === "error" || assistant.status === "interrupted") && assistant.recovery?.canResume && !assistant.recovery.blockedReason && assistant.runId)) {
+            void sendMessageRef.current?.(user.text, user.references, user.skillIds, resume ? assistant.runId : undefined);
+        }
     }, []);
 
     const stopRun = useCallback(() => {
@@ -788,7 +792,7 @@ const AssistantMessages = memo(function AssistantMessages({ messages, skills, no
     skills: AgentSkill[];
     nodes: CanvasNodeData[];
     onFocusNode?: (nodeId: string) => void;
-    onRetry: (messageId: string) => void;
+    onRetry: (messageId: string, resume?: boolean) => void;
     retryDisabled: boolean;
 }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];

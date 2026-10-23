@@ -123,6 +123,13 @@ func New() *gin.Engine {
 	})
 
 	v1 := api.Group("/v1")
+	v1.GET("/anatomy/projects", gin.WrapF(handler.UserAnatomyProjects))
+	v1.GET("/anatomy/projects/:id", func(c *gin.Context) {
+		c.Request.SetPathValue("id", c.Param("id"))
+		handler.UserAnatomyProject(c.Writer, c.Request)
+	})
+	v1.POST("/anatomy/generate", gin.WrapF(handler.GenerateAnatomy))
+	v1.POST("/anatomy/generate/stream", gin.WrapF(handler.GenerateAnatomyStream))
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))
 	v1.GET("/agent-skills", gin.WrapF(handler.BusinessRevision("skills", handler.UserAgentSkills)))
 	v1.GET("/agent-skills/:id/file", func(c *gin.Context) {

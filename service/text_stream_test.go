@@ -225,6 +225,13 @@ func TestReadStreamingTextRejectsErrorsAndTruncation(t *testing.T) {
 	}
 }
 
+func TestReadStreamingTextPreservesProviderErrorMessage(t *testing.T) {
+	_, err := readStreamingTextBody(strings.NewReader(textSSE(`{"error":{"message":"上游额度不足"}}`)), "chat", nil)
+	if err == nil || !strings.Contains(err.Error(), "上游额度不足") || !IsDefiniteTextFailure(err) {
+		t.Fatalf("provider error message was hidden: %v", err)
+	}
+}
+
 func TestReadStreamingTextAcceptsOnlyRealCompleteJSON(t *testing.T) {
 	for _, tc := range []struct{ protocol, body string }{
 		{"chat", `{"id":"real-chat","choices":[{"message":{"role":"assistant","content":"complete"},"finish_reason":"stop"}],"usage":{"total_tokens":2}}`},

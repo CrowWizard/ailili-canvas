@@ -42,6 +42,7 @@ description: 当前后端主要数据表与字段说明
 - `canvas_image_tasks`
 - `image_operations`
 - `canvas_audio_tasks`
+- `anatomy_projects`
 - `canvas_projects`
 - `flows`
 - `flow_versions`
@@ -243,15 +244,16 @@ Skill 的受限 Markdown/文本附属文件。`skill_id` 与 `path` 构成联合
 
 服务端 Agent 会话的展示与业务绑定。新请求只按真实用户、项目和本地工作区类型隔离；`messages` 保存展示消息，`agent_state` 保存创作状态，`active_run_id` 和 `last_run_id` 分别用于当前运行和终态媒体观察。本地工作区仍可带 `expires_at`，但访问需要账号认证。
 
-不保存模型凭据、浏览器协议历史或第二套上下文 checkpoint；执行上下文由 Harbor 的身份隔离存储负责。
+会话展示消息不是执行 checkpoint 的事实源；恢复资格、原 prompt 和跨运行关联以 Agent run 持久化数据为准。
 
 ### canvas_agent_runs / canvas_agent_events
 
-`canvas_agent_runs` 保存运行所属会话、用户、项目、状态、文本、画布结果、创作状态、审批投影和事件游标；不再使用临时访客令牌授权。`canvas_agent_events` 以 `(run_id, id)` 为复合主键保存按序追加的 UI 事件。提交画布与发布成功结果必须以实际业务保存结果为依据。
+`canvas_agent_runs` 保存运行所属会话、用户、项目、状态、文本、画布结果、创作状态、审批投影、事件游标及 checkpoint 恢复所需的内部持久化数据；不再使用临时访客令牌授权。`canvas_agent_events` 以 `(run_id, id)` 为复合主键保存按序追加的 UI 事件。提交画布与发布成功结果必须以实际业务保存结果为依据。
 
-`canvas_agent_runs.blocks` 保存有序公开过程块 JSON，包含稳定块 ID、runId、顺序、种类、状态、文字、工具摘要、节点/任务关联和媒体结算计数；`plan` 保存本轮结构化计划 JSON。`text` 仅作为最终答复摘要，不再承载或覆盖所有过程。会话 assistant 消息同步投影 `runId`、数字 `eventId`、`blocks`、`plan`，历史请求互不覆盖。模型凭据、隐藏推理和原始协议不进入过程块。
+`canvas_agent_runs.blocks` 保存有序公开过程块 JSON，包含稳定块 ID、runId、顺序、种类、状态、文字、工具摘要、节点/任务关联和媒体结算计数；`plan` 保存公开计划投影 JSON。`text` 仅作为最终答复摘要，不再承载或覆盖所有过程。会话 assistant 消息同步投影 `runId`、数字 `eventId`、`blocks`、`plan`，历史请求互不覆盖。模型凭据、隐藏推理、原始协议及 checkpoint 内部正文不进入过程块、事件或浏览器快照。
 
-服务重启将未结算的 Agent 运行标记为中断，不自动重放外部操作。已提交媒体任务独立保存和查询。
+版本化 checkpoint 保存 planner 原查询、目标、实际轨迹、待执行决策及步骤／动作日志；内部正文不向浏览器暴露。步骤与动作序号共同标识动作，已确认结果可复用，不以参数相同作为跨步骤去重依据。执行前持久化 intent；副作用结果未知时记录阻断状态，恢复时不重发并提示核对。恢复以 checkpoint 证据启动新的 planner turn，不反序列化跨进程的 Harbor `RunContext` 或原始模型调用；公开快照仅提供 `recovery: { canResume, lastCompletedStep, currentStep, blockedReason? }` 投影。
+恢复限定在同一用户、同一会话最近的失败／中断运行，成功或取消运行不可恢复；恢复保留原 prompt 并创建关联的新 run。该 checkpoint 不提供上游 exactly-once、媒体账单原子性或自动恢复保证。
 
 ### canvas_agent_guests / canvas_agent_workspaces
 
@@ -726,3 +728,21 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 - 保存个人默认模型时可直接建立所需偏好记录，无需预先授权；默认模型必须全局启用且类型匹配，同一用户每种类型最多一个默认值，不同类型互不影响。读取个人配置时从这些默认标记恢复四类偏好；默认偏好不能让已全局禁用的模型继续可用。
 - 模型请求由后端按模型 ID 从私有渠道中选择匹配模型，用户默认偏好不参与权限判断；渠道 API Key 不会返回给浏览器。计费、限流及账号登录和禁用规则保持不变。
 - 用户级 NewAPI 登录凭据和 Token 表不再属于当前模型；启动不再创建 `user_newapi_credentials` 或 `user_new_api_tokens`，个人默认偏好与后台私有渠道分开管理。
+
+## anatomy_projects
+
+账号私有图解项目，主键为 `(user_id, id)`；所有读取与更新必须同时带当前用户 ID。
+
+| 字段 | 用途 |
+| --- | --- |
+| user_id / id | 当前账号与服务端生成的 UUID |
+| title / prompt | 标题与生成需求 |
+| svg | 已经服务端安全校验并规范化的 SVG 文本 |
+| example | 内置示例标识，只有百分表／桌面电脑；此时 svg 留空，不存可执行交互代码 |
+| created_at / updated_at | UTC RFC3339Nano 字符串；按账号及更新时间建立联合索引 |
+
+列表只选摘要字段，打开单个项目才读取 SVG。当前为最后一次保存的快照，不含历史版本或生成任务表。
+
+### Anatomy HTML 作品字段补充
+
+`anatomy_projects` 新增 `html`（text，自包含交互作品，保存前校验并注入 CSP）和 `report`（text，制作与待验收说明）。与 SVG/内置 example 共用账号+项目 ID 权限隔离及更新时间；列表不返回 HTML 正文。新设计直接由 GORM 模型建表/更新，不增加旧数据迁移或兜底。

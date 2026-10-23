@@ -21,6 +21,13 @@ test("snapshots cannot overwrite a different run or a newer event", () => {
     assert.deepEqual(projectRunSnapshot(message, snapshot).blocks, [first, last]);
 });
 
+test("partial snapshots preserve blocks and text already received from the live stream", () => {
+    const received: CanvasAgentBlock = { id: "received", runId: "run", order: 1, kind: "commentary", status: "success", text: "已收到的完整段落" };
+    const projected = projectRunSnapshot({ ...message, text: "已收到的完整文本", blocks: [first, received] }, { id: "run", sessionId: "session", status: "running", text: "", blocks: [first], plan: [], eventId: 6 });
+    assert.equal(projected.text, "已收到的完整文本");
+    assert.deepEqual(projected.blocks, [first, received]);
+});
+
 test("request errors append after public text and repeated errors remain a single notice", () => {
     const failed = appendRequestError(message, "连接失败");
     assert.deepEqual(failed.blocks?.[0], first);

@@ -52,6 +52,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
         { key: "balance", disabled: true, label: <span className="text-xs tabular-nums">总额 {credits.toLocaleString()} · 冻结 {frozenCredits.toLocaleString()} · 可用 {availableCredits.toLocaleString()} 点</span> },
         { key: "settings", icon: <Settings2 className="size-4" />, label: "用户设置", onClick: () => openSettings() },
         { key: "promotion", icon: <Gift className="size-4" />, label: "推广与充值", onClick: () => openSettings("promotion") },
+        ...(user?.role === "admin" ? [{ key: "admin", icon: <Shield className="size-4" />, label: <Link href="/admin">管理后台</Link> }] : []),
         { type: "divider" },
         { key: "logout", icon: <LogOut className="size-4" />, label: "退出登录", onClick: () => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); } },
     ];

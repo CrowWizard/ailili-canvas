@@ -91,6 +91,7 @@ func DB() (*gorm.DB, error) {
 			&model.ImageOperation{},
 			&model.CanvasAudioTask{},
 			&model.CanvasProject{},
+			&model.AnatomyProject{},
 			&model.Flow{},
 			&model.FlowVersion{},
 			&model.AIModel{},

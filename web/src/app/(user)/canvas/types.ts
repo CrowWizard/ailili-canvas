@@ -256,12 +256,20 @@ export type CanvasAgentPlanItem = {
 
 export type CanvasAssistantMessageStatus = "thinking" | CanvasAgentBlockStatus;
 
+export type CanvasAgentRecovery = {
+    canResume: boolean;
+    lastCompletedStep: number;
+    currentStep: number;
+    blockedReason?: string;
+};
+
 export type CanvasAssistantMessage = {
     id: string;
     role: "user" | "assistant";
     text: string;
     runId?: string;
     eventId?: number;
+    recovery?: CanvasAgentRecovery;
     blocks?: CanvasAgentBlock[];
     plan?: CanvasAgentPlanItem[];
     skillIds?: string[];

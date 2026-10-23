@@ -17,7 +17,29 @@ const textResponseLimit = 16 * 1024 * 1024
 
 type definiteTextFailureError struct{ message string }
 
-func (e *definiteTextFailureError) Error() string { return e.message }
+func (e *definiteTextFailureError) Error() string       { return e.message }
+func (e *definiteTextFailureError) SafeMessage() string { return e.message }
+
+func textProviderFailureMessage(value any, fallback string) string {
+	message := ""
+	switch item := value.(type) {
+	case map[string]any:
+		message = agentString(item["message"])
+		if message == "" {
+			message = agentString(item["msg"])
+		}
+	case string:
+		message = strings.TrimSpace(item)
+	}
+	if message == "" {
+		return fallback
+	}
+	runes := []rune(message)
+	if len(runes) > 512 {
+		message = string(runes[:512]) + "…"
+	}
+	return "文本供应商失败：" + message
+}
 
 // IsDefiniteTextFailure reports an authoritative provider rejection, not a
 // transport interruption, truncated response, or invalid protocol payload.
@@ -192,7 +214,7 @@ func readStreamingTextBody(body io.Reader, protocol string, progress func() erro
 
 func validateTextResponse(payload map[string]any, protocol string) error {
 	if payload["error"] != nil {
-		return &definiteTextFailureError{message: "text provider reported inference failure"}
+		return &definiteTextFailureError{message: textProviderFailureMessage(payload["error"], "文本供应商返回了失败响应")}
 	}
 	switch protocol {
 	case "responses":
@@ -304,7 +326,7 @@ func (s *textStreamState) accept(raw []byte) error {
 		return errors.New("invalid text stream event")
 	}
 	if event["error"] != nil {
-		return &definiteTextFailureError{message: "text provider stream reported inference failure"}
+		return &definiteTextFailureError{message: textProviderFailureMessage(event["error"], "文本供应商流返回了失败事件")}
 	}
 	if s.done {
 		return errors.New("text stream data arrived after completion")

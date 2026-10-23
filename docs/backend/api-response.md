@@ -252,7 +252,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 后台文本推理统一请求上游流式响应：Chat Completions 和 Responses 使用 `stream=true`，Gemini 使用 `streamGenerateContent?alt=sse`。图片、视频、语音及媒体生成工具请求保留原传输方式。
 
-调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败。共享文本成功终态在费用结算完成后才放行，不能先发成功终态再补发计费错误。供应商明确失败解除冻结；传输中断、取消且结果未知或无效用量保留冻结待核对，已开始的响应不重试。仅完整成功且完全未提供 usage 的文本允许按本地 Token 估算结算，不向上游响应伪造 usage。
+调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败，并保留供应商 `error.message` 的有界安全文本，不能再统一折叠为无原因的“操作失败”。共享文本成功终态在费用结算完成后才放行，不能先发成功终态再补发计费错误。供应商明确失败解除冻结；传输中断、取消且结果未知或无效用量保留冻结待核对，已开始的响应不重试。仅完整成功且完全未提供 usage 的文本允许按本地 Token 估算结算，不向上游响应伪造 usage。
 
 ## 模型账单与余额
 
@@ -308,20 +308,49 @@ Agent 在 Harbor 本地拒绝请求时也记录诊断，不再依赖实际 HTTP 
 | --- | --- | --- |
 | GET / POST | `/sessions` | 列出 / 创建项目会话 |
 | PATCH / DELETE | `/sessions/:sessionId` | 重命名 / 删除会话 |
-| POST | `/sessions/:sessionId/runs` | 提交一轮用户请求 |
-| GET | `/runs/:runId` | 读取完整运行快照及当前画布 |
+| POST | `/sessions/:sessionId/runs` | `{ prompt, resumeRunId? }`；新运行提交用户请求，恢复时必须指定同用户、同会话最近一次 `error/interrupted` 且存在有效 checkpoint 的原运行；成功、取消、非最近运行或无效 checkpoint 均不可恢复。恢复保留原 prompt，新 run 关联原 run。|
+| GET | `/runs/:runId` | 读取完整运行快照及当前画布；快照可包含公开恢复投影 `recovery: { canResume, lastCompletedStep, currentStep, blockedReason? }`，不包含 checkpoint 内部正文。|
 | GET | `/runs/:runId/events` | 订阅 SSE 执行结果 |
 | POST | `/runs/:runId/cancel` | 停止后续 Agent 操作 |
 | POST | `/runs/:runId/approval` | 提交指定 token 的删除审批 |
-
 Agent 请求必须通过真实账号 Bearer 或会话 cookie 认证；`/guest` 发行入口与 `X-Agent-Guest-Token` 授权已移除。已登录账号仍可使用不启用云同步的本地工作区，但“本地”不是匿名授权方式；客户端不得提供用户身份或伪造工具结果。
 
-SSE 每帧包含 `id` 和 `data`，`data` 为 `{ id, kind, data }`，`id` 为递增数字。`snapshot` / `done` 携带完整快照（包括 `blocks`、`plan` 和 `eventId`）；`block` 携带 `{ runId, block }`，按稳定块 ID 完整更新当前块；`plan` 携带 `{ runId, plan }`。`canvas` 携带已提交画布与创作状态，`approval` 携带待确认 token。客户端拒绝其他运行与旧游标事件，完整快照用于恢复，不触发工具重放。
+SSE 每帧包含 `id` 和 `data`，`data` 为 `{ id, kind, data }`，`id` 为递增数字。`snapshot` / `done` 携带完整公开快照（包括 `blocks`、`plan`、可选 `recovery` 和 `eventId`）；`block` 携带 `{ runId, block }`，按稳定块 ID 完整更新当前块；`plan` 携带 `{ runId, plan }`。`canvas` 携带已提交画布与创作状态，`approval` 携带待确认 token。客户端拒绝其他运行与旧游标事件，完整快照用于恢复观察，不触发工具重放。
 
 停止 Agent 保留已经提交的媒体任务。终态 SSE 结束后，客户端仍需查询运行快照直到媒体任务结算。会话的 `lastRunId` 用于刷新后恢复这段观察。
 
 Agent 的规划和压缩摘要等模型推理请求，在尚未向 Harbor 返回响应时遇到上游 HTTP 502、503、504，会对同一请求最多重试两次，分别等待 1 秒、2 秒。重试不重跑整轮 Agent，不重放画布工具或媒体提交；网络异常、其他 HTTP 错误和已经开始的响应流不会自动重试。停止执行会取消退避等待。同一传输重试复用一次预授权，成功后按最终实际 Token 结算；明确拒绝解除冻结，未知结果或缺失用量保留待核对。已完成推理后的 JSON 纠错是新的实际模型调用，单独保留账单，不把前次已消耗用量伪装成免费。
 
 `blocks.kind` 为 `commentary`、`tool`、`plan`、`final`、`error` 或 `stop`。公开文字在当前块内流式更新，模型步骤结束后保留；最终答复、错误和停止不覆盖此前文字。`update_plan` 通过现有 `canvas_actions` 更新本轮计划，不修改 Flow revision；媒体动作可用 `planItemId` 关联计划，只有实际媒体成功才标记完成。计划状态为 `pending/running/waiting/completed/failed/cancelled`。
+恢复仅允许对同一用户、同一会话最近的失败或中断运行使用 `resumeRunId`，保留原 prompt 并建立新的关联 run；成功与取消运行不开放恢复。checkpoint 保存版本化 planner 原查询／目标／实际轨迹、待执行决策及步骤／动作日志，正文仅供服务端执行，不投影到浏览器。动作以步骤及步骤内序号区分，复用已有确认结果；相同参数出现在新步骤不构成重复。执行前先持久化 intent；若副作用结果未知则阻止重发并提示用户核对，不推定上游 exactly-once，也不保证媒体账单原子性或自动恢复。
+该恢复会以 checkpoint 证据启动新的 planner turn，不反序列化跨进程的 Harbor `RunContext` 或原始模型调用；因此不能把它描述为原 LLM 步骤的精确 redrive。已确认动作只复用持久化结果，未确认动作 fail closed。
 
 画布 revision 冲突使用 HTTP 409；请求失败不能把旧快照重新提交为新的 revision。审批必须属于原用户、会话和运行，过期或重复 token 返回失败。
+
+## 图解项目与 SVG Agent
+
+以下接口均需登录，继续使用 `{ code, data, msg }`。用户 ID 仅从会话取，不接收客户端归属字段。
+
+| 方法与路径 | 请求／结果 |
+| --- | --- |
+| GET `/api/v1/anatomy/projects` | 当前账号摘要数组 `{id,title,example?,createdAt,updatedAt}` |
+| GET `/api/v1/anatomy/projects/:id` | 完整项目，额外含 `prompt,svg,html,report` |
+| POST `/api/v1/anatomy/projects` | `{id?,title,prompt,svg,html,report,example?}`；无 ID 新建，有 ID 只能更新自己已有项目，返回完整项目 |
+| POST `/api/v1/anatomy/generate` | `{prompt,model?,channelMode?,conversation?,currentArtifact?}`，默认后台文本模型；返回 `{title,svg,html?,report?}` |
+| POST `/api/v1/anatomy/generate/stream` | 同请求体；返回 `text/event-stream`，事件为 `{kind:"progress",data:{phase,status,message,entityIndex?,entityTotal?,entityId?,entityName?}}`、`{kind:"done",data:{title,svg,html?,report?}}` 或 `{kind:"error",data:{message}}`；生成期间每15秒发送 SSE 注释心跳保持连接 |
+保存标题限100字、提示词限12000字节；SVG 和 HTML 模板分别校验，HTML 最终含内嵌实体图片时最多8MiB。禁止脚本、事件、样式、外链及非白名单 SVG 属性；HTML 仅允许自包含资源并注入禁网 CSP。保存内置示例时仅保留白名单示例标识，忽略 SVG/HTML。生成仅用服务端渠道配置，不接受客户端 API Key 或上游 URL。
+
+生成接口可同步返回或通过 `/stream` 持续返回阶段事件，前端等待最长900秒，无后台任务恢复和自动重试；网络失败、文本生成失败或任一实体图片失败不会覆盖预览或已确认项目。已完成的文本／图片供应商请求按现有规则结算或保留核对状态，不以最终 HTML 校验失败伪造退款或生成成功。
+
+SVG 内部渐变引用仅允许 `fill`／`stroke` 使用精确 `url(#id)`，目标必须为同文档已定义的 `linearGradient`／`radialGradient`，不允许外部 URL、重复 ID 或非渐变目标。允许基础颜色／语义属性并移除无害 XML 注释；校验错误在 `msg` 中指出具体元素、属性或引用失败原因。
+
+### Anatomy 交互 HTML 制作接口
+
+`POST /api/v1/anatomy/generate` 仍接受 `{prompt,model?}`，现在先由文本模型规划1至8个实体，再逐个使用当前账号有效默认图片模型（无个人偏好时继承系统默认）生成统一视角配图，整个受限 HTML 制作循环最多24轮文本模型调用，返回 `title/svg/html/report`，其中新作品使用 `html`，`report` 为实际关卡和未运行验收的字符串数组。实体图片由服务端校验、缩放并以内嵌 `data:image/...` 写入 HTML；图片生成失败直接终止本次制作，不自动重试，不把图片二进制带入文本模型上下文。文本与图片调用均沿用协议、计费及日志；失败不自动重试未知收费结果。未接入 Harbor 调度或浏览器 worker，报告明确 `browser=not_run`。
+
+连续聊天可传 `conversation:[{role:"user"|"assistant",text:string}]`，最多16条、每条12000字节、合计64KiB；本轮需求仍放 `prompt`，不重复放进历史。`currentArtifact:{html?,svg?,example?:"dial-indicator"|"desk-computer"}` 是本轮真实修改输入，优先使用 HTML，其次 SVG、内置示例；HTML 先执行既有安全及8MiB限制，SVG仍限512KiB。HTML 中实际 img src 的内嵌图片被提取为服务端映射和受控占位符，文本模型不接收图片 base64；恢复作品、原设计及参考/实体状态，修改标注和交互复用原图片，不要求配置或调用图片模型。草稿不视作本轮已验收，仍须正常执行结构／安全检查才可 finish。SVG 和内置示例作为修改参考进入正常制作流程。HTTP 请求体上限52MiB，容纳8MiB作品 JSON 最坏转义与有界消息；作品与历史仍分别受上述业务限制。最多24轮、总时限15分钟，SSE progress/done/error 协议不变，不增加聊天持久化或数据库。
+函数调用参数由 JSON Schema 约束并经服务端再次校验；实体计划作为 `plan_entities.entities` 原生数组传递。函数调用失败、调用数不为1或上游拒绝 strict Schema 时，本轮不会执行任何工具，也不会降级为自由文本解析或自动重试该模型请求。
+Anatomy 每轮不再要求模型把工具调用写在普通文本中，也不使用 JSON 文本提示作为协议。请求按渠道发送原生函数工具：OpenAI Chat Completions 使用 `tools` / `tool_choice:"required"` / `parallel_tool_calls:false`，Responses API 使用原生 function tools 和 required tool choice，Gemini 使用 `functionDeclarations` 和 `functionCallingConfig.mode:"ANY"`。每个函数参数附 JSON Schema；OpenAI/Responses 启用 strict schema，Gemini 使用其 function declaration 参数 Schema。服务端只执行且只接受每轮一个已声明函数及符合参数 Schema 的参数；普通文本、零调用、多调用、未知函数或不支持该协议的渠道明确失败，不回退到提示词 JSON。非 Gemini 渠道的 JSON Schema strict/tool calling 是否可用取决于上游兼容服务；调用遭拒时 AI 调用记录保留上游错误，管理员需改用支持该能力的渠道／模型。
+
+项目保存/读取新增 `html` 与 `report`（保存接口 report 为说明文本字符串）。服务端校验自包含 HTML 并插入禁网 CSP；前端只能使用不含 allow-same-origin 的 `sandbox="allow-scripts"` iframe。不得把 HTML 插入主站 DOM。静态 SVG 仍执行原白名单校验。HTML 模板限制 512 KiB，内嵌图片后的完整作品限制 8 MiB；HTML 中的实体图片只能使用系统替换的 `anatomy-entity:<id>` 占位符。
+- Anatomy Agent 的参考资源来自项目内 `web/public/anatomy/references/`、`kit/`、`scripts/`，内容同步自 `../videoskills/anatomy` 的 MIT 许可资源。`read_reference` 仅允许这三个目录及三个内置入口文件，单文件不超过256KiB；不会执行脚本、安装依赖或开放任意文件路径。

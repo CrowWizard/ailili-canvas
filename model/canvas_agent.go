@@ -34,6 +34,7 @@ type CanvasAgentRun struct {
 	ReasoningText   string `json:"-" gorm:"type:text"`
 	Activity        string `json:"activity,omitempty"`
 	Error           string `json:"error,omitempty" gorm:"type:text"`
+	Checkpoint      string `json:"-" gorm:"type:text"`
 	Project         string `json:"project,omitempty" gorm:"type:text"`
 	State           string `json:"state,omitempty" gorm:"type:text"`
 	Approval        string `json:"approval,omitempty" gorm:"type:text"`

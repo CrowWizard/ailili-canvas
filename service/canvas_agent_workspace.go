@@ -10,11 +10,11 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/CrowWizard/canvas/model"
+	"github.com/CrowWizard/canvas/repository"
 	"github.com/hurtener/Harbor/sdk/artifacts"
 	"github.com/hurtener/Harbor/sdk/assemble"
 	"github.com/hurtener/Harbor/sdk/identity"
-	"github.com/CrowWizard/canvas/model"
-	"github.com/CrowWizard/canvas/repository"
 )
 
 func admitAgentLocalProject(p CanvasAgentPrincipal, s model.CanvasAssistantSession, submitted map[string]any) (map[string]any, error) {
@@ -113,24 +113,39 @@ func persistAgentProject(ctx context.Context, p CanvasAgentPrincipal, s model.Ca
 	confirmed := agentObject(string(raw))
 	metadata := map[string]any{"metadataRevision": confirmed["metadataRevision"]}
 	for _, key := range []string{"title", "cover", "autoTitlePending"} {
-		if next, ok := project[key]; ok && !canvasJSONEqual(agentJSON(previous[key]), agentJSON(next)) { metadata[key] = next }
+		if next, ok := project[key]; ok && !canvasJSONEqual(agentJSON(previous[key]), agentJSON(next)) {
+			metadata[key] = next
+		}
 	}
 	if len(metadata) > 1 {
 		raw, e = SaveCurrentUserCanvasMetadata(saveCtx, s.ProjectID, []byte(agentJSON(metadata)))
-		if e != nil { return nil, e }
+		if e != nil {
+			return nil, e
+		}
 	}
 	patch, e := canvasNodeWorkspaceDiff([]byte(agentJSON(previous["nodes"])), []byte(agentJSON(project["nodes"])))
-	if e != nil { return nil, e }
+	if e != nil {
+		return nil, e
+	}
 	if len(patch) > 0 {
 		encoded, _ := json.Marshal(patch)
 		raw, e = SaveCurrentUserCanvasWorkspace(saveCtx, s.ProjectID, encoded)
-		if e != nil { return nil, e }
+		if e != nil {
+			return nil, e
+		}
 	}
 	return agentObject(string(raw)), nil
 }
 func bindCanvasAgentPersistence(r *canvasAgentRun, exec *AgentExecution, p CanvasAgentPrincipal) {
 	// Callers already hold exec.Mu. The separate projection mutex never reaches back into business state.
 	scopeSession := r.session
+	exec.Checkpoint = r.checkpoint
+	exec.PersistCheckpoint = func(ctx context.Context) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.run.Checkpoint = canvasAgentCheckpointJSON(exec.Checkpoint)
+		return r.publishLocked("checkpoint", map[string]any{"lastCompletedStep": exec.Checkpoint.LastCompletedStep})
+	}
 	exec.Progress = r.recordActionProgress
 	exec.Persist = func(ctx context.Context, project, state map[string]any) error {
 		r.mu.Lock()

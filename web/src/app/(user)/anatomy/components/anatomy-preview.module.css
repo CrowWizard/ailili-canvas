@@ -1,0 +1,341 @@
+.root {
+    width: 100%;
+    color: var(--workspace-ink);
+    --anatomy-page: var(--workspace-surface);
+    --anatomy-card: var(--workspace-surface);
+    --anatomy-text: var(--workspace-ink);
+    --anatomy-muted: var(--workspace-muted);
+    --anatomy-paper: var(--workspace-surface);
+    --anatomy-face: var(--workspace-surface-muted);
+    --anatomy-top: var(--workspace-surface);
+    --anatomy-shade-0: color-mix(in srgb, var(--workspace-surface) 72%, #000);
+    --anatomy-shade-1: color-mix(in srgb, var(--workspace-surface) 82%, #000);
+    --anatomy-shade-2: color-mix(in srgb, var(--workspace-surface) 90%, #000);
+    --anatomy-shade-3: var(--workspace-surface-muted);
+    --anatomy-lit: var(--workspace-ink);
+    --anatomy-lit-top: var(--workspace-surface);
+    --anatomy-lit-shade: var(--workspace-surface-muted);
+    --anatomy-hi: var(--workspace-ink);
+    --anatomy-mid: var(--workspace-muted);
+    --anatomy-lo: var(--workspace-muted);
+    --anatomy-faint: var(--workspace-border);
+    --anatomy-dot: var(--workspace-ink);
+    --anatomy-halo: #000;
+    --anatomy-halo-opacity: 0.18;
+    --anatomy-weight: 0.6px;
+    --anatomy-mono: ui-monospace, monospace;
+}
+.plate {
+    position: relative;
+    overflow: hidden;
+    padding: 24px 16px 28px;
+    background: var(--anatomy-card);
+}
+.stage {
+    touch-action: pan-y;
+    outline: none;
+}
+.stage:focus-visible {
+    outline: 2px solid var(--workspace-ring);
+    outline-offset: 4px;
+}
+.svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.root :global(.iso-svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+.root :global(.iso-svg path),
+.root :global(.iso-svg circle) {
+    vector-effect: non-scaling-stroke;
+}
+.root :global(.iso-fill) {
+    fill: var(--anatomy-paper);
+    stroke: none;
+}
+.root :global(.iso-solid[data-lit] > .iso-fill) {
+    fill: var(--anatomy-face);
+}
+.root :global(.iso-shade),
+.root :global(.iso-top) {
+    stroke: none;
+}
+.root :global(.iso-shade[data-shade="0"]) {
+    fill: var(--anatomy-shade-0);
+}
+.root :global(.iso-shade[data-shade="1"]) {
+    fill: var(--anatomy-shade-1);
+}
+.root :global(.iso-shade[data-shade="2"]) {
+    fill: var(--anatomy-shade-2);
+}
+.root :global(.iso-shade[data-shade="3"]) {
+    fill: var(--anatomy-shade-3);
+}
+.root :global(.iso-top) {
+    fill: var(--anatomy-top);
+}
+.root :global(.iso-solid[data-lit] > .iso-top) {
+    fill: var(--anatomy-lit-top);
+}
+.root :global(.iso-solid[data-lit] > .iso-shade) {
+    fill: var(--anatomy-lit-shade);
+}
+.root :global(.iso-solid[data-seamless] > .iso-shade),
+.root :global(.iso-solid[data-seamless] > .iso-top) {
+    stroke-width: 0.4;
+    stroke-linejoin: round;
+}
+.root :global(.iso-solid[data-seamless] > .iso-shade[data-shade="0"]) {
+    stroke: var(--anatomy-shade-0);
+}
+.root :global(.iso-solid[data-seamless] > .iso-shade[data-shade="1"]) {
+    stroke: var(--anatomy-shade-1);
+}
+.root :global(.iso-solid[data-seamless] > .iso-shade[data-shade="2"]) {
+    stroke: var(--anatomy-shade-2);
+}
+.root :global(.iso-solid[data-seamless] > .iso-shade[data-shade="3"]) {
+    stroke: var(--anatomy-shade-3);
+}
+.root :global(.iso-solid[data-seamless] > .iso-top) {
+    stroke: var(--anatomy-top);
+}
+.root :global(.iso-solid[data-seamless][data-lit] > .iso-top) {
+    stroke: var(--anatomy-lit-top);
+}
+.root :global(.iso-solid[data-seamless][data-lit] > .iso-shade) {
+    stroke: var(--anatomy-lit-shade);
+}
+.root :global(.iso-solid[data-lit] > .iso-edge) {
+    stroke: var(--anatomy-lit);
+}
+.root :global(.iso-halo) {
+    fill: var(--anatomy-halo);
+    stroke: none;
+    filter: blur(9px);
+    opacity: var(--anatomy-halo-opacity);
+    transform: translateY(3px);
+}
+.root :global(.iso-line) {
+    fill: none;
+    stroke: var(--anatomy-lo);
+    stroke-width: var(--anatomy-weight);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.root :global(.iso-line[data-tone="hi"]) {
+    stroke: var(--anatomy-hi);
+}
+.root :global(.iso-line[data-tone="mid"]) {
+    stroke: var(--anatomy-mid);
+}
+.root :global(.iso-line[data-tone="lo"]) {
+    stroke: var(--anatomy-lo);
+}
+.root :global(.iso-line[data-tone="faint"]) {
+    stroke: var(--anatomy-faint);
+}
+.root :global(.iso-line[data-tone="lit"]) {
+    stroke: var(--anatomy-lit);
+}
+.root :global(.iso-line[data-tone="red"]) {
+    stroke: var(--anatomy-red);
+}
+.root :global(.iso-line[data-tone="green"]) {
+    stroke: var(--anatomy-green);
+}
+.root :global(.iso-line[data-tone="blue"]) {
+    stroke: var(--anatomy-blue);
+}
+.root :global(.iso-line[data-dotted]) {
+    stroke-dasharray: 0.01 3.5;
+    stroke-width: 1;
+}
+.root :global(.iso-line[data-dashed]) {
+    stroke-dasharray: 3 3;
+}
+.root :global(.iso-line[data-flow]) {
+    stroke-dasharray: 2 6;
+}
+.root :global(.iso-wire-end) {
+    fill: var(--anatomy-paper);
+    stroke: var(--anatomy-lo);
+    stroke-width: var(--anatomy-weight);
+}
+.root :global(.iso-wire[data-tone="hi"] .iso-wire-end) {
+    stroke: var(--anatomy-hi);
+}
+.root :global(.iso-wire[data-tone="mid"] .iso-wire-end) {
+    stroke: var(--anatomy-mid);
+}
+.root :global(.iso-wire[data-tone="faint"] .iso-wire-end) {
+    stroke: var(--anatomy-faint);
+}
+.root :global(.iso-wire[data-tone="lit"] .iso-wire-end) {
+    stroke: var(--anatomy-lit);
+}
+.root :global(.iso-dots circle) {
+    fill: var(--anatomy-dot);
+    stroke: none;
+    opacity: 0.32;
+}
+.root :global(.iso-dots[data-tone="hi"] circle) {
+    opacity: 0.85;
+}
+.root :global(.iso-dots[data-tone="mid"] circle) {
+    opacity: 0.45;
+}
+.root :global(.iso-dots[data-tone="lo"] circle) {
+    opacity: 0.22;
+}
+.root :global(.iso-dots[data-tone="faint"] circle) {
+    opacity: 0.12;
+}
+.root :global(.iso-face-text) {
+    fill: var(--anatomy-mid);
+    font-family: var(--anatomy-mono);
+    letter-spacing: 0.04em;
+}
+.root :global(.iso-face-text[data-tone="hi"]) {
+    fill: var(--anatomy-hi);
+}
+.root :global(.iso-face-text[data-tone="lo"]) {
+    fill: var(--anatomy-lo);
+}
+.root :global(.iso-face-text[data-tone="faint"]) {
+    fill: var(--anatomy-faint);
+}
+.root :global(.tb-body) {
+    fill: var(--anatomy-shade-2);
+    stroke: none;
+}
+.root :global(.tb-shine) {
+    fill: var(--anatomy-top);
+    stroke: none;
+}
+.root :global(.tb-shade) {
+    fill: var(--anatomy-shade-0);
+    stroke: none;
+}
+.root :global(.tb-ring) {
+    fill: none;
+    stroke: var(--anatomy-lo);
+    stroke-width: 0.45;
+    stroke-linecap: butt;
+    stroke-linejoin: round;
+}
+.root :global(.tb-ring[data-tone="mid"]) {
+    stroke: var(--anatomy-mid);
+}
+.root :global(.tb-ring[data-tone="faint"]) {
+    stroke: var(--anatomy-faint);
+}
+.root :global(.tb-ring[data-tone="hi"]) {
+    stroke: var(--anatomy-hi);
+}
+.root :global(.pc-well) {
+    fill: var(--anatomy-shade-1);
+}
+.root :global(.pc-bezel) {
+    fill: var(--anatomy-top);
+}
+.root :global(.pc-dark) {
+    fill: var(--anatomy-shade-0);
+}
+.root :global(.pc-glass) {
+    fill: var(--anatomy-shade-0);
+    transition: fill 0.5s var(--anatomy-ease);
+}
+.root :global(.pc-glass[data-on]) {
+    fill: var(--anatomy-lit-shade);
+}
+.root :global(.pc-glow) {
+    fill: var(--anatomy-lit);
+    opacity: 0.07;
+    filter: blur(6px);
+}
+.root :global(.pc-scan) {
+    fill: none;
+    stroke: var(--anatomy-faint);
+    stroke-width: 0.5px;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.7;
+}
+.root :global(.pc-logo) {
+    fill: var(--anatomy-lit);
+    fill-rule: evenodd;
+}
+.root :global(.pc-text) {
+    fill: var(--anatomy-lit);
+    font-family: var(--anatomy-mono);
+    letter-spacing: 0.02em;
+}
+.root :global(.pc-cursor) {
+    fill: var(--anatomy-lit);
+    animation: pc-blink 1.06s steps(1, end) infinite;
+}
+.root :global(.pc-beam) {
+    fill: none;
+    stroke: var(--anatomy-lit);
+    stroke-width: 1.4px;
+    vector-effect: non-scaling-stroke;
+    stroke-linecap: round;
+}
+.root :global(.pc-dot) {
+    fill: var(--anatomy-lit);
+}
+.root :global(.pc-cord) {
+    stroke-width: 1.1px;
+}
+.root :global(.pc-key),
+.root :global(.pc-computer) {
+    cursor: pointer;
+}
+.root :global(.pc-key[data-down] .iso-edge) {
+    stroke: var(--anatomy-hi);
+}
+.root :global([data-part="led"]) {
+    transition: opacity 0.4s var(--anatomy-ease);
+}
+
+@keyframes blink {
+    50% {
+        opacity: 0;
+    }
+}
+.root :global(.pc-cursor) {
+    animation: blink 1.06s steps(1, end) infinite;
+}
+.caption,
+.readout {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--anatomy-muted);
+    font: 12px/1.5 var(--anatomy-mono);
+}
+.caption {
+    margin-bottom: 12px;
+}
+.readout {
+    margin-top: 12px;
+    flex-wrap: wrap;
+}
+.sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+    .root :global(.pc-cursor) {
+        animation: none;
+    }
+}

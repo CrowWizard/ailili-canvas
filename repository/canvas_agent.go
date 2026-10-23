@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/CrowWizard/canvas/model"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -118,7 +118,7 @@ func SaveCanvasAgentRun(item model.CanvasAgentRun) error {
 	}
 	return db.Model(&model.CanvasAgentRun{}).Where("id = ?", item.ID).Updates(map[string]any{
 		"status": item.Status, "text": item.Text, "reasoning_text": item.ReasoningText, "activity": item.Activity,
-		"blocks": item.Blocks, "plan": item.Plan,
+		"blocks": item.Blocks, "plan": item.Plan, "checkpoint": item.Checkpoint,
 		"error": item.Error, "project": item.Project, "state": item.State, "approval": item.Approval,
 		"event_id": item.EventID, "cancel_requested": item.CancelRequested, "updated_at": item.UpdatedAt,
 	}).Error
@@ -191,7 +191,7 @@ func CommitCanvasAgentProjection(run model.CanvasAgentRun, sess model.CanvasAssi
 		return e
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
-		if e := tx.Model(&model.CanvasAgentRun{}).Where("id = ?", run.ID).Updates(map[string]any{"status": run.Status, "text": run.Text, "blocks": run.Blocks, "plan": run.Plan, "activity": run.Activity, "error": run.Error, "project": run.Project, "state": run.State, "approval": run.Approval, "event_id": run.EventID, "cancel_requested": run.CancelRequested, "updated_at": run.UpdatedAt}).Error; e != nil {
+		if e := tx.Model(&model.CanvasAgentRun{}).Where("id = ?", run.ID).Updates(map[string]any{"status": run.Status, "text": run.Text, "blocks": run.Blocks, "plan": run.Plan, "checkpoint": run.Checkpoint, "activity": run.Activity, "error": run.Error, "project": run.Project, "state": run.State, "approval": run.Approval, "event_id": run.EventID, "cancel_requested": run.CancelRequested, "updated_at": run.UpdatedAt}).Error; e != nil {
 			return e
 		}
 		var current model.CanvasAssistantSession

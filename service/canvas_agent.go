@@ -8,13 +8,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hurtener/Harbor/sdk/assemble"
-	"github.com/hurtener/Harbor/sdk/identity"
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
+	"github.com/hurtener/Harbor/sdk/assemble"
+	"github.com/hurtener/Harbor/sdk/identity"
 )
 
 const canvasAgentLocalTTL = 24 * time.Hour
+
+type CanvasAgentRecovery struct {
+	CanResume         bool   `json:"canResume"`
+	LastCompletedStep int    `json:"lastCompletedStep"`
+	CurrentStep       int    `json:"currentStep"`
+	BlockedReason     string `json:"blockedReason,omitempty"`
+}
 
 type AgentRunSnapshot struct {
 	ID        string                      `json:"id"`
@@ -28,6 +35,7 @@ type AgentRunSnapshot struct {
 	Project   map[string]any              `json:"project,omitempty"`
 	State     map[string]any              `json:"state,omitempty"`
 	Approval  map[string]any              `json:"approval,omitempty"`
+	Recovery  *CanvasAgentRecovery        `json:"recovery,omitempty"`
 	EventID   int64                       `json:"eventId"`
 }
 type CanvasAssistantSessionView struct {
@@ -59,6 +67,7 @@ type canvasAgentRun struct {
 	persistenceErr error
 	blocks         []model.CanvasAgentBlock
 	plan           []model.CanvasAgentPlanItem
+	checkpoint     *canvasAgentCheckpoint
 	currentTextID  string
 }
 
@@ -272,7 +281,7 @@ func snapshotFromRun(x model.CanvasAgentRun) AgentRunSnapshot {
 		a = nil
 	}
 	blocks, plan := agentRunProgress(x)
-	return AgentRunSnapshot{ID: x.ID, SessionID: x.SessionID, Status: x.Status, Text: x.Text, Blocks: blocks, Plan: plan, Activity: x.Activity, Error: x.Error, Project: agentObject(x.Project), State: agentObject(x.State), Approval: a, EventID: x.EventID}
+	return AgentRunSnapshot{ID: x.ID, SessionID: x.SessionID, Status: x.Status, Text: x.Text, Blocks: blocks, Plan: plan, Activity: x.Activity, Error: x.Error, Project: agentObject(x.Project), State: agentObject(x.State), Approval: a, Recovery: canvasAgentCheckpointRecovery(newCanvasAgentCheckpoint(x.Checkpoint)), EventID: x.EventID}
 }
 func getAgentRun(p CanvasAgentPrincipal, id string) (model.CanvasAgentRun, model.CanvasAssistantSession, error) {
 	if e := checkAgentPrincipal(p); e != nil {
@@ -331,8 +340,25 @@ func StartCanvasAgentRun(ctx context.Context, p CanvasAgentPrincipal, sessionID 
 	if e != nil {
 		return AgentRunSnapshot{}, e
 	}
-	if strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > 100000 {
-		return AgentRunSnapshot{}, errors.New("提示词不能为空或超过 100000 字节")
+	var recovery *canvasAgentCheckpoint
+	if strings.TrimSpace(req.ResumeRunID) != "" {
+		previous, ok, e := repository.GetCanvasAgentRun(req.ResumeRunID, p.UserID)
+		if e != nil {
+			return AgentRunSnapshot{}, e
+		}
+		if !ok || previous.SessionID != sess.ID || sess.LastRunID != previous.ID || (previous.Status != "error" && previous.Status != "interrupted") {
+			return AgentRunSnapshot{}, errors.New("仅可恢复同会话中最近的失败或中断 Agent 运行")
+		}
+		recovery = newCanvasAgentCheckpoint(previous.Checkpoint)
+		status := canvasAgentCheckpointRecovery(recovery)
+		if status == nil {
+			return AgentRunSnapshot{}, errors.New("该运行没有可恢复的检查点")
+		}
+		if !status.CanResume {
+			return AgentRunSnapshot{}, errors.New(status.BlockedReason)
+		}
+		req.Prompt = previous.Prompt
+		req.recovery = recovery
 	}
 	if req.Local != sess.Local {
 		return AgentRunSnapshot{}, errors.New("工作区类型与会话不一致")
@@ -398,14 +424,18 @@ func StartCanvasAgentRun(ctx context.Context, p CanvasAgentPrincipal, sessionID 
 	if e != nil {
 		return AgentRunSnapshot{}, e
 	}
-	run := model.CanvasAgentRun{SessionID: sess.ID, UserID: p.UserID, ProjectID: sess.ProjectID, Status: "running", Prompt: req.Prompt, Project: agentJSON(project), State: agentJSON(exec.State), CreatedAt: agentNow(), UpdatedAt: agentNow()}
+	run := model.CanvasAgentRun{SessionID: sess.ID, UserID: p.UserID, ProjectID: sess.ProjectID, Status: "running", Prompt: req.Prompt, Checkpoint: canvasAgentCheckpointJSON(recovery), Project: agentJSON(project), State: agentJSON(exec.State), CreatedAt: agentNow(), UpdatedAt: agentNow()}
 	run, sess, e = repository.ClaimCanvasAgentRun(run, req.SkillIDs, displayRefs)
 	if e != nil {
 		return AgentRunSnapshot{}, e
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	id := identity.Identity{TenantID: "infinite-canvas", UserID: agentScope(p), SessionID: sess.ID}
-	cr := &canvasAgentRun{run: run, session: sess, cancel: cancel, done: make(chan struct{}), identity: id}
+	checkpoint := newCanvasAgentCheckpoint(run.Checkpoint)
+	if checkpoint.LineageID == "" {
+		checkpoint.LineageID = run.ID
+	}
+	cr := &canvasAgentRun{run: run, session: sess, cancel: cancel, done: make(chan struct{}), identity: id, checkpoint: checkpoint}
 	canvasAgentRuntime.runs[run.ID] = cr
 	exec.RunID = run.ID
 	bindCanvasAgentPersistence(cr, exec, p)
@@ -420,7 +450,7 @@ func (r *canvasAgentRun) publishLocked(kind string, data any) error {
 	r.run.EventID++
 	r.run.UpdatedAt = agentNow()
 	r.reconcileProgressLocked()
-	r.run.Blocks, r.run.Plan = agentJSON(r.blocks), agentJSON(r.plan)
+	r.run.Blocks, r.run.Plan, r.run.Checkpoint = agentJSON(r.blocks), agentJSON(r.plan), canvasAgentCheckpointJSON(r.checkpoint)
 	if kind == "snapshot" || kind == "done" {
 		data = snapshotFromRun(r.run)
 	}
@@ -439,6 +469,9 @@ func (r *canvasAgentRun) publishLocked(kind string, data any) error {
 			m["eventId"] = r.run.EventID
 			m["blocks"], m["plan"] = r.blocks, r.plan
 			m["activity"] = r.run.Activity
+			if recovery := canvasAgentCheckpointRecovery(r.checkpoint); recovery != nil {
+				m["recovery"] = recovery
+			}
 			status := r.run.Status
 			if status == "cancelled" || status == "interrupted" {
 				status = "error"

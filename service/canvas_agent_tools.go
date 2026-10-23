@@ -101,12 +101,47 @@ func ExecuteAgentActions(ctx context.Context, exec *AgentExecution, actions []Ag
 		return nil, err
 	}
 	results := make([]AgentToolResult, 0, len(normalized))
-	for _, action := range normalized {
+	step := 0
+	lineage := exec.RunID
+	if exec.Checkpoint != nil {
+		step = exec.Checkpoint.CurrentStep
+		if step <= 0 {
+			step = exec.Checkpoint.LastCompletedStep + 1
+		}
+		if exec.Checkpoint.LineageID != "" {
+			lineage = exec.Checkpoint.LineageID
+		}
+	}
+	for sequence, action := range normalized {
 		if err := ctx.Err(); err != nil {
 			return results, err
 		}
-		// Model-supplied IDs are protocol IDs, not trusted display identities.
-		action.ID = newID("action")
+		key := canvasAgentActionKey(lineage, step, sequence, action)
+		action.ID = key
+		if exec.Checkpoint != nil {
+			if previous, ok := exec.Checkpoint.Actions[key]; ok {
+				if previous.Status == "pending" {
+					exec.Checkpoint.BlockedReason = "上一次执行的动作结果未知，请先核对后再继续"
+					if exec.PersistCheckpoint != nil {
+						_ = exec.PersistCheckpoint(ctx)
+					}
+					return nil, errors.New(exec.Checkpoint.BlockedReason)
+				}
+				if previous.Status == "completed" {
+					if exec.Progress != nil {
+						exec.Progress("end", action, previous.Result, nil)
+					}
+					results = append(results, previous.Result)
+					continue
+				}
+			}
+			exec.Checkpoint.Actions[key] = canvasAgentCheckpointAction{Name: action.Name, Arguments: action.Arguments, Step: step, Sequence: sequence, Status: "pending"}
+			if exec.PersistCheckpoint != nil {
+				if err := exec.PersistCheckpoint(ctx); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if exec.Progress != nil {
 			exec.Progress("start", action, nil, nil)
 		}
@@ -115,9 +150,34 @@ func ExecuteAgentActions(ctx context.Context, exec *AgentExecution, actions []Ag
 			exec.Progress("end", action, result, err)
 		}
 		if err != nil {
+			if exec.Checkpoint != nil {
+				exec.Checkpoint.BlockedReason = "动作结果未知，请先核对后再继续"
+				if exec.PersistCheckpoint != nil {
+					_ = exec.PersistCheckpoint(ctx)
+				}
+			}
 			return nil, err
 		}
+		if exec.Checkpoint != nil {
+			entry := exec.Checkpoint.Actions[key]
+			entry.Result, entry.Status = result, "completed"
+			exec.Checkpoint.Actions[key] = entry
+			if exec.PersistCheckpoint != nil {
+				if err := exec.PersistCheckpoint(ctx); err != nil {
+					return nil, err
+				}
+			}
+		}
 		results = append(results, result)
+	}
+	if exec.Checkpoint != nil && len(normalized) > 0 {
+		exec.Checkpoint.LastCompletedStep = step
+		exec.Checkpoint.PendingDecision = ""
+		if exec.PersistCheckpoint != nil {
+			if err := exec.PersistCheckpoint(ctx); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return results, nil
 }

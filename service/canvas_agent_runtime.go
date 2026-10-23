@@ -194,12 +194,19 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		_ = stack.Close(closeCtx)
 	}()
 	stack.LLM = newCanvasAgentDiagnosticClient(stack.LLM, exec, ch, cfg)
-	// Resolve the same concrete planner to preserve its request-context marker and rebuild closure.
+	// Persist the exact planner decision before Harbor dispatches it. The wrapper preserves
+	// the request-context marker used by the resolved planner when present.
 	stack.Planner, e = planner.Resolve(ctx, planner.ConfigFromOperator(cfg.Planner), planner.FactoryDeps{LLM: stack.LLM})
 	if e != nil {
 		logCanvasAgentRuntimeFailure(exec, ch, cfg, fmt.Errorf("planner: %w", e))
 		r.finish("error", canvasAgentPublicError(e, exec.Config, ch), "")
 		return
+	}
+	checkpointPlanner := canvasAgentCheckpointPlanner{inner: stack.Planner, checkpoint: exec.Checkpoint, persist: exec.PersistCheckpoint}
+	if _, ok := stack.Planner.(planner.RequestContextPlanner); ok {
+		stack.Planner = canvasAgentCheckpointRequestPlanner{canvasAgentCheckpointPlanner: checkpointPlanner}
+	} else {
+		stack.Planner = checkpointPlanner
 	}
 	stack.Executor = canvasAgentExecutor{delegate: stack.Executor}
 	stack.Compression = newCanvasAgentCompression(stack, cfg)
@@ -290,6 +297,9 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		return
 	}
 	goal := req.Prompt + "\n\n当前画布事实：" + contextText
+	if req.recovery != nil {
+		goal += "\n\n恢复检查点：\n" + canvasAgentCheckpointContext(req.recovery)
+	}
 	env, e := stack.RunOnce(ctx, goal, r.identity, assemble.WithRunID(r.run.ID), assemble.WithInputArtifacts(ids...), assemble.WithStream(func(ev assemble.StreamEvent) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -308,6 +318,14 @@ func executeCanvasAgentRun(ctx context.Context, r *canvasAgentRun, exec *AgentEx
 		case assemble.StreamStep:
 			if !ev.Reasoning {
 				r.closeTextLocked()
+				if r.checkpoint != nil {
+					if r.checkpoint.CurrentStep == 0 {
+						r.checkpoint.CurrentStep = r.checkpoint.LastCompletedStep + 1
+					}
+					r.checkpoint.LastCompletedStep = r.checkpoint.CurrentStep
+					r.checkpoint.Steps = append(r.checkpoint.Steps, canvasAgentCheckpointStep{Index: r.checkpoint.CurrentStep, Status: "completed", Context: r.checkpoint.Goal})
+					r.checkpoint.CurrentStep++
+				}
 				_ = r.publishLocked("snapshot", nil)
 			}
 		}

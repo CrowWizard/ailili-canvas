@@ -14,7 +14,7 @@ import { App } from "antd";
 import { getErrorMessage } from "@/lib/error-message";
 import { subscribeBusinessChanges } from "@/services/business-events";
 
-const protectedPrefixes = ["/canvas", "/asset-library", "/assets", "/image", "/prompts", "/skills", "/video", "/workflows"];
+const protectedPrefixes = ["/canvas", "/asset-library", "/assets", "/anatomy", "/image", "/prompts", "/skills", "/video", "/workflows"];
 
 export default function UserLayout({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
@@ -79,7 +79,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
                             <Link href="/" className="text-sm underline underline-offset-4">返回首页</Link>
                         </>}
                     </main>
-                ) : pathname === "/canvas" || isCanvasDetailPage ? children : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills'].includes(pathname)}>{children}</WorkspacePage>}
+                ) : pathname === "/canvas" || isCanvasDetailPage ? children : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills', '/anatomy'].includes(pathname)}>{children}</WorkspacePage>}
             </AppWorkspaceShell>
         </Suspense>
     );

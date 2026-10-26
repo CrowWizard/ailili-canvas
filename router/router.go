@@ -124,6 +124,7 @@ func New() *gin.Engine {
 
 	v1 := api.Group("/v1")
 	v1.GET("/anatomy/projects", gin.WrapF(handler.UserAnatomyProjects))
+	v1.POST("/anatomy/projects", gin.WrapF(handler.SaveUserAnatomyProject))
 	v1.GET("/anatomy/projects/:id", func(c *gin.Context) {
 		c.Request.SetPathValue("id", c.Param("id"))
 		handler.UserAnatomyProject(c.Writer, c.Request)

@@ -107,7 +107,7 @@ func ValidateAnatomyHTML(input string) (string, error) {
 					if strings.HasPrefix(value, "#") {
 						continue
 					}
-					if (tag == "img" || tag == "image") && key != "href" && strings.HasPrefix(value, "data:image/") {
+					if (tag == "img" || tag == "image") && strings.HasPrefix(value, "data:image/") {
 						continue
 					}
 					return fail()

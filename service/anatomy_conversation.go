@@ -104,7 +104,7 @@ func (s *anatomyMakerState) restoreArtifact(source string) error {
 			changed := false
 			for i := range token.Attr {
 				attr := &token.Attr[i]
-				if token.Data != "img" || attr.Key != "src" || !strings.HasPrefix(attr.Val, "data:image/") {
+				if !anatomyEntityPlaceholderAttr(token.Data, attr.Key) || !strings.HasPrefix(attr.Val, "data:image/") {
 					continue
 				}
 				id := ids[attr.Val]
@@ -124,7 +124,7 @@ func (s *anatomyMakerState) restoreArtifact(source string) error {
 	s.artifact = output.String()
 	// Data URLs outside actual img sources cannot be sent to the text model.
 	if strings.Contains(strings.ToLower(s.artifact), "data:image/") || len(s.artifact) > 512*1024 {
-		return safeMessageError{message: "当前作品需仅在img src中内嵌图片，移除图片后的模板最多512KiB"}
+		return safeMessageError{message: "当前作品需仅在img src或SVG image中内嵌图片，移除图片后的模板最多512KiB"}
 	}
 	s.skill, s.example, s.restored = true, true, true
 	s.design = "沿用当前作品的等距构图、部件层次、绘制顺序和交互设计，按本轮需求修改"

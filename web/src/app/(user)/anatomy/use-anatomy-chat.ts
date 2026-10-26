@@ -19,10 +19,12 @@ export function useAnatomyChat() {
     const [messages, setMessages] = useState<AnatomyChatMessage[]>([]);
     const [input, setInput] = useState("");
     const [running, setRunning] = useState(false);
+    const [resumeId, setResumeId] = useState("");
     const request = useRef<AbortController | null>(null);
     useEffect(() => {
         request.current?.abort();
         request.current = null;
+        setResumeId("");
         setMessages([]);
         setInput("");
         setRunning(false);
@@ -33,10 +35,11 @@ export function useAnatomyChat() {
         request.current?.abort();
         request.current = null;
         setRunning(false);
+        setResumeId("");
         setInput("");
         setMessages([]);
     };
-    const send = async (model: string, currentArtifact: AnatomyChatContext["currentArtifact"], onResult: (result: AnatomyGenerationResult, prompt: string) => void, checkpointId?: string) => {
+    const send = async (model: string, currentArtifact: AnatomyChatContext["currentArtifact"], onResult: (result: AnatomyGenerationResult, prompt: string) => void) => {
         const text = input.trim();
         if (!text || request.current) return;
         const controller = new AbortController();
@@ -58,17 +61,23 @@ export function useAnatomyChat() {
         ]);
         setInput("");
         setRunning(true);
+        const checkpointId = resumeId || undefined;
+        let latestCheckpoint = resumeId;
         try {
             const result = await generateAnatomyWithProgress(text, model, (event) => {
                 if (request.current !== controller || controller.signal.aborted) return;
+                if (event.kind === "progress" && event.data.checkpointId) latestCheckpoint = event.data.checkpointId;
                 if (event.kind === "progress") setMessages((current) => current.map((item) => item.id === assistantId ? { ...item, events: [...item.events, event.data] } : item));
             }, controller.signal, { conversation, currentArtifact, checkpointId });
             if (request.current !== controller || controller.signal.aborted || useUserStore.getState().sessionId !== sessionId) return;
+            setResumeId("");
             onResult(result, text);
             update({ status: "success", text: `「${result.title}」已更新到预览。可以继续提出修改要求，满意后保存项目。` });
         } catch (error) {
             if (request.current !== controller) return;
-            update({ status: controller.signal.aborted ? "cancelled" : "error", text: controller.signal.aborted ? "已停止本次制作，当前预览已保留。可使用最近一次进度继续。" : getErrorMessage(error, "制作失败，当前预览已保留") });
+            setResumeId(latestCheckpoint);
+            const hint = latestCheckpoint ? "再次发送会从中断处继续，复用已完成的场景、组件和配图；点“新对话”则重新开始。" : "";
+            update({ status: controller.signal.aborted ? "cancelled" : "error", text: `${controller.signal.aborted ? "已停止本次制作，当前预览已保留。" : getErrorMessage(error, "制作失败，当前预览已保留")}${hint ? `\n${hint}` : ""}` });
         } finally {
             if (request.current === controller) {
                 request.current = null;
@@ -76,5 +85,5 @@ export function useAnatomyChat() {
             }
         }
     };
-    return { messages, input, setInput, running, send, reset, stop: () => request.current?.abort() };
+    return { messages, input, setInput, running, resumable: !!resumeId, send, reset, stop: () => request.current?.abort() };
 }

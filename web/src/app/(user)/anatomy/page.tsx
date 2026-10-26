@@ -51,7 +51,6 @@ const initialDraft = { id: "", title: "百分表", prompt: "", svg: "", html: ""
     const [model, setModel] = useState("");
     const [svgUrl, setSvgUrl] = useState("");
     const [htmlUrl, setHtmlUrl] = useState("");
-const [checkpointId, setCheckpointId] = useState("");
     const operation = useRef(false);
     const currentSession = useRef(sessionId);
     currentSession.current = sessionId;
@@ -195,9 +194,8 @@ const [checkpointId, setCheckpointId] = useState("");
         }
         followChat.current = true;
         void chat.send(model || config.textModel, { html: draft.html, svg: draft.svg, example: draft.example }, (result, prompt) => {
-            setCheckpointId(result.checkpointId || "");
             change({ title: result.title, prompt, svg: result.svg, html: result.html || "", report: (result.report || []).join("\n"), example: undefined });
-        }, checkpointId);
+        });
     };
     const download = () => {
         if (draft.html && htmlUrl) {
@@ -299,7 +297,7 @@ const [checkpointId, setCheckpointId] = useState("");
                         </div>
                         <div className="space-y-2 border-t border-[var(--workspace-border)] p-3">
                             <div className="rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface-hover)] p-2">
-                                <Input.TextArea aria-label="发送图解消息" placeholder={draft.html || draft.svg ? "继续描述你想修改的地方…" : "想制作什么图解？"} value={chat.input} disabled={!!busy} onChange={(event) => chat.setInput(event.target.value)} variant="borderless" autoSize={{ minRows: 3, maxRows: 7 }} maxLength={3000} onKeyDown={(event) => {
+                                <Input.TextArea aria-label="发送图解消息" placeholder={chat.resumable ? "补充说明后发送，从中断处继续制作…" : draft.html || draft.svg ? "继续描述你想修改的地方…" : "想制作什么图解？"} value={chat.input} disabled={!!busy} onChange={(event) => chat.setInput(event.target.value)} variant="borderless" autoSize={{ minRows: 3, maxRows: 7 }} maxLength={3000} onKeyDown={(event) => {
                                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                                         event.preventDefault();
                                         generate();

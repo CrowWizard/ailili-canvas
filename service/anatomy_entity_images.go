@@ -63,7 +63,7 @@ func newAnatomyEntityImageGenerator(ctx context.Context) (func(context.Context, 
 		if name == "" || description == "" {
 			return "", errors.New("实体描述为空")
 		}
-		prompt := "Create one clean anatomical entity illustration. Use a consistent isometric camera view, pure white background, and soft studio lighting. No text, letters, labels, arrows, lines, or connectors. Depict this entity: " + name + ". " + description
+		prompt := "Create one isolated component sprite for later SVG assembly. Show only this single object, centered and fully visible, with no scene, environment, ground, other objects, or people unless the component itself is a person. Use a consistent isometric camera view, pure white background, and soft studio lighting. No text, letters, labels, arrows, lines, or connectors. Component: " + name + ". " + description
 		endpoint, payload, body, contentType, err := job.imageRequest(generateCtx, prompt, prompt, "", nil)
 		if err != nil {
 			return "", err

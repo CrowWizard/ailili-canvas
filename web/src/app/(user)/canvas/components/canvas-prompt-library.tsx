@@ -8,9 +8,11 @@ import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 
-export function CanvasPromptLibrary({ onSelect, inline = false }: { onSelect: (prompt: string) => void; inline?: boolean }) {
-    const [open, setOpen] = useState(false);
+export function CanvasPromptLibrary({ onSelect, inline = false, open: controlledOpen, onOpenChange }: { onSelect: (prompt: string) => void; inline?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const [localOpen, setLocalOpen] = useState(false);
+    const open = controlledOpen ?? localOpen;
+    const setOpen = (next: boolean) => onOpenChange ? onOpenChange(next) : setLocalOpen(next);
 
     return (
         <>

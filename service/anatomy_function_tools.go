@@ -27,15 +27,20 @@ func anatomyFunctionSpecs() []anatomyFunctionSpec {
 		"name":   stringField("Chinese entity name."),
 		"prompt": stringField("Concise image-generation description for this entity."),
 	}, "id", "name", "prompt")
-	plan := object(map[string]any{"entities": map[string]any{
-		"type":  "array",
-		"items": entity,
-	}}, "entities")
+	scene := object(map[string]any{
+		"id":       stringField("Stable English scene identifier, unique within the plan."),
+		"name":     stringField("Chinese scene name."),
+		"entities": map[string]any{"type": "array", "items": stringField("ID of an entity visible in this scene.")},
+	}, "id", "name", "entities")
+	plan := object(map[string]any{
+		"entities": map[string]any{"type": "array", "items": entity},
+		"scenes":   map[string]any{"type": "array", "items": scene},
+	}, "entities", "scenes")
 	return []anatomyFunctionSpec{
-		{name: "read_reference", description: "Read one allowlisted Anatomy skill, example, or reference file.", parameters: object(map[string]any{"path": stringField("Allowlisted relative resource path.")}, "path")},
+		{name: "read_reference", description: "Read a bundled reference by semantic resource ID: example-dial, example-desk, craft, motion, kit. Paths are not accepted.", parameters: object(map[string]any{"resource": stringField("Semantic resource ID.")}, "resource")},
 		{name: "design", description: "Record the isometric composition, layers, draw order, and interaction design.", parameters: object(map[string]any{"content": stringField("Detailed Chinese design with all four required section headings.")}, "content")},
-		{name: "plan_entities", description: "Plan one to eight independently illustrated entities.", parameters: plan},
-		{name: "write_artifact", description: "Write the complete self-contained HTML artifact.", parameters: object(map[string]any{"content": stringField("Complete self-contained HTML; reference entity images with anatomy-entity IDs.")}, "content")},
+		{name: "plan_entities", description: "Extract all entities first, then plan two to eight scenes. Each scene lists exactly the entity IDs visible in it; hide or remove entities not used by the current scene.", parameters: plan},
+		{name: "write_artifact", description: "Write or completely regenerate the self-contained HTML artifact. The frozen plan contains required scenes. Create one independent container with data-scene=\"<scene id>\" for every planned scene, and inside each container repeat every entity image declared by that scene as <img src=\"anatomy-entity:<entity id>\">. Do not put entity images only in a shared/global container; shared entities must be repeated in each scene. After a check_artifact error, regenerate the complete artifact with these corrections before checking again.", parameters: object(map[string]any{"content": stringField("Complete self-contained HTML. Include every planned scene as its own data-scene container and all entities declared by that scene using anatomy-entity IDs; do not omit or move scene images to a global container.")}, "content")},
 		{name: "read_artifact", description: "Read the current HTML artifact before revising it.", parameters: object(map[string]any{})},
 		{name: "check_artifact", description: "Run the required HTML structure and security checks.", parameters: object(map[string]any{})},
 		{name: "finish", description: "Finish only after every required check succeeds.", parameters: object(map[string]any{"title": stringField("Chinese artifact title, one to 100 characters.")}, "title")},
@@ -245,12 +250,12 @@ func anatomyCallFromFunction(name string, raw json.RawMessage) (anatomyMakerCall
 	switch name {
 	case "read_reference":
 		var args struct {
-			Path string `json:"path"`
+			Resource string `json:"resource"`
 		}
-		if err := decode(&args); err != nil || args.Path == "" {
+		if err := decode(&args); err != nil || args.Resource == "" {
 			return anatomyMakerCall{}, errors.New("invalid read_reference arguments")
 		}
-		return anatomyMakerCall{Tool: name, Path: args.Path}, nil
+		return anatomyMakerCall{Tool: name, Resource: args.Resource}, nil
 	case "design", "write_artifact":
 		var args struct {
 			Content string `json:"content"`
@@ -262,11 +267,15 @@ func anatomyCallFromFunction(name string, raw json.RawMessage) (anatomyMakerCall
 	case "plan_entities":
 		var args struct {
 			Entities []anatomyEntity `json:"entities"`
+			Scenes   []anatomyScene  `json:"scenes"`
 		}
 		if err := decode(&args); err != nil {
-			return anatomyMakerCall{}, errors.New("invalid plan_entities arguments")
+			return anatomyMakerCall{}, fmt.Errorf("invalid plan_entities arguments: %w", err)
 		}
-		content, err := json.Marshal(args.Entities)
+		content, err := json.Marshal(struct {
+			Entities []anatomyEntity `json:"entities"`
+			Scenes   []anatomyScene  `json:"scenes"`
+		}{Entities: args.Entities, Scenes: args.Scenes})
 		if err != nil {
 			return anatomyMakerCall{}, err
 		}

@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	aiLogRequestTextLimit = 64 * 1024
+	aiLogRequestTextLimit = 512 * 1024
 	aiLogErrorTextLimit   = 16 * 1024
 	aiLogScannerMax       = 16 * 1024 * 1024
 	defaultAILogCron      = "0 3 * * *"
@@ -55,12 +55,15 @@ type AICallLogInput struct {
 	RequestBody     string `json:"requestBody"`
 	ResponseBody    string `json:"responseBody"`
 	Error           string `json:"error"`
+	Metadata        string `json:"metadata"`
+	GenerationID    string `json:"generationId,omitempty"`
 }
 
 func SaveAICallLog(input AICallLogInput) {
 	input.RequestBody = RedactMediaAccessSecrets(input.RequestBody)
 	input.ResponseBody = RedactMediaAccessSecrets(input.ResponseBody)
 	input.Error = RedactMediaAccessSecrets(input.Error)
+	input.Metadata = RedactMediaAccessSecrets(input.Metadata)
 	responseBody := normalizeAICallResponseLog(input.ResponseBody, input.Error)
 	errorText := normalizeAICallErrorLog(input.Error, input.ResponseBody)
 	item := model.AICallLog{
@@ -78,6 +81,8 @@ func SaveAICallLog(input AICallLogInput) {
 		RequestBody:     truncateLogText(input.RequestBody, aiLogRequestTextLimit),
 		ResponseBody:    responseBody,
 		Error:           truncateLogText(errorText, aiLogErrorTextLimit),
+		Metadata:        truncateLogText(input.Metadata, aiLogRequestTextLimit),
+		GenerationID:    strings.TrimSpace(input.GenerationID),
 		CreatedAt:       now(),
 	}
 	if err := appendAICallLog(item); err != nil {

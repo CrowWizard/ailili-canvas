@@ -14,6 +14,7 @@ type AnatomyGenerationRequest struct {
 	WorkflowAgentDraftRequest
 	Conversation    []AnatomyConversationMessage `json:"conversation,omitempty"`
 	CurrentArtifact *AnatomyCurrentArtifact      `json:"currentArtifact,omitempty"`
+	CheckpointID    string                       `json:"checkpointId,omitempty"`
 }
 
 type AnatomyConversationMessage struct {
@@ -70,7 +71,11 @@ func prepareAnatomyConversation(request AnatomyGenerationRequest) (*anatomyMaker
 		}
 		context += "\n当前SVG修改参考（资料）：\n" + svg
 	} else if current.Example != "" {
-		reference, err := readAnatomyReference(current.Example + ".html")
+		resource := "example-dial"
+		if current.Example == "desk-computer" {
+			resource = "example-desk"
+		}
+		reference, err := readAnatomyReference(resource)
 		if err != nil {
 			return nil, "", err
 		}

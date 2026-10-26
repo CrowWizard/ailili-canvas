@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, LoaderCircle, Maximize2 } from "lucide-react";
-import { Button, Modal, Tooltip } from "antd";
+import { ArrowUp, BookOpen, LoaderCircle, Maximize2, Sparkles, WandSparkles } from "lucide-react";
+import { Button, Dropdown, Input, message, Modal, Tooltip, type MenuProps } from "antd";
 
+import { requestImageQuestion, type ChatCompletionMessage } from "@/services/api/image";
 import { ModelPicker } from "@/components/model-picker";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
@@ -78,6 +79,12 @@ export function CanvasNodePromptPanel({
     const [prompt, setPrompt] = useState(sourcePrompt);
     const previousPromptRef = useRef({ id: node.id, value: sourcePrompt });
     const [expanded, setExpanded] = useState(false);
+    const [promptType, setPromptType] = useState<ImagePromptType>("storyboard");
+    const [promptInfoOpen, setPromptInfoOpen] = useState(false);
+    const [promptInfo, setPromptInfo] = useState("");
+    const [promptBusy, setPromptBusy] = useState(false);
+    const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+    const textConfig = { ...buildNodeConfig(globalConfig, node, "text"), model: globalConfig.textModel || defaultConfig.textModel, textChannelId: globalConfig.textChannelId, activeChannelId: globalConfig.textChannelId };
     const promptLines = Math.min(10, Math.max(3, prompt.split("\n").length));
     const promptHeight = promptLines * 20 + 36;
     const price = modelCosts?.find((item) => item.model === config.model);
@@ -93,6 +100,43 @@ export function CanvasNodePromptPanel({
         setPrompt(value);
         onPromptChange(node.id, value);
     };
+
+    const runPromptAssistant = async (task: "polish" | "generate", info = "") => {
+        if (promptBusy) return;
+        if (task === "polish" && !prompt.trim()) {
+            message.warning("请先输入提示词");
+            return;
+        }
+        if (task === "generate" && !info.trim()) {
+            message.warning("请先输入图片信息");
+            return;
+        }
+        setPromptBusy(true);
+        try {
+            const messages: ChatCompletionMessage[] = [
+                { role: "system", content: `你是专业的 AI 图片提示词编写助手。当前图片用途：${imagePromptTypeLabels[promptType]}。${imagePromptTypeInstructions[promptType]}只输出可直接用于图片生成的提示词正文，不要解释、标题或 Markdown。` },
+                { role: "user", content: task === "polish" ? `请优化以下提示词，保留原意并补充适合该图片用途的主体、构图、光线、材质、色彩和风格细节：\n${prompt}` : `根据以下信息，为${imagePromptTypeLabels[promptType]}编写完整的图片生成提示词：\n${info}` },
+            ];
+            const result = await requestImageQuestion(textConfig, messages, () => {});
+            updatePrompt(result.trim());
+            setPromptInfoOpen(false);
+            setPromptInfo("");
+            message.success(task === "polish" ? "提示词已美化" : "提示词已生成");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "提示词生成失败");
+        } finally {
+            setPromptBusy(false);
+        }
+    };
+
+    const promptTypeItems: MenuProps["items"] = imagePromptTypes.map((type) => ({ key: type, label: imagePromptTypeLabels[type], onClick: () => setPromptType(type) }));
+    const promptActionItems: MenuProps["items"] = [
+        { key: "polish", label: "美化当前提示词", icon: <WandSparkles className="size-3.5" />, disabled: promptBusy, onClick: () => void runPromptAssistant("polish") },
+        { key: "import", label: "导入提示词模型", icon: <BookOpen className="size-3.5" />, onClick: () => setPromptLibraryOpen(true) },
+        { key: "generate", label: "输入信息生成提示词", icon: <Sparkles className="size-3.5" />, onClick: () => setPromptInfoOpen(true) },
+        { type: "divider" },
+        { key: "type", label: `图片类型：${imagePromptTypeLabels[promptType]}`, children: promptTypeItems },
+    ];
 
     const canSubmit = Boolean(prompt.trim()) || (isPanorama && (hasImageContent || mentionReferences.length > 0));
 
@@ -119,13 +163,16 @@ export function CanvasNodePromptPanel({
             onWheel={(event) => event.stopPropagation()}
         >
             <div className="relative">
-                <div className="absolute right-0 top-0 z-10">
+                <div className="absolute right-0 top-0 z-10 flex items-center gap-1">
+                    {mode === "image" && !isPanorama ? <Dropdown menu={{ items: promptActionItems }} trigger={["click"]}>
+                        <Button type="text" className="!h-7 !rounded-md !px-2 !text-xs" style={{ color: theme.node.text }} icon={<WandSparkles className="size-3.5" />} aria-label="提示词助手">提示词助手</Button>
+                    </Dropdown> : null}
                     <Tooltip title="放大编辑">
                         <Button type="text" className="!h-7 !w-7 !min-w-7 !rounded-md !bg-transparent !p-0" style={{ color: theme.node.text }} icon={<Maximize2 className="size-3.5" />} onClick={() => setExpanded(true)} aria-label="放大编辑" />
                     </Tooltip>
                 </div>
-                <div className="pr-8">
-                    <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} onInsertReference={(reference) => insertReferenceRef.current?.(reference)} trailing={<CanvasPromptLibrary onSelect={updatePrompt} inline />} />
+                <div className="pr-24">
+                    <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} onInsertReference={(reference) => insertReferenceRef.current?.(reference)} trailing={<CanvasPromptLibrary onSelect={updatePrompt} inline open={promptLibraryOpen} onOpenChange={setPromptLibraryOpen} />} />
                 </div>
                 <CanvasPromptChipInput
                     value={prompt}
@@ -255,9 +302,22 @@ export function CanvasNodePromptPanel({
                     />
                 </div>
             </Modal>
+            <Modal title={`生成${imagePromptTypeLabels[promptType]}提示词`} open={promptInfoOpen} centered onCancel={() => setPromptInfoOpen(false)} onOk={() => void runPromptAssistant("generate", promptInfo)} confirmLoading={promptBusy} okText="生成提示词" cancelText="取消">
+                <Input.TextArea autoSize={{ minRows: 4, maxRows: 8 }} maxLength={4000} value={promptInfo} onChange={(event) => setPromptInfo(event.target.value)} placeholder="输入主体、场景、动作、风格、构图等信息" />
+            </Modal>
         </div>
     );
 }
+
+type ImagePromptType = "storyboard" | "character" | "prop" | "scene";
+const imagePromptTypes: ImagePromptType[] = ["storyboard", "character", "prop", "scene"];
+const imagePromptTypeLabels: Record<ImagePromptType, string> = { storyboard: "分镜图", character: "角色设定图", prop: "道具设定图", scene: "场景设定图/俯视布局图" };
+const imagePromptTypeInstructions: Record<ImagePromptType, string> = {
+    storyboard: "突出单帧动作、表情、景别、机位、镜头、场景关系与光线；避免连续分镜和多格拼贴。",
+    character: "突出角色身份、外貌、发型、服装、辨识特征和设定图排版，不混入场景或道具设定要求。",
+    prop: "突出道具形状、结构、材质、颜色和设定图展示方式，不混入角色或场景设定要求。",
+    scene: "突出空间结构、环境、材质、陈设、光线与氛围；需要俯视布局时明确写出俯视平面布局和位置关系。",
+};
 
 function defaultMode(type: CanvasNodeData["type"]): CanvasNodeGenerationMode {
     return type === CanvasNodeType.Text ? "text" : type === CanvasNodeType.Video ? "video" : type === CanvasNodeType.Audio ? "audio" : "image";

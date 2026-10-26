@@ -128,6 +128,10 @@ func New() *gin.Engine {
 		c.Request.SetPathValue("id", c.Param("id"))
 		handler.UserAnatomyProject(c.Writer, c.Request)
 	})
+	v1.GET("/anatomy/checkpoints/:id", func(c *gin.Context) {
+		c.Request.SetPathValue("id", c.Param("id"))
+		handler.UserAnatomyCheckpoint(c.Writer, c.Request)
+	})
 	v1.POST("/anatomy/generate", gin.WrapF(handler.GenerateAnatomy))
 	v1.POST("/anatomy/generate/stream", gin.WrapF(handler.GenerateAnatomyStream))
 	v1.POST("/images/generations", gin.WrapF(handler.AIImagesGenerations))

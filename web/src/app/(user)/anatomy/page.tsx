@@ -51,6 +51,7 @@ const initialDraft = { id: "", title: "百分表", prompt: "", svg: "", html: ""
     const [model, setModel] = useState("");
     const [svgUrl, setSvgUrl] = useState("");
     const [htmlUrl, setHtmlUrl] = useState("");
+const [checkpointId, setCheckpointId] = useState("");
     const operation = useRef(false);
     const currentSession = useRef(sessionId);
     currentSession.current = sessionId;
@@ -194,8 +195,9 @@ const initialDraft = { id: "", title: "百分表", prompt: "", svg: "", html: ""
         }
         followChat.current = true;
         void chat.send(model || config.textModel, { html: draft.html, svg: draft.svg, example: draft.example }, (result, prompt) => {
+            setCheckpointId(result.checkpointId || "");
             change({ title: result.title, prompt, svg: result.svg, html: result.html || "", report: (result.report || []).join("\n"), example: undefined });
-        });
+        }, checkpointId);
     };
     const download = () => {
         if (draft.html && htmlUrl) {

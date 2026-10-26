@@ -106,6 +106,7 @@ export default function AdminAICallLogsPage() {
                         <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "返回详情", value: item.responseBody || item.error })}>
                             返回详情
                         </Button>
+                        {item.metadata ? <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "Agent 诊断", value: item.metadata || "" })}>诊断</Button> : null}
                     </Space>
                 ),
             },
@@ -125,7 +126,7 @@ export default function AdminAICallLogsPage() {
                         }}
                     >
                         <div className="flex flex-wrap items-center gap-3">
-                            <Input aria-label="搜索 AI 调用日志" className="min-w-0 basis-full md:basis-72 md:flex-1 lg:max-w-[460px]" value={keyword} placeholder="搜索用户、模型、渠道、接口或错误" onChange={(event) => setKeyword(event.target.value)} />
+                            <Input aria-label="搜索 AI 调用日志" className="min-w-0 basis-full md:basis-72 md:flex-1 lg:max-w-[460px]" value={keyword} placeholder="搜索用户、模型、渠道、接口或错误；Anatomy 可输入 /anatomy/generate" onChange={(event) => setKeyword(event.target.value)} />
                             <Button htmlType="submit" type="primary" icon={<SearchOutlined />}>
                                 查询
                             </Button>

@@ -15,6 +15,8 @@ type AICallLog struct {
 	RequestBody     string `json:"requestBody" gorm:"type:text"`
 	ResponseBody    string `json:"responseBody" gorm:"type:text"`
 	Error           string `json:"error" gorm:"type:text"`
+	Metadata        string `json:"metadata,omitempty" gorm:"type:text"`
+	GenerationID    string `json:"generationId,omitempty" gorm:"index"`
 	CreatedAt       string `json:"createdAt" gorm:"index"`
 }
 

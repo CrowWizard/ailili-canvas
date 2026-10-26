@@ -4,23 +4,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"strconv"
 	"strings"
 	"testing"
 )
 
-const makerTestHTML = `<!doctype html><html lang="zh"><head><title>请求工作台</title><style>body{margin:0}</style></head><body><svg viewBox="0 0 200 100"><text>浏览器</text></svg><img src="anatomy-entity:meter"><button onclick="step()">下一步</button><script>function step(){document.body.dataset.step='1'}</script></body></html>`
+const makerTestHTML = `<!doctype html><html lang="zh"><head><title>请求工作台</title><style>body{margin:0}</style></head><body><section data-scene="s1"><svg viewBox="0 0 200 100"><text>浏览器</text></svg><img src="anatomy-entity:meter"></section><section data-scene="s2" hidden><img src="anatomy-entity:meter"></section><button onclick="step()">下一步</button><script>function step(){document.body.dataset.step='1'}</script></body></html>`
 const makerTestImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 func TestAnatomyMakerCallAcceptsArrayContent(t *testing.T) {
 	var call anatomyMakerCall
-	if err := json.Unmarshal([]byte(`{"tool":"plan_entities","content":[{"id":"shop","name":"鞋油作坊","prompt":"老式作坊"}]}`), &call); err != nil {
+	if err := json.Unmarshal([]byte(`{"tool":"plan_entities","content":{"entities":[{"id":"shop","name":"鞋油作坊","prompt":"老式作坊"}],"scenes":[{"id":"s1","name":"准备","entities":["shop"]},{"id":"s2","name":"制作","entities":["shop"]}]}}`), &call); err != nil {
 		t.Fatal(err)
 	}
 	state := &anatomyMakerState{design: "已规划"}
 	if _, _, err := state.execute(call); err != nil {
 		t.Fatal(err)
 	}
-	if len(state.entities) != 1 || state.entities[0].Name != "鞋油作坊" {
+	if len(state.entities) != 1 || state.entities[0].Name != "鞋油作坊" || len(state.scenes) != 2 {
 		t.Fatalf("array tool content was not decoded: %+v", state.entities)
 	}
 }
@@ -31,17 +33,17 @@ func TestAnatomyMakerTools(t *testing.T) {
 			t.Fatalf("allowed premature %s", tool)
 		}
 	}
-	if text, err := readAnatomyReference("references/craft.md"); err != nil || !strings.Contains(text, "Painter") {
+	if text, err := readAnatomyReference("craft"); err != nil || !strings.Contains(text, "Painter") {
 		t.Fatalf("reference resource unavailable: %v", err)
 	}
-	if text, err := readAnatomyReference("kit/iso-kit.mjs"); err != nil || text == "" {
+	if text, err := readAnatomyReference("kit"); err != nil || text == "" {
 		t.Fatalf("kit resource unavailable: %v", err)
 	}
-	if text, err := readAnatomyReference("scripts/capture.mjs"); err != nil || text == "" {
-		t.Fatalf("script resource unavailable: %v", err)
+	if text, err := readAnatomyReference("example-dial"); err != nil || text == "" {
+		t.Fatalf("example resource unavailable: %v", err)
 	}
-	if _, err := readAnatomyReference("references/../SKILL.md"); err == nil {
-		t.Fatal("path traversal accepted")
+	if _, err := readAnatomyReference("../../etc/passwd"); err == nil {
+		t.Fatal("arbitrary path accepted")
 	}
 	s.skill, s.example = true, true
 	if _, _, err := s.execute(anatomyMakerCall{Tool: "design", Content: strings.Repeat("只有部件和数据路径，没有完整视觉方案。", 3)}); err == nil {
@@ -73,10 +75,10 @@ func TestAnatomyMakerTools(t *testing.T) {
 
 func TestAnatomyMakerLoop(t *testing.T) {
 	calls := []anatomyMakerCall{
-		{Tool: "read_reference", Path: "SKILL.md"},
-		{Tool: "read_reference", Path: "dial-indicator.html"},
+		{Tool: "read_reference", Resource: "example-dial"},
+		{Tool: "read_reference", Resource: "craft"},
 		{Tool: "design", Content: strings.Repeat("等距构图：固定轴线和比例；部件层次：背景、主体和前景；绘制顺序：由后到前；交互设计：按钮和状态缓动。", 2)},
-		{Tool: "plan_entities", Content: `[{"id":"meter","name":"百分表","prompt":"精密测量仪"}]`},
+		{Tool: "plan_entities", Content: `{"entities":[{"id":"meter","name":"百分表","prompt":"精密测量仪"}],"scenes":[{"id":"s1","name":"准备","entities":["meter"]},{"id":"s2","name":"测量","entities":["meter"]}]}`},
 		{Tool: "write_artifact", Content: "<html>错误作品</html>"},
 		{Tool: "check_artifact"},
 		{Tool: "write_artifact", Content: makerTestHTML},
@@ -104,10 +106,10 @@ func TestAnatomyMakerLoop(t *testing.T) {
 
 func TestAnatomyMakerProgress(t *testing.T) {
 	calls := []anatomyMakerCall{
-		{Tool: "read_reference", Path: "SKILL.md"},
-		{Tool: "read_reference", Path: "dial-indicator.html"},
+		{Tool: "read_reference", Resource: "example-dial"},
+		{Tool: "read_reference", Resource: "craft"},
 		{Tool: "design", Content: strings.Repeat("等距构图：固定轴线和比例；部件层次：背景、主体和前景；绘制顺序：由后到前；交互设计：按钮和状态缓动。", 2)},
-		{Tool: "plan_entities", Content: `[{"id":"meter","name":"百分表","prompt":"精密测量仪"}]`},
+		{Tool: "plan_entities", Content: `{"entities":[{"id":"meter","name":"百分表","prompt":"精密测量仪"}],"scenes":[{"id":"s1","name":"准备","entities":["meter"]},{"id":"s2","name":"测量","entities":["meter"]}]}`},
 		{Tool: "write_artifact", Content: makerTestHTML},
 		{Tool: "check_artifact"},
 		{Tool: "finish", Title: "浏览器请求"},
@@ -149,7 +151,7 @@ func TestAnatomyMakerReportsModelWaitAndFailure(t *testing.T) {
 		events = append(events, progress)
 		return nil
 	})
-	if err == nil || len(events) != 2 || events[0].Phase != "model" || events[0].Status != "running" || events[0].Round != 1 || events[0].RoundTotal != 24 || events[1].Status != "error" {
+	if err == nil || len(events) != 2 || events[0].Phase != "model" || events[0].Status != "running" || events[0].Round != 1 || events[0].RoundTotal != anatomyMakerMaxRounds || !strings.Contains(events[0].Message, "Skill") || events[1].Status != "error" {
 		t.Fatalf("missing model wait/failure progress: events=%+v err=%v", events, err)
 	}
 }
@@ -157,14 +159,14 @@ func TestAnatomyMakerReportsModelWaitAndFailure(t *testing.T) {
 func TestAnatomyMakerReportsRepairFeedback(t *testing.T) {
 	var events []AnatomyProgress
 	count := 0
-	_, err := runAnatomyMakerProgress(context.Background(), WorkflowAgentDraftRequest{Prompt: "test"}, func(context.Context, WorkflowAgentDraftRequest) (AnatomyGenerationResult, error) {
+	_, err := runAnatomyMakerProgress(context.Background(), WorkflowAgentDraftRequest{Prompt: "test"}, func(_ context.Context, _ WorkflowAgentDraftRequest) (AnatomyGenerationResult, error) {
 		count++
-		return AnatomyGenerationResult{HTML: `{"tool":"unknown"}`}, nil
+		return AnatomyGenerationResult{HTML: `{"tool":"unknown` + strconv.Itoa(count) + `"}`}, nil
 	}, func(progress AnatomyProgress) error {
 		events = append(events, progress)
 		return nil
 	})
-	if err == nil || count != 24 {
+	if err == nil || count != anatomyMakerMaxRounds {
 		t.Fatalf("invalid tool sequence should stop at the bounded loop: count=%d err=%v", count, err)
 	}
 	for _, event := range events {
@@ -179,10 +181,10 @@ func TestAnatomyMakerLimits(t *testing.T) {
 	count := 0
 	_, err := runAnatomyMaker(context.Background(), WorkflowAgentDraftRequest{Prompt: "test"}, func(context.Context, WorkflowAgentDraftRequest) (AnatomyGenerationResult, error) {
 		count++
-		return AnatomyGenerationResult{HTML: `{"tool":"finish","title":"x"}`}, nil
+		return AnatomyGenerationResult{HTML: `{"tool":"read_artifact"}`}, nil
 	})
-	if err == nil || count != 24 {
-		t.Fatalf("limit %d %v", count, err)
+	if err == nil || count != 3 {
+		t.Fatalf("repeated-call guard %d %v", count, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -200,5 +202,16 @@ func TestAnatomyMakerLimits(t *testing.T) {
 	})
 	if err == nil || count != 1 {
 		t.Fatal("must not retry paid calls")
+	}
+}
+
+func TestAnatomyMakerStopsRepeatedCalls(t *testing.T) {
+	count := 0
+	_, err := runAnatomyMaker(context.Background(), WorkflowAgentDraftRequest{Prompt: "test"}, func(context.Context, WorkflowAgentDraftRequest) (AnatomyGenerationResult, error) {
+		count++
+		return AnatomyGenerationResult{HTML: `{"tool":"read_artifact"}`}, nil
+	})
+	if err == nil || count != 3 || !strings.Contains(err.Error(), "相同制作指令") {
+		t.Fatalf("repeated calls were not stopped: count=%d err=%v", count, err)
 	}
 }

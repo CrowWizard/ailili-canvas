@@ -113,6 +113,7 @@ export type CanvasNodeMetadata = {
     audioTaskResultId?: string;
     composeSourceIds?: string[];
     composeSourceOrder?: string[];
+    videoNumber?: number;
     composeOutputNodeId?: string;
     composeStartedAt?: number;
     composeOutputStorageKey?: string;
@@ -201,6 +202,10 @@ export type CanvasAssistantImage = {
     id: string;
     dataUrl: string;
     storageKey?: string;
+    width?: number;
+    height?: number;
+    bytes?: number;
+    mimeType?: string;
     prompt: string;
     source?: "asset" | "library";
 };

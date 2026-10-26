@@ -93,9 +93,10 @@ func TestNormalizeAnatomyNativeFunctionCalls(t *testing.T) {
 		body     string
 		want     anatomyMakerCall
 	}{
-		{"chat", model.ModelChannel{Protocol: "openai"}, "/chat/completions", `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"read_reference","arguments":"{\"path\":\"SKILL.md\"}"}}]}}]}`, anatomyMakerCall{Tool: "read_reference", Path: "SKILL.md"}},
+		{"chat", model.ModelChannel{Protocol: "openai"}, "/chat/completions", `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"read_reference","arguments":"{\"resource\":\"example-dial\"}"}}]}}]}`, anatomyMakerCall{Tool: "read_reference", Resource: "example-dial"}},
 		{"responses", model.ModelChannel{Protocol: "responses"}, "/responses", `{"status":"completed","output":[{"type":"function_call","call_id":"c1","name":"finish","arguments":"{\"title\":\"Done\"}"}]}`, anatomyMakerCall{Tool: "finish", Title: "Done"}},
-		{"gemini", model.ModelChannel{Protocol: "gemini"}, "/streamGenerateContent", `{"candidates":[{"content":{"parts":[{"functionCall":{"name":"plan_entities","args":{"entities":[{"id":"meter","name":"表","prompt":"精密测量表"}]}}}]}}]}`, anatomyMakerCall{Tool: "plan_entities", Content: `[{"id":"meter","name":"表","prompt":"精密测量表"}]`}},
+		{"gemini", model.ModelChannel{Protocol: "gemini"}, "/streamGenerateContent", `{"candidates":[{"content":{"parts":[{"functionCall":{"name":"plan_entities","args":{"entities":[{"id":"meter","name":"表","prompt":"精密测量表"}]}}}]}}]}`, anatomyMakerCall{Tool: "plan_entities", Content: `{"entities":[{"id":"meter","name":"表","prompt":"精密测量表"}],"scenes":null}`}},
+		{"plan-with-scenes", model.ModelChannel{Protocol: "openai"}, "/chat/completions", `{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"type":"function","function":{"name":"plan_entities","arguments":"{\"entities\":[{\"id\":\"meter\",\"name\":\"表\",\"prompt\":\"精密测量表\"}],\"scenes\":[{\"id\":\"overview\",\"name\":\"总览\",\"entities\":[\"meter\"]}]}"}}]}}]}`, anatomyMakerCall{Tool: "plan_entities", Content: `{"entities":[{"id":"meter","name":"表","prompt":"精密测量表"}],"scenes":[{"id":"overview","name":"总览","entities":["meter"]}]}`}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -126,5 +127,15 @@ func TestNormalizeAnatomyFunctionCallsRejectsMultipleOrInvalidCalls(t *testing.T
 	}
 	if _, err := normalizeAnatomyFunctionResponse([]byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"read_artifact","args":{}}},{"functionCall":{"name":"check_artifact","args":{}}}]}}]}`), model.ModelChannel{Protocol: "gemini"}, "/streamGenerateContent"); err == nil || !strings.Contains(err.Error(), "multiple") {
 		t.Fatalf("Gemini multiple function calls should be rejected: %v", err)
+	}
+}
+
+func TestAnatomyFunctionCallAcceptsEmptyCheckArtifactArguments(t *testing.T) {
+	call, err := anatomyCallFromFunction("check_artifact", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if call.Tool != "check_artifact" || call.Content != "" || call.Resource != "" || call.Title != "" {
+		t.Fatalf("unexpected check_artifact call: %+v", call)
 	}
 }

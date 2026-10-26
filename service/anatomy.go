@@ -24,6 +24,19 @@ type AnatomyProjectInput struct {
 	Example string `json:"example"`
 }
 
+func agentGenerationID(ctx context.Context) string {
+	if value, ok := ctx.Value(generationIDContextKey{}).(string); ok {
+		return value
+	}
+	return ""
+}
+
+type generationIDContextKey struct{}
+
+func WithGenerationID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, generationIDContextKey{}, id)
+}
+
 func anatomyUser(ctx context.Context) (string, error) {
 	u, ok := UserFromContext(ctx)
 	if !ok || strings.TrimSpace(u.ID) == "" {

@@ -52,6 +52,7 @@ import { applyCameraPrompt } from "../utils/canvas-camera";
 import { GROUP_PADDING, findContainingGroupId, findGroupDropTarget, getNodeBounds, layoutVideoSequenceNodes, snapNodesIntoGroup } from "../utils/canvas-group";
 import { canConnectCanvasNodes, isCanvasVideoNode, validateCanvasConnection } from "../utils/canvas-edge-rules";
 import { migrateLegacyVideoSequences } from "../utils/canvas-video-sequence";
+import { canvasVideoNumberMap, orderedComposeSourceIds, setCanvasVideoNumber } from "../utils/canvas-video-order";
 import { App, Button, Dropdown, Modal } from "antd";
 import { isCogVideoX3Model, modelKey, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { isMimoVoiceCloneModel } from "@/lib/mimo-tts";
@@ -1077,9 +1078,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const composeTargets = nodesRef.current.filter((node) => node.type === CanvasNodeType.VideoCompose && node.metadata?.status === NODE_STATUS_LOADING);
             composeTargets.forEach((node) => {
                 if (pollingComposeNodeIdsRef.current.has(node.id)) return;
-                const sourceIds = node.metadata?.composeSourceOrder?.length
-                    ? node.metadata.composeSourceOrder
-                    : node.metadata?.composeSourceIds || connectionsRef.current.filter((connection) => connection.toNodeId === node.id).map((connection) => connection.fromNodeId);
+                const sourceIds = orderedComposeSourceIds(node, nodesRef.current, connectionsRef.current);
                 const sources = sourceIds.map((id) => nodesRef.current.find((item) => item.id === id));
                 if (sources.some((item) => !item)) return;
                 const outputId = node.metadata?.composeOutputNodeId || node.id;
@@ -1092,7 +1091,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         }),
                     );
                 };
-                const sourceOrder = node.metadata?.composeSourceOrder?.length ? node.metadata.composeSourceOrder : sourceIds;
+                const sourceOrder = sourceIds;
                 if (!(node.metadata?.composeSourceIds || []).length || JSON.stringify(node.metadata?.composeSourceOrder || []) !== JSON.stringify(sourceOrder)) {
                     setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, composeSourceIds: sourceOrder, composeSourceOrder: sourceOrder } } : item)));
                 }
@@ -1410,41 +1409,27 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const renderedNodes = useMemo(() => nodes.filter((node) => !isHiddenBatchChild(node, nodes, collapsingBatchIds)), [collapsingBatchIds, nodes]);
 
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+    const videoNumbers = useMemo(() => canvasVideoNumberMap(nodes), [nodes]);
     const composeSourcesByNodeId = useMemo(() => {
-        const map = new Map<string, { id: string; title: string; status: "idle" | "success" | "loading" | "error"; ready: boolean }[]>();
+        const map = new Map<string, { id: string; title: string; number: number; status: "idle" | "success" | "loading" | "error"; ready: boolean }[]>();
         nodes
             .filter((node) => node.type === CanvasNodeType.VideoCompose)
             .forEach((node) => {
-                const incomingIds = connections.filter((connection) => connection.toNodeId === node.id).map((connection) => connection.fromNodeId);
-                const orderedIds = [...(node.metadata?.composeSourceOrder || []), ...incomingIds].filter((id, index, values) => values.indexOf(id) === index);
-                const sources = orderedIds
+                const sources = orderedComposeSourceIds(node, nodes, connections)
                     .map((id) => nodeById.get(id))
                     .filter((source): source is CanvasNodeData => Boolean(source && isCanvasVideoNode(source)))
-                    .map((source) => ({ id: source.id, title: source.title || "视频", status: source.metadata?.status || "idle", ready: source.metadata?.status === NODE_STATUS_SUCCESS && Boolean(source.metadata?.storageKey?.startsWith("server:")) }));
+                    .map((source) => ({ id: source.id, title: source.title || "视频", number: videoNumbers.get(source.id) || 1, status: source.metadata?.status || "idle", ready: source.metadata?.status === NODE_STATUS_SUCCESS && Boolean(source.metadata?.storageKey?.startsWith("server:")) }));
                 map.set(node.id, sources);
             });
         return map;
-    }, [connections, nodeById, nodes]);
-    const moveComposeSource = useCallback((nodeId: string, sourceId: string, direction: -1 | 1) => {
-        setNodes((prev) =>
-            prev.map((node) => {
-                if (node.id !== nodeId || node.type !== CanvasNodeType.VideoCompose) return node;
-                const incomingIds = connectionsRef.current.filter((connection) => connection.toNodeId === nodeId).map((connection) => connection.fromNodeId);
-                const order = [...(node.metadata?.composeSourceOrder || []), ...incomingIds].filter((id, index, values) => values.indexOf(id) === index);
-                const index = order.indexOf(sourceId);
-                const nextIndex = index + direction;
-                if (index < 0 || nextIndex < 0 || nextIndex >= order.length) return node;
-                [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
-                return { ...node, metadata: { ...node.metadata, composeSourceIds: order, composeSourceOrder: order } };
-            }),
-        );
-    }, []);
+    }, [connections, nodeById, nodes, videoNumbers]);
+    const changeVideoNumber = useCallback((nodeId: string, value: number) => setNodes((prev) => setCanvasVideoNumber(prev, nodeId, value)), []);
     const startComposeNode = useCallback(
         (nodeId: string) => {
             if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
             const node = nodesRef.current.find((item) => item.id === nodeId);
             if (!node || node.type !== CanvasNodeType.VideoCompose || pollingComposeNodeIdsRef.current.has(nodeId)) return;
-            const sourceIds = node.metadata?.composeSourceOrder?.length ? node.metadata.composeSourceOrder : connectionsRef.current.filter((connection) => connection.toNodeId === nodeId).map((connection) => connection.fromNodeId);
+            const sourceIds = orderedComposeSourceIds(node, nodesRef.current, connectionsRef.current);
             const sources = sourceIds.map((id) => nodesRef.current.find((item) => item.id === id));
             if (sources.some((source) => !source || !isCanvasVideoNode(source) || source.metadata?.status !== NODE_STATUS_SUCCESS || !source.metadata?.storageKey?.startsWith("server:"))) return message.warning("所有来源视频完成并同步后才能合成");
             const outputId = node.metadata?.composeOutputNodeId || node.id;
@@ -2899,7 +2884,19 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         if ((!isCanvasImageNodeType(node.type) && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.VideoCompose && node.type !== CanvasNodeType.Audio) || !node.metadata?.content) return;
         try {
             const url = await resolveMediaUrl(node.metadata.storageKey, node.metadata.content);
-            saveAs(await downloadRemoteMedia(url), `canvas-${node.type}-${node.id}.${node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`);
+            const isVideo = node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose;
+            const filename = `canvas-${node.type}-${node.id}.${isVideo ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`;
+            if (isVideo) {
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = filename;
+                link.rel = "noopener";
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+            } else {
+                saveAs(await downloadRemoteMedia(url), filename);
+            }
         } catch (error) {
             message.error(getErrorMessage(error, "媒体下载失败"));
         }
@@ -2962,8 +2959,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const video = containerRef.current?.querySelector<HTMLVideoElement>(`[data-node-id="${CSS.escape(nodeId)}"] video`);
             if (!isCanvasVideoNode(node) || !node.metadata?.content || (position === "current" && !video)) return message.error("无法截取该画面，请重试");
             try {
-                const mediaUrl = await resolveMediaUrl(node.metadata.storageKey, node.metadata.content);
-                const blob = await captureVideoFrame(mediaUrl, position, video?.currentTime ?? 0);
+                const mediaUrl = video?.readyState ? "" : await resolveMediaUrl(node.metadata.storageKey, node.metadata.content);
+                const blob = await captureVideoFrame(mediaUrl, position, video?.currentTime ?? 0, video);
                 const image = await uploadImage(blob);
                 const size = fitNodeSize(image.width, image.height, VIDEO_NODE_MAX_WIDTH, VIDEO_NODE_MAX_HEIGHT);
                 const id = nanoid();
@@ -3695,7 +3692,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setSelectedConnectionId(null);
             return;
         }
-        return insertAssistantImage({ id: nodeId || `asset-${Date.now()}`, prompt: payload.title, dataUrl: payload.dataUrl, storageKey: payload.storageKey, source: payload.source }, position, nodeId);
+        return insertAssistantImage({ id: nodeId || `asset-${Date.now()}`, prompt: payload.title, dataUrl: payload.dataUrl, storageKey: payload.storageKey, width: payload.width, height: payload.height, bytes: payload.bytes, mimeType: payload.mimeType, source: payload.source }, position, nodeId);
     }
 
     const handleDrop = useCallback(
@@ -3706,9 +3703,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 const position = screenToCanvas(event.clientX, event.clientY);
                 void (async () => {
                     if (payload.kind === "image" && payload.storageKey) {
-                        await insertAssetAt({ ...payload, dataUrl: await resolveImageSource(payload.storageKey, payload.dataUrl) }, position);
+                        await insertAssetAt(payload, position);
                     } else if ((payload.kind === "video" || payload.kind === "audio") && payload.storageKey) {
-                        await insertAssetAt({ ...payload, url: await resolveMediaSource(payload.storageKey, payload.url) }, position);
+                        await insertAssetAt(payload, position);
                     } else {
                         await insertAssetAt(payload, position);
                     }
@@ -4780,8 +4777,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const insertAssistantImage = useCallback(
         async (image: CanvasAssistantImage, position?: Position, nodeId?: string) => {
-            const storedImage = { url: image.dataUrl, storageKey: image.storageKey || "", width: 1, height: 1, bytes: 0, mimeType: "image/png" };
-            const meta = storedImage.width === 1 && storedImage.height === 1 ? await readImageMeta(storedImage.url) : storedImage;
+            const storedImage = { url: image.dataUrl, storageKey: image.storageKey || "", width: image.width || 0, height: image.height || 0, bytes: image.bytes || 0, mimeType: image.mimeType || "image/png" };
+            const meta = storedImage.width > 0 && storedImage.height > 0 ? storedImage : await readImageMeta(storedImage.url);
             const config = fitNodeSize(meta.width, meta.height);
             const center = position || screenToCanvas((containerRef.current?.getBoundingClientRect().left || 0) + size.width / 2, (containerRef.current?.getBoundingClientRect().top || 0) + size.height / 2);
             const id = nodeId || `image-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -4819,13 +4816,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const references: CanvasAssistantReference[] = [];
             for (const [index, asset] of request.assets.entries()) {
                 let payload = asset.payload;
-                if (payload.kind === "image" && payload.storageKey) {
-                    const dataUrl = await resolveImageSource(payload.storageKey, payload.dataUrl);
-                    payload = { ...payload, dataUrl };
-                } else if ((payload.kind === "video" || payload.kind === "audio") && payload.storageKey) {
-                    const url = await resolveMediaSource(payload.storageKey, payload.url);
-                    payload = { ...payload, url };
-                }
+
                 const position = { x: center.x + (index - (request.assets.length - 1) / 2) * 360, y: center.y };
                 await insertAssetAtRef.current(payload, position, asset.nodeId);
                 references.push(payload.kind === "image" ? { ...asset.reference, dataUrl: payload.dataUrl } : payload.kind === "video" || payload.kind === "audio" ? { ...asset.reference, url: payload.url } : asset.reference);
@@ -5046,7 +5037,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                             mentionReferences={mentionReferencesByNodeId.get(node.id) || []}
                             composeSources={composeSourcesByNodeId.get(node.id)}
                             onCompose={node.type === CanvasNodeType.VideoCompose ? () => startComposeNode(node.id) : undefined}
-                            onMoveComposeSource={node.type === CanvasNodeType.VideoCompose ? (sourceId, direction) => moveComposeSource(node.id, sourceId, direction) : undefined}
+                            videoNumber={node.type === CanvasNodeType.Video ? videoNumbers.get(node.id) : undefined}
+                            onVideoNumberChange={node.type === CanvasNodeType.Video ? (value) => changeVideoNumber(node.id, value) : undefined}
                             now={
                                 node.metadata?.status === NODE_STATUS_LOADING &&
                                 !node.metadata.content &&

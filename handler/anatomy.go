@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/CrowWizard/canvas/service"
 )
 
@@ -29,6 +31,15 @@ func UserAnatomyProject(w http.ResponseWriter, r *http.Request) {
 	}
 	OK(w, v)
 }
+func UserAnatomyCheckpoint(w http.ResponseWriter, r *http.Request) {
+	v, e := service.GetAnatomyCheckpoint(r.Context(), r.PathValue("id"))
+	if e != nil {
+		FailError(w, e)
+		return
+	}
+	OK(w, v)
+}
+
 func SaveUserAnatomyProject(w http.ResponseWriter, r *http.Request) {
 	var in service.AnatomyProjectInput
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 12<<20)).Decode(&in) != nil {
@@ -121,7 +132,11 @@ func GenerateAnatomyStream(w http.ResponseWriter, r *http.Request) {
 		_ = send("error", map[string]string{"message": "生成请求格式错误或过大"})
 		return
 	}
-	result, err := service.GenerateAnatomySVGWithProgress(r.Context(), in, func(progress service.AnatomyProgress) error {
+	if in.GenerationID == "" {
+		in.GenerationID = uuid.NewString()
+	}
+	ctx := service.WithGenerationID(r.Context(), in.GenerationID)
+	result, err := service.GenerateAnatomySVGWithProgress(ctx, in, func(progress service.AnatomyProgress) error {
 		return send("progress", progress)
 	})
 	if err != nil {

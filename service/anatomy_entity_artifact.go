@@ -15,8 +15,11 @@ func (s *anatomyMakerState) renderEntityImages() (string, error) {
 		return "", fmt.Errorf("全部实体必须先完成配图")
 	}
 	used := make(map[string]bool, len(s.entities))
+	sceneUsed := make(map[string]map[string]bool, len(s.scenes))
 	var output strings.Builder
 	z := html.NewTokenizer(strings.NewReader(s.artifact))
+	depth := 0
+	sceneAtDepth := make(map[int]string)
 	for {
 		kind := z.Next()
 		if kind == html.ErrorToken {
@@ -28,6 +31,26 @@ func (s *anatomyMakerState) renderEntityImages() (string, error) {
 		raw := string(z.Raw())
 		if kind == html.StartTagToken || kind == html.SelfClosingTagToken {
 			token := z.Token()
+			sceneID := ""
+			for _, attr := range token.Attr {
+				if attr.Key == "data-scene" {
+					sceneID = strings.TrimSpace(attr.Val)
+					break
+				}
+			}
+			if sceneID != "" && kind == html.StartTagToken {
+				sceneAtDepth[depth] = sceneID
+				if sceneUsed[sceneID] == nil {
+					sceneUsed[sceneID] = make(map[string]bool)
+				}
+			}
+			currentScene := ""
+			for level := depth; level >= 0; level-- {
+				if id := sceneAtDepth[level]; id != "" {
+					currentScene = id
+					break
+				}
+			}
 			changed := false
 			for i := range token.Attr {
 				attr := &token.Attr[i]
@@ -41,9 +64,20 @@ func (s *anatomyMakerState) renderEntityImages() (string, error) {
 				}
 				attr.Val = dataURL
 				used[id], changed = true, true
+				if currentScene != "" {
+					sceneUsed[currentScene][id] = true
+				}
 			}
 			if changed {
 				raw = token.String()
+			}
+			if kind == html.StartTagToken {
+				depth++
+			}
+		} else if kind == html.EndTagToken {
+			delete(sceneAtDepth, depth-1)
+			if depth > 0 {
+				depth--
 			}
 		}
 		if output.Len()+len(raw) > anatomyHTMLLimit-len(anatomyHTMLCSPMeta) {
@@ -51,7 +85,8 @@ func (s *anatomyMakerState) renderEntityImages() (string, error) {
 		}
 		output.WriteString(raw)
 	}
-	if strings.Contains(output.String(), "anatomy-entity:") {
+	artifact := output.String()
+	if strings.Contains(artifact, "anatomy-entity:") {
 		return "", fmt.Errorf("作品包含未替换的实体图片占位符")
 	}
 	for _, entity := range s.entities {
@@ -59,5 +94,15 @@ func (s *anatomyMakerState) renderEntityImages() (string, error) {
 			return "", fmt.Errorf("作品缺少实体“%s”的图片，请使用<img src=\"anatomy-entity:%s\">", entity.Name, entity.ID)
 		}
 	}
-	return output.String(), nil
+	for _, scene := range s.scenes {
+		if sceneUsed[scene.ID] == nil {
+			return "", fmt.Errorf("作品缺少场景“%s”，请使用独立的data-scene容器", scene.Name)
+		}
+		for _, entityID := range scene.Entities {
+			if !sceneUsed[scene.ID][entityID] {
+				return "", fmt.Errorf("场景“%s”缺少实体“%s”", scene.Name, entityID)
+			}
+		}
+	}
+	return artifact, nil
 }

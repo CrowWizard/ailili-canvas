@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/CrowWizard/canvas/model"
+	"github.com/google/uuid"
 )
 
 // CanvasMediaRequest is an already-authorized request. BYOK credentials are kept
@@ -27,6 +28,7 @@ type CanvasMediaRequest struct {
 	Body                []byte
 	ContentType         string
 	ValidateImageOutput func([]string) error
+	GenerationID        string
 }
 
 func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
@@ -45,6 +47,7 @@ func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
 // between the HTTP task handlers and server-side canvas Agent workers.
 func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (payload []byte, status int, responseType string, billing *ModelBilling, err error) {
 	started := time.Now()
+	requestID := uuid.NewString()
 	ctx = WithUser(ctx, input.User)
 	body, contentType, prepareErr := PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
 	if prepareErr != nil {
@@ -81,6 +84,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	definiteFailure := true
 	var billingErr error
+	var responseHeaders http.Header
 	defer func() {
 		if err != nil {
 			if definiteFailure {
@@ -94,7 +98,11 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		if err != nil || billingErr != nil {
 			message = redactMediaError(errors.Join(err, billingErr).Error(), input.Channel.APIKey)
 		}
-		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: fmt.Sprintf(`{"model":%q,"endpoint":%q,"source":"canvas"}`, input.Model, input.Endpoint), ResponseBody: "[media provider response]", Error: message})
+		metadata, _ := json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": "provider_response", "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders})
+		if err != nil {
+			metadata, _ = json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": "error", "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders, "definiteFailure": definiteFailure})
+		}
+		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: fmt.Sprintf(`{"model":%q,"endpoint":%q,"source":"canvas","requestId":%q,"body":%s}`, input.Model, input.Endpoint, requestID, string(body)), ResponseBody: string(payload), Error: message, Metadata: string(metadata)})
 	}()
 	path := MediaResolveAIProxyPath(input.Channel, input.Model, input.Endpoint)
 	if IsGeminiChannel(input.Channel) {
@@ -122,6 +130,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	SetModelChannelAuthHeader(request, input.Channel)
 	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("X-Request-ID", requestID)
 	definiteFailure = false
 	response, requestErr := MediaHTTPClientForChannel(input.Channel).Do(request)
 	if requestErr != nil {
@@ -129,6 +138,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		return
 	}
 	defer response.Body.Close()
+	responseHeaders = response.Header.Clone()
 	status, responseType = response.StatusCode, response.Header.Get("Content-Type")
 	payload, err = io.ReadAll(io.LimitReader(response.Body, 80<<20))
 	if err != nil {

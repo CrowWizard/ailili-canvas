@@ -24,10 +24,11 @@ func TestAnatomyEntityImagesAreEmbeddedAndAllRequired(t *testing.T) {
 
 func TestAnatomyMakerStopsAfterEntityImageFailure(t *testing.T) {
 	calls := []anatomyMakerCall{
-		{Tool: "read_reference", Path: "SKILL.md"},
-		{Tool: "read_reference", Path: "dial-indicator.html"},
+		{Tool: "read_reference", Resource: "example-dial"},
+		{Tool: "read_reference", Resource: "example-desk"},
+		{Tool: "read_reference", Resource: "craft"},
 		{Tool: "design", Content: strings.Repeat("等距构图：固定轴线和比例；部件层次：背景、主体和前景；绘制顺序：由后到前；交互设计：按钮和状态缓动。", 2)},
-		{Tool: "plan_entities", Content: `[{"id":"meter","name":"百分表","prompt":"精密测量仪"}]`},
+		{Tool: "plan_entities", Content: `{"entities":[{"id":"meter","name":"百分表","prompt":"精密测量仪"}],"scenes":[{"id":"s1","name":"正面","entities":["meter"]},{"id":"s2","name":"侧面","entities":["meter"]}]}`},
 	}
 	index, images := 0, 0
 	_, err := runAnatomyMaker(context.Background(), WorkflowAgentDraftRequest{Prompt: "测量仪"}, func(context.Context, WorkflowAgentDraftRequest) (AnatomyGenerationResult, error) {
@@ -38,11 +39,11 @@ func TestAnatomyMakerStopsAfterEntityImageFailure(t *testing.T) {
 		images++
 		return "", context.DeadlineExceeded
 	})
-	if err == nil || index != 4 || images != 1 || !strings.Contains(err.Error(), "未自动重试") {
+	if err == nil || index != 5 || images != 1 || !strings.Contains(err.Error(), "未自动重试") {
 		t.Fatalf("image failure was retried or hidden: index=%d images=%d err=%v", index, images, err)
 	}
 }
 
 func mustJSON(value anatomyMakerCall) string {
-	return `{"tool":"` + value.Tool + `","path":"` + value.Path + `","content":` + `"` + strings.ReplaceAll(strings.ReplaceAll(value.Content, `\`, `\\`), `"`, `\"`) + `"}`
+	return `{"tool":"` + value.Tool + `","resource":"` + value.Resource + `","content":` + `"` + strings.ReplaceAll(strings.ReplaceAll(value.Content, `\`, `\\`), `"`, `\"`) + `"}`
 }

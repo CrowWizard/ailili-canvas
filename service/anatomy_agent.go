@@ -9,13 +9,16 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/CrowWizard/canvas/model"
 )
 
 type AnatomyGenerationResult struct {
-	Title  string   `json:"title"`
-	SVG    string   `json:"svg"`
-	HTML   string   `json:"html,omitempty"`
-	Report []string `json:"report,omitempty"`
+	Title        string   `json:"title"`
+	SVG          string   `json:"svg"`
+	HTML         string   `json:"html,omitempty"`
+	Report       []string `json:"report,omitempty"`
+	CheckpointID string   `json:"checkpointId,omitempty"`
 }
 
 const anatomySystemPrompt = `你是技术图解SVG生成Agent。将概念拆解为关键部件、连接关系和中文标注，规划布局后绘制清晰精致的等距或流程图解。只返回JSON {"title":"中文标题","svg":"完整SVG字符串"}，不输出Markdown。必须有合理viewBox，透明背景，文字清晰不重叠，使用currentColor及少量柔和强调色。只允许svg,g,defs,linearGradient,radialGradient,stop,rect,circle,ellipse,line,polyline,polygon,path,text,tspan,title,desc。属性仅允许viewBox,width,height,x,y,x1,x2,y1,y2,cx,cy,r,rx,ry,d,points,fill,fill-rule,stroke,stroke-width,stroke-linecap,stroke-linejoin,stroke-dasharray,stroke-dashoffset,stroke-opacity,fill-opacity,opacity,transform,font-size,font-family,font-weight,text-anchor,dominant-baseline,stop-color,stop-opacity,offset,id,gradientUnits,gradientTransform,spreadMethod,color,role,aria-label,version,preserveAspectRatio,fx,fy,fr，以及标准SVG xmlns。id必须唯一，使用英文字母或下划线开头，后续仅字母、数字、下划线、点或短横线。仅fill/stroke可使用精确格式url(#id)，且id必须指向本文档内定义的linearGradient或radialGradient；禁止外部引用及其他url()写法。禁止脚本、事件、style、class、外链、href、use、动画和HTML，不输出DOCTYPE或XML处理指令。无需视频。最多5000节点、64层、512KB。`
@@ -41,6 +44,9 @@ func parseAnatomyGeneration(content string) (AnatomyGenerationResult, error) {
 	return result, err
 }
 func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (AnatomyGenerationResult, error) {
+	if request.GenerationID == "" {
+		request.GenerationID = agentGenerationID(ctx)
+	}
 	startedAt := time.Now()
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
@@ -53,6 +59,7 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 
 	modelName, err := workflowDraftModel(request.Model)
 	if err != nil {
+		logAnatomyPreparationFailure(user, request.Model, startedAt, err)
 		return AnatomyGenerationResult{}, err
 	}
 	if !UserCanUseRemoteModelChannel(user) {
@@ -60,6 +67,7 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 	}
 	channel, err := SelectModelChannel(modelName)
 	if err != nil {
+		logAnatomyPreparationFailure(user, modelName, startedAt, err)
 		return AnatomyGenerationResult{}, err
 	}
 
@@ -70,6 +78,7 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 	}
 	body, upstreamPath, err := anatomyFunctionRequest(modelName, messages, channel)
 	if err != nil {
+		logAnatomyPreparationFailure(user, modelName, startedAt, err)
 		return AnatomyGenerationResult{}, err
 	}
 	requestLogBody := string(body)
@@ -102,12 +111,36 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 		if callErr != nil {
 			errorText = callErr.Error()
 		}
+		metadata, _ := json.Marshal(map[string]any{
+			"kind":           "anatomy_native_tool_call",
+			"protocol":       textStreamProtocol(channel, upstreamPath),
+			"upstreamPath":   upstreamPath,
+			"responseBytes":  len(responseBody),
+			"responseStatus": status,
+			"phase":          "provider_response",
+		})
+		if callErr != nil {
+			var validationErr = "native_tool_call_validation"
+			if strings.Contains(errorText, "请求失败") || strings.Contains(errorText, "transport") {
+				validationErr = "provider_or_transport_error"
+			}
+			metadata, _ = json.Marshal(map[string]any{
+				"kind":           "anatomy_native_tool_call",
+				"protocol":       textStreamProtocol(channel, upstreamPath),
+				"upstreamPath":   upstreamPath,
+				"responseBytes":  len(responseBody),
+				"responseStatus": status,
+				"phase":          "error",
+				"errorType":      validationErr,
+			})
+		}
 		SaveAICallLog(AICallLogInput{
 			UserID:          user.ID,
 			UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
 			Endpoint:        "/anatomy/generate",
 			Method:          http.MethodPost,
 			Model:           modelName,
+			GenerationID:    request.GenerationID,
 			ChannelID:       channel.ID,
 			ChannelName:     channel.Name,
 			Status:          status,
@@ -116,6 +149,7 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 			RequestBody:     requestLogBody,
 			ResponseBody:    string(responseBody),
 			Error:           errorText,
+			Metadata:        string(metadata),
 		})
 	}
 
@@ -155,4 +189,11 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 	}
 	logResult(response.StatusCode, responseBody, nil)
 	return AnatomyGenerationResult{HTML: string(content)}, nil
+}
+
+func logAnatomyPreparationFailure(user model.AuthUser, modelName string, startedAt time.Time, err error) {
+	if err == nil || user.ID == "" {
+		return
+	}
+	SaveAICallLog(AICallLogInput{UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), Endpoint: "/anatomy/generate", Method: http.MethodPost, Model: modelName, GenerationID: "", DurationMs: time.Since(startedAt).Milliseconds(), Error: err.Error()})
 }

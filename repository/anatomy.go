@@ -5,6 +5,20 @@ import (
 	"gorm.io/gorm"
 )
 
+func GetAnatomyGenerationCheckpoint(userID, id string) (model.AnatomyGenerationCheckpoint, error) {
+	db, err := DB()
+	if err != nil { return model.AnatomyGenerationCheckpoint{}, err }
+	var checkpoint model.AnatomyGenerationCheckpoint
+	err = db.Where("user_id = ? AND id = ?", userID, id).Take(&checkpoint).Error
+	return checkpoint, err
+}
+
+func SaveAnatomyGenerationCheckpoint(checkpoint model.AnatomyGenerationCheckpoint) error {
+	db, err := DB()
+	if err != nil { return err }
+	return db.Save(&checkpoint).Error
+}
+
 func ListAnatomyProjects(userID string) ([]model.AnatomyProject, error) {
 	db, err := DB()
 	if err != nil {

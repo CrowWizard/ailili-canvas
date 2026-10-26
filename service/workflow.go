@@ -35,6 +35,8 @@ type WorkflowAgentDraftRequest struct {
 	BaseURL     string   `json:"baseUrl"`
 	APIKey      string   `json:"apiKey"`
 	References  []string `json:"references"`
+	GenerationID string `json:"generationId,omitempty"`
+	CheckpointID string `json:"checkpointId,omitempty"`
 }
 
 type WorkflowAgentDraftResponse struct {

@@ -17,7 +17,7 @@ export const AnatomyChatReply = memo(function AnatomyChatReply({ message }: { me
             <ol className="mt-2 space-y-2">
                 {message.events.map((event, index) => <li key={index} className="flex items-start gap-2 text-xs text-[var(--workspace-muted)]">
                     {event.status === "warning" || event.status === "error" ? <CircleAlert className="mt-1 size-3 shrink-0" style={{ color: event.status === "error" ? token.colorError : token.colorWarning }} /> : event.status === "success" ? <Check className="mt-1 size-3 shrink-0" style={{ color: token.colorSuccess }} /> : <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-current opacity-40" />}
-                    <span className="min-w-0 whitespace-pre-wrap break-words">{event.message}{event.entityName ? `：${event.entityName}` : ""}{event.entityTotal && event.entityIndex ? `（${event.entityIndex}/${event.entityTotal}）` : ""}</span>
+                    <span className="min-w-0 whitespace-pre-wrap break-words">{event.message}{event.entityName ? `：${event.entityName}` : ""}{event.round ? ` [第${event.round}/${event.roundTotal || "?"}轮]` : ""}{event.entityTotal && event.entityIndex ? `（${event.entityIndex}/${event.entityTotal}）` : ""}</span>
                 </li>)}
             </ol>
         </details> : null}

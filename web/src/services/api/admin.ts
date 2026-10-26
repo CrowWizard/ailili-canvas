@@ -289,6 +289,7 @@ export type AdminAICallLog = {
     requestBody: string;
     responseBody: string;
     error: string;
+    metadata?: string;
     createdAt: string;
 };
 

@@ -81,7 +81,7 @@ func newAnatomyEntityImageGenerator(ctx context.Context) (func(context.Context, 
 			return nil
 		}
 		response, _, responseType, _, err := ExecuteCanvasMediaRequest(generateCtx, CanvasMediaRequest{
-			User: user, Channel: channel, Model: modelID, Endpoint: endpoint, Body: body, ContentType: contentType, ValidateImageOutput: validate,
+			User: user, Channel: channel, Model: modelID, Endpoint: endpoint, Body: body, ContentType: contentType, ValidateImageOutput: validate, GenerationID: agentGenerationID(generateCtx),
 		})
 		if err != nil {
 			return "", err

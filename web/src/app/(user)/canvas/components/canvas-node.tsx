@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { App, Button, Modal } from "antd";
-import { ArrowDown, ArrowUp, ChevronRight, Image as ImageIcon, LoaderCircle, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
+import { ChevronRight, Image as ImageIcon, LoaderCircle, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
@@ -25,7 +25,7 @@ const selectionBlue = "#2f80ff";
 const activeBorderColor = "#fff";
 const CanvasPanoramaViewer = dynamic(() => import("./canvas-panorama-viewer"), { ssr: false, loading: () => null });
 
-type ComposeSourceView = { id: string; title: string; status: "idle" | "success" | "loading" | "error"; ready: boolean };
+type ComposeSourceView = { id: string; title: string; number: number; status: "idle" | "success" | "loading" | "error"; ready: boolean };
 
 type CanvasNodeProps = {
     data: CanvasNodeData;
@@ -46,7 +46,8 @@ type CanvasNodeProps = {
     now?: number;
     composeSources?: ComposeSourceView[];
     onCompose?: () => void;
-    onMoveComposeSource?: (sourceId: string, direction: -1 | 1) => void;
+    videoNumber?: number;
+    onVideoNumberChange?: (value: number) => void;
     renderPanel?: (node: CanvasNodeData) => ReactNode;
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
     batchCount?: number;
@@ -90,7 +91,8 @@ type NodeContentRendererProps = {
     now?: number;
     composeSources?: ComposeSourceView[];
     onCompose?: () => void;
-    onMoveComposeSource?: (sourceId: string, direction: -1 | 1) => void;
+    videoNumber?: number;
+    onVideoNumberChange?: (value: number) => void;
     renderNodeContent?: (node: CanvasNodeData) => ReactNode;
     mentionReferences: CanvasResourceReference[];
     onContentChange: (nodeId: string, content: string) => void;
@@ -124,7 +126,8 @@ export const CanvasNode = React.memo(function CanvasNode({
     now,
     composeSources,
     onCompose,
-    onMoveComposeSource,
+    videoNumber,
+    onVideoNumberChange,
     renderPanel,
     renderNodeContent,
     batchCount = 0,
@@ -391,6 +394,12 @@ export const CanvasNode = React.memo(function CanvasNode({
                 else onContextMenu(event, data.id);
             }}
         >
+            {!referenceSelectionState && data.type === CanvasNodeType.Video && videoNumber ? (
+                <label className="absolute left-3 top-3 z-[66] flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium backdrop-blur" style={{ background: theme.toolbar.panel, color: theme.toolbar.item }} onMouseDown={(event) => event.stopPropagation()}>
+                    <span>编号</span>
+                    <input type="number" min={1} value={videoNumber} className="w-9 bg-transparent text-center outline-none" aria-label="视频编号" onChange={(event) => onVideoNumberChange?.(Number(event.target.value))} onPointerDown={(event) => event.stopPropagation()} />
+                </label>
+            ) : null}
             {!referenceSelectionState ? (
                 <div
                     className="absolute left-3 top-[-28px] z-[65] max-w-[calc(100%-24px)]"
@@ -555,7 +564,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                             textSelectionEnabled={textSelectionEnabled}
                             composeSources={composeSources}
                             onCompose={onCompose}
-                            onMoveComposeSource={onMoveComposeSource}
+                            videoNumber={videoNumber}
+                            onVideoNumberChange={onVideoNumberChange}
                             renderNodeContent={renderNodeContent}
                             mentionReferences={mentionReferences}
                             onContentChange={onContentChange}
@@ -1170,14 +1180,13 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
             ) : (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center" style={{ color: theme.node.placeholder }}><Video className="size-7 opacity-35" /></div>
             ) : null}
-            {loadAttempt > 0 ? (
-                <ControlledVideo
+            <ControlledVideo
                     key={loadAttempt}
                     ref={videoRef}
                     src={src}
                     tabIndex={-1}
                     playsInline
-                    preload="auto"
+                    preload={loadAttempt ? "auto" : "none"}
                     className={`h-full w-full object-contain outline-none ${hasFrame ? "" : "opacity-0"}`}
                     onEmptied={() => {
                         sourceLoadingRef.current = true;
@@ -1266,7 +1275,6 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
                         setStatus("ready");
                     }}
                 />
-            ) : null}
             {loading && loadingHintVisible ? (
                 <div role="status" aria-label="正在加载视频" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                     <div className="flex flex-col items-center gap-2 rounded-2xl px-4 py-3 text-[11px]" style={controlStyle}>
@@ -1289,7 +1297,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
                 </button>
             ) : null}
             {mediaDurationMs > 0 ? (
-                <span className="pointer-events-none absolute left-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>
+                <span className="pointer-events-none absolute right-2 top-2 z-20 flex h-7 items-center justify-center rounded-md px-2 text-[11px] font-medium opacity-70 backdrop-blur" style={controlStyle}>
                     {new Date(mediaDurationMs).toISOString().slice(mediaDurationMs >= 3_600_000 ? 11 : 14, 19)}
                 </span>
             ) : null}
@@ -1355,7 +1363,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
     );
 }
 
-function VideoComposeContent({ node, previewSize, theme, isSelected, composeSources = [], onCompose, onMoveComposeSource, onViewImage }: NodeContentRendererProps) {
+function VideoComposeContent({ node, previewSize, theme, isSelected, composeSources = [], onCompose, onViewImage }: NodeContentRendererProps) {
     if (node.metadata?.content) return <VideoNodeContent node={node} previewSize={previewSize} theme={theme} isSelected={isSelected} onViewImage={onViewImage} />;
     const readyCount = composeSources.filter((source) => source.ready).length;
     const canCompose = composeSources.length >= 2 && readyCount === composeSources.length && node.metadata?.status !== "loading";
@@ -1372,50 +1380,23 @@ function VideoComposeContent({ node, previewSize, theme, isSelected, composeSour
             </div>
             {composeSources.length ? (
                 <div className="thin-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                    {composeSources.map((source, index) => (
+                    {composeSources.map((source) => (
                         <div key={source.id} className="flex items-center gap-1.5 rounded-lg px-2 py-1.5" style={{ background: theme.toolbar.panel }}>
-                            <span className="w-4 shrink-0 text-[11px]" style={{ color: theme.node.muted }}>
-                                {index + 1}
+                            <span className="w-6 shrink-0 text-[11px]" style={{ color: theme.node.muted }}>
+                                {source.number}
                             </span>
                             <span className="min-w-0 flex-1 truncate text-xs">{source.title}</span>
                             <span className="shrink-0 text-[10px]" style={{ color: source.ready ? "#16a34a" : source.status === "error" ? "#dc2626" : theme.node.muted }}>
                                 {source.ready ? "已就绪" : source.status === "error" ? "失败" : source.status === "loading" ? "生成中" : "待处理"}
                             </span>
-                            <button
-                                type="button"
-                                aria-label="上移片段"
-                                title="上移片段"
-                                disabled={!onMoveComposeSource || index === 0}
-                                className="grid size-5 place-items-center rounded opacity-60 transition hover:opacity-100 disabled:opacity-20"
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    onMoveComposeSource?.(source.id, -1);
-                                }}
-                                onMouseDown={(event) => event.stopPropagation()}
-                            >
-                                <ArrowUp className="size-3" />
-                            </button>
-                            <button
-                                type="button"
-                                aria-label="下移片段"
-                                title="下移片段"
-                                disabled={!onMoveComposeSource || index === composeSources.length - 1}
-                                className="grid size-5 place-items-center rounded opacity-60 transition hover:opacity-100 disabled:opacity-20"
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    onMoveComposeSource?.(source.id, 1);
-                                }}
-                                onMouseDown={(event) => event.stopPropagation()}
-                            >
-                                <ArrowDown className="size-3" />
-                            </button>
+
                         </div>
                     ))}
                 </div>
             ) : (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center text-xs" style={{ color: theme.node.muted }}>
                     <span>连接 2 个以上视频节点</span>
-                    <span className="mt-1 max-w-64 text-[10px] opacity-75">从视频节点右侧连接到此处；调整顺序后点下方「合成视频」</span>
+                    <span className="mt-1 max-w-64 text-[10px] opacity-75">从视频节点右侧连接到此处；将按视频编号从小到大合成</span>
                 </div>
             )}
             <button

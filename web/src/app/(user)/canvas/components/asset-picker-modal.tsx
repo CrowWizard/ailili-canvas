@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { fetchAssetLibrary, type AssetLibraryItem } from "@/services/api/assets";
-import { uploadAssetMediaFile, resolveMediaSource } from "@/services/file-storage";
-import { uploadImage, resolveImageSource } from "@/services/image-storage";
+import { uploadAssetMediaFile } from "@/services/file-storage";
+import { uploadImage } from "@/services/image-storage";
 import type { InsertAssetPayload } from "../types";
 
 export type { InsertAssetPayload } from "../types";
@@ -234,7 +234,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else if (asset.kind === "image") {
                 onInsert({
                     kind: "image",
-                    dataUrl: await resolveImageSource(asset.data.storageKey, asset.data.dataUrl),
+                    dataUrl: asset.data.dataUrl,
                     storageKey: asset.data.storageKey,
                     title: asset.title,
                     assetId: asset.id,
@@ -247,7 +247,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else if (asset.kind === "video") {
                 onInsert({
                     kind: "video",
-                    url: await resolveMediaSource(asset.data.storageKey, asset.data.url),
+                    url: asset.data.url,
                     storageKey: asset.data.storageKey,
                     title: asset.title,
                     assetId: asset.id,
@@ -260,7 +260,7 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else {
                 onInsert({
                     kind: "audio",
-                    url: await resolveMediaSource(asset.data.storageKey, asset.data.url),
+                    url: asset.data.url,
                     storageKey: asset.data.storageKey,
                     title: asset.title,
                     assetId: asset.id,

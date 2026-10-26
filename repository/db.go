@@ -78,6 +78,7 @@ func DB() (*gorm.DB, error) {
 			&model.BusinessRevision{},
 			&model.BusinessTombstone{},
 			&model.AICallLog{},
+			&model.AnatomyGenerationCheckpoint{},
 			&model.StorageObject{},
 			&model.StorageThumbnailJob{},
 			&model.StorageObjectRef{},

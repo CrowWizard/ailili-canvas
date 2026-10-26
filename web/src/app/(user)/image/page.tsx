@@ -4,6 +4,7 @@ import { ControlledImage, ControlledPreviewImage } from "@/components/controlled
 import { getErrorMessage } from "@/lib/error-message";
 import {
     AlertCircle,
+    AtSign,
     BookOpen,
     CheckSquare,
     ChevronDown,
@@ -646,23 +647,42 @@ export default function ImagePage() {
         }
     };
 
-    const addResultToReferences = async (image: GeneratedImage, index: number) => {
+    const addResultsToReferences = async (items: Array<{ image: GeneratedImage; index: number }>) => {
         try {
-            if (image.storageKey) {
-                const url = await resolveImageSource(image.storageKey, image.dataUrl);
-                assertHistorySession();
-                setReferences((value) => [...value, { id: nanoid(), name: `result-${index + 1}.png`, type: image.mimeType || "image/png", dataUrl: url || image.dataUrl, storageKey: image.storageKey, source: "result", temporary: false }]);
-            } else {
-                const source = await imageToDataUrl(image);
-                assertHistorySession();
-                const stored = await uploadImage(source || image.dataUrl);
-                assertHistorySession();
-                setReferences((value) => [...value, { id: nanoid(), name: `result-${index + 1}.png`, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey, source: "result", temporary: false }]);
-            }
-            message.success("已加入参考图");
+            const validItems = items.filter(({ image }) => Boolean(image.dataUrl || image.storageKey));
+            if (!validItems.length) return;
+            const nextReferences = await Promise.all(validItems.map(async ({ image, index }) => {
+                if (image.storageKey) {
+                    const url = await resolveImageSource(image.storageKey, image.dataUrl);
+                    return { id: nanoid(), name: `result-${index + 1}.png`, type: image.mimeType || "image/png", dataUrl: url || image.dataUrl, storageKey: image.storageKey, source: "result" as const, temporary: false };
+                }
+                const stored = await uploadImage((await imageToDataUrl(image)) || image.dataUrl);
+                return { id: nanoid(), name: `result-${index + 1}.png`, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey, source: "result" as const, temporary: false };
+            }));
+            assertHistorySession();
+            setReferences((value) => {
+                const existing = new Set(value.map((item) => item.storageKey).filter(Boolean));
+                return [...value, ...nextReferences.filter((item) => !item.storageKey || !existing.has(item.storageKey))];
+            });
+            message.success(nextReferences.length > 1 ? `已加入 ${nextReferences.length} 张参考图` : "已加入参考图");
         } catch (error) {
             if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "加入参考图失败"));
         }
+    };
+
+    const addResultToReferences = (image: GeneratedImage, index: number) => void addResultsToReferences([{ image, index }]);
+
+    const addLogImagesToReferences = (log: GenerationLog, image: GeneratedImage, index: number) => {
+        const selectedLogs = selectedLogIds
+            .map((id) => logsRef.current.find((item) => item.id === id))
+            .filter((item): item is GenerationLog => Boolean(item));
+        const sourceLogs = selectedLogs.some((item) => item.id === log.id) ? selectedLogs : [log];
+        // 失败的生成记录没有可用图片，不应被加入参考图；仅收集实际生成成功的图片。
+        const items = sourceLogs.flatMap((item) => item.images
+            .filter((entry) => Boolean(entry.dataUrl || entry.storageKey))
+            .map((entry, imageIndex) => ({ image: entry, index: imageIndex })));
+        if (!items.some((item) => item.image.id === image.id)) items.unshift({ image, index });
+        void addResultsToReferences(items);
     };
 
     const saveResultToAssets = async (image: GeneratedImage, index: number) => {
@@ -1316,6 +1336,7 @@ export default function ImagePage() {
                             onRetryLog={(log) => void retryLog(log)}
                             onCopyPrompt={copyPrompt}
                             onEdit={addResultToReferences}
+                            onMention={addLogImagesToReferences}
                             onDownload={downloadImage}
                             onSaveAsset={saveResultToAssets}
                             syncingImageIds={syncingImageIds}
@@ -1354,6 +1375,7 @@ export default function ImagePage() {
                             onRetryLog={(log) => void retryLog(log)}
                             onCopyPrompt={copyPrompt}
                             onEdit={addResultToReferences}
+                            onMention={addLogImagesToReferences}
                             onDownload={downloadImage}
                             onSaveAsset={saveResultToAssets}
                             syncingImageIds={syncingImageIds}
@@ -1762,6 +1784,7 @@ function ResultsPanel({
     onRetryLog,
     onCopyPrompt,
     onEdit,
+    onMention,
     onDownload,
     onSaveAsset,
     syncingImageIds,
@@ -1795,6 +1818,7 @@ function ResultsPanel({
     onRetryLog: (log: GenerationLog) => void;
     onCopyPrompt: (text: string) => void | Promise<void>;
     onEdit: (image: GeneratedImage, index: number) => void;
+    onMention: (log: GenerationLog, image: GeneratedImage, index: number) => void;
     onDownload: (image: GeneratedImage, index: number) => void;
     onSaveAsset: (image: GeneratedImage, index: number) => void;
     syncingImageIds: string[];
@@ -1925,6 +1949,7 @@ function ResultsPanel({
                             onRetry={() => onRetryLog(log)}
                             onCopyPrompt={onCopyPrompt}
                             onEdit={onEdit}
+                            onMention={onMention}
                             onDownload={onDownload}
                             onSaveAsset={onSaveAsset}
                             syncing={syncingImageIds.includes(log.images.find((image) => Boolean(image.dataUrl))?.id || "")}
@@ -2104,6 +2129,7 @@ function ResultImageCard({
                 </div>
                 <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
                 <ControlledPreviewImage thumbnail={640} src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md bg-[var(--workspace-surface)] text-sm font-semibold text-[var(--workspace-ink)] shadow-sm" onClick={() => void onEdit(image, index)}>@</button>
             </div>
             <TaskInfo result={result} onCopyPrompt={onCopyPrompt} />
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
@@ -2117,7 +2143,7 @@ function ResultImageCard({
                 <div className="flex shrink-0 gap-1">
                     <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={image.storageKey?.startsWith("server:")} onClick={() => onSync(image)} />
                     <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => void onSaveAsset(image, index)} />
-                    <Button aria-label="用作参考图" size="small" icon={<PenLine className="size-3.5" />} onClick={() => void onEdit(image, index)} />
+                    <Button aria-label="加入参考图" size="small" icon={<AtSign className="size-3.5" />} onClick={() => void onEdit(image, index)} />
                     <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} />
                 </div>
             </div>
@@ -2227,6 +2253,7 @@ function HistoryLogCard({
     onRetry,
     onCopyPrompt,
     onEdit,
+    onMention,
     onDownload,
     onSaveAsset,
     syncing,
@@ -2247,6 +2274,7 @@ function HistoryLogCard({
     onRetry: () => void;
     onCopyPrompt: (text: string) => void | Promise<void>;
     onEdit: (image: GeneratedImage, index: number) => void;
+    onMention: (log: GenerationLog, image: GeneratedImage, index: number) => void;
     onDownload: (image: GeneratedImage, index: number) => void;
     onSaveAsset: (image: GeneratedImage, index: number) => void;
     syncing: boolean;
@@ -2304,7 +2332,10 @@ function HistoryLogCard({
                     <Tag className="m-0 text-[10px]">{log.imageCount} 张</Tag>
                 </div>
                 {firstImage ? (
-                    <ControlledPreviewImage thumbnail={640} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                    <>
+                        <ControlledPreviewImage thumbnail={640} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                        <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md bg-[var(--workspace-surface)] text-sm font-semibold text-[var(--workspace-ink)] shadow-sm" onClick={() => onMention(log, firstImage, 0)}>@</button>
+                    </>
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-[var(--ant-color-error)]">
                         <AlertCircle className="size-7" />
@@ -2397,7 +2428,7 @@ function HistoryLogCard({
                     <div className="flex shrink-0 gap-1">
                         <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={firstImage.storageKey?.startsWith("server:")} onClick={() => closeThen(() => onSync(firstImage))} />
                         <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => closeThen(() => void onSaveAsset(firstImage, index))} />
-                        <Button aria-label="用作参考图" size="small" icon={<PenLine className="size-3.5" />} onClick={() => closeThen(() => void onEdit(firstImage, index))} />
+                        <Button aria-label="加入参考图" size="small" icon={<AtSign className="size-3.5" />} onClick={() => closeThen(() => onMention(log, firstImage, 0))} />
                         <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => closeThen(() => onDownload(firstImage, index))} />
                     </div>
                 ) : null}

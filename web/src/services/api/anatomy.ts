@@ -1,3 +1,4 @@
+import { nanoid } from "nanoid";
 import { apiGet, apiPost, authenticatedFetch } from "./request";
 
 export type AnatomyExample = "dial-indicator" | "desk-computer";
@@ -27,8 +28,13 @@ export type AnatomyProgress = {
 	entityTotal?: number;
 	entityId?: string;
 	entityName?: string;
+	tool?: string;
+	resource?: string;
+	checkpointId?: string;
 };
-export type AnatomyGenerationResult = { title: string; svg: string; html?: string; report?: string[] };
+export type AnatomyGenerationResult = { title: string; svg: string; html?: string; report?: string[]; checkpointId?: string };
+export type AnatomyCheckpoint = { id: string; status: string; round: number; lastError?: string; createdAt: string; updatedAt: string };
+export const getAnatomyCheckpoint = (id: string) => apiGet<AnatomyCheckpoint>(`/api/v1/anatomy/checkpoints/${encodeURIComponent(id)}`);
 export type AnatomyGenerationEvent =
     | { kind: "progress"; data: AnatomyProgress }
     | { kind: "done"; data: AnatomyGenerationResult }
@@ -38,6 +44,7 @@ export type AnatomyConversationMessage = { role: "user" | "assistant"; text: str
 export type AnatomyChatContext = {
     conversation: AnatomyConversationMessage[];
     currentArtifact?: Pick<AnatomyProject, "html" | "svg" | "example">;
+    checkpointId?: string;
 };
 
 function parseAnatomyEvent(block: string): AnatomyGenerationEvent | null {
@@ -59,13 +66,16 @@ export async function generateAnatomyWithProgress(
     signal?: AbortSignal,
     context?: AnatomyChatContext,
 ): Promise<AnatomyGenerationResult> {
+    const generationId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : nanoid();
     const response = await authenticatedFetch(
         "/api/v1/anatomy/generate/stream",
         {
             method: "POST",
             signal,
             headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt, model, channelMode: "remote", ...context }),
+            body: JSON.stringify({ prompt, model, generationId, channelMode: "remote", ...context }),
         },
         900_000,
     );

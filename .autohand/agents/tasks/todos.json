@@ -1,58 +1,23 @@
 [
   {
-    "activeForm": "检查同步代码与验证结果",
-    "content": "检查账号同步隔离、失败重试和冲突处理实现",
+    "content": "检查 write_artifact 工具定义、场景校验和错误处理流程",
+    "activeForm": "检查工具定义与错误处理流程",
     "status": "completed",
-    "id": "task-1790090776473-0",
-    "title": "检查账号同步隔离、失败重试和冲突处理实现"
+    "id": "task-1792934205612-0",
+    "title": "检查 write_artifact 工具定义、场景校验和错误处理流程"
   },
   {
-    "activeForm": "整理类型检查结论",
-    "content": "区分本次同步改动相关错误与工作区已有错误，确认没有新增同步文件错误",
+    "content": "修改工具契约并让可恢复错误触发 LLM 重新生成",
+    "activeForm": "修改工具契约和重生成流程",
     "status": "completed",
-    "id": "task-1790090776473-1",
-    "title": "区分本次同步改动相关错误与工作区已有错误，确认没有新增同步文件错误"
+    "id": "task-1792934205612-1",
+    "title": "修改工具契约并让可恢复错误触发 LLM 重新生成"
   },
   {
-    "activeForm": "更新待测试与变更记录",
-    "content": "确认待测试文档和 todo 文档状态与本次变更一致",
+    "content": "更新测试与待测文档并完成必要验证",
+    "activeForm": "更新测试文档并验证改动",
     "status": "completed",
-    "id": "task-1790090776473-2",
-    "title": "确认待测试文档和 todo 文档状态与本次变更一致"
-  },
-  {
-    "activeForm": "汇总完成情况",
-    "content": "汇总测试、检查结果和剩余人工验证事项",
-    "status": "completed",
-    "id": "task-1790090776473-3",
-    "title": "汇总测试、检查结果和剩余人工验证事项"
-  },
-  {
-    "content": "检查 Redis 依赖、初始化方式和所有调用点",
-    "activeForm": "正在检查 Redis 依赖与调用点",
-    "status": "in_progress",
-    "id": "task-1788835288905-0",
-    "title": "检查 Redis 依赖、初始化方式和所有调用点"
-  },
-  {
-    "content": "替换为同时支持单机和 Cluster 的 Redis 客户端库",
-    "activeForm": "正在替换 Redis 客户端实现",
-    "status": "pending",
-    "id": "task-1788835288905-1",
-    "title": "替换为同时支持单机和 Cluster 的 Redis 客户端库"
-  },
-  {
-    "content": "更新环境变量示例和 Compose 配置",
-    "activeForm": "正在更新 Redis 配置示例",
-    "status": "pending",
-    "id": "task-1788835288905-2",
-    "title": "更新环境变量示例和 Compose 配置"
-  },
-  {
-    "content": "审阅变更并运行必要检查",
-    "activeForm": "正在审阅 Redis 变更并检查",
-    "status": "pending",
-    "id": "task-1788835288905-3",
-    "title": "审阅变更并运行必要检查"
+    "id": "task-1792934205612-2",
+    "title": "更新测试与待测文档并完成必要验证"
   }
 ]

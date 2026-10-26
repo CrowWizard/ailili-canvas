@@ -1,0 +1,15 @@
+{
+  "name": "unused",
+  "description": "unused",
+  "parameters": {
+    "type": "object",
+    "properties": {}
+  },
+  "handler": "true",
+  "source": "agent",
+  "scope": "project",
+  "schemaVersion": 1,
+  "createdAt": "2026-10-24T08:29:52.225Z",
+  "updatedAt": "2026-10-24T08:29:52.225Z",
+  "fingerprint": "b4844f1494b9c304ac2d8ea4058007c8e9fb32b5ed87b529a53bbe914554e362"
+}

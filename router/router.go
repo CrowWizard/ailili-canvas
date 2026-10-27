@@ -40,6 +40,7 @@ func New() *gin.Engine {
 	})
 	api.GET("/storage/config", gin.WrapF(handler.StorageConfig))
 	api.POST("/media/extract-audio", gin.WrapF(handler.ExtractMediaAudio))
+	api.GET("/v1/voice-input", gin.WrapF(handler.VoiceInput))
 
 	api.GET("/showcase", gin.WrapF(handler.ListShowcase))
 	api.GET("/showcase/:id", func(c *gin.Context) {
@@ -150,6 +151,7 @@ func New() *gin.Engine {
 	v1.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
 	v1.GET("/tts/voices", gin.WrapF(handler.AITTSVoices))
 	v1.GET("/billing", gin.WrapF(handler.UserBillingCharges))
+	v1.GET("/credit-logs", gin.WrapF(handler.UserCreditLogs))
 	v1.GET("/promotion", gin.WrapF(handler.UserPromotion))
 	v1.POST("/promotion/check-in", gin.WrapF(handler.UserPromotionCheckIn))
 	v1.POST("/promotion/phone/send", gin.WrapF(handler.UserPromotionSendPhone))
@@ -274,6 +276,7 @@ func New() *gin.Engine {
 	admin.GET("/promotion/agents", gin.WrapF(handler.AdminPromotionAgents))
 	admin.POST("/promotion/agents/review", gin.WrapF(handler.AdminReviewPromotionAgent))
 	admin.POST("/promotion/cards", gin.WrapF(handler.AdminPromotionCards))
+	admin.GET("/promotion/cards", gin.WrapF(handler.AdminPromotionCardsList))
 	admin.GET("/users", gin.WrapF(handler.AdminUsers))
 	admin.POST("/users", gin.WrapF(handler.AdminSaveUser))
 	admin.POST("/users/:id/credits", func(c *gin.Context) {

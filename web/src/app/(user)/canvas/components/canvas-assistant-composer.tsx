@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowUp, Brain, Check, FolderOpen, ImageIcon, Menu, Sparkles, Square, Upload, Video, X } from "lucide-react";
-import { Button, Dropdown, Input, List, Popover, Switch, Tabs } from "antd";
+import { useMemo, useRef, useState } from "react";
+import { ArrowUp, Brain, Check, FolderOpen, ImageIcon, Menu, Mic, Sparkles, Square, Upload, Video, X } from "lucide-react";
+import { App, Button, Dropdown, Input, List, Popover, Switch, Tabs } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -15,6 +15,7 @@ import type { CanvasResourceReference } from "../utils/canvas-resource-reference
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasPromptChipInput } from "./canvas-prompt-chip-input";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
+import { useVoiceInput } from "./use-voice-input";
 
 type AgentSkillOption = { id: string; name: string; description: string; source: "system" | "user"; enabled: boolean };
 
@@ -59,6 +60,9 @@ export function CanvasAssistantComposer({
     onOpenAssets,
     onPasteImage,
 }: CanvasAssistantComposerProps) {
+    const { message } = App.useApp();
+    const voice = useVoiceInput(prompt, onPromptChange);
+    const listening = voice.state !== "idle";
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
@@ -82,6 +86,7 @@ export function CanvasAssistantComposer({
     const systemSkills = useMemo(() => skills.filter((skill) => skill.source === "system"), [skills]);
     const userSkills = useMemo(() => skills.filter((skill) => skill.source === "user"), [skills]);
     const submit = (nextPrompt = prompt, referenceIds = references.map((reference) => reference.id)) => onSubmit(nextPrompt, referenceIds);
+
     const modelControl = (
         <div className={variant === "home" ? "flex min-w-0 max-w-full basis-56 flex-wrap items-center gap-2" : "mb-2.5 flex min-w-0 items-center gap-2"}>
             <span className="shrink-0 text-xs" style={{ color: theme.node.muted }}>文本模型</span>
@@ -110,7 +115,7 @@ export function CanvasAssistantComposer({
 
     return (
         <div className={variant === "home" ? undefined : "px-3 pb-3"} onWheelCapture={(event) => event.stopPropagation()}>
-            <div className={`rounded-xl border px-3 pb-2.5 pt-2.5 ${variant === "home" ? "focus-within:ring-1 focus-within:ring-[var(--ring)]" : ""}`} style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
+            <div className="rounded-xl border px-3 pb-2.5 pt-2.5" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
                 {variant === "canvas" ? modelControl : null}
                 {textModelUnavailable ? <div role="alert" className="mb-3 text-xs leading-5 text-[var(--destructive)]">当前文本模型「{textModel}」已停用或移除，请重新选择。</div> : null}
                 <CanvasPromptChipInput
@@ -160,6 +165,8 @@ export function CanvasAssistantComposer({
                         >
                             <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8 !rounded-md hover:!bg-[var(--surface-hover)]" style={{ color: theme.node.text }} icon={<Menu className="size-4" />} aria-label="添加素材" />
                         </Dropdown>
+                        <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8 !rounded-md hover:!bg-[var(--surface-hover)]" style={{ color: listening ? "#ef4444" : theme.node.text }} icon={<Mic className="size-4" />} aria-label={listening ? "停止语音输入" : "语音输入"} title={listening ? "停止语音输入" : "语音输入"} aria-pressed={listening} onClick={voice.toggle} />
+                        {listening ? <span className="text-xs text-[var(--weak-foreground)]">{voice.state === "finishing" ? "识别中…" : "录音中…"}</span> : null}
                         <Popover trigger="click" placement="topLeft" arrow={false} content={<SkillPicker systemSkills={systemSkills} userSkills={userSkills} selectedIds={selectedSkillIds} onToggle={onSkillToggle} />}>
                             <Button type="text" className="!h-8 !min-w-8 !gap-1 !rounded-md !px-2 text-xs font-medium hover:!bg-[var(--surface-hover)]" style={{ color: theme.node.text }} icon={<Sparkles className="size-4" />} aria-label="选择 Agent Skill">
                                 <span className="text-xs">Skill{selectedSkills.length ? ` ${selectedSkills.length}/5` : ""}</span>

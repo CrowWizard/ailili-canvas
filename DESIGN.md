@@ -438,7 +438,7 @@ section[data-design="workspace"][data-theme="light|dark"] 适配根
 
 【建议约定】封面圆角负责裁切图像，外框保留焦点可见空间。LibTV 封面使用 16:9 与 12px 圆角，不强改所有普通集合封面的比例。图标尺寸交给组件档位，不用调用方的 icon className 覆盖它。
 
-【源码已见】自研按钮与 Select 使用 2px 可见焦点环，基础 AntD 输入偏向边框焦点，工作区 Input 则有 accent-soft 环。不同机制可以并存，不以“视觉统一”为由全部移除；实际样式仍受主题与所属表面影响。
+【源码已见】工作区与画布的 AntD 输入、选择控件及基础 Radix Select 使用单层边框表达焦点，不叠加外圈阴影；错误／警告保留状态边框。按钮、链接及画布复选框／单选框继续保留独立键盘焦点提示，首页和画布主编辑区沿用其既有无聚焦亮边约定。
 
 ## Components
 
@@ -587,7 +587,7 @@ export function ContentState({ state, onRetry, onCreate, onClear }: ContentState
 | Hover | surface-hover 与强前景，封面可有轻缩放 | 键盘和触屏也能找到关键动作，不只在 hover 暴露 |
 | Active 按压 | IconButton 有按压反馈，主按钮有 active 色 | 只是瞬时反馈，不等同业务选中 |
 | Selected / active 持久态 | ToolButton 用 surface-active + foreground | aria-pressed 或 aria-expanded 与业务状态一致 |
-| Focus-visible | 自研按钮与 Select 有 ring-2 | 焦点不被裁切，顺序符合阅读与操作顺序 |
+| Focus-visible | 输入与选择控件采用单层焦点边框，按钮保留可见焦点提示 | 焦点不被裁切，顺序符合阅读与操作顺序 |
 | Disabled | 按钮 disabled + 降低不透明度 | 解释禁用原因；不能只靠颜色或 pointer-events 禁用 |
 | Loading | 两类按钮 spinner + disabled + aria-busy | 文案描述进行中操作，避免重复提交，结束后解除 |
 | Error | WorkspaceErrorState 可提供重试 | 表单错误贴近字段且可读；不清空用户编辑 |

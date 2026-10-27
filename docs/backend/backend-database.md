@@ -72,7 +72,7 @@ description: 当前后端主要数据表与字段说明
 
 | 表 | 主要字段与约束 | 职责 |
 | --- | --- | --- |
-| `promotion_settings` | 单行 `id=1`；`invite_reward`、`check_in_reward`、`commission_bps`、`purchase_url`；阿里云 AccessKey、签名和模板 | 推广奖励与短信配置；BPS 为万分比，1000 表示 10% |
+| `promotion_settings` | 单行 `id=1`；`invite_reward`、`check_in_reward`、`commission_bps`、`purchase_url`、`recharge_packages_json`；阿里云 AccessKey、签名和模板 | 推广奖励与短信配置；BPS 为万分比，1000 表示 10%；充值商品配置保存 4 档积分面额与 HTTPS URL 的 JSON |
 | `promotion_accounts` | `user_id` 主键；可空 `phone` 唯一；`phone_verified_at`、`agent_status`、`application`、`review_remark`、`reviewed_at`、`commission_bps` | 手机绑定与代理申请；`none/pending/approved/rejected`；审核通过保存代理比例快照 |
 | `daily_check_ins` | `id` 主键，`(user_id, day)` 唯一；`reward`、`created_at` | 北京时间日历日签到，记录当次实际奖励 |
 | `phone_verifications` | `user_id` 主键；`phone`、`code_hash`、`attempts`、`expires_at`、`sent_at`、`daily_count`、`day` | 六位验证码的带随机 nonce 的 HMAC 摘要；发送成功才激活，验证成功原子消费 |

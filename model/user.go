@@ -84,11 +84,13 @@ func PublicUser(user User) AuthUser {
 type CreditLogType string
 
 const (
-	CreditLogTypeAdminAdjust CreditLogType = "admin_adjust"
-	CreditLogTypeAIConsume   CreditLogType = "ai_consume"
-	CreditLogTypeAIRefund    CreditLogType = "ai_refund"
-	CreditLogTypeAIFreeze    CreditLogType = "ai_freeze"
-	CreditLogTypeAIUnfreeze  CreditLogType = "ai_unfreeze"
+	CreditLogTypeAdminAdjust             CreditLogType = "admin_adjust"
+	CreditLogTypeAIConsume               CreditLogType = "ai_consume"
+	CreditLogTypeAIRefund                CreditLogType = "ai_refund"
+	CreditLogTypeAIFreeze                CreditLogType = "ai_freeze"
+	CreditLogTypeAIUnfreeze              CreditLogType = "ai_unfreeze"
+	CreditLogTypeRegistrationReward      CreditLogType = "registration_reward"
+	CreditLogTypePhoneVerificationReward CreditLogType = "phone_verification_reward"
 )
 
 // CreditLog 用户算力点变更流水。

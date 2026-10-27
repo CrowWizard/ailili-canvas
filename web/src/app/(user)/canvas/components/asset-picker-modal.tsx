@@ -4,7 +4,7 @@ import { ControlledImage } from "@/components/controlled-media";
 import { getErrorMessage } from "@/lib/error-message";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { App, Button, Empty, Input, Modal, Pagination, Spin, Tabs, Tag } from "antd";
+import { App, Button, Empty, Input, Modal, Pagination, Segmented, Spin, Tabs, Tag } from "antd";
 import { ImagePlus, Plus, Search } from "lucide-react";
 
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
@@ -413,28 +413,32 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                     resetCreateForm();
                 }}
                 onOk={() => void createAsset()}
-                okText="保存"
+                okText="保存素材"
+                cancelText="取消"
+                centered
+                width={560}
+                okButtonProps={{ className: "!h-10 !rounded-lg !px-5" }}
+                cancelButtonProps={{ type: "text", className: "!h-10 !rounded-lg !px-4" }}
+                styles={{ body: { paddingTop: 16, maxHeight: "calc(100dvh - 240px)", overflowY: "auto" }, footer: { marginTop: 24, paddingTop: 16, borderTop: "1px solid var(--border)" } }}
                 confirmLoading={saving}
                 destroyOnHidden
             >
-                <div className="space-y-3 pt-2">
-                    <div className="flex gap-2">
-                        {[
-                            { value: "image" as const, label: "图片" },
-                            { value: "text" as const, label: "文本" },
-                            { value: "video" as const, label: "视频" },
-                            { value: "audio" as const, label: "音频" },
-                        ].map((item) => (
-                            <Tag.CheckableTag key={item.value} checked={createKind === item.value} className={cn("prompt-filter-tag", createKind === item.value && "is-active")} onChange={() => setCreateKind(item.value)}>
-                                {item.label}
-                            </Tag.CheckableTag>
-                        ))}
+                <div className="space-y-5">
+                    <div className="space-y-2">
+                        <div className="text-sm font-medium">素材类型</div>
+                        <Segmented block size="large" aria-label="素材类型" value={createKind} options={[
+                            { value: "image", label: "图片" },
+                            { value: "text", label: "文本" },
+                            { value: "video", label: "视频" },
+                            { value: "audio", label: "音频" },
+                        ]} onChange={(value) => setCreateKind(value as Asset["kind"])} />
                     </div>
-                    <Input value={createTitle} placeholder="素材名称" onChange={(event) => setCreateTitle(event.target.value)} />
+                    <label className="block space-y-2" htmlFor="picker-asset-title"><span className="block text-sm font-medium">素材名称</span><Input id="picker-asset-title" size="large" value={createTitle} placeholder="给素材起一个容易检索的名字" onChange={(event) => setCreateTitle(event.target.value)} /></label>
                     {createKind === "text" ? (
-                        <Input.TextArea value={createText} autoSize={{ minRows: 5, maxRows: 10 }} placeholder="文本内容" onChange={(event) => setCreateText(event.target.value)} />
+                        <label className="block space-y-2" htmlFor="picker-asset-text"><span className="block text-sm font-medium">文本内容</span><Input.TextArea id="picker-asset-text" value={createText} autoSize={{ minRows: 5, maxRows: 10 }} placeholder="输入提示词、说明文案或参考描述" onChange={(event) => setCreateText(event.target.value)} /></label>
                     ) : (
-                        <div className="space-y-2">
+                        <div className="space-y-3">
+                            <div className="text-sm font-medium">{createKind === "image" ? "图片内容" : createKind === "video" ? "视频内容" : "音频内容"}</div>
                             <input
                                 ref={fileInputRef}
                                 type="file"
@@ -442,10 +446,10 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
                                 className="hidden"
                                 onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
                             />
-                            <Button icon={<ImagePlus className="size-4" />} onClick={() => fileInputRef.current?.click()}>
-                                {selectedFile ? selectedFile.name : createKind === "image" ? "选择图片" : createKind === "video" ? "选择视频" : "选择音频"}
+                            <Button block className="!h-12 !justify-center !rounded-lg !shadow-none" icon={<ImagePlus className="size-4 shrink-0" />} onClick={() => fileInputRef.current?.click()}>
+                                <span className="min-w-0 truncate">{selectedFile ? selectedFile.name : createKind === "image" ? "选择图片" : createKind === "video" ? "选择视频" : "选择音频"}</span>
                             </Button>
-                            <Input value={createUrl} placeholder={createKind === "image" ? "图片 URL" : createKind === "video" ? "视频 URL" : "音频 URL"} onChange={(event) => setCreateUrl(event.target.value)} />
+                            <label className="block space-y-2" htmlFor="picker-asset-url"><span className="block text-xs text-muted-foreground">或使用链接</span><Input id="picker-asset-url" size="large" value={createUrl} placeholder={createKind === "image" ? "粘贴图片 URL" : createKind === "video" ? "粘贴视频 URL" : "粘贴音频 URL"} onChange={(event) => setCreateUrl(event.target.value)} /></label>
                         </div>
                     )}
                 </div>

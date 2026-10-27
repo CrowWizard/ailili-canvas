@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
@@ -14,14 +15,29 @@ import (
 	"github.com/CrowWizard/canvas/repository"
 )
 
+var defaultRechargePackages = []model.RechargePackage{
+	{Credits: 10000, URL: "https://wzyp.cn/item/jff00a"},
+	{Credits: 2000, URL: "https://wzyp.cn/item/7863c0"},
+	{Credits: 1000, URL: "https://wzyp.cn/item/9afjd6"},
+	{Credits: 200, URL: "https://wzyp.cn/item/2agzd2"},
+}
+
 const maxPromotionCredits = 1_000_000_000
 
 func promotionSettings() (model.PromotionSettings, error) {
 	settings, err := repository.GetPromotionSettings()
-	if err == nil && settings.ID == 0 {
-		settings = model.PromotionSettings{ID: 1, InviteReward: 100, CheckInReward: 10, CommissionBPS: 1000}
+	if err != nil {
+		return settings, err
 	}
-	return settings, err
+	if settings.ID == 0 {
+		settings = model.PromotionSettings{ID: 1, InviteReward: 100, CheckInReward: 10, RegistrationReward: 5, PhoneVerificationReward: 5, CommissionBPS: 1000}
+	}
+	if settings.RechargePackagesJSON == "" {
+		settings.RechargePackages = append([]model.RechargePackage(nil), defaultRechargePackages...)
+	} else if err := json.Unmarshal([]byte(settings.RechargePackagesJSON), &settings.RechargePackages); err != nil {
+		return model.PromotionSettings{}, err
+	}
+	return settings, nil
 }
 
 func promotionDay() string {
@@ -29,9 +45,11 @@ func promotionDay() string {
 }
 
 func promotionSMSEnabled(s model.PromotionSettings) bool {
-	return s.AliyunAccessKeyID != "" && s.AliyunAccessKeySecret != "" && s.AliyunSignName != "" && s.AliyunTemplateCode != ""
+	if s.SMSSender == "" {
+		s.SMSSender = "dysmsapi"
+	}
+	return (s.SMSSender == "dypnsapi" && s.AliyunAccessKeyID != "" && s.AliyunAccessKeySecret != "" && s.DypnsSignName != "" && s.DypnsTemplateCode != "") || (s.SMSSender == "dysmsapi" && s.AliyunAccessKeyID != "" && s.AliyunAccessKeySecret != "" && s.AliyunSignName != "" && s.AliyunTemplateCode != "")
 }
-
 func GetPromotion(userID string) (model.PromotionOverview, error) {
 	s, err := promotionSettings()
 	if err != nil {
@@ -51,7 +69,7 @@ func GetPromotion(userID string) (model.PromotionOverview, error) {
 	count, checked, commission, err := repository.PromotionStats(userID, promotionDay())
 	return model.PromotionOverview{
 		AffCode: user.AffCode, InviteCount: count, Account: account, CheckedIn: checked, CommissionCredits: commission,
-		Settings: model.PublicPromotionSettings{InviteReward: s.InviteReward, CheckInReward: s.CheckInReward, CommissionBPS: s.CommissionBPS, PurchaseURL: s.PurchaseURL, SMSEnabled: promotionSMSEnabled(s)},
+		Settings: model.PublicPromotionSettings{InviteReward: s.InviteReward, CheckInReward: s.CheckInReward, RegistrationReward: s.RegistrationReward, PhoneVerificationReward: s.PhoneVerificationReward, CommissionBPS: s.CommissionBPS, PurchaseURL: s.PurchaseURL, ContactQRCodeURL: s.ContactQRCodeURL, RechargePackages: s.RechargePackages, SMSEnabled: promotionSMSEnabled(s)},
 	}, err
 }
 
@@ -113,11 +131,11 @@ func AdminPromotionSettings() (map[string]any, error) {
 	}
 	configured := promotionSMSEnabled(s)
 	s.AliyunAccessKeySecret = ""
-	return map[string]any{"inviteReward": s.InviteReward, "checkInReward": s.CheckInReward, "commissionBps": s.CommissionBPS, "purchaseUrl": s.PurchaseURL, "aliyunAccessKeyId": s.AliyunAccessKeyID, "aliyunAccessKeySecret": "", "aliyunSignName": s.AliyunSignName, "aliyunTemplateCode": s.AliyunTemplateCode, "smsConfigured": configured, "updatedAt": s.UpdatedAt}, nil
+	return map[string]any{"inviteReward": s.InviteReward, "checkInReward": s.CheckInReward, "registrationReward": s.RegistrationReward, "phoneVerificationReward": s.PhoneVerificationReward, "commissionBps": s.CommissionBPS, "purchaseUrl": s.PurchaseURL, "contactQRCodeUrl": s.ContactQRCodeURL, "rechargePackages": s.RechargePackages, "aliyunAccessKeyId": s.AliyunAccessKeyID, "aliyunAccessKeySecret": "", "smsSender": firstNonEmpty(s.SMSSender, "dysmsapi"), "aliyunSignName": s.AliyunSignName, "aliyunTemplateCode": s.AliyunTemplateCode, "dypnsSignName": s.DypnsSignName, "dypnsTemplateCode": s.DypnsTemplateCode, "smsConfigured": configured, "updatedAt": s.UpdatedAt}, nil
 }
 
 func SavePromotionSettings(s model.PromotionSettings) (map[string]any, error) {
-	if s.InviteReward < 0 || s.InviteReward > maxPromotionCredits || s.CheckInReward < 0 || s.CheckInReward > maxPromotionCredits || s.CommissionBPS < 0 || s.CommissionBPS > 10000 {
+	if s.InviteReward < 0 || s.InviteReward > maxPromotionCredits || s.CheckInReward < 0 || s.CheckInReward > maxPromotionCredits || s.RegistrationReward < 0 || s.RegistrationReward > maxPromotionCredits || s.PhoneVerificationReward < 0 || s.PhoneVerificationReward > maxPromotionCredits || s.CommissionBPS < 0 || s.CommissionBPS > 10000 {
 		return nil, safeMessageError{message: "奖励必须为 0 至 10 亿的整数积分，返佣比例须在 0% 至 100% 之间"}
 	}
 	s.PurchaseURL = strings.TrimSpace(s.PurchaseURL)
@@ -127,18 +145,40 @@ func SavePromotionSettings(s model.PromotionSettings) (map[string]any, error) {
 			return nil, safeMessageError{message: "购卡地址必须是有效的 HTTPS 链接"}
 		}
 	}
+	contactQRCodeURL, err := normalizeContactQRCodeURL(s.ContactQRCodeURL)
+	if err != nil {
+		return nil, err
+	}
+	s.ContactQRCodeURL = contactQRCodeURL
 	old, err := promotionSettings()
 	if err != nil {
 		return nil, err
 	}
+	if len(s.RechargePackages) == 0 {
+		s.RechargePackages = old.RechargePackages
+	}
+	packageJSON, err := encodeRechargePackages(s.RechargePackages)
+	if err != nil {
+		return nil, err
+	}
+	s.RechargePackagesJSON = packageJSON
 	s.AliyunAccessKeyID = strings.TrimSpace(s.AliyunAccessKeyID)
 	s.AliyunAccessKeySecret = strings.TrimSpace(s.AliyunAccessKeySecret)
 	s.AliyunSignName = strings.TrimSpace(s.AliyunSignName)
 	s.AliyunTemplateCode = strings.TrimSpace(s.AliyunTemplateCode)
+	s.SMSSender = strings.TrimSpace(s.SMSSender)
+	if s.SMSSender == "" {
+		s.SMSSender = "dysmsapi"
+	}
+	if s.SMSSender != "dysmsapi" && s.SMSSender != "dypnsapi" {
+		return nil, safeMessageError{message: "短信服务商配置无效"}
+	}
+	s.DypnsSignName = strings.TrimSpace(s.DypnsSignName)
+	s.DypnsTemplateCode = strings.TrimSpace(s.DypnsTemplateCode)
 	if s.AliyunAccessKeySecret == "" {
 		s.AliyunAccessKeySecret = old.AliyunAccessKeySecret
 	}
-	if len(s.AliyunAccessKeyID) > 256 || len(s.AliyunAccessKeySecret) > 512 || len(s.AliyunSignName) > 256 || len(s.AliyunTemplateCode) > 256 {
+	if len(s.AliyunAccessKeyID) > 256 || len(s.AliyunAccessKeySecret) > 512 || len(s.AliyunSignName) > 256 || len(s.AliyunTemplateCode) > 256 || len(s.DypnsSignName) > 256 || len(s.DypnsTemplateCode) > 256 {
 		return nil, safeMessageError{message: "短信配置字段过长"}
 	}
 	s.ID, s.UpdatedAt = 1, now()
@@ -148,6 +188,22 @@ func SavePromotionSettings(s model.PromotionSettings) (map[string]any, error) {
 	return AdminPromotionSettings()
 }
 
+func normalizeContactQRCodeURL(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return value, nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(value) > 2000 {
+		return "", safeMessageError{message: "联系二维码图片地址必须是有效的 HTTPS 链接"}
+	}
+	return value, nil
+}
+
+func AdminPromotionCards(q model.Query) (map[string]any, error) {
+	items, total, err := repository.ListRechargeCards(q)
+	return map[string]any{"items": items, "total": total}, err
+}
 func PromotionCreateCards(count, credits int, batch string) (map[string]any, error) {
 	batch = strings.TrimSpace(batch)
 	if count <= 0 || count > 1000 || credits <= 0 || credits > maxPromotionCredits || utf8.RuneCountInString(batch) > 80 {
@@ -172,6 +228,26 @@ func PromotionCreateCards(count, credits int, batch string) (map[string]any, err
 		return nil, err
 	}
 	return map[string]any{"codes": codes, "batch": batch}, nil
+}
+
+func encodeRechargePackages(packages []model.RechargePackage) (string, error) {
+	if len(packages) != len(defaultRechargePackages) {
+		return "", safeMessageError{message: "请配置完整的 4 个充值档位"}
+	}
+	seenCredits := make(map[int]struct{}, len(packages))
+	for i := range packages {
+		packages[i].URL = strings.TrimSpace(packages[i].URL)
+		u, err := url.Parse(packages[i].URL)
+		if packages[i].Credits <= 0 || packages[i].Credits > maxPromotionCredits || err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(packages[i].URL) > 2000 {
+			return "", safeMessageError{message: "充值档位必须填写有效的正整数面额和 HTTPS 商品链接"}
+		}
+		if _, exists := seenCredits[packages[i].Credits]; exists {
+			return "", safeMessageError{message: "充值档位的积分面额不能重复"}
+		}
+		seenCredits[packages[i].Credits] = struct{}{}
+	}
+	data, err := json.Marshal(packages)
+	return string(data), err
 }
 
 func promotionCardHash(code string) string {

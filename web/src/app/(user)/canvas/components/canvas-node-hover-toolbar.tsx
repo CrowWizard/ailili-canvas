@@ -360,6 +360,7 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
                             {(isPanoramaNodeType(node.type) ? node.metadata?.panoramaSourcePrompt : node.metadata?.prompt) ? (
                                 <InfoRow label="提示词" value={isPanoramaNodeType(node.type) ? node.metadata?.panoramaSourcePrompt : node.metadata?.prompt} />
                             ) : null}
+                            {node.metadata?.imagePromptCompiled ? <InfoRow label="实际图片提示词" value={node.metadata.imagePromptCompiled} /> : null}
                             {imageBytes ? <InfoRow label="图片大小" value={formatBytes(imageBytes)} /> : null}
                             {node.metadata?.errorDetails ? (
                                 <div className="rounded-lg border p-3" style={{ borderColor: theme.node.stroke, color: theme.status.danger }}>

@@ -1,4 +1,5 @@
 import type { ImageOperationSnapshot } from "./image-operation";
+import type { CanvasImagePromptDraft, CanvasImagePromptKind } from "./utils/canvas-kinema-prompt";
 
 export type Position = {
     x: number;
@@ -52,6 +53,27 @@ export type CanvasNodeMetadata = {
     grokSplitCount?: number;
     composerContent?: string;
     prompt?: string;
+    imagePromptKind?: CanvasImagePromptKind;
+    imagePromptDraft?: CanvasImagePromptDraft;
+    imagePromptDraftPrompt?: string;
+    imagePromptCompiled?: string;
+    imagePromptVersion?: string;
+    imagePromptTemplateIds?: string[];
+    imagePromptGeneration?: {
+        prompt: string;
+        kind: CanvasImagePromptKind;
+        draft: CanvasImagePromptDraft;
+        version: string;
+        model: string;
+        channelId: string;
+        size: string;
+        quality: string;
+        references: string[];
+    };
+    sceneAssetId?: string;
+    sceneBaseNodeId?: string;
+    sceneTopviewNodeId?: string;
+    scenePairStatus?: "waiting" | "submitted" | "error";
     excludeUpstreamText?: boolean;
     status?: CanvasNodeStatus;
     errorDetails?: string;

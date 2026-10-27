@@ -1,0 +1,31 @@
+Kinema prompt rules and layout templates
+
+Copyright (C) 2018-2099 BladeX (https://bladex.cn)
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+The files char_template.png and prop_template.png are unmodified copies of:
+  Kinema/engine/kinema/assets/blueprints/char_template.png
+  Kinema/engine/kinema/assets/blueprints/prop_template.png
+
+The canvas prompt compiler at
+  web/src/app/(user)/canvas/utils/canvas-kinema-prompt.ts
+adapts the character, prop, scene, topview and storyboard image rules from:
+  Kinema/engine/kinema/sheets.py
+  Kinema/engine/kinema/pipeline/prompts.py
+
+The adaptation was made on 2026-10-26. It ports image rules to TypeScript,
+adds structured author drafts and strict per-kind JSON response parsing,
+and uses actual canvas reference attachments to select reference contracts.
+Video, expression-sheet and pose-sheet compilation are outside this module.
+The bundled templates teach layout only; their pencil medium and placeholder
+subjects must not determine generated artwork.
+
+These Kinema materials are free software: you may redistribute them and/or
+modify them under the GNU Affero General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your option)
+any later version. They are distributed without any warranty; without even
+the implied warranty of merchantability or fitness for a particular purpose.
+The full license is included in LICENSE in this directory.
+
+Author and licensing information: https://bladex.cn
+License text: https://www.gnu.org/licenses/agpl-3.0.html

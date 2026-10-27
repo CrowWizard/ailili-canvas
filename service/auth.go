@@ -86,7 +86,7 @@ func Register(username string, password string, inviteCode string) (model.AuthSe
 	if err != nil {
 		return model.AuthSession{}, err
 	}
-	user, err := repository.RegisterInvitedUser(model.User{
+	user, err := repository.RegisterInvitedUserWithReward(model.User{
 		ID:        newID("user"),
 		Username:  username,
 		Password:  hash,
@@ -95,7 +95,7 @@ func Register(username string, password string, inviteCode string) (model.AuthSe
 		Status:    model.UserStatusActive,
 		CreatedAt: now(),
 		UpdatedAt: now(),
-	}, strings.ToUpper(strings.TrimSpace(inviteCode)), promotion.InviteReward)
+	}, strings.ToUpper(strings.TrimSpace(inviteCode)), promotion.RegistrationReward)
 	if err != nil {
 		return model.AuthSession{}, promotionError(err)
 	}
@@ -156,6 +156,7 @@ func ListUsers(q model.Query) (model.UserList, error) {
 	}
 	for i := range users {
 		users[i].Password = ""
+
 		normalizeUserDefaults(&users[i])
 	}
 	return model.UserList{Items: users, Total: int(total)}, nil
@@ -227,6 +228,14 @@ func AdjustUserCredits(id string, credits int) (model.User, error) {
 
 func ListCreditLogs(q model.Query) (model.CreditLogList, error) {
 	logs, total, err := repository.ListCreditLogs(q)
+	if err != nil {
+		return model.CreditLogList{}, err
+	}
+	return model.CreditLogList{Items: logs, Total: int(total)}, nil
+}
+
+func ListUserCreditLogs(userID string, q model.Query) (model.CreditLogList, error) {
+	logs, total, err := repository.ListUserCreditLogs(strings.TrimSpace(userID), q)
 	if err != nil {
 		return model.CreditLogList{}, err
 	}

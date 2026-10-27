@@ -107,7 +107,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
             <SelectContent
                 data-canvas-no-zoom
                 className="z-[1200] w-64 max-w-[calc(100vw-24px)] rounded-xl border-0 bg-popover p-1.5 text-popover-foreground shadow-lg ring-0 data-open:animate-none data-closed:animate-none"
-                style={{ background: theme.node.panel, color: theme.node.text, "--accent": theme.toolbar.itemHover, "--accent-foreground": theme.node.text, "--muted-foreground": theme.node.muted, "--model-picker-accent": theme.status.info, "--model-picker-selected": `color-mix(in srgb, ${theme.status.info} 14%, ${theme.node.panel})` } as CSSProperties}
+                style={{ background: theme.node.panel, color: theme.node.text, "--accent": theme.toolbar.itemHover, "--accent-foreground": theme.node.text, "--muted-foreground": theme.node.muted } as CSSProperties}
                 position="popper"
                 align="start"
                 side="bottom"
@@ -128,7 +128,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
                             mouseEnterDelay={0.15}
                             styles={{ root: { zIndex: 1400, maxWidth: "min(320px, calc(100vw - 24px))" }, container: { background: theme.node.panel, color: theme.node.text, border: `1px solid ${theme.node.stroke}`, borderRadius: 12, padding: "12px 14px", maxHeight: "min(420px, calc(100vh - 24px))", overflowY: "auto" } }}
                         >
-                            <SelectItem value={option.key} textValue={`${option.model} ${option.channelName}`} className="my-0.5 min-h-9 cursor-pointer rounded-lg border-l-2 border-transparent py-2 pl-2.5 pr-8 font-medium data-[state=checked]:border-l-[var(--model-picker-accent)] data-[state=checked]:bg-[var(--model-picker-selected)] data-[highlighted]:bg-accent">
+                            <SelectItem value={option.key} textValue={`${option.model} ${option.channelName}`} className="my-0.5 min-h-10 cursor-pointer rounded-lg py-2 pl-3 pr-8 font-medium data-[state=checked]:bg-accent data-[highlighted]:bg-accent">
                                 <span className="min-w-0 truncate">{option.model}</span>
                                 {config.channelMode !== "remote" ? <span className="ml-auto truncate text-xs text-muted-foreground">{option.channelName}</span> : null}
                             </SelectItem>

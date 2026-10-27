@@ -1,11 +1,14 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/google/uuid"
@@ -18,7 +21,7 @@ func promotionTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := billingTestDB(t)
 	if err := db.AutoMigrate(&model.PromotionSettings{}, &model.PromotionAccount{}, &model.DailyCheckIn{},
-		&model.RechargeCard{}, &model.PromotionTransfer{}, &model.PromotionCommission{}); err != nil {
+		&model.PhoneVerification{}, &model.PhoneVerificationQuota{}, &model.RechargeCard{}, &model.PromotionTransfer{}, &model.PromotionCommission{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -79,7 +82,7 @@ FOR EACH ROW WHEN (NEW.type = '` + kind + `') EXECUTE FUNCTION promotion_reject_
 	}
 }
 
-func TestPromotionRegistrationRewardsInviterOnce(t *testing.T) {
+func TestPromotionRegistrationAwardsConfiguredCreditsAndDefersInviteReward(t *testing.T) {
 	db := promotionTestDB(t)
 	inviter := billingTestUser(t, db, 5)
 	id := uuid.NewString()
@@ -91,10 +94,10 @@ func TestPromotionRegistrationRewardsInviterOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			user, err := registerInvitedUser(db, newUser, inviter.AffCode, 100)
+			user, err := registerInvitedUserWithReward(db, newUser, inviter.AffCode, 13)
 			if err == nil {
 				accepted.Add(1)
-				if user.InviterID != inviter.ID || user.Credits != 0 || user.FrozenCredits != 0 || user.AffCount != 0 {
+				if user.InviterID != inviter.ID || user.Credits != 13 || user.FrozenCredits != 0 || user.AffCount != 0 {
 					t.Errorf("registered user=%+v", user)
 				}
 			} else if !errors.Is(err, ErrPromotionConflict) {
@@ -106,8 +109,9 @@ func TestPromotionRegistrationRewardsInviterOnce(t *testing.T) {
 	if accepted.Load() != 1 {
 		t.Fatalf("accepted registrations=%d; want 1", accepted.Load())
 	}
-	promotionAssertBalance(t, db, inviter.ID, 105, 0)
-	promotionAssertBalance(t, db, id, 0, 0)
+	promotionAssertBalance(t, db, inviter.ID, 5, 0)
+	promotionAssertBalance(t, db, id, 13, 0)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ? AND amount = ?", []any{id, "registration_reward", 13}, 1)
 	var updated model.User
 	if err := db.First(&updated, "id = ?", inviter.ID).Error; err != nil {
 		t.Fatal(err)
@@ -115,17 +119,21 @@ func TestPromotionRegistrationRewardsInviterOnce(t *testing.T) {
 	if updated.AffCount != 1 {
 		t.Fatalf("inviter count=%d; want 1", updated.AffCount)
 	}
-	var log model.CreditLog
-	if err := db.Where("user_id = ? AND type = ?", inviter.ID, "invite_reward").First(&log).Error; err != nil {
-		t.Fatal(err)
-	}
-	if log.Amount != 100 || log.Balance != 105 || log.RelatedID != id || log.FrozenBalance != 0 {
-		t.Fatalf("invitation ledger=%+v", log)
-	}
-	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ?", []any{id}, 1)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{id, "invite_reward"}, 0)
 }
 
-func TestPromotionRegistrationInvalidAndFailedRewardRollBack(t *testing.T) {
+func TestPromotionRegistrationRewardFailureRollsBackUser(t *testing.T) {
+	db := promotionTestDB(t)
+	userID := uuid.NewString()
+	user := model.User{ID: userID, Username: userID, AffCode: userID, Status: model.UserStatusActive, CreatedAt: promotionTestAt}
+	promotionRejectLogs(t, db, "registration_reward")
+	if _, err := registerInvitedUser(db, user, ""); err == nil {
+		t.Fatal("registration ignored failed reward ledger")
+	}
+	promotionAssertCount(t, db, &model.User{}, "id = ?", []any{userID}, 0)
+}
+
+func TestPromotionRegistrationRejectsInvalidOrBannedInviter(t *testing.T) {
 	db := promotionTestDB(t)
 	inviter := billingTestUser(t, db, 0)
 	newUser := func() model.User {
@@ -133,32 +141,78 @@ func TestPromotionRegistrationInvalidAndFailedRewardRollBack(t *testing.T) {
 		return model.User{ID: id, Username: id, AffCode: id, Status: model.UserStatusActive}
 	}
 	invalid := newUser()
-	if _, err := registerInvitedUser(db, invalid, "missing", 100); !errors.Is(err, ErrPromotionInvite) {
+	if _, err := registerInvitedUser(db, invalid, "missing"); !errors.Is(err, ErrPromotionInvite) {
 		t.Fatalf("invalid invitation: %v", err)
 	}
 	promotionAssertCount(t, db, &model.User{}, "id = ?", []any{invalid.ID}, 0)
 	if err := db.Model(&inviter).Update("status", model.UserStatusBan).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registerInvitedUser(db, newUser(), inviter.AffCode, 100); !errors.Is(err, ErrPromotionInvite) {
+	if _, err := registerInvitedUser(db, newUser(), inviter.AffCode); !errors.Is(err, ErrPromotionInvite) {
 		t.Fatalf("banned inviter: %v", err)
 	}
-	if err := db.Model(&inviter).Update("status", model.UserStatusActive).Error; err != nil {
+}
+
+func TestPhoneVerificationCreditsInviterOnlyAfterSuccessfulBinding(t *testing.T) {
+	db := promotionTestDB(t)
+	inviter := billingTestUser(t, db, 7)
+	inviteeID := uuid.NewString()
+	invitee, err := registerInvitedUserWithReward(db, model.User{ID: inviteeID, Username: inviteeID, AffCode: inviteeID, Status: model.UserStatusActive}, inviter.AffCode, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := "13812345678"
+	verification := model.PhoneVerification{UserID: invitee.ID, Phone: phone, CodeHash: "verification-digest", ExpiresAt: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)}
+	if err := db.Create(&verification).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 5, func(string) bool { return false }); !errors.Is(err, ErrPhoneVerificationInvalid) {
+		t.Fatalf("wrong code result = %v", err)
+	}
+	promotionAssertBalance(t, db, inviter.ID, 7, 0)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{invitee.ID, "invite_reward"}, 0)
+	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 11, func(hash string) bool { return hash == "verification-digest" }); err != nil {
+		t.Fatal(err)
+	}
+	promotionAssertBalance(t, db, inviter.ID, 107, 0)
+	promotionAssertBalance(t, db, invitee.ID, 14, 0)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{invitee.ID, "invite_reward"}, 1)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ? AND amount = ?", []any{invitee.ID, "phone_verification_reward", 11}, 1)
+	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 5, func(string) bool { return true }); !errors.Is(err, ErrPhoneVerificationBound) {
+		t.Fatalf("repeat verification = %v", err)
+	}
+	promotionAssertBalance(t, db, inviter.ID, 107, 0)
+}
+
+func TestPhoneVerificationInviteRewardFailureRollsBackBinding(t *testing.T) {
+	db := promotionTestDB(t)
+	inviter := billingTestUser(t, db, 0)
+	inviteeID := uuid.NewString()
+	invitee, err := registerInvitedUser(db, model.User{ID: inviteeID, Username: inviteeID, AffCode: inviteeID, Status: model.UserStatusActive}, inviter.AffCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.PromotionAccount{UserID: invitee.ID, AgentStatus: "none", CreatedAt: promotionTestAt, UpdatedAt: promotionTestAt}).Error; err != nil {
+		t.Fatal(err)
+	}
+	phone := "13912345678"
+	verification := model.PhoneVerification{UserID: invitee.ID, Phone: phone, CodeHash: "verification-digest", ExpiresAt: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)}
+	if err := db.Create(&verification).Error; err != nil {
 		t.Fatal(err)
 	}
 	promotionRejectLogs(t, db, "invite_reward")
-	failed := newUser()
-	if _, err := registerInvitedUser(db, failed, inviter.AffCode, 100); err == nil {
-		t.Fatal("registration unexpectedly ignored ledger failure")
+	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 5, func(string) bool { return true }); err == nil {
+		t.Fatal("verification ignored failed invite reward ledger")
 	}
-	promotionAssertCount(t, db, &model.User{}, "id = ?", []any{failed.ID}, 0)
+	promotionAssertBalance(t, db, invitee.ID, 5, 0)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{invitee.ID, "phone_verification_reward"}, 0)
 	promotionAssertBalance(t, db, inviter.ID, 0, 0)
-	var saved model.User
-	if err := db.First(&saved, "id = ?", inviter.ID).Error; err != nil {
+	var account model.PromotionAccount
+	if err := db.First(&account, "user_id = ?", invitee.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if saved.AffCount != 0 {
-		t.Fatalf("failed registration changed invite count to %d", saved.AffCount)
+	if account.Phone != nil || account.PhoneVerifiedAt != "" {
+		t.Fatalf("failed reward left phone bound: %+v", account)
 	}
 }
 
@@ -561,10 +615,12 @@ func TestPromotionCreditOverflowRollsBackEveryOperation(t *testing.T) {
 	promotionTestAccount(t, db, customer.ID, "none", 0)
 	id := uuid.NewString()
 	newUser := model.User{ID: id, Username: id, AffCode: id, Status: model.UserStatusActive}
-	if _, err := registerInvitedUser(db, newUser, agent.AffCode, 1); !errors.Is(err, ErrPromotionCredits) {
-		t.Fatalf("invitation overflow: %v", err)
+	registered, err := registerInvitedUser(db, newUser, agent.AffCode)
+	if err != nil || registered.InviterID != agent.ID {
+		t.Fatalf("registration should defer invite reward: user=%+v error=%v", registered, err)
 	}
-	promotionAssertCount(t, db, &model.User{}, "id = ?", []any{id}, 0)
+	promotionAssertCount(t, db, &model.User{}, "id = ?", []any{id}, 1)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{id, "invite_reward"}, 0)
 	if _, err := checkIn(db, customer.ID, "2026-10-21", 1, promotionTestAt); !errors.Is(err, ErrPromotionCredits) {
 		t.Fatalf("check-in overflow: %v", err)
 	}
@@ -606,4 +662,46 @@ func TestPromotionMaximumCardCommissionDoesNotMultiplyOverflow(t *testing.T) {
 	}
 	promotionAssertBalance(t, db, customer.ID, math.MaxInt, 0)
 	promotionAssertBalance(t, db, agent.ID, math.MaxInt, 0)
+}
+
+func TestPromotionSettingsPersistRechargePackagesJSON(t *testing.T) {
+	db := promotionTestDB(t)
+	packagesJSON := `[{"credits":10000,"url":"https://shop.example/large"},{"credits":2000,"url":"https://shop.example/medium"},{"credits":1000,"url":"https://shop.example/small"},{"credits":200,"url":"https://shop.example/mini"}]`
+	settings := model.PromotionSettings{ID: 1, RechargePackagesJSON: packagesJSON}
+	if err := db.Create(&settings).Error; err != nil {
+		t.Fatal(err)
+	}
+	var saved model.PromotionSettings
+	if err := db.First(&saved, "id = ?", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.RechargePackagesJSON != packagesJSON {
+		t.Fatalf("saved recharge packages = %q", saved.RechargePackagesJSON)
+	}
+}
+
+func TestRechargeCardInventoryFiltersPaginatesAndHidesHashes(t *testing.T) {
+	db := promotionTestDB(t)
+	unusedA := model.RechargeCard{ID: "card-unused-a", CodeHash: "secret-a", Batch: "batch-a", Credits: 200, CreatedAt: "2026-10-20"}
+	unusedB := model.RechargeCard{ID: "card-unused-b", CodeHash: "secret-b", Batch: "batch-b", Credits: 1000, CreatedAt: "2026-10-21"}
+	redeemed := model.RechargeCard{ID: "card-used", CodeHash: "secret-used", Batch: "batch-a", Credits: 2000, CreatedAt: "2026-10-22"}
+	if err := createRechargeCards(db, []model.RechargeCard{unusedA, unusedB, redeemed}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.RechargeCard{}).Where("id = ?", redeemed.ID).Updates(map[string]any{"redeemed_by": "user-1", "redeemed_at": promotionTestAt}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	items, total, err := listRechargeCards(db, model.Query{Type: "unused", Page: 1, PageSize: 1})
+	if err != nil || total != 2 || len(items) != 1 || items[0].ID != unusedB.ID || items[0].Status != "未兑换" {
+		t.Fatalf("unused first page = %+v total=%d error=%v", items, total, err)
+	}
+	items, total, err = listRechargeCards(db, model.Query{Type: "redeemed", Keyword: "batch-a", Page: 1, PageSize: 10})
+	if err != nil || total != 1 || len(items) != 1 || items[0].ID != redeemed.ID || items[0].Status != "已兑换" {
+		t.Fatalf("redeemed batch search = %+v total=%d error=%v", items, total, err)
+	}
+	payload, err := json.Marshal(items[0])
+	if err != nil || strings.Contains(string(payload), "secret-used") || strings.Contains(string(payload), "codeHash") {
+		t.Fatalf("inventory response exposed card secret: %s (%v)", payload, err)
+	}
 }

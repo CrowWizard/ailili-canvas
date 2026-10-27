@@ -44,6 +44,7 @@ const SETTINGS: readonly [keyof CanvasNodeMetadata, string][] = [
 const PROMPTS: readonly [keyof CanvasNodeMetadata, string][] = [
     ["composerContent", "创作内容"], ["prompt", "提示词"], ["sequencePrompt", "分镜内容"],
     ["panoramaSourcePrompt", "全景描述"], ["panoramaFinalPrompt", "全景提示词"],
+    ["imagePromptCompiled", "实际图片提示词"],
 ];
 
 // Only the publication's dedicated anonymous media route is ever used. In

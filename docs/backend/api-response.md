@@ -58,25 +58,30 @@ description: 业务接口统一响应结构与前端处理约定
 
 | 方法与路径 | 请求／返回 |
 | --- | --- |
-| GET `/api/v1/promotion` | 邀请码、真实邀请人数、奖励配置、本人手机及代理状态、当天签到状态、累计返佣积分；不包含短信密钥 |
+| GET `/api/v1/promotion` | 邀请码、真实邀请人数、奖励配置、联系二维码图片地址、本人手机及代理状态、当天签到状态、累计返佣积分和已配置充值商品 `{ credits, url }` 列表；不包含短信密钥 |
 | POST `/api/v1/promotion/check-in` | `{}`；必须已验证手机，按北京时间每天一次，返回本次签到记录 |
-| POST `/api/v1/promotion/phone/send` | `{ phone }`；真实阿里云短信，验证码模板变量为 `code` |
+| POST `/api/v1/promotion/phone/send` | `{ phone }`；按后台选择调用阿里云 Dysmsapi 或号码认证服务 Dypnsapi 发送验证码；两种发送方式都由本站生成并在本站一次性校验验证码 |
 | POST `/api/v1/promotion/phone/verify` | `{ phone, code }`；一次性校验并绑定大陆手机号 |
 | POST `/api/v1/promotion/agent/apply` | `{ application }`；验证手机后申请；待审核／已通过不能重复申请，驳回后可重新申请 |
 | GET `/api/v1/promotion/customers` | `page/pageSize/keyword`；仅审核通过代理查看有效直属客户 ID、账号、显示名、注册时间及积分余额，不暴露密码和手机 |
 | POST `/api/v1/promotion/transfer` | `{ customerId, requestId, credits }`；仅向直属有效客户转正整数可用积分，双边余额与流水原子更新 |
 | GET `/api/v1/promotion/commissions` | `page/pageSize`；本人充值返佣记录与总数 |
 | POST `/api/v1/promotion/redeem` | `{ code }`；48 位十六进制充值卡；返回兑换记录，不返回卡密摘要 |
-| GET／POST `/api/admin/promotion/settings` | 奖励、默认返佣 BPS、购卡 HTTPS 链接、阿里云配置；响应 Secret 为空，`smsConfigured` 表示配置完整；提交空 Secret 保留原值 |
+| GET／POST `/api/admin/promotion/settings` | 奖励、默认返佣 BPS、联系二维码 HTTPS 图片地址、4 档 `{ credits, url }` 充值商品配置及短信配置；`smsSender` 可选 `dysmsapi`／`dypnsapi`，共用 AccessKey 但分别保存普通短信签名模板和号码认证系统赠送签名模板；Dypnsapi 固定使用 `dypnsapi.aliyuncs.com`，须先开通号码认证短信服务；响应 Secret 为空，`smsConfigured` 按所选服务商判断完整性；提交空 Secret 保留原值 |
 | GET `/api/admin/promotion/agents` | `page/pageSize/keyword`；代理申请与审核状态 |
 | POST `/api/admin/promotion/agents/review` | `{ userId, status, remark, commissionBps }`；`approved/rejected`，只处理待审核申请，通过时冻结代理返佣比例 |
 | POST `/api/admin/promotion/cards` | `{ count, credits, batch }`；每批 1–1000 张，返回 `{ codes, batch }`，明文仅此一次供保存并导入寄售平台 |
+| GET `/api/admin/promotion/cards` | `page/pageSize/keyword/type` 分页查询卡密库存；`keyword` 搜索批次或内部记录 ID，`type=unused/redeemed` 筛选兑换状态；返回卡密面额、批次、兑换用户及时间，不返回哈希或明文 |
 
-注册 `POST /api/auth/register` 增加可选 `inviteCode`；无效邀请码拒绝注册，成功后给邀请人发奖励。邀请链接为 `/login?invite=邀请码`。邀请码只在注册时绑定，不允许后来修改推荐人。
+注册 `POST /api/auth/register` 增加可选 `inviteCode`；所有新用户注册成功后在注册事务中获得后台配置的注册奖励。无效邀请码拒绝注册，成功后绑定推荐关系并增加邀请人数；受邀新用户成功完成手机号验证时，邀请奖励与手机号绑定在同一事务中入账。所有用户另在首次手机号验证成功时获得后台配置的手机验证奖励；验证失败不发任一奖励，重复验证不能重复发放。奖励上限均为 10 亿点，配置值为 0 时不增加积分流水。邀请奖励、注册奖励和手机验证奖励使用独立流水。邀请链接为 `/login?invite=邀请码`，邀请码只在注册时绑定，不允许后来修改推荐人。
 
 转币 `requestId` 必须在同一次操作的显式重试中保持不变，重试相同参数返回原记录，改变金额／客户／代理则失败；成功响应前不能本地扣减或增加积分。充值卡同用户重试返回原兑换记录且不再次发积分／返佣，其他用户使用已兑换卡失败。佣金以积分入账，不提供现金提现；审核通过代理的直属客户兑换充值卡时按核定比例返积分，转币与邀请奖励不触发返佣。
 
-当前链动小铺流程为外部购卡链接及站内卡密兑换，不将返回站点当作支付成功。商户在线下单、通知验签与查单尚缺平台接口协议，未实现支付后自动到账；填购卡链接不会启用自动支付回调。
+当前卡密购买入口使用管理员在推广配置中保存的四档商品设置，默认对应 10000／2000／1000／200 点商品。用户购买后取得卡密，再通过 `POST /api/v1/promotion/redeem` 兑换；用户页读取服务端已保存配置，不再硬编码商品链接。购买支付和站内兑换仍是分开的步骤，不按浏览器返回或商品订单自动入账；商户支付回调与查单未接入。
+
+## 算力点明细
+
+`GET /api/v1/credit-logs?page=1&pageSize=10` 按当前登录会话返回本人分页流水，不能指定其他用户；字段包含总余额变化、冻结变化、变更后的余额快照、说明和时间。预冻结及释放只改变冻结余额，模型实际消费才改变总余额。
 
 ## 服务端优先写入
 

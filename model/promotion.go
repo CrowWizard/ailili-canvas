@@ -1,16 +1,40 @@
 package model
 
+type RechargePackage struct {
+	Credits int    `json:"credits"`
+	URL     string `json:"url"`
+}
+
 type PromotionSettings struct {
-	ID                    uint   `json:"-" gorm:"primaryKey"`
-	InviteReward          int    `json:"inviteReward"`
-	CheckInReward         int    `json:"checkInReward"`
-	CommissionBPS         int    `json:"commissionBps"`
-	PurchaseURL           string `json:"purchaseUrl"`
-	AliyunAccessKeyID     string `json:"aliyunAccessKeyId"`
-	AliyunAccessKeySecret string `json:"aliyunAccessKeySecret"`
-	AliyunSignName        string `json:"aliyunSignName"`
-	AliyunTemplateCode    string `json:"aliyunTemplateCode"`
-	UpdatedAt             string `json:"updatedAt"`
+	ID                      uint              `json:"-" gorm:"primaryKey"`
+	InviteReward            int               `json:"inviteReward"`
+	CheckInReward           int               `json:"checkInReward"`
+	RegistrationReward      int               `json:"registrationReward"`
+	PhoneVerificationReward int               `json:"phoneVerificationReward"`
+	CommissionBPS           int               `json:"commissionBps"`
+	PurchaseURL             string            `json:"purchaseUrl"`
+	ContactQRCodeURL        string            `json:"contactQRCodeUrl"`
+	RechargePackages        []RechargePackage `json:"rechargePackages" gorm:"-"`
+	RechargePackagesJSON    string            `json:"-"`
+	AliyunAccessKeyID       string            `json:"aliyunAccessKeyId"`
+	AliyunAccessKeySecret   string            `json:"aliyunAccessKeySecret"`
+	SMSSender               string            `json:"smsSender"`
+	AliyunSignName          string            `json:"aliyunSignName"`
+	AliyunTemplateCode      string            `json:"aliyunTemplateCode"`
+	DypnsSignName           string            `json:"dypnsSignName"`
+	DypnsTemplateCode       string            `json:"dypnsTemplateCode"`
+	UpdatedAt               string            `json:"updatedAt"`
+}
+type PublicPromotionSettings struct {
+	InviteReward            int               `json:"inviteReward"`
+	CheckInReward           int               `json:"checkInReward"`
+	RegistrationReward      int               `json:"registrationReward"`
+	PhoneVerificationReward int               `json:"phoneVerificationReward"`
+	CommissionBPS           int               `json:"commissionBps"`
+	PurchaseURL             string            `json:"purchaseUrl"`
+	ContactQRCodeURL        string            `json:"contactQRCodeUrl"`
+	RechargePackages        []RechargePackage `json:"rechargePackages"`
+	SMSEnabled              bool              `json:"smsEnabled"`
 }
 
 type PromotionAccount struct {
@@ -53,6 +77,7 @@ type RechargeCard struct {
 	RedeemedBy string `json:"redeemedBy" gorm:"index"`
 	RedeemedAt string `json:"redeemedAt"`
 	CreatedAt  string `json:"createdAt"`
+	Status     string `json:"status" gorm:"-"`
 }
 
 type PromotionTransfer struct {
@@ -79,14 +104,6 @@ type PromotionCustomer struct {
 	DisplayName string `json:"displayName"`
 	CreatedAt   string `json:"createdAt"`
 	Credits     int    `json:"credits"`
-}
-
-type PublicPromotionSettings struct {
-	InviteReward  int    `json:"inviteReward"`
-	CheckInReward int    `json:"checkInReward"`
-	CommissionBPS int    `json:"commissionBps"`
-	PurchaseURL   string `json:"purchaseUrl"`
-	SMSEnabled    bool   `json:"smsEnabled"`
 }
 
 type PromotionOverview struct {

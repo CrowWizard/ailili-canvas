@@ -1192,6 +1192,12 @@ async function requestChatStructuredText(config: AiConfig, messages: ChatComplet
 
 async function requestResponsesStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
     const configuredSystemPrompt = (config.systemPrompts.text || config.systemPrompt).trim();
+    const explicitSystemPrompt = messages
+        .filter((message) => message.role === "system")
+        .map((message) => textContent(message.content))
+        .filter(Boolean)
+        .join("\n\n");
+    const instructions = [configuredSystemPrompt, explicitSystemPrompt].filter(Boolean).join("\n\n");
     let responseText = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
         const response = await authenticatedFetch(aiApiUrl(config, "/responses"), {
@@ -1199,8 +1205,8 @@ async function requestResponsesStructuredText(config: AiConfig, messages: ChatCo
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
                 model: config.model,
-                ...(configuredSystemPrompt ? { instructions: configuredSystemPrompt } : {}),
-                input: messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role, content: message.content })),
+                ...(instructions ? { instructions } : {}),
+                input: messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role, content: responsesTextContent(message.content) })),
                 stream: true,
                 store: false,
                 text: { format: { type: "json_schema", name: responseFormat.name, strict: true, schema: responseFormat.schema } },

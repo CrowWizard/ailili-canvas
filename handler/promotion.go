@@ -185,6 +185,15 @@ func AdminReviewPromotionAgent(w http.ResponseWriter, r *http.Request) {
 	OK(w, result)
 }
 
+func AdminPromotionCardsList(w http.ResponseWriter, r *http.Request) {
+	result, err := service.AdminPromotionCards(parseQuery(r))
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
 func AdminPromotionCards(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Count   int    `json:"count"`

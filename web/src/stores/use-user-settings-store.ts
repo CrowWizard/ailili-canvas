@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { useUserStore } from "@/stores/use-user-store";
 
-export type UserSettingsTab = "skills" | "models" | "storage" | "promotion";
+export type UserSettingsTab = "skills" | "models" | "storage" | "promotion" | "credits";
 
 type UserSettingsStore = {
     activeTab: UserSettingsTab | null;

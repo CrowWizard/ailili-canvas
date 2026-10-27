@@ -3,7 +3,7 @@ import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/
 
 import { Upload } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Alert, App, Button, Form, Input, Modal, Select, Space, Tag, Typography } from "antd";
+import { Alert, App, Button, Form, Input, Modal, Select, Tag, Typography } from "antd";
 
 import { formatBytes, readFileAsDataUrl } from "@/lib/image-utils";
 import { getErrorMessage } from "@/lib/error-message";
@@ -176,10 +176,10 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
     };
 
     return (
-            <Modal title={asset ? "编辑素材" : "新增素材"} open={open} width={980} onCancel={onClose} onOk={() => saveAsset().catch((error) => { if (useUserStore.getState().sessionVersion !== sessionVersion) return; if (isBusinessConflict(error)) setConflict(true); message.error(isBusinessConflict(error) ? "素材已在其他窗口更新或缺少版本，草稿已保留，请刷新后重新编辑" : getErrorMessage(error, "保存素材失败")); })} okText="保存" cancelText="取消" destroyOnHidden styles={{ body: { maxHeight: "calc(100dvh - 200px)", overflowY: "auto" } }}>
+            <Modal title={asset ? "编辑素材" : "新增素材"} open={open} width={920} centered onCancel={onClose} onOk={() => saveAsset().catch((error) => { if (useUserStore.getState().sessionVersion !== sessionVersion) return; if (isBusinessConflict(error)) setConflict(true); message.error(isBusinessConflict(error) ? "素材已在其他窗口更新或缺少版本，草稿已保留，请刷新后重新编辑" : getErrorMessage(error, "保存素材失败")); })} okText="保存素材" cancelText="取消" okButtonProps={{ className: "!h-10 !rounded-lg !px-5" }} cancelButtonProps={{ type: "text", className: "!h-10 !rounded-lg !px-4" }} destroyOnHidden styles={{ body: { maxHeight: "calc(100dvh - 240px)", overflowY: "auto" }, footer: { marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border)" } }}>
                 {remoteChanged || conflict || draftSessionRef.current !== sessionVersion ? <Alert type="warning" showIcon className="mb-4" title="素材或登录状态已更新，当前草稿已保留" action={<Button onClick={refreshAssets}>刷新并放弃草稿</Button>} /> : null}
-                <div className="grid gap-6 pt-1 lg:grid-cols-[minmax(0,1fr)_320px]">
-                    <Form form={form} layout="vertical" requiredMark={false} initialValues={{ kind: "text", tags: [] }}>
+                <div className="grid items-start gap-8 pt-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+                    <Form form={form} size="large" className="min-w-0 [&_.ant-form-item]:!mb-5 [&_.ant-form-item-label]:!pb-2" layout="vertical" requiredMark={false} initialValues={{ kind: "text", tags: [] }}>
                         <Form.Item name="kind" label="类型">
                             <Select
                                 options={[
@@ -197,15 +197,13 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
                             />
                         </Form.Item>
                         <Form.Item name="title" label="标题" rules={[{ required: true, message: "请输入标题" }]}>
-                            <Input size="large" placeholder="给素材起一个容易检索的名字" />
+                            <Input placeholder="给素材起一个容易检索的名字" />
                         </Form.Item>
-                        <Form.Item name="coverUrl" label="封面 URL">
-                            <Space.Compact className="w-full">
-                                <Input placeholder="可粘贴图片 URL，也可以上传本地封面" />
-                                <Button icon={<Upload className="size-3.5" />} onClick={() => coverInputRef.current?.click()}>
-                                    上传
-                                </Button>
-                            </Space.Compact>
+                        <Form.Item label="封面 URL">
+                            <div className="flex items-start gap-2">
+                                <Form.Item name="coverUrl" noStyle><Input placeholder="可粘贴图片 URL，也可以上传本地封面" /></Form.Item>
+                                <Button className="shrink-0 !rounded-lg" icon={<Upload className="size-4" />} onClick={() => coverInputRef.current?.click()}>上传封面</Button>
+                            </div>
                         </Form.Item>
                         <Form.Item name="tags" label="标签">
                             <Select mode="tags" tokenSeparators={[",", "，"]} placeholder="输入标签后回车" />
@@ -223,15 +221,13 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
                                 <Input.TextArea rows={8} placeholder="保存提示词、说明文案、参考描述等文本素材" />
                             </Form.Item>
                         ) : (
-                            <Form.Item name="content" label={formKind === "image" ? "图片内容" : formKind === "video" ? "视频内容" : "音频内容"} required>
-                                <div className="rounded-xl border border-dashed border-border p-4">
-                                    <Space.Compact className="w-full">
-                                        <Input placeholder={formKind === "image" ? "填写图片 URL，或选择本地图片文件" : formKind === "video" ? "填写视频 URL，或选择本地视频文件" : "填写音频 URL，或选择本地音频文件"} />
-                                        <Button icon={<Upload className="size-4" />} onClick={() => (formKind === "image" ? imageInputRef.current?.click() : mediaInputRef.current?.click())}>
-                                            上传
-                                        </Button>
-                                    </Space.Compact>
-                                    <div className="mt-2">
+                            <Form.Item label={formKind === "image" ? "图片内容" : formKind === "video" ? "视频内容" : "音频内容"} required>
+                                <div className="space-y-3 rounded-xl bg-muted p-4">
+                                    <Button block className="!h-11 !rounded-lg !shadow-none" icon={<Upload className="size-4" />} onClick={() => (formKind === "image" ? imageInputRef.current?.click() : mediaInputRef.current?.click())}>
+                                        {formKind === "image" ? "选择图片" : formKind === "video" ? "选择视频" : "选择音频"}
+                                    </Button>
+                                    <Form.Item name="content" noStyle><Input placeholder={formKind === "image" ? "或粘贴图片 URL" : formKind === "video" ? "或粘贴视频 URL" : "或粘贴音频 URL"} /></Form.Item>
+                                    <div>
                                         {formKind === "image" && imageDraft ? (
                                             <Typography.Text type="secondary" className="text-xs">
                                                 {imageDraft.width}x{imageDraft.height} · {formatBytes(imageDraft.bytes)}
@@ -250,9 +246,9 @@ export function AssetFormModal({ open, asset = null, onClose }: AssetFormModalPr
                             </Form.Item>
                         )}
                     </Form>
-                    <div className="rounded-2xl border border-border bg-muted p-4">
+                    <div className="min-w-0 space-y-3 lg:sticky lg:top-0">
                         <Typography.Text strong>预览</Typography.Text>
-                        <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
+                        <div className="overflow-hidden rounded-xl border border-border bg-card">
                             {coverUrl || imageDraft?.dataUrl ? (
                                 <ControlledImage thumbnail={640} src={coverUrl || imageDraft?.dataUrl} alt="" className="aspect-[4/3] w-full object-cover" />
                             ) : formKind === "video" && (mediaDraft?.url || content) ? (

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"strings"
 	"time"
@@ -16,9 +17,11 @@ import (
 	"github.com/CrowWizard/canvas/config"
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
+	openapiclient "github.com/alibabacloud-go/darabonba-openapi/v2/client"
 	openapiutil "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
 	dysmsapi "github.com/alibabacloud-go/dysmsapi-20170525/v5/client"
 	"github.com/alibabacloud-go/tea/dara"
+	"github.com/alibabacloud-go/tea/tea"
 )
 
 // SendPhoneVerification sends a real Aliyun SMS after durable quota reservation.
@@ -42,18 +45,6 @@ func SendPhoneVerification(ctx context.Context, userID, phone string) error {
 	if strings.TrimSpace(secret) == "" {
 		return safeMessageError{message: "手机验证安全密钥未配置，请联系管理员设置 JWT_SECRET"}
 	}
-	client, err := dysmsapi.NewClient(&openapiutil.Config{
-		AccessKeyId: dara.String(strings.TrimSpace(settings.AliyunAccessKeyID)),
-		AccessKeySecret: dara.String(settings.AliyunAccessKeySecret),
-		Endpoint: dara.String("dysmsapi.aliyuncs.com"),
-		RegionId: dara.String("cn-hangzhou"),
-		Protocol: dara.String("https"),
-		ConnectTimeout: dara.Int(5000),
-		ReadTimeout: dara.Int(10000),
-	})
-	if err != nil {
-		return safeMessageError{message: "阿里云短信服务初始化失败，请联系管理员检查配置"}
-	}
 	value, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
 		return safeMessageError{message: "生成手机验证码失败，请稍后重试"}
@@ -70,30 +61,81 @@ func SendPhoneVerification(ctx context.Context, userID, phone string) error {
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	response, sendErr := client.SendSmsWithContext(sendCtx, &dysmsapi.SendSmsRequest{
-		PhoneNumbers: dara.String(phone),
-		SignName: dara.String(strings.TrimSpace(settings.AliyunSignName)),
-		TemplateCode: dara.String(strings.TrimSpace(settings.AliyunTemplateCode)),
-		TemplateParam: dara.String(`{"code":"` + code + `"}`),
-	}, &dara.RuntimeOptions{
-		Autoretry: dara.Bool(false),
-		MaxAttempts: dara.Int(1),
-		ConnectTimeout: dara.Int(5000),
-		ReadTimeout: dara.Int(10000),
-	})
-	sent := sendErr == nil && response != nil && response.Body != nil && dara.StringValue(response.Body.Code) == "OK"
-	// A disconnected HTTP caller must not leave a successful send uncommitted.
+	var result aliyunSMSResult
+	var sendErr error
+	if settings.SMSSender == "dypnsapi" {
+		result, sendErr = sendDypnsVerificationCode(sendCtx, settings, phone, code)
+	} else {
+		result, sendErr = sendDysmsVerificationCode(sendCtx, settings, phone, code)
+	}
+	sent := sendErr == nil && result.code == "OK"
+	if !sent {
+		logAliyunSMSFailure(result, sendErr)
+	}
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
 	finishErr := repository.FinishPhoneVerificationSend(finishCtx, userID, phone, codeHash, sent)
 	if !sent {
-		// Provider errors can contain phone numbers, credentials and request bodies.
 		return safeMessageError{message: "短信发送失败，请稍后重试或联系管理员检查阿里云短信配置与额度"}
 	}
 	if finishErr != nil {
 		return safeMessageError{message: "短信发送结果保存失败，请稍后重新发送验证码"}
 	}
 	return nil
+}
+
+type aliyunSMSResult struct{ code, message, requestID string }
+
+func sendDysmsVerificationCode(ctx context.Context, settings model.PromotionSettings, phone, code string) (aliyunSMSResult, error) {
+	client, err := dysmsapi.NewClient(&openapiutil.Config{AccessKeyId: dara.String(strings.TrimSpace(settings.AliyunAccessKeyID)), AccessKeySecret: dara.String(settings.AliyunAccessKeySecret), Endpoint: dara.String("dysmsapi.aliyuncs.com"), RegionId: dara.String("cn-hangzhou"), Protocol: dara.String("https"), ConnectTimeout: dara.Int(5000), ReadTimeout: dara.Int(10000)})
+	if err != nil {
+		return aliyunSMSResult{}, err
+	}
+	response, err := client.SendSmsWithContext(ctx, &dysmsapi.SendSmsRequest{PhoneNumbers: dara.String(phone), SignName: dara.String(settings.AliyunSignName), TemplateCode: dara.String(settings.AliyunTemplateCode), TemplateParam: dara.String(`{"code":"` + code + `"}`)}, &dara.RuntimeOptions{Autoretry: dara.Bool(false), MaxAttempts: dara.Int(1), ConnectTimeout: dara.Int(5000), ReadTimeout: dara.Int(10000)})
+	if response == nil || response.Body == nil {
+		return aliyunSMSResult{}, err
+	}
+	return aliyunSMSResult{code: dara.StringValue(response.Body.Code), message: dara.StringValue(response.Body.Message), requestID: dara.StringValue(response.Body.RequestId)}, err
+}
+
+func sendDypnsVerificationCode(ctx context.Context, settings model.PromotionSettings, phone, code string) (aliyunSMSResult, error) {
+	client, err := openapiclient.NewClient(&openapiutil.Config{AccessKeyId: dara.String(strings.TrimSpace(settings.AliyunAccessKeyID)), AccessKeySecret: dara.String(settings.AliyunAccessKeySecret), Endpoint: dara.String("dypnsapi.aliyuncs.com"), RegionId: dara.String("cn-hangzhou"), Protocol: dara.String("https"), ConnectTimeout: dara.Int(5000), ReadTimeout: dara.Int(10000)})
+	if err != nil {
+		return aliyunSMSResult{}, err
+	}
+	query := map[string]interface{}{"PhoneNumber": phone, "SignName": settings.DypnsSignName, "TemplateCode": settings.DypnsTemplateCode, "TemplateParam": `{"code":"` + code + `","min":"5"}`, "CountryCode": "86", "CodeLength": int32(6), "ValidTime": int32(300), "Interval": int32(60)}
+	params := &openapiutil.Params{Action: dara.String("SendSmsVerifyCode"), Version: dara.String("2017-05-25"), Protocol: dara.String("HTTPS"), Pathname: dara.String("/"), Method: dara.String("POST"), AuthType: dara.String("AK"), BodyType: dara.String("json"), ReqBodyType: dara.String("formData"), Style: dara.String("RPC")}
+	response, err := client.CallApiWithCtx(ctx, params, &openapiutil.OpenApiRequest{Query: openapiutil.Query(query)}, &dara.RuntimeOptions{Autoretry: dara.Bool(false), MaxAttempts: dara.Int(1), ConnectTimeout: dara.Int(5000), ReadTimeout: dara.Int(10000)})
+	if err != nil {
+		return aliyunSMSResult{}, err
+	}
+	return parseDypnsSMSResponse(response)
+}
+
+func parseDypnsSMSResponse(response map[string]interface{}) (aliyunSMSResult, error) {
+	var parsed struct {
+		Body struct {
+			Code      *string `json:"Code"`
+			Message   *string `json:"Message"`
+			RequestId *string `json:"RequestId"`
+		} `json:"body"`
+	}
+	if err := dara.Convert(response, &parsed); err != nil {
+		return aliyunSMSResult{}, err
+	}
+	return aliyunSMSResult{code: dara.StringValue(parsed.Body.Code), message: dara.StringValue(parsed.Body.Message), requestID: dara.StringValue(parsed.Body.RequestId)}, nil
+}
+
+func logAliyunSMSFailure(result aliyunSMSResult, sendErr error) {
+	sdkCode, sdkStatus := "", 0
+	var sdkErr *tea.SDKError
+	if errors.As(sendErr, &sdkErr) {
+		sdkCode = dara.StringValue(sdkErr.Code)
+		if sdkErr.StatusCode != nil {
+			sdkStatus = *sdkErr.StatusCode
+		}
+	}
+	log.Printf("aliyun sms send failed provider_code=%q provider_message=%q provider_request_id=%q sdk_code=%q sdk_status=%d error_type=%T", result.code, result.message, result.requestID, sdkCode, sdkStatus, sendErr)
 }
 
 func VerifyPhone(userID, phone, code string) error {
@@ -104,12 +146,16 @@ func VerifyPhone(userID, phone, code string) error {
 	if strings.TrimSpace(userID) == "" {
 		return safeMessageError{message: "请先登录"}
 	}
+	settings, err := promotionSettings()
+	if err != nil {
+		return safeMessageError{message: "读取邀请奖励配置失败，请稍后重试"}
+	}
 	secret := config.Cfg.JWTSecret
 	if strings.TrimSpace(secret) == "" {
 		return safeMessageError{message: "手机验证安全密钥未配置，请联系管理员设置 JWT_SECRET"}
 	}
 	code = strings.TrimSpace(code)
-	err = repository.ConsumePhoneVerification(userID, phone, func(stored string) bool {
+	err = repository.ConsumePhoneVerification(userID, phone, settings.InviteReward, settings.PhoneVerificationReward, func(stored string) bool {
 		if len(code) != 6 {
 			return false
 		}
@@ -154,9 +200,17 @@ func phoneVerificationDigest(secret, userID, phone, code, nonce string) string {
 }
 
 func phoneSMSConfigurationError(settings model.PromotionSettings) error {
-	if strings.TrimSpace(settings.AliyunAccessKeyID) == "" || strings.TrimSpace(settings.AliyunAccessKeySecret) == "" ||
-		strings.TrimSpace(settings.AliyunSignName) == "" || strings.TrimSpace(settings.AliyunTemplateCode) == "" {
-		return safeMessageError{message: "短信服务尚未配置，请联系管理员填写阿里云 AccessKey ID、AccessKey Secret、短信签名和验证码模板（变量 code）"}
+	if strings.TrimSpace(settings.AliyunAccessKeyID) == "" || strings.TrimSpace(settings.AliyunAccessKeySecret) == "" {
+		return safeMessageError{message: "短信服务尚未配置阿里云 AccessKey"}
+	}
+	if settings.SMSSender == "dypnsapi" {
+		if strings.TrimSpace(settings.DypnsSignName) == "" || strings.TrimSpace(settings.DypnsTemplateCode) == "" {
+			return safeMessageError{message: "号码认证短信服务尚未配置系统赠送签名和模板 Code"}
+		}
+		return nil
+	}
+	if strings.TrimSpace(settings.AliyunSignName) == "" || strings.TrimSpace(settings.AliyunTemplateCode) == "" {
+		return safeMessageError{message: "短信服务尚未配置阿里云短信签名和模板 Code"}
 	}
 	return nil
 }
@@ -177,6 +231,8 @@ func phoneVerificationError(err error) error {
 		return safeMessageError{message: "账号或手机号今日发送次数已达 10 次，请明日再试"}
 	case errors.Is(err, repository.ErrPhoneVerificationAttempts):
 		return safeMessageError{message: "验证码错误次数已达 5 次，请重新发送验证码"}
+	case errors.Is(err, repository.ErrPromotionCredits):
+		return safeMessageError{message: "邀请奖励暂时无法入账，请联系管理员"}
 	case errors.Is(err, repository.ErrPhoneVerificationExpired):
 		return safeMessageError{message: "验证码已过期，请重新发送"}
 	case errors.Is(err, repository.ErrPhoneVerificationInvalid):

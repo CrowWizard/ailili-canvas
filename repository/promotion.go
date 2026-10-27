@@ -13,15 +13,15 @@ import (
 )
 
 var (
-	ErrPromotionInvite = errors.New("invalid promotion inviter")
-	ErrPromotionPhone = errors.New("verified phone required")
+	ErrPromotionInvite           = errors.New("invalid promotion inviter")
+	ErrPromotionPhone            = errors.New("verified phone required")
 	ErrPromotionDuplicateCheckIn = errors.New("already checked in")
-	ErrPromotionAgent = errors.New("approved active agent required")
-	ErrPromotionCustomer = errors.New("active direct customer required")
-	ErrPromotionCredits = errors.New("invalid or insufficient promotion credits")
-	ErrPromotionCard = errors.New("invalid or redeemed recharge card")
-	ErrPromotionConflict = errors.New("promotion request conflict")
-	ErrPromotionApplication = errors.New("invalid promotion application state")
+	ErrPromotionAgent            = errors.New("approved active agent required")
+	ErrPromotionCustomer         = errors.New("active direct customer required")
+	ErrPromotionCredits          = errors.New("invalid or insufficient promotion credits")
+	ErrPromotionCard             = errors.New("invalid or redeemed recharge card")
+	ErrPromotionConflict         = errors.New("promotion request conflict")
+	ErrPromotionApplication      = errors.New("invalid promotion application state")
 )
 
 func GetPromotionSettings() (model.PromotionSettings, error) {
@@ -62,19 +62,24 @@ func GetPromotionAccount(userID string) (model.PromotionAccount, error) {
 	return account, err
 }
 
-func RegisterInvitedUser(user model.User, inviteCode string, reward int) (model.User, error) {
+func RegisterInvitedUser(user model.User, inviteCode string) (model.User, error) {
+	return RegisterInvitedUserWithReward(user, inviteCode, 5)
+}
+
+func RegisterInvitedUserWithReward(user model.User, inviteCode string, reward int) (model.User, error) {
 	db, err := DB()
 	if err != nil {
 		return user, err
 	}
-	return registerInvitedUser(db, user, inviteCode, reward)
+	return registerInvitedUserWithReward(db, user, inviteCode, reward)
 }
 
-func registerInvitedUser(db *gorm.DB, user model.User, inviteCode string, reward int) (model.User, error) {
+func registerInvitedUser(db *gorm.DB, user model.User, inviteCode string) (model.User, error) {
+	return registerInvitedUserWithReward(db, user, inviteCode, 5)
+}
+
+func registerInvitedUserWithReward(db *gorm.DB, user model.User, inviteCode string, reward int) (model.User, error) {
 	user.Credits, user.FrozenCredits, user.AffCount, user.InviterID = 0, 0, 0, ""
-	if reward < 0 {
-		return user, ErrPromotionCredits
-	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var inviter model.User
 		if inviteCode = strings.TrimSpace(inviteCode); inviteCode != "" {
@@ -88,7 +93,7 @@ func registerInvitedUser(db *gorm.DB, user model.User, inviteCode string, reward
 			if inviter.Status != model.UserStatusActive || inviter.ID == user.ID {
 				return ErrPromotionInvite
 			}
-			if !canAddPromotionCredits(inviter, reward) || inviter.AffCount < 0 || inviter.AffCount == math.MaxInt {
+			if inviter.AffCount < 0 || inviter.AffCount == math.MaxInt {
 				return ErrPromotionCredits
 			}
 			user.InviterID = inviter.ID
@@ -96,13 +101,13 @@ func registerInvitedUser(db *gorm.DB, user model.User, inviteCode string, reward
 		if err := tx.Create(&user).Error; err != nil {
 			return promotionWriteError(err)
 		}
+		if err := addPromotionCredits(tx, &user, reward, string(model.CreditLogTypeRegistrationReward), user.ID, "注册奖励", user.CreatedAt); err != nil {
+			return err
+		}
 		if user.InviterID == "" {
 			return nil
 		}
-		if err := tx.Model(&model.User{}).Where("id = ?", inviter.ID).Update("aff_count", inviter.AffCount+1).Error; err != nil {
-			return err
-		}
-		return addPromotionCredits(tx, &inviter, reward, "invite_reward", user.ID, "邀请注册奖励", user.CreatedAt)
+		return tx.Model(&model.User{}).Where("id = ?", inviter.ID).Update("aff_count", inviter.AffCount+1).Error
 	})
 	return user, err
 }
@@ -415,6 +420,42 @@ func RedeemRechargeCard(userID, codeHash, at string) (model.RechargeCard, error)
 	return redeemRechargeCard(db, userID, codeHash, at)
 }
 
+func ListRechargeCards(q model.Query) ([]model.RechargeCard, int64, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, 0, err
+	}
+	return listRechargeCards(db, q)
+}
+
+func listRechargeCards(db *gorm.DB, q model.Query) ([]model.RechargeCard, int64, error) {
+	q.Normalize()
+	query := db.Model(&model.RechargeCard{})
+	if q.Keyword != "" {
+		keyword := "%" + strings.TrimSpace(q.Keyword) + "%"
+		query = query.Where("batch LIKE ? OR id LIKE ?", keyword, keyword)
+	}
+	switch q.Type {
+	case "unused":
+		query = query.Where("redeemed_by = '' AND redeemed_at = ''")
+	case "redeemed":
+		query = query.Where("redeemed_by <> '' OR redeemed_at <> ''")
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var cards []model.RechargeCard
+	err := query.Select("id", "batch", "credits", "redeemed_by", "redeemed_at", "created_at").
+		Order("created_at DESC, id DESC").Offset(q.Offset()).Limit(q.PageSize).Find(&cards).Error
+	for i := range cards {
+		cards[i].Status = "未兑换"
+		if cards[i].RedeemedBy != "" || cards[i].RedeemedAt != "" {
+			cards[i].Status = "已兑换"
+		}
+	}
+	return cards, total, err
+}
 func redeemRechargeCard(db *gorm.DB, userID, codeHash, at string) (model.RechargeCard, error) {
 	var card model.RechargeCard
 	if codeHash == "" {

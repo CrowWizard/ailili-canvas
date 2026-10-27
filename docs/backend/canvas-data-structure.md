@@ -143,6 +143,17 @@ type CanvasNodeMetadata = {
 - 生成配置节点：`generationMode/model/size/count/inputOrder` 保存生成配置；`generationMode` 可选择文本、图片或视频；上游输入通过 `connections` 计算。
 - 图片组节点：根节点用 `isBatchRoot/batchChildIds/primaryImageId/imageBatchExpanded` 记录批量生成结果；子图节点用 `batchRootId` 指回根节点。
 
+### 生图类型与 Kinema 提示词
+
+普通图片节点可保存 `imagePromptKind`，取值为 `storyboard`、`character`、`prop`、`scene`、`topview`；全景节点仍走原有全景链路。`imagePromptDraft` 保存该类型的结构化语义与画风，`imagePromptDraftPrompt` 保存应用时的作者正文，`prompt` 是可编辑的作者正文；固定版式、参考职责及负面规则只在生成边界编译，不反复塞回表单。
+
+`imagePromptCompiled` 与 `imagePromptVersion` 记录实际提交的编译文本及规则版本，`imagePromptTemplateIds` 记录所用版式蓝图。`imagePromptGeneration` 保存上一轮请求的提示词、类型、结构化输入、模型／渠道、尺寸／质量和参考图顺序；修改表单不会改写这份快照，显式重试从中恢复原参数，并为新任务分配新 ID。真实参考图使用稳定存储键，蓝图必须先上传成功；重试不重新美化或重新选择模板。类型、草稿与快照均属于 Flow 内容，仍沿用项目 revision 保存与冲突处理，不新增数据表。
+
+角色图固定 16:9，道具图固定 1:1，分镜及场景基准图使用所选画布比例，俯视布局图固定 16:9。场景生成一次创建基准与俯视两个关联节点，`sceneAssetId` 标识本组，`sceneBaseNodeId`／`sceneTopviewNodeId` 保存关系；基准图成功后才允许提交俯视任务。`scenePairStatus` 区分等待、已交付提交动作和前置失败，失败或未知结果不自动重发收费任务。复制节点时重建被同时复制的关联 ID，并清除自动提交标记。
+
+Kinema 规则改编与原始蓝图的来源、AGPL-3.0-or-later 许可证随 `web/public/kinema/` 分发；线上接口和计费仍复用本项目的文本／图片模型与任务接口。
+
+
 ## 连线结构
 
 每条连线是一个 `CanvasConnection`：

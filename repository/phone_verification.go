@@ -12,14 +12,14 @@ import (
 )
 
 var (
-	ErrPhoneVerificationUser = errors.New("phone verification user unavailable")
-	ErrPhoneVerificationBound = errors.New("phone already bound")
-	ErrPhoneVerificationTaken = errors.New("phone belongs to another account")
-	ErrPhoneVerificationThrottle = errors.New("phone verification resend throttled")
+	ErrPhoneVerificationUser       = errors.New("phone verification user unavailable")
+	ErrPhoneVerificationBound      = errors.New("phone already bound")
+	ErrPhoneVerificationTaken      = errors.New("phone belongs to another account")
+	ErrPhoneVerificationThrottle   = errors.New("phone verification resend throttled")
 	ErrPhoneVerificationDailyLimit = errors.New("phone verification daily limit reached")
-	ErrPhoneVerificationInvalid = errors.New("phone verification invalid or unsent")
-	ErrPhoneVerificationExpired = errors.New("phone verification expired")
-	ErrPhoneVerificationAttempts = errors.New("phone verification attempt limit reached")
+	ErrPhoneVerificationInvalid    = errors.New("phone verification invalid or unsent")
+	ErrPhoneVerificationExpired    = errors.New("phone verification expired")
+	ErrPhoneVerificationAttempts   = errors.New("phone verification attempt limit reached")
 )
 
 const phoneVerificationPendingPrefix = "pending:"
@@ -112,15 +112,45 @@ func FinishPhoneVerificationSend(ctx context.Context, userID, phone, codeHash st
 
 // ConsumePhoneVerification commits failed-attempt counters as well as successful
 // bindings. The matcher receives only a stored keyed digest, never a raw code.
-func ConsumePhoneVerification(userID, phone string, matches func(string) bool) error {
+func ConsumePhoneVerification(userID, phone string, inviteReward, verificationReward int, matches func(string) bool) error {
 	database, err := DB()
 	if err != nil {
 		return err
 	}
+	return consumePhoneVerification(database, userID, phone, inviteReward, verificationReward, matches)
+}
+
+func consumePhoneVerification(database *gorm.DB, userID, phone string, inviteReward, verificationReward int, matches func(string) bool) error {
+	if inviteReward < 0 || verificationReward < 0 {
+		return ErrPromotionCredits
+	}
 	var outcome error
-	err = database.Transaction(func(tx *gorm.DB) error {
-		if _, err := lockPhoneVerificationAccount(tx, userID); err != nil {
+	err := database.Transaction(func(tx *gorm.DB) error {
+		var initial model.User
+		if err := tx.Select("id", "inviter_id").First(&initial, "id = ?", userID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrPhoneVerificationUser
+			}
 			return err
+		}
+		ids := []string{userID}
+		if initial.InviterID != "" && initial.InviterID != userID {
+			ids = append(ids, initial.InviterID)
+		}
+		users, err := lockPromotionUsers(tx, ids...)
+		if err != nil {
+			return err
+		}
+		user, ok := users[userID]
+		if !ok || (user.Status != "" && user.Status != model.UserStatusActive) {
+			return ErrPhoneVerificationUser
+		}
+		account, err := lockPromotionAccount(tx, userID, time.Now().UTC().Format(time.RFC3339Nano))
+		if err != nil {
+			return err
+		}
+		if account.PhoneVerifiedAt != "" || (account.Phone != nil && *account.Phone != "") {
+			return ErrPhoneVerificationBound
 		}
 		if _, err := lockPhoneVerificationQuota(tx, phone); err != nil {
 			return err
@@ -129,7 +159,7 @@ func ConsumePhoneVerification(userID, phone string, matches func(string) bool) e
 			return err
 		}
 		var verification model.PhoneVerification
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&verification, "user_id = ?", userID).Error
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&verification, "user_id = ?", userID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrPhoneVerificationInvalid
 		}
@@ -157,9 +187,17 @@ func ConsumePhoneVerification(userID, phone string, matches func(string) bool) e
 			return tx.Model(&verification).Update("attempts", verification.Attempts).Error
 		}
 		at := current.Format(time.RFC3339Nano)
-		if err := tx.Model(&model.PromotionAccount{}).Where("user_id = ?", userID).
-			Updates(map[string]any{"phone": phone, "phone_verified_at": at, "updated_at": at}).Error; err != nil {
+		account.Phone, account.PhoneVerifiedAt, account.UpdatedAt = &phone, at, at
+		if err := tx.Save(&account).Error; err != nil {
 			return err
+		}
+		if err := addPromotionCredits(tx, &user, verificationReward, string(model.CreditLogTypePhoneVerificationReward), user.ID, "手机验证奖励", at); err != nil {
+			return err
+		}
+		if inviter, ok := users[user.InviterID]; ok && inviter.Status == model.UserStatusActive && inviteReward > 0 {
+			if err := addPromotionCredits(tx, &inviter, inviteReward, "invite_reward", user.ID, "邀请用户完成手机验证", at); err != nil {
+				return err
+			}
 		}
 		return tx.Model(&verification).Updates(map[string]any{"code_hash": "", "expires_at": ""}).Error
 	})

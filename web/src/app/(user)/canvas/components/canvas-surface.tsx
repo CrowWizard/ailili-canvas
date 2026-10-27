@@ -44,6 +44,7 @@ export function CanvasSurface({ children }: { children: ReactNode }) {
             colorBgMask: theme.overlay.mask,
             borderRadius: 8,
             controlHeight: 34,
+            controlOutlineWidth: 0,
             boxShadow: theme.overlay.shadow,
             boxShadowSecondary: theme.overlay.shadow,
         },
@@ -55,6 +56,8 @@ export function CanvasSurface({ children }: { children: ReactNode }) {
                 primaryShadow: "none",
                 defaultShadow: "none",
             },
+            Input: { activeBorderColor: theme.node.activeStroke, activeShadow: "none", errorActiveShadow: "none", warningActiveShadow: "none" },
+            Select: { activeBorderColor: theme.node.activeStroke, activeOutlineColor: "transparent" },
             Modal: { contentBg: theme.node.panel, headerBg: theme.node.panel },
             Tooltip: { colorBgSpotlight: theme.node.text, colorTextLightSolid: theme.node.panel },
             Segmented: { trackBg: theme.node.fill, itemSelectedBg: theme.node.panel, itemSelectedColor: theme.node.text },
@@ -111,9 +114,12 @@ export function CanvasSurface({ children }: { children: ReactNode }) {
                 </App>
             </ConfigProvider>
             <style>{`
-                .canvas-surface :is(button, a, input, textarea, select, [role="button"], [contenteditable="true"]):focus-visible {
+                .canvas-surface :is(button:not([role="combobox"]), a, input[type="checkbox"], input[type="radio"], [role="button"]):focus-visible {
                     outline: 2px solid var(--ring);
                     outline-offset: 3px;
+                }
+                .canvas-surface :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, [role="combobox"]):focus-visible {
+                    outline: none;
                 }
                 .canvas-surface main[aria-labelledby="canvas-editor-title"] :is(input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea, [contenteditable="true"]):is(:focus, :focus-visible) {
                     outline: none;

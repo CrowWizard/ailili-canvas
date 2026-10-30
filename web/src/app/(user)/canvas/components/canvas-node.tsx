@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { App, Button, Modal } from "antd";
-import { ChevronRight, Image as ImageIcon, LoaderCircle, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
+import { ChevronRight, Image as ImageIcon, Maximize2, Music2, Pause, Play, RefreshCw, Star, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
@@ -16,6 +16,7 @@ import type { StorageImageSize } from "@/lib/storage-media";
 import { useCanvasPreviewSize } from "../use-canvas-preview-size";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
+import { LogoLoader } from "@/components/logo-loader";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "../types";
 import { isCanvasImageNodeType } from "../utils/canvas-panorama";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
@@ -771,7 +772,7 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
         return (
             <div className="flex h-full w-full flex-col justify-between overflow-hidden p-4" style={{ color: theme.node.text }}>
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
-                    <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: selectionBlue }} />
+                    <LogoLoader size={40} />
                     <div className="text-sm font-semibold" style={{ color: selectionBlue }}>
                         {node.type === CanvasNodeType.VideoCompose ? "正在合成" : "正在创作"} {progress}%
                     </div>
@@ -794,7 +795,7 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
 
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
-            <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />
+            <LogoLoader size={40} />
             <span className="text-[10px] tracking-[0.2em]">{progress > 0 ? `生成中 ${progress}%` : "生成中"}</span>
             <span className="rounded-full border px-2 py-1 text-xs tracking-normal" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
                 {formatDuration(elapsedMs)}
@@ -1278,8 +1279,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
             {loading && loadingHintVisible ? (
                 <div role="status" aria-label="正在加载视频" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                     <div className="flex flex-col items-center gap-2 rounded-2xl px-4 py-3 text-[11px]" style={controlStyle}>
-                        <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                        <span>正在加载视频</span>
+                        <LogoLoader size={20} label="正在加载视频" />
                     </div>
                 </div>
             ) : status === "error" ? (

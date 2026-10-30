@@ -107,6 +107,16 @@ test("author negatives precede safety floors and text terms deduplicate independ
     assert.ok(!customSheet.split("。避免出现：")[1].includes("角色设定表"));
 });
 
+test("type rules can be disabled without dropping authored image semantics", () => {
+    const draft = { kind: "character", name: "守灯人", appearance: "银色短发", stylePrompt: "水彩" };
+    const compiled = compileImagePrompt(draft, { includeTypeRules: false });
+    assert.ok(compiled.includes("守灯人"));
+    assert.ok(compiled.includes("银色短发"));
+    assert.ok(compiled.includes("水彩"));
+    assert.ok(!compiled.includes("40% : 30% : 30%"));
+    assert.ok(compileImagePrompt(draft).includes("40% : 30% : 30%"));
+});
+
 test("semantic text retains author intent without compiler boilerplate or template state", () => {
     const draft = { kind: "character", name: "旅人", appearance: "红发", stylePrompt: "2D", negative: "模糊", visualRequirements: ["断眉"] };
     const semantic = imagePromptSemanticText(draft);

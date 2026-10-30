@@ -219,11 +219,11 @@ export function CanvasToolbar({
                     type="button"
                     aria-label="展开画布助手"
                     title="展开画布助手"
-                    className="pointer-events-auto grid size-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border bg-[var(--canvas-panel)] transition-colors hover:bg-[var(--canvas-hover)] focus-visible:outline-2 focus-visible:outline-offset-4"
-                    style={{ borderColor: theme.toolbar.border, outlineColor: theme.node.text }}
+                    className="pointer-events-auto grid size-14 shrink-0 cursor-pointer place-items-center overflow-visible bg-transparent transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4"
+                    style={{ outlineColor: theme.node.text }}
                     onClick={onExpandAssistant}
                 >
-                    <img src="/assistant-logo.png" alt="" aria-hidden draggable={false} className="h-7 w-10 object-contain" style={{ mixBlendMode: colorTheme === "dark" ? "screen" : "multiply", filter: colorTheme === "dark" ? "invert(1)" : undefined }} />
+                    <img src="/assistant-logo.png" alt="" aria-hidden draggable={false} className="size-14 object-contain transition-transform" style={{ filter: colorTheme === "dark" ? "invert(1) drop-shadow(0 1px 3px rgb(255 255 255 / 28%))" : "drop-shadow(0 1px 3px rgb(0 0 0 / 22%))" }} />
                 </button>
             ) : null}
 

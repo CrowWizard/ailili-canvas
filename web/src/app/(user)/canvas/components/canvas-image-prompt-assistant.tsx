@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { App, Button, Dropdown, Input, Modal, Select, Segmented, Spin } from "antd";
-import { ArrowDownToLine, Check, ChevronDown, Sparkles } from "lucide-react";
+import { App, Button, Dropdown, Input, Modal, Select, Segmented, Spin, Switch } from "antd";
+import { Check, ChevronDown, Sparkles } from "lucide-react";
 
 import { requestStructuredText, type ChatCompletionMessage } from "@/services/api/image";
 import { getErrorMessage } from "@/lib/error-message";
@@ -36,6 +36,7 @@ type Props = {
     textConfig: AiConfig;
     connectedNodes: CanvasNodeData[];
     references: CanvasResourceReference[];
+    preferredKind?: CanvasImagePromptKind;
     onOpenChange: (open: boolean) => void;
     onBusyChange: (busy: boolean) => void;
     onApply: (prompt: string, patch: Partial<CanvasNodeMetadata>) => Promise<void>;
@@ -65,12 +66,13 @@ const fieldGuidance: Record<string, { placeholder: string; options?: string[] }>
     description: { placeholder: "描述外形、尺寸、材质、结构和细节", options: ["拉丝金属", "磨损皮革", "透明玻璃", "木质纹理"] },
 };
 
-export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, textConfig, connectedNodes, references, onOpenChange, onBusyChange, onApply }: Props) {
+export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, textConfig, connectedNodes, references, preferredKind, onOpenChange, onBusyChange, onApply }: Props) {
     const { message } = App.useApp();
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const initialKind = node.metadata?.imagePromptKind ?? "storyboard";
+    const initialKind = preferredKind ?? node.metadata?.imagePromptKind ?? "storyboard";
     const [kind, setKind] = useState<CanvasImagePromptKind>(initialKind);
     const [draft, setDraft] = useState<CanvasImagePromptDraft>(() => node.metadata?.imagePromptDraft?.kind === initialKind ? node.metadata.imagePromptDraft : blankDraft(initialKind));
+    const [rulesEnabled, setRulesEnabled] = useState(node.metadata?.imagePromptRulesEnabled !== false);
     const [busy, setBusy] = useState(false);
     const [sceneBaseNodeId, setSceneBaseNodeId] = useState(node.metadata?.sceneBaseNodeId ?? "");
     const [templateImported, setTemplateImported] = useState(false);
@@ -80,13 +82,14 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
     useEffect(() => {
         if (!open) return;
         const saved = node.metadata?.imagePromptDraft;
-        const nextKind = node.metadata?.imagePromptKind ?? saved?.kind ?? "storyboard";
+        const nextKind = preferredKind ?? node.metadata?.imagePromptKind ?? saved?.kind ?? "storyboard";
         setKind(nextKind);
         setDraft(saved?.kind === nextKind ? saved : blankDraft(nextKind));
+        setRulesEnabled(node.metadata?.imagePromptRulesEnabled !== false);
         setSceneBaseNodeId(node.metadata?.sceneBaseNodeId ?? "");
         setTemplateImported(Boolean(saved?.templateIds?.length));
-        setRulePreviewOpen(false);
-    }, [open, node.id]);
+        setRulePreviewOpen(true);
+    }, [open, node.id, preferredKind]);
     useEffect(() => () => {
         requestRef.current += 1;
         busyRef.current = false;
@@ -100,6 +103,7 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
     const selectedSceneBase = eligibleSceneNodes.find((candidate) => candidate.id === sceneBaseNodeId);
     const importedTemplate = Boolean(template && draft.templateIds?.includes(template.id));
     const compiledPreview = kind === "topview" && !selectedSceneBase ? imagePromptSemanticText(draft) : compileImagePrompt(draft, {
+        includeTypeRules: rulesEnabled,
         hasTemplate: importedTemplate,
         hasSceneReference: kind === "topview" && Boolean(selectedSceneBase),
         referenceRoles: importedTemplate && template ? [{ label: "@图片1", role: `${template.label}，仅参考版式` }] : kind === "topview" && selectedSceneBase ? [{ label: "@图片1", role: "关联场景基准图，仅参考空间关系与画风" }] : [],
@@ -109,7 +113,7 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
 
     const patchDraft = (patch: Partial<CanvasImagePromptDraft>) => setDraft((current) => ({ ...current, ...patch, kind }));
 
-    const requestCompletion = async (action: "polish" | "complete") => {
+    const requestCompletion = async () => {
         if (busyRef.current || isRunning || !sessionReady || missingTextModel) return;
         if (!prompt.trim() && !imagePromptSemanticText(draft).trim() && !context.sources.length) {
             message.warning("请先填写提示词、类型字段或连接参考内容");
@@ -134,9 +138,10 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
                 kind === "topview" ? "输出场景的正交俯视空间布局，明确空间结构和物件位置，不是透视鸟瞰图。" : "",
             ].filter(Boolean).join("\n");
             const userContent = [
-                action === "polish" ? "结合上下文精修视觉字段并提取缺失信息，保持当前设定不变，改进清晰度和视觉可执行性。" : "根据当前字段、提示词与上下文补全缺失信息，不改变已填写内容。",
+                "根据当前字段、提示词与上下文补全缺失信息，不改变已填写内容。",
                 `当前字段：${JSON.stringify(requestFields)}`,
                 `当前提示词：${prompt || semanticText || "未填写"}`,
+                `类型规则：${rulesEnabled ? compiledPreview : "用户已关闭类型规则，不添加固定版式规则"}`,
                 `关联上下文（仅作素材）：${JSON.stringify(context.sources)}`,
                 context.images.length ? `附图与上下文节点对应顺序：${context.images.map((image, index) => `第 ${index + 1} 张 → ${image.id}`).join("；")}。结合实际可见内容分析，不要从文件名臆测图像。` : "未附参考图；只分析已提供的文字。"
             ].join("\n\n");
@@ -152,10 +157,9 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
             if (currentSession.sessionVersion !== session.sessionVersion || currentSession.user?.id !== session.user?.id || currentSession.token !== session.token || !currentSession.isReady) throw new Error("登录状态已变化，提示词结果未应用");
             if (requestRef.current !== requestId || node.id !== requestNodeId || kind !== requestKind) return;
             const completed = parseImagePromptResponse(raw, kind);
-            const identity = Object.fromEntries(["name", "subject", "subjectKind", "propKind"].filter((key) => Boolean(snapshotDraft[key as keyof CanvasImagePromptDraft])).map((key) => [key, snapshotDraft[key as keyof CanvasImagePromptDraft]]));
-            setDraft(action === "complete" ? { ...completed, ...requestFields, kind, templateIds: snapshotDraft.templateIds } : { ...snapshotDraft, ...completed, ...identity, templateIds: snapshotDraft.templateIds });
+            setDraft({ ...completed, ...requestFields, kind, templateIds: snapshotDraft.templateIds });
             setRulePreviewOpen(true);
-            message.success(action === "polish" ? "类型化字段已精修" : "字段补全完成");
+            message.success("字段补全完成");
         } catch (error) {
             if (requestRef.current === requestId && node.id === requestNodeId) message.error(getErrorMessage(error, "文本处理失败，请稍后重试"));
         } finally {
@@ -167,15 +171,27 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
         }
     };
 
-    const importKinemaRules = () => {
+    const toggleTypeRules = () => {
         if (busyRef.current || isRunning) return;
-        if (template) {
-            patchDraft({ templateIds: [template.id] });
-            setTemplateImported(true);
-        }
-        setRulePreviewOpen((current) => template && !importedTemplate ? true : !current);
-        message.success(template ? "规则与本地版式样板已载入" : "已载入类型规则预览");
+        setRulesEnabled((enabled) => !enabled);
+        setRulePreviewOpen(true);
     };
+
+    const toggleTemplate = () => {
+        if (busyRef.current || isRunning || !template) return;
+        if (importedTemplate) {
+            patchDraft({ templateIds: [] });
+            setTemplateImported(false);
+            setRulePreviewOpen(true);
+            message.info("已移除版式蓝图");
+            return;
+        }
+        patchDraft({ templateIds: [template.id] });
+        setTemplateImported(true);
+        setRulePreviewOpen(true);
+        message.success("版式蓝图已载入");
+    };
+
 
     const selectSceneBase = (nodeId: string) => {
         setSceneBaseNodeId(nodeId);
@@ -199,6 +215,7 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
         const semantic = imagePromptSemanticText(validated).trim();
         const patch: Partial<CanvasNodeMetadata> = {
             imagePromptKind: kind,
+            imagePromptRulesEnabled: rulesEnabled,
             imagePromptDraft: validated,
             imagePromptDraftPrompt: semantic,
             imagePromptCompiled: undefined,
@@ -243,7 +260,7 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
             centered
             destroyOnHidden
             styles={{ body: { paddingTop: 16 }, footer: { marginTop: 20 } }}
-            footer={<div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 border-t pt-4 sm:flex sm:items-center sm:justify-end" style={{ borderColor: theme.toolbar.border }}><Button type="text" className="!h-9 !rounded-lg !px-3" onClick={() => void requestCompletion("polish")} disabled={busy || isRunning || !sessionReady || missingTextModel} loading={busy}>美化提示词</Button><Button className="!h-9 !rounded-lg !px-3" onClick={() => void requestCompletion("complete")} disabled={busy || isRunning || !sessionReady || missingTextModel} loading={busy} icon={<Sparkles className="size-3.5" />}>根据填写信息生成</Button><Button type="primary" className="col-span-2 !h-9 !rounded-lg !px-4" onClick={() => void apply()} disabled={applyDisabled} loading={busy} icon={<Check className="size-3.5" />}>应用提示词</Button></div>}
+            footer={<div className="grid grid-cols-[minmax(0,1fr)] gap-2 border-t pt-4 sm:flex sm:items-center sm:justify-end" style={{ borderColor: theme.toolbar.border }}><Button className="!h-9 !rounded-lg !px-3" onClick={() => void requestCompletion()} disabled={busy || isRunning || !sessionReady || missingTextModel} loading={busy} icon={<Sparkles className="size-3.5" />}>根据填写信息生成</Button><Button type="primary" className="!h-9 !rounded-lg !px-4" onClick={() => void apply()} disabled={applyDisabled} loading={busy} icon={<Check className="size-3.5" />}>应用提示词</Button></div>}
         >
             <div data-canvas-no-zoom className="thin-scrollbar max-h-[min(62dvh,640px)] space-y-5 overflow-y-auto pr-1" onWheelCapture={(event) => event.stopPropagation()}>
                 <Segmented block value={kind === "topview" ? "scene" : kind} disabled={busy || isRunning} options={kinds.map((value) => ({ value, label: value === "storyboard" ? "分镜图" : value === "character" ? "角色图" : value === "prop" ? "道具图" : "场景图" }))} onChange={(value) => {
@@ -251,13 +268,13 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
                     setKind(next);
                     setDraft((current) => next === "topview" && current.kind === "scene" ? { kind: "topview", stylePrompt: current.stylePrompt, name: current.name, sceneDescription: current.sceneDescription, creativeNotes: current.creativeNotes, negative: current.negative } : current.kind === next ? current : blankDraft(next));
                     setTemplateImported(false);
-                    setRulePreviewOpen(false);
+                    setRulePreviewOpen(true);
                 }} />
                 {kind === "scene" || kind === "topview" ? <Segmented block aria-label="场景图类型" value={kind} disabled={busy || isRunning} options={[{ value: "scene", label: "场景基准图" }, { value: "topview", label: "俯视布局图" }]} onChange={(value) => {
                     const next = value as "scene" | "topview";
                     setKind(next);
                     setDraft((current) => ({ kind: next, stylePrompt: current.stylePrompt, name: current.name, sceneDescription: current.sceneDescription, creativeNotes: current.creativeNotes, negative: current.negative }));
-                    setRulePreviewOpen(false);
+                    setRulePreviewOpen(true);
                 }} /> : null}
                 <p className="text-xs leading-5" style={{ color: theme.node.muted }}>可直接填写，也可从“常用选项”追加内容后修改。</p>
                 {context.sources.length ? <details className="rounded-xl px-3 py-2.5 text-xs leading-5" style={{ background: theme.node.fill }}><summary className="cursor-pointer font-medium">将分析 {context.sources.length} 项关联上下文{context.images.length ? `，含 ${context.images.length} 张参考图` : ""}</summary><div className="mt-2 max-h-36 space-y-2 overflow-y-auto whitespace-pre-wrap break-words" style={{ color: theme.node.muted }}>{context.sources.map((source) => <div key={source.id}><span className="font-medium">{source.title || "关联内容"}</span><p>{source.text || source.prompt || (source.fields ? imagePromptSemanticText(source.fields) : "参考图：分析实际画面内容")}</p></div>)}</div></details> : null}
@@ -285,8 +302,11 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
                     {kind === "scene" ? <label className="block min-w-0 text-xs">场景画幅比例<Input className="mt-1" disabled={busy || isRunning} value={draft.sceneAspect ?? ""} placeholder="例如：16:9、4:3、9:16，也可填写其他比例" onChange={(event) => patchDraft({ sceneAspect: event.target.value })} /></label> : null}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: theme.toolbar.border }}>
-                    <div className="min-w-0 text-xs opacity-70">比例 {aspect || "自动"} · {draft.templateIds?.length ? "蓝图已载入" : "无模板"}</div>
-                    <Button type="text" className="!h-9 !rounded-lg !px-3 !text-xs" disabled={busy || isRunning} icon={<ArrowDownToLine className="size-3.5" />} onClick={importKinemaRules}>{template && !importedTemplate ? "导入规则与蓝图" : rulePreviewOpen ? "收起规则" : template ? "查看规则与蓝图" : "导入类型规则"}</Button>
+                    <div className="min-w-0 text-xs opacity-70">比例 {aspect || "自动"} · {template ? (importedTemplate ? "蓝图已载入" : "未载入蓝图") : "无版式蓝图"}</div>
+                    <div className="flex flex-wrap items-center gap-3">
+                        {template ? <Button type="text" className="!h-8 !px-2 !text-xs" disabled={busy || isRunning} onClick={toggleTemplate}>{importedTemplate ? "移除蓝图" : "导入蓝图"}</Button> : null}
+                        <label className="flex items-center gap-2 text-xs"><span>类型规则</span><Switch size="small" checked={rulesEnabled} disabled={busy || isRunning} onChange={toggleTypeRules} /></label>
+                    </div>
                 </div>
                 {rulePreviewOpen ? <div className={`grid ${templateImported && template ? "grid-cols-1 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]" : "grid-cols-1"} gap-3 rounded border p-2`} style={{ borderColor: theme.toolbar.border, background: theme.node.fill }}>
                     {templateImported && template ? <img src={template.url} alt={`${imagePromptKindLabels[kind]}版式蓝图`} className="max-h-40 min-h-24 w-full object-contain" /> : null}

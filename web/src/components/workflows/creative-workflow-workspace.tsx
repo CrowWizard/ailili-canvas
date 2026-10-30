@@ -3,7 +3,7 @@ import { ControlledImage, ControlledPreviewImage } from "@/components/controlled
 
 import { getErrorMessage } from "@/lib/error-message";
 import { Alert, App, Button, Checkbox, Empty, Input, Modal, Select, Space, Switch, Tag, Typography } from "antd";
-import { AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, Download, Edit3, FilePlus2, Globe2, Layers3, LoaderCircle, LockKeyhole, Play, Plus, Sparkles, Trash2, WandSparkles } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, Copy, Download, Edit3, FilePlus2, Globe2, Layers3, LockKeyhole, Play, Plus, Sparkles, Trash2, WandSparkles } from "lucide-react";
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
 import { downloadRemoteMedia } from "@/services/file-storage";
@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getUserLocalForage, isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { ImageSettingsPanel, workspaceSettingsTheme, type SettingsPanelTheme } from "@/components/image-settings-panel";
+import { LogoLoader } from "@/components/logo-loader";
 import { ModelPicker } from "@/components/model-picker";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
@@ -1327,7 +1328,7 @@ export function CreativeWorkflowWorkspace({
                     ))}
                     {!filteredWorkflows.length ? (
                         <div className="col-span-full rounded-lg border border-dashed border-[var(--workspace-border)] bg-[var(--workspace-surface)] py-14  ">
-                            {workflowLoading ? <div className="flex items-center justify-center gap-2 text-sm text-[var(--workspace-muted)]"><LoaderCircle className="size-4 animate-spin" />正在加载工作流</div> : workflowLoadError ? <div role="alert" className="flex items-center justify-center gap-2 px-4 text-sm text-[var(--ant-color-error)]"><AlertCircle className="size-4 shrink-0" />工作流加载失败：{workflowLoadError}</div> : <Empty description="暂无工作流" />}
+                            {workflowLoading ? <div className="flex items-center justify-center gap-2 text-sm text-[var(--workspace-muted)]"><LogoLoader size={16} />正在加载工作流</div> : workflowLoadError ? <div role="alert" className="flex items-center justify-center gap-2 px-4 text-sm text-[var(--ant-color-error)]"><AlertCircle className="size-4 shrink-0" style={{ color: "var(--ant-color-error)" }} />工作流加载失败：{workflowLoadError}</div> : <Empty description="暂无工作流" />}
                         </div>
                     ) : null}
                 </section>
@@ -1336,7 +1337,7 @@ export function CreativeWorkflowWorkspace({
                     <section className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 text-base font-semibold">
-                                <LoaderCircle className={`size-4 ${runningTaskCount ? "animate-spin" : ""}`} />
+                                <LogoLoader size={16} />
                                 工作流任务
                                 <Tag className="m-0">{workflowTasks.length} 个</Tag>
                                 {runningTaskCount ? (
@@ -1741,7 +1742,7 @@ function WorkflowCard({ workflow, disabled, onRun, onEdit, onCopy, onDelete }: {
 function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: WorkflowTask; now: number; onCopyPrompt: () => void; onDownload: (image: WorkflowRunResult, index: number) => void }) {
     const elapsedMs = task.status === "running" ? now - task.startedAt : task.durationMs || (task.endedAt || task.startedAt) - task.startedAt;
     const statusView = {
-        running: { label: "运行中", color: "processing", icon: <LoaderCircle className="size-4 animate-spin" /> },
+        running: { label: "运行中", color: "processing", icon: <LogoLoader size={16} /> },
         success: { label: "成功", color: "success", icon: <CheckCircle2 className="size-4" /> },
         failed: { label: "失败", color: "error", icon: <AlertCircle className="size-4" /> },
     }[task.status];

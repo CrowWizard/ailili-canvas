@@ -48,8 +48,8 @@
 }
 
 .previewBrand { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--foreground); font-weight: 600; }
-.previewBrandMark, .showcaseLogo { display: block; background: url(/logo.png) center / contain no-repeat; mix-blend-mode: multiply; }
-:global(.dark) :is(.previewBrandMark, .showcaseLogo) { filter: invert(1); mix-blend-mode: screen; }
+.previewBrandMark, .showcaseLogo { display: block; background: url(/logo-32.png) center / contain no-repeat; }
+:global(.dark) :is(.previewBrandMark, .showcaseLogo) { filter: invert(1); }
 .previewBrandMark { width: 1.25rem; height: 1.25rem; }
 
 .node {
@@ -78,6 +78,7 @@
     .showcaseCopy { max-width: 32rem; }
     .showcaseTitle { margin-top: 1.25rem; font-size: clamp(2rem, 3vw, 3rem); font-weight: 600; line-height: 1.15; }
     .showcaseLogo { width: 2.5rem; height: 2.5rem; }
+    .showcaseLogo { background-image: url(/logo-64.png); }
     .formPane { min-height: 100dvh; padding: 3rem clamp(2rem, 6vw, 6rem); }
 }
 

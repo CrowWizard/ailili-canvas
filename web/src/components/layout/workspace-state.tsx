@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { FolderOpen, SearchX, TriangleAlert } from "lucide-react";
+import { LogoLoader } from "@/components/logo-loader";
 
 export function WorkspaceState({ title, description, variant = "empty", action }: { title: string; description: string; variant?: "empty" | "no-results" | "error"; action?: ReactNode }) {
     const Icon = variant === "error" ? TriangleAlert : variant === "no-results" ? SearchX : FolderOpen;
@@ -17,17 +18,8 @@ export function WorkspaceLoadingState({ label = "正在加载素材" }: { label?
     return (
         <section aria-busy="true" aria-label={label} role="status">
             <span className="sr-only">{label}，请稍候。</span>
-            <div className="workspace-collection-grid" aria-hidden>
-                {Array.from({ length: 6 }, (_, index) => (
-                    <div key={index} className="overflow-hidden rounded-2xl border border-[var(--workspace-border)]">
-                        <div className="aspect-[4/3] animate-pulse bg-[var(--workspace-surface-muted)] motion-reduce:animate-none" />
-                        <div className="space-y-3 p-4">
-                            <div className="h-4 w-2/3 rounded bg-[var(--workspace-surface-muted)]" />
-                            <div className="h-3 w-4/5 rounded bg-[var(--workspace-surface-muted)]" />
-                            <div className="h-7 w-24 rounded bg-[var(--workspace-surface-muted)]" />
-                        </div>
-                    </div>
-                ))}
+            <div className="flex min-h-40 items-center justify-center text-sm text-[var(--workspace-muted)]">
+                <LogoLoader size={34} label={label} />
             </div>
         </section>
     );

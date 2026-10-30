@@ -1,8 +1,9 @@
 "use client";
 
 import { memo } from "react";
-import { Bot, Check, CircleAlert, LoaderCircle, Square } from "lucide-react";
+import { Bot, Check, CircleAlert, Square } from "lucide-react";
 import { theme } from "antd";
+import { LogoLoader } from "@/components/logo-loader";
 import type { AnatomyChatMessage } from "../use-anatomy-chat";
 
 export const AnatomyChatReply = memo(function AnatomyChatReply({ message }: { message: AnatomyChatMessage }) {
@@ -21,7 +22,7 @@ export const AnatomyChatReply = memo(function AnatomyChatReply({ message }: { me
                 </li>)}
             </ol>
         </details> : null}
-        {running ? <div role="status" className="flex items-start gap-2 text-xs text-[var(--workspace-muted)]"><LoaderCircle className="mt-0.5 size-3.5 shrink-0 animate-spin" /><span>{latest?.message || "正在准备制作…"}{latest?.entityName ? `：${latest.entityName}` : ""}</span></div> : <div role={message.status === "error" ? "alert" : undefined} className="flex items-start gap-2 whitespace-pre-wrap break-words" style={message.status === "error" ? { color: token.colorError } : undefined}>
+        {running ? <div role="status" className="flex items-start gap-2 text-xs text-[var(--workspace-muted)]"><LogoLoader size={14} /><span>{latest?.message || "正在准备制作…"}{latest?.entityName ? `：${latest.entityName}` : ""}</span></div> : <div role={message.status === "error" ? "alert" : undefined} className="flex items-start gap-2 whitespace-pre-wrap break-words" style={message.status === "error" ? { color: token.colorError } : undefined}>
             {message.status === "error" ? <CircleAlert className="mt-1 size-4 shrink-0" /> : message.status === "cancelled" ? <Square className="mt-1 size-3 shrink-0" /> : null}
             <span>{message.text}</span>
         </div>}

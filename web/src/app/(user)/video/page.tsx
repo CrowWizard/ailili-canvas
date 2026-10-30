@@ -16,7 +16,6 @@ import {
     Download,
     FolderPlus,
     History,
-    LoaderCircle,
     Music2,
     PanelBottom,
     PanelLeft,
@@ -33,6 +32,7 @@ import { App, Button, Checkbox, Empty, Input, Modal, Switch, Tag, Typography } f
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
 
+import { LogoLoader } from "@/components/logo-loader";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
@@ -2512,7 +2512,7 @@ function PendingVideoCard({ result, now, onCopyPrompt }: { result: GenerationRes
             <div className="relative aspect-video">
                 <div className="absolute inset-0 opacity-60" style={{ backgroundImage: "radial-gradient(circle, var(--workspace-border) 1.4px, transparent 1.6px)", backgroundSize: "16px 16px" }} />
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-[var(--workspace-muted)] ">
-                    <LoaderCircle className="size-6 animate-spin" />
+                    <LogoLoader size={28} />
                     {progress !== null ? <span className="font-semibold text-[var(--ant-color-info)]">正在创作 {progress}%</span> : <span>生成中</span>}
                     <span className="rounded-full bg-[var(--workspace-surface)] px-2 py-1 text-xs text-[var(--workspace-muted)] shadow-sm  ">{formatDuration(durationMs)}</span>
                     {result.taskNotice ? <span role="status" className="max-w-full px-4 text-center text-xs">{result.taskNotice}</span> : null}

@@ -2,7 +2,7 @@
 
 import { getErrorMessage } from "@/lib/error-message";
 import { memo, useMemo, useState, type CSSProperties } from "react";
-import { Bot, Check, ChevronDown, Circle, CircleAlert, Clock3, Copy, LoaderCircle, RotateCcw, Square } from "lucide-react";
+import { Bot, Check, ChevronDown, Circle, CircleAlert, Clock3, Copy, RotateCcw, Square } from "lucide-react";
 import { Button, Tooltip, theme as antdTheme } from "antd";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { CanvasAgentBlock, CanvasAgentBlockStatus, CanvasAgentPlanItem, CanvasAssistantMessage, CanvasNodeData } from "../types";
+import { LogoLoader } from "@/components/logo-loader";
 
 const STATUS_LABEL: Record<CanvasAgentBlockStatus, string> = { running: "正在执行", waiting: "等待确认", success: "已完成", error: "失败", cancelled: "已停止", interrupted: "已中断" };
 const PLAN_LABEL: Record<CanvasAgentPlanItem["status"], string> = { pending: "待执行", running: "进行中", waiting: "等待中", completed: "已完成", failed: "失败", cancelled: "已停止" };
@@ -19,7 +20,7 @@ const PLAN_BLOCK_STATUS: Record<CanvasAgentPlanItem["status"], CanvasAgentBlockS
 
 function StatusIcon({ status }: { status: CanvasAgentBlockStatus | "pending" }) {
     const { token } = antdTheme.useToken();
-    if (status === "running") return <LoaderCircle aria-label={STATUS_LABEL.running} className="size-3.5 shrink-0 animate-spin" />;
+    if (status === "running") return <LogoLoader size={14} label={STATUS_LABEL.running} />;
     if (status === "success") return <Check aria-label={STATUS_LABEL.success} className="size-3.5 shrink-0" style={{ color: token.colorSuccess }} />;
     if (status === "error" || status === "interrupted") return <CircleAlert aria-label={STATUS_LABEL[status]} className="size-3.5 shrink-0" style={{ color: token.colorError }} />;
     if (status === "waiting") return <Clock3 aria-label={STATUS_LABEL.waiting} className="size-3.5 shrink-0" style={{ color: token.colorWarning }} />;

@@ -47,7 +47,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: (user: AuthUser) => void 
     return (
         <>
             <div className="mb-7 text-center">
-                <img src="/logo.png" alt="枕墨" width={40} height={40} className="mx-auto mb-4 block size-10 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />
+                <img src="/logo-64.png" alt="枕墨" width={40} height={40} className="mx-auto mb-4 block size-10 object-contain dark:invert" />
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">{isRegistering ? "注册账号" : "账号登录"}</h1>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">{isRegistering ? "创建本地账号，注册后自动登录。" : "登录后使用画布、素材和云端服务。"}</p>
             </div>

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
-
 import { formatDuration } from "@/lib/image-utils";
 import { cn } from "@/lib/utils";
+import { LogoLoader } from "@/components/logo-loader";
+
 
 const pendingMessages = ["正在创建图片", "马上就好了", "再等等", "正在整理细节"];
 
@@ -30,7 +30,7 @@ export function ImageGenerationPending({ className, label, compact = false }: { 
                 }}
             />
             <div className="absolute left-4 top-4 flex items-center gap-2 text-[15px] font-medium text-stone-500 dark:text-stone-300">
-                <LoaderCircle className="size-4 animate-spin" />
+                <LogoLoader size={16} />
                 <span>{label || pendingMessages[index]}</span>
             </div>
             <div className="absolute bottom-4 left-4 right-4">

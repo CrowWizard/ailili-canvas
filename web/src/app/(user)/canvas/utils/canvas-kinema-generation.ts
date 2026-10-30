@@ -46,10 +46,11 @@ export async function prepareKinemaImageGeneration(node: CanvasNodeData, nodes: 
         const role = source?.metadata?.imagePromptKind;
         return { label: `@图片${index + 1}`, role: hasTemplate && index === 0 ? "版式样板，仅取布局" : role === "character" ? "角色外观、服装与身份" : role === "prop" ? "道具造型、结构与材质" : role === "topview" ? "空间布局，不取俯视视角与图纸线条" : role === "scene" ? "场景空间、陈设与光线" : "主体外观与视觉细节，不复制设定表版式" };
     });
-    const compiled = compileImagePrompt(draft, { hasTemplate, hasSceneReference: kind === "topview" && orderedReferences.length > 0, referenceRoles });
+    const compiled = compileImagePrompt(draft, { includeTypeRules: metadata.imagePromptRulesEnabled !== false, hasTemplate, hasSceneReference: kind === "topview" && orderedReferences.length > 0, referenceRoles });
     const size = imagePromptAspect(kind, config.size || draft.sceneAspect || "16:9");
     const snapshot: Partial<CanvasNodeMetadata> = {
         imagePromptKind: kind,
+        imagePromptRulesEnabled: metadata.imagePromptRulesEnabled !== false,
         imagePromptDraft: metadata.imagePromptDraft,
         imagePromptDraftPrompt: authorPrompt,
         imagePromptCompiled: compiled,

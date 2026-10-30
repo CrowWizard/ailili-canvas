@@ -16,7 +16,6 @@ import {
     FolderPlus,
     History,
     ImagePlus,
-    LoaderCircle,
     PanelBottom,
     PanelLeft,
     PenLine,
@@ -33,6 +32,7 @@ import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Segmented, Tag, Typ
 import { saveAs } from "file-saver";
 
 import { getUserLocalForage, isCurrentUserSession as matchesUserSession } from "@/lib/user-scoped-storage";
+import { LogoLoader } from "@/components/logo-loader";
 
 import { ImageSettingsPanel, imageFormatLabel, imageQualityLabel, imageSizeLabel, imageSizeOptions, workspaceSettingsTheme } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
@@ -1703,7 +1703,7 @@ function ReferenceStrip({ references, compact = false, className = "", onRemoveR
             ))}
             {Array.from({ length: uploadingCount }).map((_, i) => (
                 <div key={`loading-${i}`} className={`${compact ? "size-12" : "size-20"} shrink-0 flex items-center justify-center rounded-md border border-[var(--workspace-border)]  bg-[var(--workspace-surface-muted)] `}>
-                    <LoaderCircle className="size-5 animate-spin text-[var(--workspace-muted)]" />
+                    <LogoLoader size={20} />
                 </div>
             ))}
             {!references.length && !uploadingCount ? <div className="flex min-w-full items-center justify-center text-sm text-[var(--workspace-muted)]">暂无参考图</div> : null}
@@ -2163,7 +2163,7 @@ function PendingImageCard({ result, now, onCopyPrompt }: { result: GenerationRes
                     }}
                 />
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-[var(--workspace-muted)] ">
-                    <LoaderCircle className="size-6 animate-spin" />
+                    <LogoLoader size={28} />
                     <span>生成中</span>
                     <span className="rounded-full bg-[var(--workspace-surface)] px-2 py-1 text-xs text-[var(--workspace-muted)] shadow-sm  ">{formatDuration(Math.max(0, now - result.createdAt))}</span>
                     {result.taskNotice ? <span role="status" className="max-w-full px-4 text-center text-xs">{result.taskNotice}</span> : null}

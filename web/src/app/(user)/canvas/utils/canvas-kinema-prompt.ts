@@ -35,6 +35,7 @@ export interface CanvasImagePromptDraft {
 
 export interface CanvasImagePromptContext {
     hasTemplate?: boolean;
+    includeTypeRules?: boolean;
     referenceRoles?: { label: string; role: string }[];
     hasSceneReference?: boolean;
 }
@@ -205,22 +206,23 @@ export function compileImagePrompt(draft: CanvasImagePromptDraft, context: Canva
     if (draft.kind === "topview" && !context.hasSceneReference) {
         throw new Error("场景俯视布局图必须附上对应场景基准图");
     }
+    const includeTypeRules = context.includeTypeRules !== false;
     const parts: (string | undefined | false)[] = [draft.stylePrompt];
-    if (draft.kind === "topview") parts.push(topviewStyle, topviewMedium, topviewReference);
-    else if (context.hasTemplate && (draft.kind === "character" || draft.kind === "prop")) parts.push(templateRole(draft.kind));
-    if (draft.kind === "storyboard") {
+    if (includeTypeRules && draft.kind === "topview") parts.push(topviewStyle, topviewMedium, topviewReference);
+    else if (includeTypeRules && context.hasTemplate && (draft.kind === "character" || draft.kind === "prop")) parts.push(templateRole(draft.kind));
+    if (includeTypeRules && draft.kind === "storyboard") {
         parts.push(storyFrame);
         if (context.referenceRoles?.length) parts.push(storyReference);
     }
     if (context.referenceRoles?.length) {
         parts.push(`参考图对应职责：${context.referenceRoles.map(({ label, role }) => `${label}：${role}`).join("；")}`);
     }
-    if (draft.kind === "character") parts.push(...characterRules(draft.subjectKind === "robot"));
+    if (includeTypeRules && draft.kind === "character") parts.push(...characterRules(draft.subjectKind === "robot"));
     parts.push(...authorParts(draft, false, false));
-    if (draft.kind === "character") parts.push(...characterTail(draft.subjectKind === "robot"));
-    if (draft.kind === "prop") parts.push(...propRules(draft.propKind === "weapon"));
-    if (draft.kind === "scene") parts.push(...sceneRules);
-    if (draft.kind === "topview") parts.push(...topviewRules);
+    if (includeTypeRules && draft.kind === "character") parts.push(...characterTail(draft.subjectKind === "robot"));
+    if (includeTypeRules && draft.kind === "prop") parts.push(...propRules(draft.propKind === "weapon"));
+    if (includeTypeRules && draft.kind === "scene") parts.push(...sceneRules);
+    if (includeTypeRules && draft.kind === "topview") parts.push(...topviewRules);
     return `${join(parts)}。避免出现：${negativeText(draft)}`;
 }
 

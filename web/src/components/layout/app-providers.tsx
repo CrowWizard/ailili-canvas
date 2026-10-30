@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo } from "react";
 import { ProConfigProvider } from "@ant-design/pro-components";
@@ -15,7 +16,11 @@ import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { UserSettingsModal } from "@/components/layout/user-settings-modal";
+import { LogoLoader } from "@/components/logo-loader";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
+type ReactRuntimeGlobal = typeof globalThis & { React?: typeof React };
+const reactRuntimeGlobal = globalThis as ReactRuntimeGlobal;
+if (!reactRuntimeGlobal.React) reactRuntimeGlobal.React = React;
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -47,7 +52,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }, [dark, theme, workspace]);
 
     return (
-        <ConfigProvider locale={zhCN} theme={workspace.theme}>
+            <ConfigProvider locale={zhCN} theme={workspace.theme} spin={{ indicator: <LogoLoader size={20} /> }}>
             <ProConfigProvider dark={dark}>
                 <App className="workspace-surface h-full" style={workspace.style}>
                     <QueryClientProvider client={queryClient}>

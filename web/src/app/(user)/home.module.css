@@ -3,8 +3,8 @@
 .hero { position: relative; min-width: 0; padding: 32px; overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 12px; background-color: var(--workspace-surface-muted); background-image: radial-gradient(circle, color-mix(in srgb, var(--workspace-ink) 14%, transparent) .5px, transparent 1.5px); background-size: 18px 18px; }
 .guestHeader { display: flex; max-width: 1000px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 0 auto 24px; padding-inline: 24px; }
 .greeting { display: flex; min-width: 0; align-items: center; gap: 12px; }
-.greetingLogo { width: 48px; height: 48px; flex-shrink: 0; background: url(/logo.png) center / 150% no-repeat; mix-blend-mode: multiply; }
-:global(.dark) .greetingLogo { filter: invert(1); mix-blend-mode: screen; }
+.greetingLogo { width: 48px; height: 48px; flex-shrink: 0; background: url(/logo-64.png) center / contain no-repeat; }
+:global(.dark) .greetingLogo { filter: invert(1); }
 .greeting h2 { margin: 0; font-size: clamp(20px, 2.5vw, 30px); font-weight: 600; line-height: 1.4; }
 .greeting h2 > span { color: var(--workspace-muted); font-size: .7em; font-weight: 400; }
 .chat { width: 100%; max-width: 1000px; margin-inline: auto; padding-inline: 24px; }

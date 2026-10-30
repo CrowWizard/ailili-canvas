@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, LoaderCircle, Maximize2, WandSparkles } from "lucide-react";
-import { Button, Modal, Tooltip } from "antd";
-
+import { ArrowUp, ChevronDown, Maximize2, WandSparkles } from "lucide-react";
+import { App, Button, Dropdown, Modal, Tooltip } from "antd";
 import { ModelPicker } from "@/components/model-picker";
+import { getErrorMessage } from "@/lib/error-message";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { CreditSymbol } from "@/constant/credits";
@@ -23,8 +23,20 @@ import { PANORAMA_IMAGE_SIZE, isCanvasImageNodeType, isPanoramaNodeType } from "
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
 import { useCanvasNodeConfigDraft } from "./use-canvas-node-config-draft";
 import { CanvasImagePromptAssistant } from "./canvas-image-prompt-assistant";
-
+import { requestImageQuestion, type ChatCompletionMessage } from "@/services/api/image";
+import { imagePromptContext } from "../utils/canvas-image-prompt-context";
+import { compileImagePrompt, imagePromptKindLabels, type CanvasImagePromptKind } from "../utils/canvas-kinema-prompt";
+import { imageToDataUrl } from "@/services/image-storage";
+import { useUserStore } from "@/stores/use-user-store";
 export type { CanvasVideoFrameOption };
+import { LogoLoader } from "@/components/logo-loader";
+
+const promptPolishKinds = [
+    { key: "storyboard", label: "分镜图（单帧剧情画面）" },
+    { key: "character", label: "角色图（三视设定）" },
+    { key: "prop", label: "道具图（三视图与细节）" },
+    { key: "scene", label: "场景图（连续全幅场景）" },
+];
 
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
 
@@ -80,9 +92,62 @@ export function CanvasNodePromptPanel({
     const previousPromptRef = useRef({ id: node.id, value: sourcePrompt });
     const [expanded, setExpanded] = useState(false);
     const [assistantOpen, setAssistantOpen] = useState(false);
+    const [assistantKind, setAssistantKind] = useState<CanvasImagePromptKind>(node.metadata?.imagePromptKind ?? "storyboard");
     const [promptBusy, setPromptBusy] = useState(false);
+    const [polishing, setPolishing] = useState(false);
     const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+    const polishRequestRef = useRef(0);
+    const { message } = App.useApp();
     const textConfig = { ...buildNodeConfig(globalConfig, node, "text"), model: globalConfig.textModel || defaultConfig.textModel, textChannelId: globalConfig.textChannelId, activeChannelId: globalConfig.textChannelId };
+    const openPromptPolish = async (kind: CanvasImagePromptKind) => {
+        if (promptBusy || polishing || isRunning) return;
+        if (!textConfig.model?.trim() || !textConfig.textModels.includes(textConfig.model)) {
+            message.warning("请先配置文本模型，再美化提示词");
+            return;
+        }
+        const currentPrompt = prompt.trim();
+        const context = imagePromptContext(node, connectedNodes, mentionReferences);
+        const upstreamText = context.sources.map((source) => ({ title: source.title, text: source.text, prompt: source.prompt, fields: source.fields })).filter((source) => source.text || source.prompt || source.fields);
+        if (!currentPrompt && !upstreamText.length) {
+            message.warning("请先填写提示词，或连接包含文字／属性的节点");
+            return;
+        }
+        const requestId = ++polishRequestRef.current;
+        const requestNodeId = node.id;
+        const session = useUserStore.getState();
+        const draft = node.metadata?.imagePromptDraft?.kind === kind ? node.metadata.imagePromptDraft : { kind };
+        const referenceRoles = context.images.map((image, index) => ({ label: `@图片${index + 1}`, role: "参考图的实际画面内容与视觉属性" }));
+        const typeRules = compileImagePrompt(draft, { includeTypeRules: true, hasTemplate: Boolean(draft.templateIds?.length), referenceRoles });
+        const messages: ChatCompletionMessage[] = [
+            { role: "system", content: `你是图像生成提示词优化器。将输入整理成一条完整、可直接生图的最终 prompt。类型：${imagePromptKindLabels[kind]}。保留当前 prompt、上游文字及属性中已有的明确事实与创作意图，不臆造信息；去除节点说明和元数据格式；完整落实给定类型规则。只返回 prompt 正文，不输出解释、标题或 markdown。` },
+            { role: "user", content: `当前 prompt 框内容：\n${currentPrompt || "（为空）"}\n\n上游文字与属性：\n${JSON.stringify(upstreamText)}\n\n类型规则（必须落实）：\n${typeRules}` },
+        ];
+        setPolishing(true);
+        setPromptBusy(true);
+        try {
+            const result = await requestImageQuestion(textConfig, messages, () => {});
+            const currentSession = useUserStore.getState();
+            if (currentSession.sessionVersion !== session.sessionVersion || currentSession.user?.id !== session.user?.id || currentSession.token !== session.token || !currentSession.isReady) throw new Error("登录状态已变化，精修结果未保存");
+            if (polishRequestRef.current !== requestId || node.id !== requestNodeId) return;
+            const polishedPrompt = result.trim().replace(/^```(?:\w+)?\s*|\s*```$/gu, "").trim();
+            if (!polishedPrompt) throw new Error("模型未返回有效提示词");
+            await saveConfig(node.id, { prompt: polishedPrompt });
+            if (polishRequestRef.current !== requestId || node.id !== requestNodeId) return;
+            updatePrompt(polishedPrompt, true);
+            message.success("提示词已精修并保存");
+        } catch (error) {
+            if (polishRequestRef.current === requestId && node.id === requestNodeId) message.error(getErrorMessage(error, "提示词精修失败，原内容已保留"));
+        } finally {
+            if (polishRequestRef.current === requestId) {
+                setPolishing(false);
+                setPromptBusy(false);
+            }
+        }
+    };
+    const openPromptAssistant = () => {
+        setAssistantKind(node.metadata?.imagePromptKind ?? "storyboard");
+        setAssistantOpen(true);
+    };
     const promptLines = Math.min(10, Math.max(3, prompt.split("\n").length));
     const promptHeight = promptLines * 20 + 36;
     const price = modelCosts?.find((item) => item.model === config.model);
@@ -131,28 +196,29 @@ export function CanvasNodePromptPanel({
                         <CanvasNodeReferenceBar nodeId={node.id} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} onInsertReference={(reference) => insertReferenceRef.current?.(reference)} trailing={<CanvasPromptLibrary onSelect={updatePrompt} inline open={promptLibraryOpen} onOpenChange={setPromptLibraryOpen} />} />
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                        {mode === "image" && !isPanorama ? <Button type="text" className="!h-7 !rounded-md !px-2 !text-xs" style={{ color: theme.node.muted }} icon={<WandSparkles className="size-3.5" />} disabled={promptBusy || isRunning} onClick={() => setAssistantOpen(true)} aria-label="图片提示词助手">提示词助手</Button> : null}
+                        {mode === "image" && !isPanorama ? <div className="flex items-center gap-0.5"><Dropdown trigger={["click"]} placement="bottomRight" menu={{ items: promptPolishKinds, onClick: ({ key }) => openPromptPolish(key as CanvasImagePromptKind) }} disabled={promptBusy || isRunning}><Button type="text" className="!h-7 !rounded-md !px-2 !text-xs" style={{ color: theme.node.muted }} icon={<WandSparkles className="size-3.5" />} disabled={promptBusy || isRunning} aria-label="按类型美化提示词">美化提示词<ChevronDown className="ml-1 size-3" /></Button></Dropdown><Button type="text" className="!h-7 !rounded-md !px-2 !text-xs" style={{ color: theme.node.muted }} disabled={promptBusy || isRunning} onClick={openPromptAssistant} aria-label="打开提示词助手">提示词助手</Button></div> : null}
                         <Tooltip title="放大编辑">
                             <Button type="text" className="!h-7 !w-7 !min-w-7 !rounded-md !bg-transparent !p-0" style={{ color: theme.node.muted }} icon={<Maximize2 className="size-3.5" />} disabled={promptBusy} onClick={() => setExpanded(true)} aria-label="放大编辑" />
                         </Tooltip>
                     </div>
                 </div>
-                <CanvasPromptChipInput
-                    value={prompt}
-                    references={mentionReferences}
-                    onChange={updatePrompt}
-                    onInsertReferenceReady={(insert) => {
-                        insertReferenceRef.current = insert;
-                    }}
-                    onContextMenuOpen={onContextMenuOpen}
-                    onContextMenuError={onContextMenuError}
-                    onSubmit={submit}
-                    readOnly={promptBusy}
-                    className="thin-scrollbar w-full resize-none rounded-xl px-3 py-2 text-sm leading-5 outline-none"
-                    style={{ height: promptHeight, minHeight: 96, maxHeight: 236, background: theme.node.fill, color: theme.node.text, transition: "height 160ms ease" }}
-                    placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
-                />
-            </div>
+                    <CanvasPromptChipInput
+                        value={prompt}
+                        references={mentionReferences}
+                        onChange={updatePrompt}
+                        onInsertReferenceReady={(insert) => {
+                            insertReferenceRef.current = insert;
+                        }}
+                        onContextMenuOpen={onContextMenuOpen}
+                        onContextMenuError={onContextMenuError}
+                        onSubmit={submit}
+                        readOnly={promptBusy}
+                        className="thin-scrollbar w-full resize-none rounded-xl px-3 py-2 text-sm leading-5 outline-none"
+                        style={{ height: promptHeight, minHeight: 96, maxHeight: 236, background: theme.node.fill, color: theme.node.text, transition: "height 160ms ease" }}
+                        placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
+                    />
+                    {promptBusy ? <div className="absolute inset-x-0 bottom-0 top-9 z-10 flex items-center justify-center rounded-xl" style={{ background: `${theme.node.fill}e6`, color: theme.node.text }}><LogoLoader size={30} label={polishing ? "正在美化提示词" : "正在处理提示词"} /></div> : null}
+                </div>
 
             <div className="mt-1.5 flex min-w-0 items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -228,13 +294,13 @@ export function CanvasNodePromptPanel({
                         <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-9 !min-w-[80px] !justify-start !rounded-xl !px-2.5" />
                     ) : null}
                 </div>
-                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" loading={submitting} disabled={isRunning || promptBusy || !canSubmit} onClick={() => void submit()} aria-label="生成">
+                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" loading={false} disabled={isRunning || promptBusy || !canSubmit} onClick={() => void submit()} aria-label="生成">
                     <span className="flex items-center gap-1">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums">
                             <CreditSymbol />
                             {priceLabel}
                         </span>
-                        {isRunning ? <LoaderCircle className="size-3.5 animate-spin" /> : <ArrowUp className="size-3.5" />}
+                        {submitting || isRunning ? <LogoLoader size={14} /> : <ArrowUp className="size-3.5" />}
                     </span>
                 </Button>
             </div>
@@ -259,7 +325,7 @@ export function CanvasNodePromptPanel({
                         }}
                     />
                         </div>
-                        {mode === "image" && !isPanorama ? <Button type="text" className="!h-9 !shrink-0 !rounded-lg !px-3" style={{ color: theme.node.text }} icon={<WandSparkles className="size-4" />} disabled={promptBusy || isRunning} onClick={() => setAssistantOpen(true)} aria-label="放大编辑中的图片提示词助手">提示词助手</Button> : null}
+                        {mode === "image" && !isPanorama ? <div className="flex shrink-0 items-center gap-1"><Dropdown trigger={["click"]} placement="bottomRight" menu={{ items: promptPolishKinds, onClick: ({ key }) => openPromptPolish(key as CanvasImagePromptKind) }} disabled={promptBusy || isRunning}><Button type="text" className="!h-9 !rounded-lg !px-3" style={{ color: theme.node.text }} icon={<WandSparkles className="size-4" />} disabled={promptBusy || isRunning} aria-label="按类型美化提示词">美化提示词<ChevronDown className="ml-1 size-3" /></Button></Dropdown><Button type="text" className="!h-9 !shrink-0 !rounded-lg !px-3" style={{ color: theme.node.text }} disabled={promptBusy || isRunning} onClick={openPromptAssistant} aria-label="打开提示词助手">提示词助手</Button></div> : null}
                     </div>
                     <div className="space-y-2"><div className="text-sm font-medium">提示词内容</div>
                     <CanvasPromptChipInput
@@ -285,6 +351,7 @@ export function CanvasNodePromptPanel({
                 open={assistantOpen}
                 node={node}
                 isRunning={isRunning}
+                preferredKind={assistantKind}
                 prompt={prompt}
                 textConfig={textConfig}
                 connectedNodes={connectedNodes}

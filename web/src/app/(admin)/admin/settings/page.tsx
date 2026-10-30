@@ -1,7 +1,7 @@
 "use client";
 
 import { getErrorMessage } from "@/lib/error-message";
-import { CheckCircleOutlined, DeleteOutlined, FormatPainterOutlined, LoadingOutlined, PlusOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, DeleteOutlined, FormatPainterOutlined, PlusOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import { json } from "@codemirror/lang-json";
 import { App, Button, Card, Col, Drawer, Flex, Form, Input, InputNumber, Modal, Row, Segmented, Select, Space, Switch, Table, Tabs, Tag, Typography } from "antd";
 import dynamic from "next/dynamic";
@@ -13,6 +13,7 @@ import { modelChannelApiKeyUrls, modelChannelDefaultBaseUrls } from "@/lib/model
 import { fetchAdminSettings, fetchChannelModels, measureAdminStorageProvider, saveAdminPrivateSettings, saveAdminPublicSettings, testChannelModel, type AdminModelChannel, type AdminModelCost, type AdminSettings, type AdminStorageProvider, type AdminPrivateSettings, type AdminPublicSettingsParts } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 import { ModelPricingEditor } from "./components/model-pricing-editor";
+import { LogoLoader } from "@/components/logo-loader";
 import { modelPriceError } from "@/lib/model-pricing";
 
 const CodeMirror = dynamic(() => import("@uiw/react-codemirror"), { ssr: false });
@@ -720,7 +721,7 @@ export default function AdminSettingsPage() {
                                     dataIndex: "model",
                                     width: 260,
                                     render: (value) => {
-                                        if (testingModels.includes(value)) return <Tag icon={<LoadingOutlined className="animate-spin" />}>测试中</Tag>;
+                                        if (testingModels.includes(value)) return <Tag icon={<LogoLoader size={14} />}>测试中</Tag>;
                                         const result = testResults[value];
                                         if (!result) return <Tag>未开始</Tag>;
                                         return result.status === "success" ? (

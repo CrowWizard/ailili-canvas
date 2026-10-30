@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import { Image as ImageIcon, LoaderCircle, MessageSquare, Music2, Play, Settings2, Video } from "lucide-react";
+import { Image as ImageIcon, MessageSquare, Music2, Play, Settings2, Video } from "lucide-react";
 import { Button, Segmented } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
@@ -17,6 +17,7 @@ import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas
 import { CanvasVideoSettingsPopover, type CanvasVideoFrameOption, type CanvasVideoResourceOption } from "./canvas-video-settings-popover";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "../types";
 import { useCanvasNodeConfigDraft } from "./use-canvas-node-config-draft";
+import { LogoLoader } from "@/components/logo-loader";
 
 type CanvasConfigNodePanelProps = {
     node: CanvasNodeData;
@@ -167,7 +168,7 @@ export function CanvasConfigNodePanel({ node: storedNode, isRunning, inputSummar
                         <CreditSymbol />
                         {priceLabel}
                     </span>
-                    {isRunning ? <LoaderCircle className="size-4 animate-spin" /> : <Play className="size-4" />}
+                    {isRunning ? <LogoLoader size={16} /> : <Play className="size-4" />}
                     <span>开始生成</span>
                 </span>
             </Button>

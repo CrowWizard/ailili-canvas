@@ -54,6 +54,7 @@ export type CanvasNodeMetadata = {
     composerContent?: string;
     prompt?: string;
     imagePromptKind?: CanvasImagePromptKind;
+    imagePromptRulesEnabled?: boolean;
     imagePromptDraft?: CanvasImagePromptDraft;
     imagePromptDraftPrompt?: string;
     imagePromptCompiled?: string;

@@ -99,7 +99,7 @@ function AdminFrame({ children }: { children: ReactNode }) {
         <nav aria-label="后台导航" className={styles.navigation}>
             <Flex align="center" gap={10} style={{ minHeight: adminLayoutStyle.headerHeight, padding: "0 16px", borderBottom: `1px solid ${antToken.colorBorderSecondary}` }}>
                 <img src="/logo.png" alt="" width={24} height={24} className="shrink-0 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />
-                <Typography.Text strong>灵犀画布</Typography.Text>
+                <Typography.Text strong>枕墨</Typography.Text>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>管理</Typography.Text>
             </Flex>
             <Menu mode="inline" selectedKeys={[activeKey]} className={styles.menu} onClick={() => setMobileOpen(false)} items={adminMenus.map((item) => ({

@@ -57,6 +57,9 @@ func New() *gin.Engine {
 		api.Handle(method, "/showcase/:id/files/:objectId/content", func(c *gin.Context) {
 			handler.ShowcaseContent(c.Writer, c.Request, c.Param("id"), c.Param("objectId"))
 		})
+		api.Handle(method, "/showcase/:id/files/:objectId/thumbnail", func(c *gin.Context) {
+			handler.ShowcaseThumbnail(c.Writer, c.Request, c.Param("id"), c.Param("objectId"))
+		})
 	}
 
 	api.POST("/files/access", gin.WrapF(handler.FileAccessBatch))

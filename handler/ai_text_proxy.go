@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/service"
@@ -65,6 +66,35 @@ func hasAIJSONValue(value json.RawMessage) bool {
 	return len(value) > 0 && !bytes.Equal(bytes.TrimSpace(value), []byte("null"))
 }
 
+func doTextProviderRequest(client *http.Client, request *http.Request) (*http.Response, error) {
+	const maxAttempts = 3
+	for attempt := range maxAttempts {
+		if attempt > 0 {
+			body, err := request.GetBody()
+			if err != nil {
+				return nil, err
+			}
+			request.Body = body
+			timer := time.NewTimer(time.Duration(attempt) * 500 * time.Millisecond)
+			select {
+			case <-request.Context().Done():
+				timer.Stop()
+				return nil, request.Context().Err()
+			case <-timer.C:
+			}
+		}
+		response, err := client.Do(request)
+		if err != nil || !isRetryableTextStatus(response.StatusCode) || attempt == maxAttempts-1 || request.GetBody == nil {
+			return response, err
+		}
+		response.Body.Close()
+	}
+	return nil, request.Context().Err()
+}
+
+func isRetryableTextStatus(status int) bool {
+	return status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
 func copyAITextResponse(w http.ResponseWriter, response *http.Response, channel model.ModelChannel, logContext aiLogContext, onFailure func()) {
 	capture := &aiTextStreamCapture{}
 	var completion *service.BillingStreamGate

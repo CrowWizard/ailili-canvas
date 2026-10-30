@@ -1,4 +1,0 @@
-.artifacts/
-.secrets.yml
-vars.local.yml
-*.vault-pass

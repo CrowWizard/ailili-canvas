@@ -6,10 +6,10 @@ import styles from "./login-panel.module.css";
 export function LoginPanel({ onSuccess, embedded = false }: { onSuccess?: Parameters<typeof LoginForm>[0]["onSuccess"]; embedded?: boolean }) {
     return (
         <div className={`${styles.panel} ${embedded ? styles.embedded : ""}`}>
-            <section className={styles.showcase} aria-label="灵犀画布介绍">
+            <section className={styles.showcase} aria-label="枕墨介绍">
                 <div className={styles.showcaseCopy}>
-                    <span className={styles.showcaseLogo} aria-label="灵犀画布" />
-                    <h2 className={styles.showcaseTitle}>灵犀画布</h2>
+                    <span className={styles.showcaseLogo} aria-label="枕墨" />
+                    <h2 className={styles.showcaseTitle}>枕墨</h2>
                     <Link href="/" className={styles.homeLink}>返回首页</Link>
                 </div>
                 <div className={styles.preview} aria-hidden="true">

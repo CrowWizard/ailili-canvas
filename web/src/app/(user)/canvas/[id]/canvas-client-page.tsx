@@ -2120,7 +2120,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const createAndOpenProject = useCallback(async () => {
         try {
-            const id = await createProject(`灵犀画布 ${useCanvasStore.getState().projects.length + 1}`);
+            const id = await createProject(`枕墨 ${useCanvasStore.getState().projects.length + 1}`);
             window.location.assign(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
     }, [createProject, message]);
@@ -4375,7 +4375,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                                 references: generationReferenceUrls({ ...generationContext, referenceImages: videoReferenceImages, firstFrame, lastFrame }),
                                 startedAt: generationStartedAt,
                                 progress: 0,
-                                videoTaskId: `client_video_task_${shotIds[index]}`,
+                                videoTaskId: `client_video_task_${shotIds[index]}_${nanoid()}`,
                             },
                         }));
                         const composeNode: CanvasNodeData = {
@@ -4469,7 +4469,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         return;
                     }
                     const videoId = isEmptyVideoNode ? nodeId : nanoid();
-                    const clientTaskId = `client_video_task_${videoId}`;
+                    const clientTaskId = `client_video_task_${videoId}_${nanoid()}`;
                     const parent = sourceNode?.position || { x: 0, y: 0 };
                     const videoNode: CanvasNodeData = {
                         id: videoId,
@@ -4742,7 +4742,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const retryStartedAt = Date.now();
 
             setRunningNodeId(node.id);
-            const retryVideoTaskId = node.type === CanvasNodeType.Video ? `client_video_task_${node.id}` : "";
+            const retryVideoTaskId = node.type === CanvasNodeType.Video ? `client_video_task_${node.id}_${nanoid()}` : "";
             const isSequenceComposeRetry = node.metadata?.sequenceStatus === "error" && Boolean(node.metadata?.sequenceOutputId);
             const retryImageTaskId = isCanvasImageNodeType(node.type) ? `client_image_task_${node.id}${savedImageMetadata?.imagePromptKind ? `_${nanoid()}` : ""}` : "";
             const retryAudioTaskId = node.type === CanvasNodeType.Audio ? `client_audio_task_${node.id}` : "";

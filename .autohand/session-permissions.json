@@ -2,5 +2,8 @@
   "allowList": [
     "shell:sed -n '1,175p' 'web/src/app/(user)/login/page.tsx'; sed -n '15,28p' router/router.go"
   ],
-  "version": 1
+  "version": 1,
+  "denyList": [
+    "run_command:cat AGENTS.md; ls handler/*test* service/*test* | head -35; grep -n 'UserFromContext\\|WithUser\\|userContext' service/auth*; go env GOMODCACHE; grep -n 'VolcengineASR' config/config.go; sed -n '1,120p' handler/auth_test.go"
+  ]
 }

@@ -287,7 +287,7 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 	objectKey := strings.Trim(strings.Trim(provider.PathPrefix, "/")+"/"+userID+"/"+nowTime.Format("2006/01/02")+"/"+objectID+ext, "/")
 	log.Printf("storage upload started object_id=%s user_id=%s endpoint=%q region=%q bucket=%q object_key=%q path_style=%t content_type=%q bytes=%d", objectID, userID, provider.Endpoint, provider.Region, provider.Bucket, objectKey, provider.UsePathStyle, contentType, len(data))
 	sum := sha256.Sum256(data)
-	if err := putStorageObject(provider, objectKey, contentType, data); err != nil {
+	if err := putStorageObject(ctx, provider, objectKey, contentType, data); err != nil {
 		log.Printf("storage upload failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		return UploadedStorageObject{}, err
 	}
@@ -297,6 +297,9 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 	}
 	if _, err := repository.SaveStorageObject(object, newStorageThumbnailJob(object)); err != nil {
 		log.Printf("storage metadata save failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
+		if cleanupErr := deleteStorageObjectData(provider, objectKey); cleanupErr != nil {
+			log.Printf("storage orphan cleanup failed object_id=%s err=%v", objectID, cleanupErr)
+		}
 		return UploadedStorageObject{}, err
 	}
 	log.Printf("storage upload completed object_id=%s user_id=%s duration=%s", objectID, userID, time.Since(startedAt))
@@ -633,10 +636,10 @@ func storageProviderConfigured(provider model.StorageProvider) bool {
 	}
 }
 
-func putStorageObject(provider model.StorageProvider, objectKey string, contentType string, data []byte) error {
+func putStorageObject(ctx context.Context, provider model.StorageProvider, objectKey string, contentType string, data []byte) error {
 	switch provider.Type {
 	case model.StorageProviderTypeS3:
-		return putS3Object(provider, objectKey, contentType, data)
+		return putS3Object(ctx, provider, objectKey, contentType, data)
 	case model.StorageProviderTypeWebDAV:
 		return putWebDAVObject(provider, objectKey, data)
 	default:
@@ -666,25 +669,85 @@ func measureStorageProvider(provider model.StorageProvider) (int64, error) {
 	}
 }
 
-// putS3Object 上传对象到 S3 兼容存储。
-func putS3Object(provider model.StorageProvider, objectKey string, contentType string, data []byte) error {
-	request, err := newS3Request(http.MethodPut, provider, objectKey, bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return fmt.Errorf("构造对象存储请求失败: %w", err)
+// putS3Object 上传对象到 S3 兼容存储。只对可重放的 PUT 瞬态失败有限重试。
+func putS3Object(ctx context.Context, provider model.StorageProvider, objectKey string, contentType string, data []byte) error {
+	const maxAttempts = 3
+	var lastErr error
+	for attempt := range maxAttempts {
+		request, err := newS3Request(http.MethodPut, provider, objectKey, bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return fmt.Errorf("构造对象存储请求失败: %w", err)
+		}
+		request = request.WithContext(ctx)
+		request.Header.Set("Content-Type", contentType)
+		log.Printf("storage s3 request method=%s attempt=%d url=%q host=%q content_length=%d", request.Method, attempt+1, request.URL.String(), request.URL.Host, request.ContentLength)
+		response, err := serverStorageHTTPClient.Do(request)
+		if err == nil {
+			body, readErr := io.ReadAll(io.LimitReader(response.Body, 4096))
+			response.Body.Close()
+			if response.StatusCode >= 200 && response.StatusCode < 300 {
+				log.Printf("storage s3 response url=%q status=%s request_id=%q", request.URL.String(), response.Status, response.Header.Get("X-Amz-Request-Id"))
+				return nil
+			}
+			lastErr = fmt.Errorf("对象存储上传失败 url=%q status=%s request_id=%q body=%s", request.URL.String(), response.Status, response.Header.Get("X-Amz-Request-Id"), string(body))
+			if !isTransientStorageUploadStatus(response.StatusCode) || attempt == maxAttempts-1 {
+				break
+			}
+			if readErr != nil {
+				log.Printf("storage s3 transient response read failed attempt=%d err=%v", attempt+1, readErr)
+			}
+		} else {
+			lastErr = fmt.Errorf("请求对象存储失败 url=%q: %w", request.URL.String(), err)
+			if ctx.Err() != nil || attempt == maxAttempts-1 {
+				break
+			}
+		}
+		if err := waitStorageUploadRetry(ctx, attempt); err != nil {
+			return err
+		}
 	}
-	request.Header.Set("Content-Type", contentType)
-	log.Printf("storage s3 request method=%s url=%q host=%q content_length=%d", request.Method, request.URL.String(), request.URL.Host, request.ContentLength)
-	response, err := serverStorageHTTPClient.Do(request)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if exists, err := storageObjectExists(ctx, provider, objectKey); err == nil && exists {
+		log.Printf("storage s3 upload outcome confirmed by HEAD object_key=%q", objectKey)
+		return nil
+	}
+	return lastErr
+}
+
+func storageObjectExists(ctx context.Context, provider model.StorageProvider, objectKey string) (bool, error) {
+	request, err := newS3Request(http.MethodHead, provider, objectKey, nil, 0)
 	if err != nil {
-		return fmt.Errorf("请求对象存储失败 url=%q: %w", request.URL.String(), err)
+		return false, err
+	}
+	response, err := serverStorageHTTPClient.Do(request.WithContext(ctx))
+	if err != nil {
+		return false, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return fmt.Errorf("对象存储上传失败 url=%q status=%s request_id=%q body=%s", request.URL.String(), response.Status, response.Header.Get("X-Amz-Request-Id"), string(body))
+	if response.StatusCode == http.StatusNotFound {
+		return false, nil
 	}
-	log.Printf("storage s3 response url=%q status=%s request_id=%q", request.URL.String(), response.Status, response.Header.Get("X-Amz-Request-Id"))
-	return nil
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return false, fmt.Errorf("对象存储 HEAD 失败: %s", response.Status)
+	}
+	return true, nil
+}
+
+func isTransientStorageUploadStatus(status int) bool {
+	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+func waitStorageUploadRetry(ctx context.Context, attempt int) error {
+	timer := time.NewTimer(time.Duration(1<<attempt) * 500 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // getS3ObjectStream 从 S3 兼容存储流式读取对象。

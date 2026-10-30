@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -224,3 +225,29 @@ func (body *stagedAITextBody) Read(buffer []byte) (int, error) {
 }
 
 func (body *stagedAITextBody) Close() error { return nil }
+
+func TestTextProviderRetriesTransientHTTPFailuresBeforeResponse(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer server.Close()
+	request, err := http.NewRequest(http.MethodPost, server.URL, bytes.NewBufferString(`{"prompt":"safe text"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := doTextProviderRequest(server.Client(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || attempts != 3 {
+		t.Fatalf("status=%d attempts=%d, want status=%d attempts=3", response.StatusCode, attempts, http.StatusOK)
+	}
+}

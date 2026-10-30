@@ -48,7 +48,7 @@ function applicationApiPath(input: string | URL) {
 
 function isPublicApi(path: string, method: string) {
     if (method === "GET" && /^\/api\/showcase(?:\/[^/]+)?$/.test(path)) return true;
-    if ((method === "GET" || method === "HEAD") && /^\/api\/showcase\/[^/]+\/files\/[^/]+\/content$/.test(path)) return true;
+	if ((method === "GET" || method === "HEAD") && /^\/api\/showcase\/[^/]+\/files\/[^/]+\/(?:content|thumbnail)$/.test(path)) return true;
     if (method === "GET") return ["/api/health", "/api/health/live", "/api/health/ready", "/api/auth/options"].includes(path);
     return method === "POST" && ["/api/auth/login", "/api/auth/register", "/api/admin/login", "/api/auth/logout"].includes(path);
 }

@@ -228,7 +228,7 @@ export function CanvasNodePromptPanel({
                         <CanvasCameraControl value={node.metadata?.cameraControl} onChange={(cameraControl) => onConfigChange(node.id, { cameraControl })} buttonClassName="!h-9 !min-w-[80px] !justify-start !rounded-xl !px-2.5" />
                     ) : null}
                 </div>
-                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" loading={submitting} disabled={isRunning || promptBusy || !canSubmit} onClick={submit} aria-label="生成">
+                <Button type="primary" title={describeModelPrice(price)} className="!h-8 !min-w-12 shrink-0 !rounded-lg !px-2.5" loading={submitting} disabled={isRunning || promptBusy || !canSubmit} onClick={() => void submit()} aria-label="生成">
                     <span className="flex items-center gap-1">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums">
                             <CreditSymbol />

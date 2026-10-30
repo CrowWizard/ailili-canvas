@@ -1,23 +1,23 @@
 [
   {
-    "content": "检查 write_artifact 工具定义、场景校验和错误处理流程",
-    "activeForm": "检查工具定义与错误处理流程",
+    "content": "核对现有语音代理、认证和音频采集实现",
+    "activeForm": "核对语音链路",
     "status": "completed",
-    "id": "task-1792934205612-0",
-    "title": "检查 write_artifact 工具定义、场景校验和错误处理流程"
+    "id": "task-1793032176940-0",
+    "title": "核对现有语音代理、认证和音频采集实现"
   },
   {
-    "content": "修改工具契约并让可恢复错误触发 LLM 重新生成",
-    "activeForm": "修改工具契约和重生成流程",
+    "content": "完成共享输入组件的火山流式识别接入及会话收尾",
+    "activeForm": "完成语音接入",
     "status": "completed",
-    "id": "task-1792934205612-1",
-    "title": "修改工具契约并让可恢复错误触发 LLM 重新生成"
+    "id": "task-1793032176940-1",
+    "title": "完成共享输入组件的火山流式识别接入及会话收尾"
   },
   {
-    "content": "更新测试与待测文档并完成必要验证",
-    "activeForm": "更新测试文档并验证改动",
-    "status": "completed",
-    "id": "task-1792934205612-2",
-    "title": "更新测试与待测文档并完成必要验证"
+    "content": "更新配置和待测文档并验证改动",
+    "activeForm": "验证语音接入",
+    "status": "in_progress",
+    "id": "task-1793032176940-2",
+    "title": "更新配置和待测文档并验证改动"
   }
 ]

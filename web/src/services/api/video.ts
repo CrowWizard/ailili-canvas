@@ -21,6 +21,7 @@ import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directA
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
+import { shouldFetchProtectedVideoContent } from "./video-status";
 
 export type VideoResponse = {
     id: string;
@@ -340,7 +341,6 @@ function videoTaskErrorHint(code: string, combined: string, raw: string) {
 }
 
 async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: VideoResponse) {
-    if (task.storageKey) return task;
     const grok = isGrokVideoModel(model);
     const wan3 = isWan3VideoModel(model);
     const seedance = isSeedanceVideoModel(model);
@@ -348,9 +348,7 @@ async function cacheProtectedGrokVideo(config: AiConfig, model: string, task: Vi
     const url = task.video_url || task.url || "";
     const contentPath = /\/videos\/[^/]+\/content(?:[?#]|$)/.test(url);
     const playable = Boolean(publicHttpUrl(url)) && !contentPath;
-    if (playable) return task;
-    const ready = isCompletedVideoStatus(task.status) || contentPath || ((wan3 || seedance) && (task.progress || 0) >= 100);
-    if (!ready) return task;
+    if (!shouldFetchProtectedVideoContent({ status: task.status, hasStorageKey: Boolean(task.storageKey), hasPlayableUrl: playable, allowProgressFallback: (wan3 || seedance) && (task.progress || 0) >= 100 })) return task;
     const taskId = task.task_id || task.id || task.video_id || "";
     if (!taskId) return task;
     const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.download);
@@ -1120,10 +1118,9 @@ function isCompletedVideoStatus(status?: string) {
 }
 
 function isFailedVideoStatus(status?: string) {
-    return ["failed", "fail", "error", "cancelled", "canceled"].includes((status || "").toLowerCase());
+    return ["failed", "failure", "fail", "error", "cancelled", "canceled"].includes((status || "").toLowerCase());
 }
-
-function videoPayloadErrorMessage(value: unknown): string {
+function videoPayloadErrorMessage(value: unknown) {
     const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
     if (typeof record.code === "number" && record.code !== 0) return firstString(record.msg, record.message, nestedMessage(record.error)) || "视频下载失败";
     if (typeof record.code === "string" && /fail|error/i.test(record.code)) return firstString(nestedMessage(record.error), record.msg, record.message, record.code);

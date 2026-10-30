@@ -38,8 +38,10 @@ func TestAnonymousBusinessRoutesRejectBeforeHandler(t *testing.T) {
 		"POST /api/auth/login": true, "POST /api/auth/register": true, "POST /api/admin/login": true,
 		"POST /api/auth/logout": true, "GET /api/auth/options": true,
 		"GET /api/showcase": true, "GET /api/showcase/:id": true,
-		"GET /api/showcase/:id/files/:objectId/content":  true,
-		"HEAD /api/showcase/:id/files/:objectId/content": true,
+		"GET /api/showcase/:id/files/:objectId/content":    true,
+		"HEAD /api/showcase/:id/files/:objectId/content":   true,
+		"GET /api/showcase/:id/files/:objectId/thumbnail":  true,
+		"HEAD /api/showcase/:id/files/:objectId/thumbnail": true,
 	}
 	for _, route := range engine.Routes() {
 		if public[route.Method+" "+route.Path] {
@@ -81,6 +83,15 @@ func TestAnonymousBusinessRoutesRejectBeforeHandler(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		engine.ServeHTTP(recorder, request)
 		assertAuthStatus(t, recorder, http.StatusUnauthorized)
+	}
+}
+
+func TestAnonymousShowcaseThumbnailRejectsInvalidSizeBeforeStorageLookup(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "http://canvas.test/api/showcase/work/files/object/thumbnail?size=480", nil)
+	recorder := httptest.NewRecorder()
+	New().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("anonymous thumbnail request status = %d, want %d", recorder.Code, http.StatusBadRequest)
 	}
 }
 

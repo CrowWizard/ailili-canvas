@@ -34,7 +34,7 @@ function LoginContent() {
     }, [message, searchParams]);
 
     return (
-        <main className="h-dvh overflow-y-auto bg-background" aria-label="灵犀画布登录">
+        <main className="h-dvh overflow-y-auto bg-background" aria-label="枕墨登录">
             <LoginPanel onSuccess={() => { router.replace(redirect); router.refresh(); }} />
         </main>
     );

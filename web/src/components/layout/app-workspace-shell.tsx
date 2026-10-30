@@ -28,7 +28,9 @@ const workspaceLinks = [
 
 export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const pathname = usePathname();
-    const projectId = useSearchParams().get("id");
+    const searchParams = useSearchParams();
+    const projectId = searchParams.get("id");
+    const expandedShowcase = pathname === "/showcase" && Boolean(projectId) && searchParams.get("expanded") === "1";
     const router = useRouter();
     const { message } = App.useApp();
     const screens = Grid.useBreakpoint();
@@ -49,7 +51,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
         const canvas = useCanvasStore.getState();
         try {
-            const id = await canvas.createProject(`灵犀画布 ${canvas.projects.length + 1}`);
+            const id = await canvas.createProject(`枕墨 ${canvas.projects.length + 1}`);
             setMobileOpen(false);
             router.push(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) {
@@ -61,9 +63,9 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
     const sidebar = (compact: boolean) => <div className={styles.sidebarContent} data-collapsed={compact}>
         <div className={styles.brandRow}>
-            {!compact ? <Link href="/" onClick={() => setMobileOpen(false)} className={styles.brand} aria-label="灵犀画布首页">
+            {!compact ? <Link href="/" onClick={() => setMobileOpen(false)} className={styles.brand} aria-label="枕墨首页">
                 <span className={styles.brandMark} aria-hidden />
-                <span>灵犀画布</span>
+                <span>枕墨</span>
             </Link> : null}
             <button type="button" className={`${styles.iconButton} ${styles.collapseButton}`} aria-label={compact ? "展开侧栏菜单" : screens.lg ? "收起侧栏" : "关闭导航"} title={compact ? "展开侧栏菜单" : "收起侧栏"} onClick={() => screens.lg ? setCollapsed(!compact) : setMobileOpen(false)} aria-expanded={!compact}>
                 {compact ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
@@ -91,7 +93,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     </div>;
 
     return <>
-        {standalone ? <div className="h-dvh min-h-0 overflow-hidden">{children}</div> : <div className={styles.shell} data-workspace-shell>
+        {standalone ? <div className="h-dvh min-h-0 overflow-hidden">{children}</div> : <div className={styles.shell} data-workspace-shell data-expanded={expandedShowcase}>
             <aside className={styles.sidebar} data-collapsed={collapsed} aria-label="工作区侧栏">{screens.lg ? sidebar(collapsed) : null}</aside>
             <div className={styles.stage} data-workspace-stage>
                 <header className={styles.accountHeader} aria-label="用户信息">
@@ -103,7 +105,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                 </header>
                 <div className={styles.content}>{children}</div>
             </div>
-            <Drawer title="工作区导航" placement="left" size="min(264px, calc(100vw - 58px))" open={mobileOpen && !screens.lg} onClose={() => setMobileOpen(false)} closable={false} styles={{ header: { display: "none" }, body: { padding: 0, background: "var(--workspace-navigation)" }, wrapper: { boxShadow: "none" } }} drawerRender={(panel) => <FocusScope asChild loop onMountAutoFocus={(event) => event.preventDefault()} onUnmountAutoFocus={(event) => event.preventDefault()}>{panel}</FocusScope>}>
+            <Drawer title="工作区导航" placement="left" size="min(264px, calc(100vw - 58px))" open={mobileOpen && !screens.lg && !expandedShowcase} onClose={() => setMobileOpen(false)} closable={false} styles={{ header: { display: "none" }, body: { padding: 0, background: "var(--workspace-navigation)" }, wrapper: { boxShadow: "none" } }} drawerRender={(panel) => <FocusScope asChild loop onMountAutoFocus={(event) => event.preventDefault()} onUnmountAutoFocus={(event) => event.preventDefault()}>{panel}</FocusScope>}>
                 <div id="workspace-mobile-navigation" className="h-full">{!screens.lg ? sidebar(false) : null}</div>
             </Drawer>
         </div>}

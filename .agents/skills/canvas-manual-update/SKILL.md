@@ -1,6 +1,6 @@
 ---
 name: canvas-manual-update
-description: 灵犀画布现有 Docker 部署的 API 与前端手动更新流程。用户询问更新命令、手动升级、更新 API／管理后台或使用 .deploy-artifacts/manual-update 时使用；包含更新包校验、维护与备份前置条件、SSH 环境变量、执行命令及更新后验收。不适用于首次部署或正式发版本。
+description: 枕墨现有 Docker 部署的 API 与前端手动更新流程。用户询问更新命令、手动升级、更新 API／管理后台或使用 .deploy-artifacts/manual-update 时使用；包含更新包校验、维护与备份前置条件、SSH 环境变量、执行命令及更新后验收。不适用于首次部署或正式发版本。
 ---
 
 # 画布 API 与前端手动更新

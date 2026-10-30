@@ -421,10 +421,12 @@ async function readJsonServerSentEvents(response: Response, onEvent: (event: Rec
             throw new ImageRequestError(error instanceof Error ? error.message : "流式响应解析失败", block);
         }
         if (!event) return;
-        events.push(event);
         const error = event.error;
-        if (error && typeof error === "object" && !Array.isArray(error) && typeof (error as { message?: unknown }).message === "string") {
-            throw new ImageRequestError((error as { message: string }).message, event);
+        const eventCode = typeof event.code === "number" ? event.code : undefined;
+        const eventMessage = typeof event.msg === "string" ? event.msg : "";
+        if (eventCode !== undefined && eventCode !== 0 && eventMessage) throw new ImageRequestError(eventMessage, event);
+        if (error && typeof error === "object" && !Array.isArray(error) && "message" in error && typeof error.message === "string") {
+            throw new ImageRequestError(error.message, event);
         }
         onEvent(event);
     };

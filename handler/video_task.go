@@ -86,6 +86,19 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		Fail(w, "未登录或权限不足")
 		return
 	}
+	clientTaskID := readClientVideoTaskID(r)
+	if clientTaskID != "" {
+		existing, found, findErr := service.GetUserVideoTask(user.ID, clientTaskID)
+		if findErr != nil {
+			log.Printf("read existing video task failed: user=%s task=%s err=%v", user.ID, clientTaskID, findErr)
+			Fail(w, "AI 接口请求失败")
+			return
+		}
+		if found {
+			OK(w, service.VideoTaskResponse(existing))
+			return
+		}
+	}
 	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
 		log.Printf("AI video select channel failed: model=%s err=%v", modelName, err)

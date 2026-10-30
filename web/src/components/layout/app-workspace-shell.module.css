@@ -53,6 +53,7 @@
 .identity > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobileToggle { background: var(--workspace-surface); }
 .shell :is(a, button):focus-visible, .sidebarContent :is(a, button):focus-visible { outline: 2px solid var(--workspace-ring); outline-offset: -2px; }
+.shell[data-expanded="true"] > .sidebar, .shell[data-expanded="true"] > .stage > .accountHeader { display: none; }
 
 @media (min-width: 1024px) {
     .sidebar { display: flex; }

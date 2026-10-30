@@ -34,13 +34,15 @@ export function getErrorMessage(error: unknown, fallback = DEFAULT_FALLBACK): st
     const item = record(error);
     const response = record(item?.response);
     const status = Number(item?.status ?? response?.status);
-    if (isBusinessChinese(message) && !(status >= 400 && /(?:失败|异常)$/.test(message))) return message;
     const code = typeof item?.code === "string" ? item.code : "";
     const name = typeof item?.name === "string" ? item.name : "";
     const text = `${name} ${code} ${message}`;
+    if (/可用.*(?:算力点|积分).*不足|无法预授权|先补足余额|余额不足/i.test(text)) return "余额不足，请先充值";
+    if (/insufficient[_ -]?(?:quota|balance|credit)|quota.{0,15}(?:exceed|exhaust)|billing.{0,15}(?:limit|quota)|credit.{0,15}(?:insufficient|exhaust)|额度不足/i.test(text)) return "可用额度不足，请检查账户余额或上游服务额度";
+    if (/文本模型没有返回结构化内容|没有返回结构化内容|structured content/i.test(text)) return "文本处理失败，请稍后重试";
+    if (isBusinessChinese(message) && !(status >= 400 && /(?:失败|异常)$/.test(message))) return message;
     if (/max[_ -]?(?:output|completion)[_ -]?tokens|output token.{0,30}(?:limit|exceed)|输出.{0,10}(?:令牌|token).{0,10}(?:上限|超出)/i.test(text)) return "模型输出长度超过上游限制，请降低输出长度或选择支持更长输出的模型";
     if (/context[_ -]?(?:length|window)|maximum context|too many tokens|token.{0,20}(?:budget|limit|exceed)|prompt.{0,20}(?:too long|exceed)|上下文.{0,20}(?:超|不足)|窗口.{0,10}超/i.test(text)) return "本轮内容超过所选模型的上下文窗口，请减少输入、附件或历史内容，或切换上下文更大的模型";
-    if (/insufficient[_ -]?(?:quota|balance|credit)|quota.{0,15}(?:exceed|exhaust)|billing.{0,15}(?:limit|quota)|credit.{0,15}(?:insufficient|exhaust)|余额不足|额度不足/i.test(text)) return "可用额度不足，请检查账户余额或上游服务额度";
     if (status === 401 || /\b401\b|unauthori[sz]ed|invalid[_ -]?(?:api[_ -]?)?key|authentication|invalid token|expired token/i.test(text)) return "身份验证失败或登录已过期，请重新登录；使用自带密钥时请检查密钥配置";
     if (status === 403 || /\b403\b|forbidden|permission denied|access denied/i.test(text)) return "没有执行此操作的权限，请检查账户权限或上游服务授权";
     if (/NotAllowedError|SecurityError|permission.{0,12}(?:denied|not granted)/i.test(text)) return "浏览器未授予此操作所需的权限，请检查站点权限设置后重试";

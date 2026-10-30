@@ -206,6 +206,7 @@ description: 业务接口统一响应结构与前端处理约定
 | GET | `/api/showcase` | 公开；`{ items: ShowcaseWork[], total }` |
 | GET | `/api/showcase/:id` | 公开；`ShowcaseDetail = ShowcaseWork & { project: CanvasProject }` |
 | GET / HEAD | `/api/showcase/:id/files/:objectId/content` | 公开但每次校验作品、活跃作者和专用文件成员关系；仅传输该作品独立副本 |
+| GET / HEAD | `/api/showcase/:id/files/:objectId/thumbnail?size=160\|640\|1600` | 公开且逐次校验作品文件成员关系；GET 仅返回 JPEG 缩略图，缓存缺失时排队并返回 `202`；HEAD 只检查缓存，不触发生成 |
 | POST | `/api/showcase` | 已登录；发布并返回 `ShowcaseDetail` |
 | POST | `/api/showcase/:id/clone` | 已登录；返回已经完整保存、可编辑的当前账号 `CanvasProject` |
 | DELETE | `/api/showcase/:id` | 作者或管理员；下架成功返回 `true` |
@@ -220,7 +221,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 允许媒体仅为白名单位图图片、音频与视频，拒绝 SVG、HTML、脚本和文档。发布和克隆使用成熟 S3 SDK `CopyObject` 创建独立对象，清除源存储元数据，并用有界 Range 读取校验副本实际字节签名及 MIME 类别，不能通过伪造上传 MIME 公开文档。对象存储仍是私有桶，通用 `/api/files` 不开放匿名访问，管理员素材目录的既有授权不变，任意 `storage_refs` 不授予作品权限。
 
-公共画布的媒体地址全部使用 `/api/showcase/:id/files/:objectId/content`，不携带 `storageKey`、私有媒体票据或 S3 凭据。后端复用内部 S3 签名及 `X-Accel-Redirect`，由已配置的 Nginx `/_protected_storage/` 路径接续文件字节，保留原生 `Range`、`If-Range`、ETag 与条件响应 `206/304/416`；不缓冲整个文件，也不向客户端暴露 S3 签名地址。成功媒体控制响应有 `nosniff` 与 `no-referrer`，最终媒体缓存策略沿用内部代理的 `private, no-cache`，新请求仍重新鉴权。
+公共画布原媒体使用 `/api/showcase/:id/files/:objectId/content`；缩略图使用同路径下的 `/thumbnail?size=160|640|1600`。两个入口都逐次校验作品作者状态与专用文件成员关系，不接受私有媒体票据或 S3 凭据。原文件复用内部 S3 签名及 `X-Accel-Redirect`，保留原生 Range 与条件响应。缩略图只返回服务端已生成的 JPEG；GET 遇到未生成缓存时持久排队并返回 `202`，HEAD 只检查缓存、不触发生成，任何情况都不回退传送原图。缩略图响应为 `private, no-cache`，每次请求重新鉴权。
 
 作品、作者不存在或被禁用时公开详情／媒体返回 HTTP `404`；文件 ID 必须精确属于该作品，否则同为 `404`。未登录写入返回 `401`，非作者非管理员下架返回 `403`。删除先撤销作品及文件成员关系，再清理副本，因此后续公开读取立即失效。正常删除源文件／源画布不影响已发布快照；引用重建及孤立文件清理保留作品媒体。克隆再次复制媒体、重映射所有稳定引用，并在一个事务内保存新项目、新 Flow（revision `1`）、新时间及当前账号对象引用；不沿用作者 Flow 或运行信息，作品或源数据删除后克隆仍独立可编辑。
 

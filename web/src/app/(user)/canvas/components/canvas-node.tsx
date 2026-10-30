@@ -816,7 +816,7 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
                     {getErrorMessage(node.metadata.errorDetails, "生成失败")}
                 </p>
             ) : null}
-            {node.metadata?.errorDetails ? <details className="max-w-full text-left text-xs" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}><summary className="cursor-pointer" style={{ color: theme.node.muted }}>查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{node.metadata.errorDetails}</pre></details> : null}
+            {node.metadata?.errorDetails ? <details className="max-w-full text-left text-xs" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}><summary className="cursor-pointer" style={{ color: theme.node.muted }}>查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{getErrorMessage(node.metadata.errorDetails, "生成失败")}</pre></details> : null}
             <button
                 type="button"
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition hover:scale-[1.02]"

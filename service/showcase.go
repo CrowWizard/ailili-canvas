@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -318,22 +319,9 @@ func ShowcaseContentRedirect(ctx context.Context, workID, objectID, method strin
 	if method != http.MethodGet && method != http.MethodHead {
 		return model.StorageObject{}, "", ErrMediaForbidden
 	}
-	if _, err := getShowcaseWork(workID); err != nil {
-		return model.StorageObject{}, "", err
-	}
-	member, err := repository.ShowcaseFileExists(workID, objectID)
+	object, err := showcaseObject(workID, objectID)
 	if err != nil {
 		return model.StorageObject{}, "", err
-	}
-	if !member {
-		return model.StorageObject{}, "", ErrShowcaseNotFound
-	}
-	object, err := repository.GetStorageObject(objectID)
-	if err != nil {
-		return model.StorageObject{}, "", ErrShowcaseNotFound
-	}
-	if err := validShowcaseObject(object, ""); err != nil {
-		return model.StorageObject{}, "", ErrShowcaseNotFound
 	}
 	signed, err := presignInternalS3Read(ctx, serverStorageProvider(), object.ObjectKey, method, time.Minute)
 	if err != nil {
@@ -341,6 +329,64 @@ func ShowcaseContentRedirect(ctx context.Context, workID, objectID, method strin
 	}
 	redirect, err := internalStorageRedirect(signed)
 	return object, redirect, err
+}
+
+// ShowcaseThumbnail only serves derivatives belonging to an active published work.
+func ShowcaseThumbnail(ctx context.Context, workID, objectID, method string, size int) (*os.File, error) {
+	if method != http.MethodGet && method != http.MethodHead {
+		return nil, ErrMediaForbidden
+	}
+	if !validThumbnailSize(size) {
+		return nil, ErrThumbnailSize
+	}
+	object, err := showcaseObject(workID, objectID)
+	if err != nil {
+		return nil, err
+	}
+	if object.Direct || !supportsStorageThumbnails(object) {
+		return nil, ErrThumbnailUnsupported
+	}
+	file, err := openStorageThumbnail(storageThumbnailPath(object, size))
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return file, err
+	}
+	var status string
+	if method == http.MethodGet {
+		job, err := repository.EnqueueStorageThumbnailJob(ctx, *newStorageThumbnailJob(object), true)
+		if err != nil {
+			return nil, err
+		}
+		status = job.Status
+		wakeStorageThumbnailWorkers()
+	} else {
+		statuses, err := repository.StorageThumbnailStatuses([]string{objectID})
+		if err != nil {
+			return nil, err
+		}
+		status = statuses[objectID]
+	}
+	if status == model.StorageThumbnailFailed {
+		return nil, ErrThumbnailGeneration
+	}
+	return nil, ErrThumbnailMissing
+}
+
+func showcaseObject(workID, objectID string) (model.StorageObject, error) {
+	if _, err := getShowcaseWork(workID); err != nil {
+		return model.StorageObject{}, err
+	}
+	member, err := repository.ShowcaseFileExists(workID, objectID)
+	if err != nil {
+		return model.StorageObject{}, err
+	}
+	if !member {
+		return model.StorageObject{}, ErrShowcaseNotFound
+	}
+	object, err := repository.GetStorageObject(objectID)
+	if err != nil || validShowcaseObject(object, "") != nil {
+		return model.StorageObject{}, ErrShowcaseNotFound
+	}
+	return object, nil
 }
 
 func showcaseUser(ctx context.Context) (model.AuthUser, error) {

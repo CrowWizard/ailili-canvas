@@ -82,10 +82,37 @@ func AIVideo(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func AIVideoContent(w http.ResponseWriter, r *http.Request, id string) {
+	if rejectFailedUserVideoContent(w, r, id) {
+		return
+	}
 	if serveGeminiVideoTaskContent(w, r, id) {
 		return
 	}
 	proxyAIGetRequest(w, r, "/videos/"+id+"/content")
+}
+
+func rejectFailedUserVideoContent(w http.ResponseWriter, r *http.Request, id string) bool {
+	user, ok := service.UserFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	task, found, err := service.GetUserVideoTask(user.ID, strings.TrimSpace(id))
+	if err != nil {
+		FailWithStatus(w, http.StatusInternalServerError, "读取视频任务失败")
+		return true
+	}
+	if !found {
+		return false
+	}
+	if service.IsFailedVideoTaskStatus(task.Status) || service.IsFailedVideoTaskStatus(task.ProviderStatus) || strings.TrimSpace(task.Error) != "" {
+		FailWithStatus(w, http.StatusConflict, "视频任务已失败，无法读取内容")
+		return true
+	}
+	if !service.IsCompletedVideoTaskStatus(task.Status) {
+		FailWithStatus(w, http.StatusConflict, "视频任务尚未完成，无法读取内容")
+		return true
+	}
+	return false
 }
 
 func AIAudioSpeech(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +291,13 @@ type aiLogContext struct {
 }
 
 func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.ModelChannel, logContext aiLogContext, onFailure func()) {
-	response, err := service.HTTPClientForChannel(channel).Do(request)
+	var response *http.Response
+	var err error
+	if logContext.TextStream {
+		response, err = doTextProviderRequest(service.HTTPClientForChannel(channel), request)
+	} else {
+		response, err = service.HTTPClientForChannel(channel).Do(request)
+	}
 	if err != nil {
 		log.Printf("AI proxy request failed: url=%s err=%v", request.URL.String(), err)
 		failAIProxyBilling(logContext, "模型请求结果未知", false)
@@ -285,7 +318,7 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 			onFailure()
 		}
 		saveAIProxyLog(logContext, response.StatusCode, string(payload), strings.TrimSpace(string(payload)))
-		Fail(w, readUpstreamAIErrorMessage(payload, response.StatusCode))
+		FailWithStatus(w, response.StatusCode, readUpstreamAIErrorMessage(payload, response.StatusCode))
 		return
 	}
 	if logContext.TextStream {
@@ -330,7 +363,7 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 				return
 			}
 			if aiResponseDeclaredFailure(payload) {
-				failAIProxyBilling(logContext, "供应商明确报告模型调用失败", true)
+				logDeclaredAIProxyFailure(logContext, response.StatusCode, payload)
 				if onFailure != nil {
 					onFailure()
 				}
@@ -384,6 +417,12 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 		onFailure()
 	}
 	saveAIProxyLog(logContext, response.StatusCode, responseBody, billingErrorText(billingErr))
+}
+
+func logDeclaredAIProxyFailure(logContext aiLogContext, status int, payload []byte) {
+	const reason = "供应商明确报告模型调用失败"
+	failAIProxyBilling(logContext, reason, true)
+	saveAIProxyLog(logContext, status, string(payload), reason)
 }
 
 func copyAIResponseBody(w http.ResponseWriter, body io.Reader) (string, error) {

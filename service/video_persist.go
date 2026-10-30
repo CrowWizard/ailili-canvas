@@ -77,7 +77,7 @@ func PersistRemoteVideoURL(task model.VideoTask, videoURL string) (model.VideoTa
 }
 
 func EnsureVideoTaskStored(task model.VideoTask) (model.VideoTask, error) {
-	if strings.TrimSpace(task.StorageKey) != "" || IsStoredVideoURL(task.VideoURL) {
+	if !IsCompletedVideoTaskStatus(task.Status) || strings.TrimSpace(task.Error) != "" || strings.TrimSpace(task.StorageKey) != "" || IsStoredVideoURL(task.VideoURL) {
 		return task, nil
 	}
 	if strings.TrimSpace(task.VideoURL) == "" {
@@ -101,6 +101,7 @@ func RecoverVideoMedia(userID string, input RecoverVideoInput) (RecoveredVideo, 
 		return RecoveredVideo{}, err
 	}
 	if found {
+		task = normalizeStoredVideoTaskFailure(task)
 		if IsFailedVideoTaskStatus(task.Status) || strings.TrimSpace(task.Error) != "" {
 			return RecoveredVideo{}, errors.New(firstNonEmptyString(task.Error, "视频任务失败"))
 		}
@@ -113,12 +114,8 @@ func RecoverVideoMedia(userID string, input RecoverVideoInput) (RecoveredVideo, 
 		if input.Model == "" {
 			input.Model = task.Model
 		}
-		if input.TaskID == "" {
-			input.TaskID = firstNonEmptyString(task.UpstreamTaskID, task.ID)
-		}
-		if input.VideoID == "" {
-			input.VideoID = task.UpstreamVideoID
-		}
+		input.TaskID = firstNonEmptyString(task.UpstreamTaskID, input.TaskID, task.ID)
+		input.VideoID = firstNonEmptyString(task.UpstreamVideoID, input.VideoID)
 		if input.URL == "" {
 			input.URL = task.VideoURL
 		}

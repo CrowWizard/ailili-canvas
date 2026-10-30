@@ -5,6 +5,7 @@ import { App, Button, Dropdown, Input, Modal, Select, Segmented, Spin } from "an
 import { ArrowDownToLine, Check, ChevronDown, Sparkles } from "lucide-react";
 
 import { requestStructuredText, type ChatCompletionMessage } from "@/services/api/image";
+import { getErrorMessage } from "@/lib/error-message";
 import type { AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -156,7 +157,7 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
             setRulePreviewOpen(true);
             message.success(action === "polish" ? "类型化字段已精修" : "字段补全完成");
         } catch (error) {
-            if (requestRef.current === requestId && node.id === requestNodeId) message.error(error instanceof Error ? error.message : "提示词处理失败");
+            if (requestRef.current === requestId && node.id === requestNodeId) message.error(getErrorMessage(error, "文本处理失败，请稍后重试"));
         } finally {
             if (requestRef.current === requestId) {
                 busyRef.current = false;
@@ -221,7 +222,7 @@ export function CanvasImagePromptAssistant({ open, node, isRunning, prompt, text
             onOpenChange(false);
             message.success("结构化提示词已应用");
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "保存失败，草稿仍保留");
+            message.error(getErrorMessage(error, "保存失败，草稿仍保留"));
         } finally {
             if (requestRef.current === applyRequestId) {
                 busyRef.current = false;

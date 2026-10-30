@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/CrowWizard/canvas/service"
 )
@@ -72,6 +73,50 @@ func ShowcaseContent(w http.ResponseWriter, r *http.Request, workID, objectID st
 	w.Header().Set("Content-Type", object.MimeType)
 	w.Header().Set("X-Accel-Redirect", redirect)
 	w.WriteHeader(http.StatusOK)
+}
+
+func ShowcaseThumbnail(w http.ResponseWriter, r *http.Request, workID, objectID string) {
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	sizeText := r.URL.Query()["size"]
+	if len(sizeText) != 1 {
+		FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		return
+	}
+	size, err := strconv.Atoi(sizeText[0])
+	if err != nil {
+		FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		return
+	}
+	file, err := service.ShowcaseThumbnail(r.Context(), workID, objectID, r.Method, size)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrShowcaseNotFound):
+			failShowcase(w, err)
+		case errors.Is(err, service.ErrThumbnailSize):
+			FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		case errors.Is(err, service.ErrThumbnailMissing):
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Retry-After", "2")
+			FailWithStatus(w, http.StatusAccepted, "预览正在后台生成")
+		case errors.Is(err, service.ErrThumbnailUnsupported):
+			FailWithStatus(w, http.StatusUnsupportedMediaType, "该媒体不支持缩略图")
+		case errors.Is(err, service.ErrThumbnailGeneration):
+			FailWithStatus(w, http.StatusServiceUnavailable, "预览后台生成失败")
+		default:
+			failShowcase(w, err)
+		}
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		FailWithStatus(w, http.StatusInternalServerError, "读取缩略图失败")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	http.ServeContent(w, r, "thumbnail.jpg", info.ModTime(), file)
 }
 
 func failShowcase(w http.ResponseWriter, err error) {

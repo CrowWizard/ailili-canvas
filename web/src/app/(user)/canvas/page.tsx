@@ -85,7 +85,7 @@ function CanvasProjectList() {
     const createAndEnter = async () => {
         if (creating) return;
         setCreating(true);
-        try { enterProject(await createProject(`灵犀画布 ${projects.length + 1}`)); }
+        try { enterProject(await createProject(`枕墨 ${projects.length + 1}`)); }
         catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
         finally { setCreating(false); }
     };

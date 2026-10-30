@@ -108,14 +108,12 @@ func CreateVideoTask(input VideoTaskCreateInput) (model.VideoTask, error) {
 		}
 		task.BillingUsageJSON = string(usage)
 	}
-	if IsCompletedVideoTaskStatus(task.Status) || task.VideoURL != "" {
-		task.Status = "completed"
-		task.ProviderStatus = "completed"
+	task.Status = normalizedVideoTaskOutcome(task.Status, task.Error, task.VideoURL)
+	task.ProviderStatus = task.Status
+	if IsCompletedVideoTaskStatus(task.Status) {
 		task.Progress = 100
 		task.CompletedAt = current
-	} else if IsFailedVideoTaskStatus(task.Status) || task.Error != "" {
-		task.Status = "failed"
-		task.ProviderStatus = "failed"
+	} else if IsFailedVideoTaskStatus(task.Status) {
 		task.CompletedAt = current
 	}
 	if task.ProviderStatus == "completed" && task.VideoURL == "" {
@@ -136,6 +134,10 @@ func GetUserVideoTask(userID string, id string) (model.VideoTask, bool, error) {
 	task, found, err := repository.GetUserVideoTask(strings.TrimSpace(userID), strings.TrimSpace(id))
 	if err != nil || !found {
 		return task, found, err
+	}
+	task = normalizeStoredVideoTaskFailure(task)
+	if IsFailedVideoTaskStatus(task.Status) {
+		return task, true, nil
 	}
 	task = finalizeVideoTaskBilling(task)
 	stored, persistErr := EnsureVideoTaskStored(task)
@@ -162,6 +164,7 @@ func DeleteUserVideoTask(userID string, id string) error {
 }
 
 func VideoTaskResponse(task model.VideoTask) map[string]any {
+	task = normalizeStoredVideoTaskFailure(task)
 	result := map[string]any{
 		"id":            task.ID,
 		"object":        "video",
@@ -185,12 +188,12 @@ func VideoTaskResponse(task model.VideoTask) map[string]any {
 		"updatedAt":     task.UpdatedAt,
 		"request_body":  task.RequestBody,
 	}
-	if task.VideoURL != "" {
+	if task.VideoURL != "" && !IsFailedVideoTaskStatus(task.Status) {
 		result["url"] = task.VideoURL
 		result["video_url"] = task.VideoURL
 		result["data"] = []map[string]any{{"url": task.VideoURL}}
 	}
-	if task.StorageKey != "" {
+	if task.StorageKey != "" && !IsFailedVideoTaskStatus(task.Status) {
 		result["storageKey"] = task.StorageKey
 	}
 	if IsFailedVideoTaskStatus(task.Status) && (task.Error != "" || task.ErrorDetail != "") {
@@ -366,17 +369,20 @@ func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) e
 	}
 	task.UpdatedAt = current
 	task.LastPolledAt = videoTaskTime(time.Now())
-	if task.VideoURL != "" {
-		task.Status = "completed"
-		task.ProviderStatus = "completed"
-		task.Progress = 100
-		task.CompletedAt = current
-		task.Error = ""
-		task.ErrorDetail = ""
-	} else if IsCompletedVideoTaskStatus(task.Status) {
-		task.ProviderStatus = "completed"
-		task.Status = "processing"
-	} else if task.Error != "" || IsFailedVideoTaskStatus(task.Status) {
+	switch normalizedVideoTaskOutcome(task.Status, task.Error, task.VideoURL) {
+	case "completed":
+		if strings.TrimSpace(task.VideoURL) != "" {
+			task.Status = "completed"
+			task.ProviderStatus = "completed"
+			task.Progress = 100
+			task.CompletedAt = current
+			task.Error = ""
+			task.ErrorDetail = ""
+		} else {
+			task.ProviderStatus = "completed"
+			task.Status = "processing"
+		}
+	case "failed":
 		task.Status = "failed"
 		task.ProviderStatus = "failed"
 		task.CompletedAt = current
@@ -444,6 +450,33 @@ func IsCompletedVideoTaskStatus(status string) bool {
 
 func IsFailedVideoTaskStatus(status string) bool {
 	return NormalizeVideoTaskStatus(status) == "failed"
+}
+func normalizeStoredVideoTaskFailure(task model.VideoTask) model.VideoTask {
+	if IsFailedVideoTaskStatus(task.Status) || strings.TrimSpace(task.Error) != "" || strings.TrimSpace(task.LastResponse) == "" {
+		return task
+	}
+	var payload any
+	if json.Unmarshal([]byte(task.LastResponse), &payload) != nil || !IsFailedVideoTaskStatus(upstreamVideoStatus(payload)) {
+		return task
+	}
+	task.Status = "failed"
+	task.ProviderStatus = "failed"
+	task.Error = firstNonEmptyString(upstreamVideoErrorMessage(payload), "上游视频任务失败")
+	return task
+}
+func normalizedVideoTaskOutcome(status, errorMessage, videoURL string) string {
+	status = NormalizeVideoTaskStatus(status)
+	if IsFailedVideoTaskStatus(status) || strings.TrimSpace(errorMessage) != "" {
+		return "failed"
+	}
+	if IsCompletedVideoTaskStatus(status) {
+		return "completed"
+	}
+	isContentURL := strings.Contains(videoURL, "/videos/") && strings.Contains(videoURL, "/content")
+	if strings.TrimSpace(videoURL) != "" && !isContentURL {
+		return "completed"
+	}
+	return status
 }
 
 func videoTaskErrorCode(detail, message string) string {

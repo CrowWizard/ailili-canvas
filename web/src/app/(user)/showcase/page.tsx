@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "antd";
-import { ArrowLeft, ArrowUpRight, Copy, Eye, Plus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Copy, Eye, Maximize2, Minimize2, Plus, ShieldCheck } from "lucide-react";
 import { WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
 import { getErrorMessage } from "@/lib/error-message";
 import { getShowcase } from "@/services/api/showcase";
@@ -27,7 +27,9 @@ export default function ShowcasePage() {
 }
 
 function ShowcaseContent() {
-    const id = useSearchParams().get("id") || "";
+    const searchParams = useSearchParams();
+    const id = searchParams.get("id") || "";
+    const expanded = Boolean(id) && searchParams.get("expanded") === "1";
     const router = useRouter();
     const queryClient = useQueryClient();
     const user = useUserStore((state) => state.user);
@@ -43,7 +45,7 @@ function ShowcaseContent() {
         setPublishOpen(true);
     };
 
-    return <main className={styles.page}>
+    return <main className={styles.page} data-expanded={expanded && Boolean(work)}>
         <div className={styles.pageContent}>
             {id ? <>
                 <Link href="/showcase" className={styles.backLink}><ArrowLeft size={15} aria-hidden /> 返回作品演示</Link>
@@ -57,7 +59,21 @@ function ShowcaseContent() {
                     </header>
                     {work.description ? <p className={styles.description}>{work.description}</p> : null}
                     <section className={styles.viewerSection} aria-label="作品只读空间画布">
-                        <div className={styles.viewerHeading}><span><ShieldCheck size={14} aria-hidden /> 公开快照 · 只读浏览</span><span>拖动平移 · Ctrl + 滚轮缩放 · 适应画布</span></div>
+                        <div className={styles.viewerHeading}>
+                            <span><ShieldCheck size={14} aria-hidden /> {expanded ? work.title : "公开快照 · 只读浏览"}</span>
+                            <div className={styles.viewerActions}>
+                                <span className={styles.viewerHint}>拖动平移 · Ctrl + 滚轮缩放 · 适应画布</span>
+                                <button type="button" className={styles.viewerToggle} aria-pressed={expanded} onClick={() => {
+                                    const url = new URL(window.location.href);
+                                    if (expanded) url.searchParams.delete("expanded");
+                                    else url.searchParams.set("expanded", "1");
+                                    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+                                }}>
+                                    {expanded ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+                                    {expanded ? "还原视图" : "展开画布"}
+                                </button>
+                            </div>
+                        </div>
                         <div className={styles.viewer}><ReadOnlyCanvas key={work.id} project={work.project} /></div>
                     </section>
                     <p className={styles.detailFootnote}>当前浏览不会修改作者的原始作品。克隆后会在你的账号中创建独立的可编辑画布和媒体副本。</p>

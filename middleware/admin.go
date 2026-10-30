@@ -66,7 +66,7 @@ func publicShowcaseRoute(method, path string) bool {
 		return false
 	}
 	objectID, suffix, hasSuffix := strings.Cut(files, "/")
-	return objectID != "" && hasSuffix && suffix == "content"
+	return objectID != "" && hasSuffix && (suffix == "content" || suffix == "thumbnail")
 }
 
 func AdminAuth(c *gin.Context) {

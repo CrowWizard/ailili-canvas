@@ -7,7 +7,7 @@ import "./globals.css";
 import React from "react";
 
 export const metadata: Metadata = {
-    title: "灵犀画布",
+    title: "枕墨",
     description: "一个以灵感连接创作的无限画布工具",
 };
 

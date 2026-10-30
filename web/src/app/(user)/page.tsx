@@ -147,8 +147,8 @@ export default function IndexPage() {
         setSubmitting(true);
         try {
         const titles = new Set(useCanvasStore.getState().projects.map(({ title }) => title));
-        let title = "灵犀画布";
-        for (let i = 1; titles.has(title); i++) title = `灵犀画布 ${i}`;
+        let title = "枕墨";
+        for (let i = 1; titles.has(title); i++) title = `枕墨 ${i}`;
         const projectId = await createProject(title, {
             agentConfig,
             pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)), skillIds: selectedSkillIds.slice(0, 5) },
@@ -164,7 +164,7 @@ export default function IndexPage() {
         if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
         setSubmitting(true);
         try {
-            const id = await createProject(`灵犀画布 ${projects.length + 1}`);
+            const id = await createProject(`枕墨 ${projects.length + 1}`);
             router.push(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
         finally { setSubmitting(false); }

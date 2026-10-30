@@ -47,17 +47,25 @@ const PROMPTS: readonly [keyof CanvasNodeMetadata, string][] = [
     ["imagePromptCompiled", "实际图片提示词"],
 ];
 
-// Only the publication's dedicated anonymous media route is ever used. In
-// particular, a storageKey must never trigger the editor's private resolver.
+// Only publication media routes are allowed; private storage access stays unavailable.
 function publicMediaUrl(source?: string) {
-    if (!source) return undefined;
-    try {
-        const url = new URL(source, "https://public-showcase.invalid");
-        if (!/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
-        return /^\/api\/showcase\/[^/]+\/files\/[^/]+\/content$/.test(url.pathname) ? source : undefined;
-    } catch {
-        return undefined;
-    }
+	if (!source) return undefined;
+	try {
+		const url = new URL(source, window.location.origin);
+		if (url.origin !== window.location.origin || url.username || url.password) return undefined;
+		return /^\/api\/showcase\/[^/]+\/files\/[^/]+\/(?:content|thumbnail)$/.test(url.pathname) ? `${url.pathname}${url.search}` : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function publicThumbnailUrl(source: string | undefined, size: 160 | 640 | 1600) {
+	const safeSource = publicMediaUrl(source);
+	if (!safeSource) return undefined;
+	const url = new URL(safeSource, window.location.origin);
+	url.pathname = url.pathname.replace(/\/(?:content|thumbnail)$/, "/thumbnail");
+	url.searchParams.set("size", String(size));
+	return `${url.pathname}${url.search}`;
 }
 
 function nodeTitle(node: CanvasNodeData) {
@@ -261,8 +269,9 @@ function NodeBody({ node, expanded = false }: { node: CanvasNodeData; expanded?:
     if (node.type === CanvasNodeType.Group) return <div className={styles.snapshot}><p className={styles.muted}>{metadata?.groupKind === "video-sequence" ? "视频分镜组" : metadata?.imageGroup ? "图片组" : "节点组"} · 组内节点按原始画布位置展示</p>{metadata?.content ? <p className={styles.prose}>{metadata.content}</p> : null}<SnapshotSettings node={node} /></div>;
     const src = publicMediaUrl(metadata?.content);
     const type = node.type === CanvasNodeType.Audio ? "audio" : node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose ? "video" : "image";
+    const thumbnail = publicThumbnailUrl(src, 640);
     return <>
-        <PublicMedia key={`${type}:${src || ""}`} type={type} src={src} poster={publicMediaUrl(metadata?.thumbnailUrl)} title={nodeTitle(node)} expanded={expanded} />
+        <PublicMedia key={`${type}:${src || ""}`} type={type} src={type === "image" ? thumbnail : src} poster={thumbnail} title={nodeTitle(node)} expanded={expanded} />
         {expanded && node.type === CanvasNodeType.Panorama ? <p className={styles.muted}>全景图以原始等距柱状图展示，保持完整比例。</p> : null}
         {!src && metadata?.prompt ? <p className={styles.emptyPrompt} data-readonly-content data-canvas-no-zoom>{metadata.prompt}</p> : null}
     </>;
@@ -270,10 +279,44 @@ function NodeBody({ node, expanded = false }: { node: CanvasNodeData; expanded?:
 
 function PublicMedia({ type, src, poster, title, expanded }: { type: "image" | "video" | "audio"; src?: string; poster?: string; title: string; expanded: boolean }) {
     const [failed, setFailed] = useState(false);
+    const [retryThumbnail, setRetryThumbnail] = useState(false);
+    const [thumbnailRevision, setThumbnailRevision] = useState(0);
+    useEffect(() => {
+        if (!retryThumbnail || type !== "image" || !src) return;
+        let active = true;
+        let timer: number | undefined;
+        const checkThumbnail = async (attempt: number) => {
+            try {
+                const response = await fetch(src, { method: "HEAD", cache: "no-store" });
+                if (!active) return;
+                if (response.status === 200) {
+                    setThumbnailRevision((revision) => revision + 1);
+                    setRetryThumbnail(false);
+                    setFailed(false);
+                    return;
+                }
+                if (response.status !== 202 || attempt >= 14) {
+                    setRetryThumbnail(false);
+                    return;
+                }
+            } catch {
+                if (attempt >= 14) {
+                    setRetryThumbnail(false);
+                    return;
+                }
+            }
+            timer = window.setTimeout(() => void checkThumbnail(attempt + 1), 2000);
+        };
+        void checkThumbnail(0);
+        return () => {
+            active = false;
+            if (timer !== undefined) window.clearTimeout(timer);
+        };
+    }, [retryThumbnail, src, type]);
     if (!src || failed) return <div className={styles.mediaEmpty} role="status"><span>{failed ? "媒体暂时无法加载" : "此节点没有公开媒体"}</span>{failed && src ? <a href={src} target="_blank" rel="noreferrer">在新窗口打开</a> : null}</div>;
     const className = `${styles.media} ${expanded ? styles.expandedMedia : ""}`;
-    if (type === "image") return <img src={src} alt={title} loading="lazy" draggable={false} className={className} onError={() => setFailed(true)} />;
-    if (type === "video") return <video src={src} poster={poster} controls playsInline preload="metadata" aria-label={title} className={className} data-readonly-content data-canvas-no-zoom onError={() => setFailed(true)} />;
+    if (type === "image") return <img src={thumbnailRevision ? `${src}&previewRevision=${thumbnailRevision}` : src} alt={title} loading="lazy" draggable={false} className={className} onError={() => { setFailed(true); setRetryThumbnail(true); }} />;
+    if (type === "video") return <video src={src} poster={poster} controls playsInline preload="none" aria-label={title} className={className} data-readonly-content data-canvas-no-zoom onError={() => setFailed(true)} />;
     return <div className={styles.audio} data-readonly-content data-canvas-no-zoom><Music2 size={28} aria-hidden="true" /><span>{title}</span><audio src={src} controls preload="metadata" aria-label={title} onError={() => setFailed(true)} /></div>;
 }
 

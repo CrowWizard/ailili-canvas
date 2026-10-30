@@ -6041,7 +6041,7 @@ function CanvasTopBar({ header }: { header?: ReactNode }) {
 
     return (
         <>
-            <div className={header ? "canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-50 flex h-16 items-center justify-between gap-3 px-4" : "canvas-topbar pointer-events-none absolute right-2 top-2 z-50 hidden h-9 items-center sm:right-3 sm:top-3 lg:flex"}>
+            <div className={header ? "canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-[100] flex h-16 items-center justify-between gap-3 px-4" : "canvas-topbar pointer-events-none absolute right-2 top-2 z-[100] hidden h-9 items-center sm:right-3 sm:top-3 lg:flex"}>
                 {header ? <div className="pointer-events-auto min-w-0 flex-1">{header}</div> : null}
                 <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
                     <UserStatusActions

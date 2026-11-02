@@ -21,29 +21,34 @@
     background: var(--background);
     font-size: 16px;
     line-height: 24px;
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
 }
 
 .header { position: sticky; z-index: 20; top: 0; display: flex; height: 76px; align-items: center; justify-content: space-between; padding: 0 var(--gutter); transition: background-color 200ms, backdrop-filter 200ms; }
 .header[data-scrolled="true"] { background: rgba(0, 0, 0, .75); backdrop-filter: blur(15px); }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--foreground); font-size: 20px; font-weight: 600; line-height: 32px; }
-.brandMark { width: 32px; height: 32px; background: url(/visitor-home/logo-filled.png) center / contain no-repeat; }
-.tryButton { height: 32px; padding: 0 11px 0 13px; border: 2px solid rgba(255, 255, 255, .8); border-radius: 30px; color: var(--foreground-on-light); background: #fff; font-size: 14px; line-height: 24px; cursor: pointer; }
+.brandMark { width: 32px; height: 32px; flex-shrink: 0; object-fit: contain; }
+.tryButton { height: 32px; padding: 0 11px 0 13px; border: 2px solid rgba(255, 255, 255, .8); border-radius: 30px; color: var(--foreground-on-light); background: #fff; font-size: 14px; line-height: 24px; cursor: pointer; transition: background-color 120ms, transform 160ms var(--ease-out); }
 .tryButton:hover { background: #ebebeb; }
+.tryButton:active { transform: scale(.96); }
 
 .hero { position: relative; min-height: 1080px; margin-top: -76px; overflow: hidden; }
 .heroVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .heroFade { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0) 39%, rgba(0, 0, 0, .2) 55%, #000 100%); pointer-events: none; }
 .heroContent { position: relative; display: flex; align-items: center; flex-direction: column; padding: 240px var(--gutter) 100px; text-align: center; }
-.hero h1 { max-width: 1208px; margin: 0; font-size: 72px; font-weight: 500; line-height: 90px; word-break: keep-all; text-wrap: balance; }
+.hero h1 { max-width: 1208px; margin: 0; font-family: var(--app-font-display); font-size: 72px; font-weight: 400; line-height: 90px; letter-spacing: -.02em; word-break: keep-all; text-wrap: balance; }
 .heroDescription { margin: 18px 0 40px; color: var(--foreground); font-size: 18px; line-height: 36px; }
 
 .composer { width: min(800px, 100%); text-align: left; }
 
-.typeRail { display: flex; width: calc(100% + var(--gutter) * 2); max-width: 1670px; gap: 26px; margin-top: 98px; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
-.typeCard { position: relative; display: grid; width: 180px; height: 320px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 2px solid rgba(255, 255, 255, .1); border-radius: 12px; background: var(--art, var(--surface-card)); }
-.typeCard::after { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, .8)); content: ""; }
-.typeIcon { color: rgba(255, 255, 255, .9); transition: transform 300ms; }
-.typeCard:hover .typeIcon { transform: scale(1.12); }
+/* Block padding gives the lifted card and its shadow room inside the horizontal scroll clip. */
+.typeRail { display: flex; width: calc(100% + var(--gutter) * 2); max-width: 1670px; gap: 26px; margin: 88px 0 -24px; padding: 10px var(--gutter) 24px; overflow-x: auto; scrollbar-width: none; }
+.typeCard { position: relative; display: grid; width: 180px; height: 320px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 2px solid rgba(255, 255, 255, .1); border-radius: 12px; background: var(--art, var(--surface-card)) center / cover no-repeat; transition: transform 320ms var(--ease-out), border-color 240ms, box-shadow 320ms var(--ease-out); }
+/* Light follows the pointer (see trackPointerGlow); keyboard focus lights the upper middle. */
+.typeCard::before { position: absolute; inset: 0; background: radial-gradient(180px circle at var(--glow-x, 50%) var(--glow-y, 35%), rgba(255, 255, 255, .26), transparent 70%); opacity: 0; transition: opacity 240ms; content: ""; }
+.typeCard::after { position: absolute; inset: 0; background: linear-gradient(transparent 55%, rgba(0, 0, 0, var(--cover-shade, .8))); content: ""; }
+.typeCard:is(:hover, :focus-visible) { border-color: rgba(255, 255, 255, .3); box-shadow: rgba(0, 0, 0, .6) 0 18px 36px -12px; }
+.typeCard:is(:hover, :focus-visible)::before { opacity: 1; }
 .typeLabel { position: absolute; z-index: 1; right: 12px; bottom: 14px; left: 14px; color: var(--foreground); font-size: 18px; font-weight: 600; line-height: 22px; text-align: left; }
 
 .section { display: flex; align-items: center; flex-direction: column; gap: 36px; padding: 96px var(--gutter); }
@@ -54,8 +59,8 @@
 .featureBody { display: grid; width: 100%; max-width: 1377px; grid-template-columns: minmax(0, 443px) minmax(0, 760px); align-items: center; justify-content: space-between; padding-left: 34px; }
 .featureTabs { display: flex; flex-direction: column; gap: 72px; }
 .featureTab { display: flex; flex-direction: column; gap: 16px; padding: 0; border: 0; color: var(--foreground-inactive); background: none; text-align: left; cursor: pointer; }
-.featureTab strong { font-size: 22px; font-weight: 600; line-height: 28px; }
-.featureTab span { font-size: 16px; line-height: 22px; }
+.featureTab strong { font-size: 22px; font-weight: 600; line-height: 28px; transition: color 240ms; }
+.featureTab span { font-size: 16px; line-height: 22px; transition: color 240ms; }
 .featureTab[aria-selected="true"] strong { color: var(--foreground); }
 .featureTab[aria-selected="true"] span { color: var(--foreground-muted); }
 .featureTab:hover strong { color: var(--foreground); }
@@ -63,29 +68,34 @@
 .panel img, .panel video { display: block; width: 100%; height: 100%; object-fit: cover; animation: fade 400ms ease-out; }
 
 .workTabs { display: flex; max-width: 100%; gap: 32px; overflow-x: auto; scrollbar-width: none; }
-.workTabs button { flex: 0 0 auto; height: 34px; padding: 0; border: 0; color: var(--foreground-tab); background: none; font-size: 16px; line-height: 24px; cursor: pointer; }
+.workTabs button { flex: 0 0 auto; height: 34px; padding: 0; border: 0; color: var(--foreground-tab); background: none; font-size: 16px; line-height: 24px; cursor: pointer; transition: color 160ms; }
 .workTabs button:hover { color: var(--foreground); }
 .workTabs button[aria-selected="true"] { color: var(--foreground); font-weight: 600; }
 .workGrid { display: grid; width: 100%; max-width: 1377px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px 16px; }
 .workCard { display: flex; min-width: 0; flex-direction: column; gap: 8px; color: var(--foreground); }
 .workSkeleton { aspect-ratio: 9 / 16; border-radius: 12px; background: linear-gradient(110deg, #111 30%, #1c1c1c 50%, #111 70%) 0 0 / 200% 100%; animation: shimmer 1.4s linear infinite; }
-.workCover { position: relative; display: grid; aspect-ratio: 9 / 16; place-items: center; overflow: hidden; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; color: var(--foreground-inactive); background: var(--surface-card); }
-.workCover img, .workCover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.workCover { position: relative; display: grid; aspect-ratio: 9 / 16; place-items: center; overflow: hidden; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; color: var(--foreground-inactive); background: var(--surface-card); transition: border-color 240ms; }
+.workCover img, .workCover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 600ms var(--ease-out); }
+.workCard:is(:hover, :focus-visible) .workCover { border-color: rgba(255, 255, 255, .2); }
 .workType { position: absolute; top: 10px; left: 10px; display: grid; width: 26px; height: 26px; place-items: center; border-radius: 6px; color: #fff; background: rgba(0, 0, 0, .45); backdrop-filter: blur(6px); }
-.workActions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; height: 48px; align-items: flex-end; justify-content: flex-end; padding: 0 8px 8px; background: linear-gradient(to top, rgba(0, 0, 0, .3), rgba(0, 0, 0, 0)); opacity: 0; transition: opacity 160ms; }
+.workActions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; height: 48px; align-items: flex-end; justify-content: flex-end; padding: 0 8px 8px; background: linear-gradient(to top, rgba(0, 0, 0, .3), rgba(0, 0, 0, 0)); opacity: 0; transition: opacity 180ms; }
 .workCard:hover .workActions, .workCard:focus-visible .workActions { opacity: 1; }
-.useButton { height: 28px; padding: 0 16px; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; line-height: 28px; }
+.useButton { height: 28px; padding: 0 16px; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; line-height: 28px; transform: translateY(6px); transition: transform 240ms var(--ease-out); }
+.workCard:is(:hover, :focus-visible) .useButton { transform: none; }
 .workTitle { overflow: hidden; padding: 0 8px; font-size: 14px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
 .workState { display: flex; width: 100%; max-width: 1377px; min-height: 240px; align-items: center; justify-content: center; flex-direction: column; gap: 16px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--surface-card); color: var(--foreground-muted); }
 .workState p { margin: 0; }
-.workState button { height: 32px; padding: 0 16px; border: 0; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; cursor: pointer; }
-.showMore { display: inline-flex; height: 36px; align-items: center; gap: 12px; color: var(--foreground); font-weight: 500; }
+.workState button { height: 32px; padding: 0 16px; border: 0; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; cursor: pointer; transition: background-color 120ms; }
+.workState button:hover { background: #ebebeb; }
+.showMore { display: inline-flex; height: 36px; align-items: center; gap: 12px; color: var(--foreground); font-weight: 500; transition: opacity 120ms; }
+.showMore svg { transition: transform 240ms var(--ease-out); }
 .showMore:hover { opacity: .8; }
+.showMore:hover svg { transform: translateX(3px); }
 
 .footer { display: flex; align-items: center; flex-direction: column; gap: 16px; padding: 40px var(--gutter) 48px; }
 .footerRow { display: flex; align-items: center; justify-content: center; gap: 20px 32px; }
 .footerLinks { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 20px; }
-.footerLinks > * { display: inline-flex; align-items: center; gap: 20px; padding: 0; border: 0; color: var(--foreground-muted); background: none; font: inherit; line-height: 22px; }
+.footerLinks > * { display: inline-flex; align-items: center; gap: 20px; padding: 0; border: 0; color: var(--foreground-muted); background: none; font: inherit; line-height: 22px; transition: color 160ms; }
 .footerLinks > :not(:last-child)::after { width: 6px; height: 6px; border-radius: 50%; background: var(--foreground-muted); content: ""; }
 .footerLinks button { cursor: pointer; }
 .footerLinks button:hover, .footerLinks a:hover { color: var(--foreground); }
@@ -110,18 +120,33 @@
     .heroContent { padding-top: 140px; padding-bottom: 56px; }
     .hero h1 { font-size: 36px; line-height: 46px; }
     .heroDescription { margin-bottom: 28px; font-size: 15px; line-height: 26px; }
-    .typeRail { margin-top: 48px; gap: 12px; }
+    .typeRail { margin-top: 38px; gap: 12px; }
     .typeCard { width: 128px; height: 228px; }
-    .typeLabel { font-size: 15px; }
+    .typeLabel { right: 8px; left: 8px; font-size: 14px; white-space: nowrap; }
     .section { gap: 28px; padding-block: 64px; }
     .heading h2 { font-size: 30px; line-height: 40px; }
     .heading p { font-size: 16px; line-height: 24px; }
     .workGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
     .workActions { opacity: 1; }
+    .useButton { transform: none; }
+}
+
+/* Movement only where a real pointer hovers, so taps never leave cards stuck mid-lift. */
+@media (hover: hover) {
+    .typeCard:hover { transform: translateY(-6px); }
+    .typeCard:active { transform: translateY(-3px) scale(.98); transition-duration: 100ms; }
+    .workCard:hover .workCover :is(img, video) { transform: scale(1.04); }
+}
+.typeCard:focus-visible { transform: translateY(-6px); }
+
+@media (hover: none) {
+    .workActions { opacity: 1; }
+    .useButton { transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .heroVideo { display: none; }
     .hero { background: url(/visitor-home/hero-galaxy.webp) center / cover; }
     .panel img, .panel video, .workSkeleton { animation: none; }
+    .typeCard, .workCover :is(img, video), .useButton, .tryButton, .showMore svg { transform: none !important; }
 }

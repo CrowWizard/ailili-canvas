@@ -38,6 +38,9 @@ cp .env.example .env
 docker compose -f docker-compose.local.yml up -d --build
 ```
 
+前端默认构建 ZnMo 品牌。需要原“枕墨”名称和图标时，在根目录 `.env` 中设置 `NEXT_PUBLIC_BRAND=legacy` 后重新构建；两个 Compose 文件会将其作为构建参数传入。直接构建可用 `docker build --build-arg NEXT_PUBLIC_BRAND=legacy -t infinite-canvas:local .`。发布镜像的品牌已经固化，仅修改容器运行环境不会切换品牌。
+
+
 ## 数据目录
 
 `docker-compose.yml` 使用 Redis 和 MinIO，并把相关数据保存在本地 `./data` 下。应用当前只支持 PostgreSQL，需要在 `.env` 中配置可从应用容器访问的 `DATABASE_DSN`；不要使用 SQLite 文件路径。

@@ -59,6 +59,7 @@ description: 当前后端主要数据表与字段说明
 - `pending_storage_uploads`
 - `showcase_works`
 - `showcase_files`
+- `showcase_clones`
 - `ai_models`
 - `user_ai_models`
 - `agent_skills`
@@ -162,6 +163,8 @@ description: 当前后端主要数据表与字段说明
 
 ### showcase_works
 
+`price` 保存非负整数点券价格，默认 0，发布后不提供改价接口。响应中的 `clonedProjectId` 仅为当前登录账号计算，不落作品表。
+
 作者明确发布的不可变作品快照，不是原画布的实时分享。公共列表、详情和媒体每次读取都要求作者账号仍存在、角色有效且未禁用；作者或管理员可下架。
 
 | 字段 | 类型 | 说明 |
@@ -192,6 +195,10 @@ description: 当前后端主要数据表与字段说明
 发布通过成熟 S3 SDK `CopyObject` 独立复制媒体，替换源对象元数据，并校验副本实际字节签名；对象、作品、成员关系和 `showcase` 引用在同一数据库事务创建。正常源文件／源画布删除不影响作品。通用文件删除拒绝仍属于作品的副本；引用重建包括禁用作者的作品，避免孤立清理误删。下架先事务删除作品、成员与作品引用，立即撤销公开读取，再清理专用副本。
 
 克隆再次独立复制媒体，并在同一事务创建当前用户的新项目、新 Flow（revision `1`）、对象与项目引用；节点的项目内 ID 保持一致，所有服务器媒体引用重映射。因此源项目或作品下架后，克隆项目仍可独立编辑和读取自己的媒体。
+
+### showcase_clones
+
+作品购买另存于 `showcase_clones`：复合主键 `(user_id, work_id)`，字段 `project_id`、实际支付 `price`、`created_at`。删除克隆画布或下架作品不删除购买归属。首次克隆在同一数据库事务创建购买记录、项目、Flow、媒体对象和引用，扣买家可用点券并给作者等额入账，分别写 `showcase_purchase` / `showcase_income` 流水。按用户 ID 排序锁定双方，重复请求返回同一个项目；免费及作者自克隆不转账。媒体复制先于数据库事务，失败或并发输家清理本次副本，不承诺 S3 与数据库跨系统原子提交。
 
 ### pending_storage_uploads
 
@@ -614,13 +621,14 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `reserve_credits` | number | 非零视频 Token 模式的固定预冻结点数；文本保存为 0，按预计输入费用自动冻结 |
 | `input_credits` / `output_credits` / `cached_input_credits` | bigint | 文本输入、输出、缓存单价，点/百万 Token |
 | `audio_credits` | number | 音频成功请求单价 |
+| `image_unit` | string | 图片计费方式：`request` 按次、`image` 按条（每张输出图片）；缺省保持按条 |
 | `video_unit` / `video_token_field` | string | 视频计费单位及明确的 Token 字段 |
 
 ### image_price_tiers / video_price_tiers
 
 | 表 | 联合主键 | 其他字段 |
 | --- | --- | --- |
-| `image_price_tiers` | `model, size, quality` | `credits` 点/张，`position` 档位顺序 |
+| `image_price_tiers` | `model, size, quality` | `credits` 按主表的图片单位计价，`position` 档位顺序 |
 | `video_price_tiers` | `model, size, audio` | `credits` 按主表的视频单位计价，`position` 档位顺序 |
 
 通用图片计价仅保存一条 `size=auto, quality=auto` 档位，通用视频计价仅保存一条 `size=auto, audio=any` 档位；不按尺寸、质量或音频组合展开。同一模型另有一条 `model_prices` 主记录。手动增加的精确档位独立保存，即使价格与通用档相同也不折叠；反复保存不增加档位。

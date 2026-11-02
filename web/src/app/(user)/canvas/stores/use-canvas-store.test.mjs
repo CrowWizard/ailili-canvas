@@ -106,6 +106,62 @@ function setup(initial = [project()]) {
     return { store, server, saves, workspaceSaves, metadataSaves, events, cache, account, api, deleted, reads, ApiRequestError, StaleSessionError };
 }
 
+test("empty creation stays a draft through workspace and title edits, then saves on first node", async () => {
+    const { store, saves, events, workspaceSaves, metadataSaves } = setup([]);
+    const id = await store.getState().createProject();
+    assert.equal(saves.length, 0);
+    assert.equal(store.getState().projects.length, 0);
+    assert.ok(store.getState().openProject(id));
+    await store.getState().renameProject(id, "草稿名称");
+    await store.getState().updateWorkspace(id, { viewport: { x: 10, y: 20, k: 2 } });
+    await store.getState().updateProject(id, { nodes: [], connections: [] });
+    assert.equal(saves.length, 0);
+    assert.equal(events.length, 0);
+    assert.equal(workspaceSaves.length, 0);
+    assert.equal(metadataSaves.length, 0);
+    await store.getState().updateProject(id, { nodes: project().nodes });
+    assert.equal(saves.length, 1);
+    assert.equal(store.getState().projects[0].title, "草稿名称");
+    assert.deepEqual(store.getState().projects[0].viewport, { x: 10, y: 20, k: 2 });
+    assert.equal(store.getState().unsavedProjects[id], undefined);
+});
+
+test("agent flush explicitly persists a draft and account reset removes it", async () => {
+    const { store, saves } = setup([]);
+    const id = await store.getState().createProject();
+    const saved = await store.getState().flushProjectSave(id);
+    assert.equal(saved.id, id);
+    assert.equal(saves.length, 1);
+    const empty = await store.getState().createProject();
+    store.getState().resetAccountState();
+    assert.equal(store.getState().openProject(empty), null);
+});
+
+test("draft load and delete never read or delete a remote project", async () => {
+    const { store, reads, deleted, events } = setup([]);
+    const id = await store.getState().createProject();
+    assert.equal((await store.getState().loadLatestProject(id)).id, id);
+    await store.getState().deleteProjects([id]);
+    assert.equal(store.getState().openProject(id), null);
+    assert.equal(deleted.size, 0);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(events, []);
+});
+
+test("first-save rejection keeps the list empty and retries the content draft", async () => {
+    const { store, api, events } = setup([]);
+    const id = await store.getState().createProject();
+    const original = api.saveCanvasProject;
+    api.saveCanvasProject = async () => { throw new Error("offline"); };
+    await assert.rejects(store.getState().updateProject(id, { nodes: project().nodes }));
+    assert.equal(store.getState().projects.length, 0);
+    assert.equal(events.length, 0);
+    assert.equal(store.getState().failedDrafts[id].nodes.length, 1);
+    api.saveCanvasProject = original;
+    await store.getState().updateProject(id, {});
+    assert.equal(store.getState().projects[0].nodes.length, 1);
+});
+
 test("409 keeps the rejected candidate and queued changes outside the acknowledged cache; a copy starts at revision zero", async () => {
     const { store, server, saves, events, cache } = setup();
     server.set("canvas", project("canvas", 2));
@@ -228,6 +284,7 @@ test("a project created during an older list read is not mistaken for a remote d
     api.listCanvasProjectRevisions = async () => new Promise((resolve) => { release = () => resolve([{ id: "canvas", flowRevision: 1, metadataRevision: 1, workspaceRevision: 1 }]); });
     const refreshing = store.getState().refreshRemoteProjects();
     const id = await store.getState().createProject("新建画布");
+    await store.getState().updateProject(id, { nodes: project().nodes });
     release();
     await refreshing;
     assert.ok(store.getState().projects.some((value) => value.id === id));
@@ -476,6 +533,7 @@ test("an older initial account list cannot discard a newly confirmed project", a
     api.listCanvasProjects = async () => gate.promise;
     const loading = store.getState().loadAccountProjects("token-a", "user-a", true);
     const id = await store.getState().createProject("created during loading");
+    await store.getState().updateProject(id, { nodes: project().nodes });
     gate.resolve([project()]);
     await loading;
     assert.ok(store.getState().projects.some((value) => value.id === id));

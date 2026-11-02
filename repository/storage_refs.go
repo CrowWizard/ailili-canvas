@@ -258,7 +258,7 @@ func ListCanvasImageTasksForStorageRefs() ([]model.CanvasImageTask, error) {
 		return nil, err
 	}
 	var tasks []model.CanvasImageTask
-	err = db.Select("id", "user_id", "source_id", "storage_key").Where("storage_key <> ''").Find(&tasks).Error
+	err = db.Select("id", "user_id", "source_id", "storage_key", "image_url", "image_urls").Find(&tasks).Error
 	return tasks, err
 }
 

@@ -39,6 +39,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_BRAND: ${NEXT_PUBLIC_BRAND:-znmo}
     pull_policy: always
     container_name: infinite-canvas
     env_file:

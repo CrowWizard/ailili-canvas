@@ -23,7 +23,12 @@ func CurrentUserVideoGenerationLogs(ctx context.Context) ([]json.RawMessage, err
 	if err != nil {
 		return nil, err
 	}
-	return videoGenerationPayloads(logs), nil
+	result := videoGenerationPayloads(logs)
+	for i, raw := range result {
+		result[i], err = refreshWorkbenchVideoPayload(ctx, user.ID, raw)
+		if err != nil { return nil, err }
+	}
+	return result, nil
 }
 
 func SaveCurrentUserVideoGenerationLogs(ctx context.Context, raws []json.RawMessage) ([]json.RawMessage, error) {
@@ -33,6 +38,8 @@ func SaveCurrentUserVideoGenerationLogs(ctx context.Context, raws []json.RawMess
 	}
 	logs := make([]model.VideoGenerationLog, 0, len(raws))
 	for _, raw := range raws {
+		raw, err := refreshWorkbenchVideoPayload(ctx, user.ID, raw)
+		if err != nil { return nil, err }
 		log := videoGenerationLogFromPayload(raw)
 		if log.ID != "" {
 			logs = append(logs, log)
@@ -79,7 +86,12 @@ func CurrentUserImageGenerationLogs(ctx context.Context) ([]json.RawMessage, err
 	if err != nil {
 		return nil, err
 	}
-	return imageGenerationPayloads(logs), nil
+	result := imageGenerationPayloads(logs)
+	for i, raw := range result {
+		result[i], err = refreshWorkbenchImagePayload(ctx, user.ID, raw)
+		if err != nil { return nil, err }
+	}
+	return result, nil
 }
 
 func SaveCurrentUserImageGenerationLogs(ctx context.Context, raws []json.RawMessage) ([]json.RawMessage, error) {
@@ -89,6 +101,8 @@ func SaveCurrentUserImageGenerationLogs(ctx context.Context, raws []json.RawMess
 	}
 	logs := make([]model.ImageGenerationLog, 0, len(raws))
 	for _, raw := range raws {
+		raw, err := refreshWorkbenchImagePayload(ctx, user.ID, raw)
+		if err != nil { return nil, err }
 		log := imageGenerationLogFromPayload(raw)
 		if log.ID != "" {
 			logs = append(logs, log)

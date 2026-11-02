@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
 import { LoginPanel } from "@/components/layout/login-panel";
+import { BRAND } from "@/constant/brand";
 import { getErrorMessage } from "@/lib/error-message";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -43,7 +44,7 @@ function LoginContent() {
     if (loggedIn || !isReady) return <main className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground" role="status" aria-busy="true">正在确认登录状态…</main>;
 
     return (
-        <main className="h-dvh overflow-y-auto bg-background" aria-label="枕墨登录">
+        <main className="h-dvh overflow-y-auto bg-background" aria-label={`${BRAND.name}登录`}>
             <LoginPanel onSuccess={() => { router.replace(redirect); router.refresh(); }} />
         </main>
     );

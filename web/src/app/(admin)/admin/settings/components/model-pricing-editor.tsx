@@ -21,6 +21,7 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
     const [editing, setEditing] = useState<{ model: string; type: ModelType } | null>(null);
     const [form] = Form.useForm<AdminModelCost>();
     const videoUnit = Form.useWatch(["video", "unit"], form);
+    const imageUnit = Form.useWatch(["image", "unit"], form);
     const rows = Array.from(new Set([...models, ...value.map((price) => price.model)])).map((model) => {
         const entry = catalog.data?.find((item) => item.modelId === model);
         return { model, type: entry?.modelType, price: value.find((price) => price.model === model) };
@@ -52,7 +53,7 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
         <Modal title={`${editing?.model || ""} · ${editing ? modelTypeLabels[editing.type] : ""}定价`} open={Boolean(editing)} width={760} onCancel={() => setEditing(null)} onOk={() => void save()} okText="应用定价" cancelText="取消" destroyOnHidden afterOpenChange={(open) => {
             if (!open || !editing) return;
             const existing = value.find((price) => price.model === editing.model && price.type === editing.type);
-            form.setFieldsValue(existing || { model: editing.model, type: editing.type, reserveCredits: 0, ...(editing.type === "video" ? { video: { unit: "second", rules: [] } } : {}) });
+            form.setFieldsValue(existing ? normalizeModelPrice(existing) : { model: editing.model, type: editing.type, reserveCredits: 0, ...(editing.type === "image" ? { image: { unit: "image", rules: [] } } : {}), ...(editing.type === "video" ? { video: { unit: "second", rules: [] } } : {}) });
         }}>
             <Form form={form} layout="vertical" clearOnDestroy>
                 <Form.Item name="model" hidden><Input /></Form.Item>
@@ -67,12 +68,13 @@ export function ModelPricingEditor({ models, value, onChange }: { models: string
                     <Col span={24}><Typography.Paragraph type="secondary">服务端按预计输入费用自动预冻结，收费请求至少冻结 1 点，无需填写固定点数。最终优先按供应商 usage 结算；未提供 usage 且响应完整成功时，才按本地 Token 估算结算。缓存属于输入的一部分，不重复计费；每个请求汇总后只向上取整一次，最低结算单位为 1 点。</Typography.Paragraph></Col>
                 </Row> : null}
                 {editing?.type === "image" ? <>
-                    <Typography.Paragraph type="secondary">每张成功输出图像计费，失败图片和参考图不计费。auto 表示该维度通用；只配 auto / auto 即可覆盖所有尺寸、比例和质量。优先使用尺寸与质量均匹配的规则，其次为具体尺寸、具体质量，最后为通用规则。请求省略规格时使用 auto，不会套用具体规格价格。</Typography.Paragraph>
+                    <Form.Item name={["image", "unit"]} label="计费方式" rules={[{ required: true }]}><Select options={[{ value: "request", label: "按次（每次成功请求）" }, { value: "image", label: "按条（每张成功输出图片）" }]} /></Form.Item>
+                    <Typography.Paragraph type="secondary">按次：一次请求成功输出至少一张图片，只收一次费用，返回多张不加价。按条：按实际成功输出张数收费，失败图片和参考图不计费。画布批量生成若拆成多个请求，按请求分别计费。auto 表示该维度通用；精确尺寸／质量规则优先，最后使用通用规则。</Typography.Paragraph>
                     <Form.List name={["image", "rules"]}>{(fields, { add, remove }) => <>
                         {fields.map((field) => <Row gutter={12} key={field.key} align="top">
                             <Col xs={24} sm={8}><Form.Item name={[field.name, "size"]} label="尺寸" rules={requiredRules}><Input placeholder="1024x1024 / 1:1 / auto" /></Form.Item></Col>
                             <Col xs={12} sm={7}><Form.Item name={[field.name, "quality"]} label="质量" rules={requiredRules}><Input placeholder="high / standard / auto" /></Form.Item></Col>
-                            <Col xs={20} sm={7}><Form.Item name={[field.name, "credits"]} label="点/张" rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
+                            <Col xs={20} sm={7}><Form.Item name={[field.name, "credits"]} label={imageUnit === "request" ? "点/次" : "点/条"} rules={integerRules}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>
                             <Col xs={4} sm={2}><Button style={{ marginTop: 30 }} type="text" danger aria-label="删除图像档位" icon={<DeleteOutlined />} onClick={() => remove(field.name)} /></Col>
                         </Row>)}
                         <Button icon={<PlusOutlined />} onClick={() => add({ size: "auto", quality: "auto" })}>添加图像档位</Button>

@@ -19,6 +19,11 @@ func APIAuth(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	if publicAuthRoute(c.Request.Method, path) {
+		if publicShowcaseRoute(c.Request.Method, path) {
+			if user, ok := authUser(c); ok {
+				c.Request = c.Request.WithContext(service.WithUser(c.Request.Context(), user))
+			}
+		}
 		if c.Request.Method == http.MethodPost && !service.CookieWriteOriginAllowed(c.Request) {
 			handler.FailWithStatus(c.Writer, http.StatusForbidden, "不允许跨站修改请求")
 			c.Abort()

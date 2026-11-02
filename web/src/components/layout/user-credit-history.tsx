@@ -9,6 +9,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 const pageSize = 10;
 const typeLabels: Record<string, string> = {
+    showcase_purchase: "作品克隆支出", showcase_income: "作品克隆收入",
     admin_adjust: "后台调整", ai_consume: "模型消费", ai_refund: "失败返还", ai_freeze: "预冻结",
     ai_unfreeze: "解除冻结", registration_reward: "注册奖励", phone_verification_reward: "手机验证奖励",
     invite_reward: "邀请奖励", check_in: "每日签到", transfer_out: "转出积分", transfer_in: "收到转入",

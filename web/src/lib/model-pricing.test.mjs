@@ -11,6 +11,16 @@ const fixtures = [
     { model: "catalog-audio", type: "audio", reserveCredits: 0, audio: { credits: 4 } },
 ];
 
+test("image billing units validate, normalize and describe request versus output pricing", () => {
+    const image = fixtures[1];
+    const request = { ...image, image: { ...image.image, unit: "request" } };
+    assert.equal(modelPriceError(request), "");
+    assert.match(describeModelPrice(request), /点\/次/);
+    assert.equal(normalizeModelPrice(image).image.unit, "image");
+    assert.match(describeModelPrice(image), /点\/条/);
+    assert.notEqual(modelPriceError({ ...image, image: { ...image.image, unit: "invalid" } }), "");
+});
+
 test("complete typed price rules are valid for each supported billing unit", () => {
     for (const price of fixtures) {
         assert.equal(modelPriceError(price), "", price.model);

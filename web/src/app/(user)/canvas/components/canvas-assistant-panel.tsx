@@ -103,11 +103,8 @@ export function CanvasAssistantPanel({
     const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
     const flushProjectSave = useCanvasStore((state) => state.flushProjectSave);
     const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
-    const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
     const skillsLoading = useAgentSkillStore((state) => state.isLoading);
     const loadSkills = useAgentSkillStore((state) => state.loadSkills);
-    const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
-    const setSelectedSkillIds = useAgentSkillStore((state) => state.setSelectedIds);
     const cleanupImages = useAssetStore((state) => state.cleanupImages);
     const controllersRef = useRef(new Set<AbortController>());
     const liveRunIdsRef = useRef(new Set<string>());
@@ -205,8 +202,6 @@ export function CanvasAssistantPanel({
     const activeSession = safeSessions.find((session) => session.id === resolvedActiveSessionId) || safeSessions[0] || null;
     const isRunning = Boolean(activeSession?.messages.some((message) => message.role === "assistant" && (message.status === "thinking" || message.status === "running" || message.status === "waiting")));
 
-    const activeSkills = useMemo(() => skills.filter((skill) => skill.enabled && selectedSkillIds.includes(skill.id)), [selectedSkillIds, skills]);
-    const activeSkillIds = useMemo(() => activeSkills.map((skill) => skill.id), [activeSkills]);
 
     const historySessions = safeSessions.filter((session) => session.messages.length > 0);
     const messages = activeSession?.messages || [];
@@ -411,8 +406,7 @@ export function CanvasAssistantPanel({
         }
         if (!sessionsRef.current.some((item) => item.id === session.id)) commitSessions([session, ...sessionsRef.current], session.id);
         const references = savedReferences || composerReferences;
-        const skillIds = [...(savedSkillIds || activeSkillIds)];
-        setSelectedSkillIds([]);
+        const skillIds = [...(savedSkillIds || [])];
         const userMessage: CanvasAssistantMessage = { id: nanoid(), role: "user", text, references, skillIds, status: "success" };
         const assistantId = nanoid();
         appendMessage(session.id, userMessage);
@@ -512,7 +506,6 @@ export function CanvasAssistantPanel({
                 const names = missing.map((id) => skills.find((skill) => skill.id === id)?.name || id).join("、");
                 appendMessage(session.id, { id: nanoid(), role: "user", text: initialRequest.prompt, references: initialRequest.references, skillIds, status: "success" });
                 appendMessage(session.id, appendRequestError({ id: nanoid(), role: "assistant", text: "", skillIds }, `首页选择的 Skill 不可用：${names}。请重新选择后发送，不会静默去掉 Skill 后继续。`));
-                setSelectedSkillIds(skillIds.filter((id) => skills.some((skill) => skill.id === id && skill.enabled)));
                 return;
             }
         }
@@ -737,9 +730,6 @@ export function CanvasAssistantPanel({
                             availableReferences={resourceReferences}
                             pendingReferences={pendingReferences}
                             agentConfig={agentConfig}
-                            skills={skills}
-                            selectedSkillIds={selectedSkillIds}
-                            onSkillToggle={toggleSkill}
                             onAgentConfigChange={onAgentConfigChange}
                             onPromptChange={setPrompt}
                             onReferenceIdsChange={(ids) => {

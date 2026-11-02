@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { ThemeConfig } from "antd";
 import { theme as antdTheme } from "antd";
+import { canvasThemes } from "@/lib/canvas-theme";
 
 
 export const adminLayoutStyle = {
@@ -19,7 +20,7 @@ export function getWorkspaceTheme(dark: boolean): { theme: ThemeConfig; style: C
         hover: "#2a2a2e", active: "#34343a", selected: "#2f384b", action: "#ffffff", actionText: "#1c1c1f", actionHover: "#e8e8ea",
         ring: "#63a5ff", success: "#4ade80", warning: "#fbbf24", error: "#f87171", info: "#338cff",
     } : {
-        page: "#ffffff", surface: "#ffffff", mutedSurface: "#fafafa", ink: "#171717", muted: "#737373", border: "#e5e5e5",
+        page: canvasThemes.light.canvas.background, surface: canvasThemes.light.node.panel, mutedSurface: canvasThemes.light.node.fill, ink: "#171717", muted: "#737373", border: "#e5e5e5",
         hover: "#f5f5f5", active: "#e5e5e5", selected: "#ededed", action: "#171717", actionText: "#ffffff", actionHover: "#000000",
         ring: "#171717", success: "#16a34a", warning: "#d97706", error: "#dc2626", info: "#2563eb",
     };
@@ -67,7 +68,8 @@ export function getWorkspaceTheme(dark: boolean): { theme: ThemeConfig; style: C
                 colorError: color.error,
                 colorInfo: color.info,
                 colorLink: color.ink,
-                fontFamily: '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif',
+                fontFamily: "var(--app-font-body)",
+                fontFamilyCode: "var(--app-font-mono)",
                 fontSize: 14,
                 lineHeight: 1.5,
                 borderRadius: 12,

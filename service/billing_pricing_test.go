@@ -15,6 +15,65 @@ import (
 func billingTestTextPrice() model.ModelCost {
 	return model.ModelCost{Model: "typed-model", Type: model.AIModelTypeText, Text: &model.TextModelPrice{InputCredits: 1000000, OutputCredits: 2000000, CachedInputCredits: 100000}}
 }
+
+func TestBillingImageUnits(t *testing.T) {
+	for _, unit := range []string{"request", "image", ""} {
+		var price model.ModelCost
+		raw := fmt.Sprintf(`{"model":"image","type":"image","image":{"unit":%q,"rules":[{"size":"auto","quality":"auto","credits":12}]}}`, unit)
+		if err := json.Unmarshal([]byte(raw), &price); err != nil {
+			t.Fatal(err)
+		}
+		quote, reserve, err := QuoteModelBilling(price, []byte(`{"n":4}`), "application/json")
+		want := 48
+		if unit == "request" {
+			want = 12
+		}
+		if err != nil || reserve != want || quote.Count != 4 {
+			t.Fatalf("unit %q quote = %d, count = %d, error = %v", unit, reserve, quote.Count, err)
+		}
+		for _, images := range []int{0, 1, 4} {
+			wantActual := images * 12
+			if unit == "request" && images > 0 {
+				wantActual = 12
+			}
+			actual, err := CalculateModelBilling(price, quote, model.BillingUsage{Reported: true, Images: images})
+			if err != nil || actual != wantActual {
+				t.Fatalf("unit %q images %d = %d, want %d: %v", unit, images, actual, wantActual, err)
+			}
+		}
+	}
+}
+
+func TestBillingImageUnitValidationAndSnapshot(t *testing.T) {
+	price := model.ModelCost{Model: "image", Type: model.AIModelTypeImage,
+		Image: &model.ImageModelPrice{Unit: "request", Rules: []model.ImagePriceRule{
+			{Size: "auto", Quality: "auto", Credits: 12},
+		}},
+	}
+	raw, err := json.Marshal(price)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot model.ModelCost
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	price.Image.Unit = "image"
+	actual, err := CalculateModelBilling(snapshot, model.BillingRequest{}, model.BillingUsage{Reported: true, Images: 4})
+	if err != nil || actual != 12 {
+		t.Fatalf("snapshot charge = %d: %v", actual, err)
+	}
+	price.Image.Unit = "invalid"
+	if err := ValidateModelCost(price); err == nil {
+		t.Fatal("invalid image unit accepted")
+	}
+	if _, _, err := QuoteModelBilling(price, []byte(`{}`), "application/json"); err == nil {
+		t.Fatal("invalid image unit quoted")
+	}
+	if _, err := CalculateModelBilling(snapshot, model.BillingRequest{}, model.BillingUsage{Reported: true, Images: -1}); err == nil {
+		t.Fatal("negative image usage accepted")
+	}
+}
 func TestBillingTextCacheAndOnceRounding(t *testing.T) {
 	p := billingTestTextPrice()
 	u, err := ParseBillingUsage(p.Type, []byte(`{"usage":{"prompt_tokens":10,"completion_tokens":3,"total_tokens":13,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2}}}`), "application/json")

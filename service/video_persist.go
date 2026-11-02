@@ -73,7 +73,8 @@ func PersistRemoteVideoURL(task model.VideoTask, videoURL string) (model.VideoTa
 	if err != nil {
 		return task, err
 	}
-	return finalizeVideoTaskBilling(saved), nil
+	saved = finalizeVideoTaskBilling(saved)
+	return saved, syncWorkbenchVideoTask(saved)
 }
 
 func EnsureVideoTaskStored(task model.VideoTask) (model.VideoTask, error) {

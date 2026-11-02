@@ -1,5 +1,9 @@
 "use client";
-import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
+import { Tooltip } from "antd";
+import { SaveGeneratedAssetButton } from "@/components/save-generated-asset-button";
+import { PublishShowcaseButton } from "../showcase/components/PublishShowcaseButton";
+import { ControlledAudio, ControlledImage, ControlledPreviewImage, ControlledVideo } from "@/components/controlled-media";
+import { readTechniqueLaunch, type TechniqueLaunchDraft } from "../techniques/technique-launch";
 import { getErrorMessage } from "@/lib/error-message";
 
 import {
@@ -11,7 +15,6 @@ import {
     ChevronDown,
     ChevronUp,
     ClipboardPaste,
-    CloudUpload,
     Copy,
     Download,
     FolderPlus,
@@ -49,12 +52,11 @@ import { isWan3VideoModel } from "@/lib/wan3-video";
 import { boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
 import { readClipboardBlobs } from "@/lib/clipboard";
 import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
-import { deleteStoredMedia, downloadRemoteMedia, resolveMediaSource, uploadMediaFile, uploadRemoteMediaToServer } from "@/services/file-storage";
+import { deleteStoredMedia, downloadRemoteMedia, resolveMediaSource, uploadMediaFile } from "@/services/file-storage";
 import { stableStorageMedia, stableStorageMediaUrl } from "@/lib/storage-media";
 import { deleteStoredImages, resolveImageSource, uploadImage } from "@/services/image-storage";
 import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGenerationLogs } from "@/services/api/generation-logs";
 import { PendingGenerationTaskError } from "@/services/api/generation-task";
-import { ApiRequestError, isBusinessConflict } from "@/services/api/request";
 import { subscribeBusinessChanges } from "@/services/business-events";
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -156,18 +158,17 @@ type AssetPickerTarget = "general" | "image" | "video" | "audio" | "firstFrame" 
 
 const WORKBENCH_LAYOUT_KEY = "infinite-canvas:video-workbench-layout";
 export default function VideoPage() {
-    const { message, modal } = App.useApp();
+    const { message } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const elementFileInputRef = useRef<HTMLInputElement>(null);
     const firstFrameInputRef = useRef<HTMLInputElement>(null);
     const lastFrameInputRef = useRef<HTMLInputElement>(null);
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
-    const configDraftRef = useRef(false);
     const [activeVideoModel, setActiveVideoModel] = useState("");
     const setVideoModel = useCallback(
         (value: string) => {
-            configDraftRef.current = true;
+
             setActiveVideoModel(value);
             updateConfig("videoModel", value);
         },
@@ -184,7 +185,7 @@ export default function VideoPage() {
     );
     const updateVideoConfig = useCallback<UpdateAiConfig>(
         (key, value) => {
-            configDraftRef.current = true;
+
             if (key === "size") {
                 updateConfig("videoSize", String(value));
                 return;
@@ -206,6 +207,7 @@ export default function VideoPage() {
     const sessionId = useUserStore((state) => state.sessionId);
     const sessionVersion = useUserStore((state) => state.sessionVersion);
     const [prompt, setPrompt] = useState("");
+    const techniqueDraftRef = useRef<TechniqueLaunchDraft | null>(null);
     const [negativePrompt, setNegativePrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [firstFrame, setFirstFrame] = useState<ReferenceImage | null>(null);
@@ -227,13 +229,8 @@ export default function VideoPage() {
     const [previewLog, setPreviewLog] = useState<GenerationLog | null>(null);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [taskCount, setTaskCount] = useState(1);
-    const [syncingVideoIds, setSyncingVideoIds] = useState<string[]>([]);
-    const [historyNeedsRefresh, setHistoryNeedsRefresh] = useState(false);
     const [historyRefreshing, setHistoryRefreshing] = useState(false);
-    const historyRevisionRef = useRef<number | undefined>(undefined);
-    const historyNeedsRefreshRef = useRef(false);
     const historyRefreshingRef = useRef(false);
-    const hasHistoryDraftRef = useRef(false);
     const historyBusyRef = useRef(false);
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
@@ -245,8 +242,7 @@ export default function VideoPage() {
         const state = useUserStore.getState();
         return isCurrentUserSession(currentToken, currentUserId) && state.sessionId === sessionId && state.sessionVersion === sessionVersion;
     };
-    historyBusyRef.current = running || Boolean(syncingVideoIds.length);
-    hasHistoryDraftRef.current = Boolean(configDraftRef.current || prompt.trim() || negativePrompt.trim() || references.length || firstFrame || lastFrame || videoReferences.length || audioReferences.length || selectedLogIds.length || previewLog || running || syncingVideoIds.length || results.some((result) => !logs.some((log) => log.id === (result.taskLogId || result.id))));
+    historyBusyRef.current = running;
     const model = effectiveConfig.videoModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
     const pendingCount = results.filter((item) => item.status === "pending").length;
@@ -265,7 +261,7 @@ export default function VideoPage() {
     };
 
     const pollPendingLogsOnce = (sourceLogs: GenerationLog[]) => {
-        if (!isHistorySessionCurrent() || historyNeedsRefreshRef.current || historyRefreshingRef.current) return;
+        if (!isHistorySessionCurrent()) return;
         const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.video);
         if (!pendingLogs.length) return;
         pendingLogs.forEach((log) => {
@@ -294,18 +290,13 @@ export default function VideoPage() {
     useEffect(() => {
         if (!isUserReady) return;
         logsRef.current = [];
-        configDraftRef.current = false;
+
         historyBusyRef.current = false;
-        historyRevisionRef.current = undefined;
-        historyNeedsRefreshRef.current = false;
         historyRefreshingRef.current = false;
-        hasHistoryDraftRef.current = false;
         pollingLogIdsRef.current = new Set();
         saveLogChainRef.current = Promise.resolve();
         openedQueryIdRef.current = "";
-        setHistoryNeedsRefresh(false);
         setHistoryRefreshing(false);
-        setSyncingVideoIds([]);
         setPrompt("");
         setNegativePrompt("");
         setDeleteConfirmOpen(false);
@@ -328,6 +319,13 @@ export default function VideoPage() {
         } catch {
             // Keep the default layout when localStorage is unavailable.
         }
+        const techniqueDraft = (techniqueDraftRef.current?.userId === userId ? techniqueDraftRef.current : null)
+            || readTechniqueLaunch(userId, "video");
+        techniqueDraftRef.current = techniqueDraft;
+        if (techniqueDraft?.userId === userId) {
+            setPrompt(techniqueDraft.prompt);
+            setReferences(techniqueDraft.reference ? [techniqueDraft.reference] : []);
+        }
     }, [isUserReady, token, userId, sessionId, sessionVersion]);
 
 
@@ -341,7 +339,7 @@ export default function VideoPage() {
 
     useEffect(() => {
         if (!isUserReady || !token || !userId) return;
-        void loadAccountVideoHistory(token, userId).then((items) => {
+        void loadAccountVideoHistory(token, userId, true).then((items) => {
             if (items && isHistorySessionCurrent(token, userId)) void syncBackendVideoTasks(items, token, userId);
         });
         return subscribeBusinessChanges((change) => {
@@ -393,7 +391,7 @@ export default function VideoPage() {
     };
 
     const updateElementList = (items: VideoElementItem[]) => {
-        configDraftRef.current = true;
+
         updateConfig("videoElementList", normalizeKlingElementList(items));
     };
 
@@ -744,11 +742,6 @@ export default function VideoPage() {
             useUserStore.getState().requestLogin();
             return null;
         }
-        if (historyRevisionRef.current === undefined || historyNeedsRefreshRef.current || historyRefreshingRef.current) {
-            if (!historyRefreshingRef.current) markHistoryNeedsRefresh();
-            message.error("请先刷新视频历史；当前草稿会保留，确认刷新后再生成");
-            return null;
-        }
         const text = normalizeSubmittedText(promptText).trim();
         const currentNegativePrompt = (negativePromptText ?? configValue.videoNegativePrompt ?? negativePrompt).trim();
         const klingV26 = isAPIMartKlingV26Config(configValue, modelValue);
@@ -820,7 +813,6 @@ export default function VideoPage() {
     }) => {
         if (!isHistorySessionCurrent() || historyRefreshingRef.current) return false;
         historyBusyRef.current = true;
-        hasHistoryDraftRef.current = true;
         setRunning(true);
         setPreviewLog(null);
         setNow(Date.now());
@@ -843,8 +835,10 @@ export default function VideoPage() {
                 lastPolledAt: Date.now(),
             });
         });
-        setResults((value) => sortVideoResults([...pendingLogs.map((log) => createResultFromLog(log, "pending")), ...value]));
         try {
+            for (const log of pendingLogs) await saveGenerationLog(log);
+            assertHistorySession();
+            setResults((value) => sortVideoResults([...pendingLogs.map((log) => createResultFromLog(log, "pending")), ...value]));
             const settled = await Promise.allSettled(pendingLogs.map((log) => runVideoTask(log, snapshot)));
             if (!isHistorySessionCurrent(token, userId)) return;
             const nextLogs = settled.map((item) => item.status === "fulfilled" ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -857,6 +851,9 @@ export default function VideoPage() {
             if (uncertain.length) message.warning(uncertain.map((item) => item.status === "rejected" ? item.reason.message : "").join("；"));
             if (failedCount) message.warning(`${failedCount} 个视频任务创建失败`);
             return !saveFailed;
+        } catch (error) {
+            if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "生成记录保存失败，尚未提交生成请求"));
+            return false;
         } finally {
             if (isHistorySessionCurrent(token, userId)) setRunning(false);
         }
@@ -885,7 +882,7 @@ export default function VideoPage() {
                     latestTask = { ...task, progress };
                     if (isHistorySessionCurrent(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress, task: latestTask }));
                 },
-                { clientTaskId: pendingLog.task?.id, source: "video-workbench" });
+                { clientTaskId: pendingLog.task?.id, source: "video-workbench", sourceId: pendingLog.id });
         } catch (error) {
             if (error instanceof PendingGenerationTaskError) {
                 const nextLog = { ...pendingLog, task: { ...latestTask, id: error.taskId, task_id: error.taskId }, taskNotice: error.message, lastPolledAt: Date.now() };
@@ -895,7 +892,7 @@ export default function VideoPage() {
                     await saveGenerationLog(nextLog);
                 } catch (saveError) {
                     if (isHistorySessionCurrent()) {
-                        commitVideoHistory(dedupeVideoLogs([nextLog, ...logsRef.current.filter((log) => log.id !== nextLog.id)]), historyRevisionRef.current!);
+                        commitVideoHistory(dedupeVideoLogs([nextLog, ...logsRef.current.filter((log) => log.id !== nextLog.id)]));
                         message.error(`待确认任务记录保存失败：${historyErrorMessage(saveError, "请刷新历史确认，不要重复生成")}`);
                     }
                 }
@@ -989,66 +986,10 @@ export default function VideoPage() {
         }
     };
 
-    const syncVideo = async (video: GeneratedVideo, index = 0) => {
-        if (!isHistorySessionCurrent() || historyRefreshingRef.current) return null;
-        if (isCloudVideo(video)) return video;
-        historyBusyRef.current = true;
-        setSyncingVideoIds((ids) => Array.from(new Set([...ids, video.id])));
-        const hideLoading = message.loading("正在同步视频到云端存储...", 0);
-        try {
-            const uploaded = await uploadRemoteMediaToServer(video.url, `video-${index + 1}.mp4`);
-            assertHistorySession();
-            return {
-                ...video,
-                url: uploaded.url,
-                storageKey: uploaded.storageKey,
-                width: uploaded.width || video.width,
-                height: uploaded.height || video.height,
-                bytes: uploaded.bytes || video.bytes,
-                mimeType: uploaded.mimeType || video.mimeType,
-                durationMs: uploaded.durationMs || video.durationMs,
-            };
-        } catch (error) {
-            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "视频同步失败"));
-            return null;
-        } finally {
-            hideLoading();
-            if (isHistorySessionCurrent()) setSyncingVideoIds((ids) => ids.filter((id) => id !== video.id));
-        }
-    };
-
-    const syncResultVideo = async (resultId: string, video: GeneratedVideo, index: number) => {
-        const synced = await syncVideo(video, index);
-        if (!synced || !isHistorySessionCurrent(token, userId)) return;
-        try {
-            const log = logsRef.current.find((item) => item.video?.id === video.id);
-            if (!log) throw new Error("生成记录尚未保存，请刷新历史后重试；视频草稿已保留");
-            await saveGenerationLog({ ...log, video: synced }, true, log);
-            assertHistorySession();
-            setResults((value) => updateResult(value, resultId, { video: synced }));
-            message.success("视频已同步到云端存储");
-        } catch (error) {
-            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "视频记录保存失败"));
-        }
-    };
-
-    const syncLogVideo = async (log: GenerationLog, video: GeneratedVideo, index: number) => {
-        const synced = await syncVideo(video, index);
-        if (!synced || !isHistorySessionCurrent(token, userId)) return;
-        try {
-            await saveGenerationLog({ ...log, video: synced }, true, log);
-            assertHistorySession();
-            if (previewLog?.id === log.id) setPreviewLog(logsRef.current.find((item) => item.id === log.id) || null);
-            message.success("视频已同步到云端存储");
-        } catch (error) {
-            if (isHistorySessionCurrent()) message.error(historyErrorMessage(error, "视频记录保存失败"));
-        }
-    };
-
     const saveResultToAssets = async (video: GeneratedVideo) => {
         try {
             assertHistorySession();
-            await addAsset({ kind: "video", title: "生成视频", coverUrl: "", tags: [], source: "视频创作台", data: { url: video.url, storageKey: video.storageKey, width: video.width, height: video.height, bytes: video.bytes, mimeType: video.mimeType }, metadata: { source: "video-page", prompt } });
+            await addAsset({ kind: "video", title: "生成视频", coverUrl: "", tags: [], source: "视频创作台", data: { url: video.url, storageKey: video.storageKey, width: video.width, height: video.height, bytes: video.bytes, mimeType: video.mimeType }, metadata: { source: "video-page", generationResultId: video.id, prompt } });
             if (isHistorySessionCurrent(token, userId)) message.success("已加入我的素材");
         } catch (error) {
             if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "加入我的素材失败"));
@@ -1153,8 +1094,7 @@ export default function VideoPage() {
         setResults([]);
         setSelectedLogIds([]);
         setPreviewLog(null);
-        configDraftRef.current = false;
-        hasHistoryDraftRef.current = false;
+
     };
 
     const deleteSelectedLogs = async () => {
@@ -1165,10 +1105,10 @@ export default function VideoPage() {
                 const deletedLogs = logsRef.current.filter((log) => selectedLogIds.includes(log.id) || videoLogDeleteKeys(log).some((key) => deleteKeys.has(key)));
                 const nextLogs = logsRef.current.filter((log) => !deletedLogs.some((deleted) => deleted.id === log.id));
                 const keys = disposableLogStorageKeys(deletedLogs, nextLogs, [firstFrame, lastFrame, ...references].filter((item): item is ReferenceImage => Boolean(item)), [...videoReferences, ...audioReferences], results);
-                assertHistoryWritable();
+                assertHistorySession();
                 const deleted = await deleteAccountVideoLogs(deletedLogs);
                 if (!deleted) return;
-                commitVideoHistory(nextLogs, deleted.revision);
+                commitVideoHistory(nextLogs);
                 setResults((value) => value.filter((item) => !selectedLogIds.includes(item.id) && !selectedLogIds.includes(item.taskLogId || "") && !videoResultIdentityKeys(item).some((key) => deleteKeys.has(key))));
                 if (previewLog && deletedLogs.some((log) => log.id === previewLog.id)) setPreviewLog(null);
                 setSelectedLogIds([]);
@@ -1192,10 +1132,10 @@ export default function VideoPage() {
     };
 
     const deleteAccountVideoLogs = async (items: GenerationLog[]) => {
-        assertHistoryWritable();
+        assertHistorySession();
         const ids = Array.from(new Set(items.flatMap(videoLogDeleteKeys)));
         if (!ids.length) return;
-        return deleteVideoGenerationLogs(token, ids, historyRevisionRef.current);
+        return deleteVideoGenerationLogs(token, ids);
     };
 
 
@@ -1204,14 +1144,16 @@ export default function VideoPage() {
         if (!isHistorySessionCurrent(currentToken, currentUserId) || !usesBackendVideoTasks(config)) return baseLogs || [];
         try {
             return await serializeHistoryMutation(async () => {
-                assertHistoryWritable();
+                assertHistorySession();
                 const tasks = await listVideoGenerationTasks(config);
                 assertHistorySession();
-                const mergedLogs = mergeBackendVideoTasks(logsRef.current, tasks.filter(isRecoverableBackendVideoTask), config);
-                if (!tasks.some(isRecoverableBackendVideoTask)) return logsRef.current;
-                const saved = await saveVideoGenerationLogs(currentToken, mergedLogs.map(serializeLog), historyRevisionRef.current);
+                const currentLogs = logsRef.current;
+                const mergedLogs = mergeBackendVideoTasks(currentLogs, tasks.filter(isRecoverableBackendVideoTask), config);
+                const changedLogs = mergedLogs.filter((log) => !currentLogs.includes(log));
+                if (!changedLogs.length) return logsRef.current;
+                const saved = await saveVideoGenerationLogs(currentToken, changedLogs.map(serializeLog));
                 const normalized = await Promise.all(saved.data.map(normalizeLog));
-                commitVideoHistory(normalized, saved.revision);
+                commitVideoHistory(normalized);
                 return normalized;
             });
         } catch (error) {
@@ -1220,26 +1162,15 @@ export default function VideoPage() {
         }
     };
 
-    const loadAccountVideoHistory = async (currentToken: string, currentUserId: string, discardDraft = false) => {
+    const loadAccountVideoHistory = async (currentToken: string, currentUserId: string, preferCache = false) => {
         try {
             return await serializeHistoryMutation(async () => {
-                const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken);
+                const remoteLogs = await fetchVideoGenerationLogs<GenerationLog>(currentToken, !preferCache);
                 assertHistorySession();
-                if (!discardDraft && (hasHistoryDraftRef.current || historyNeedsRefreshRef.current)) {
-                    if (remoteLogs.revision !== historyRevisionRef.current) markHistoryNeedsRefresh();
-                    return undefined;
-                }
                 const normalizedLogs = await Promise.all(remoteLogs.data.map(normalizeLog));
                 assertHistorySession();
-                if (!discardDraft && (hasHistoryDraftRef.current || historyNeedsRefreshRef.current)) {
-                    if (remoteLogs.revision !== historyRevisionRef.current) markHistoryNeedsRefresh();
-                    return undefined;
-                }
-                if (discardDraft) createSession();
-                commitVideoHistory(normalizedLogs, remoteLogs.revision);
-                setResults(normalizedLogs.filter((log) => log.status === "生成中" && log.task && !log.video).map((log) => createResultFromLog(log, "pending")));
-                historyNeedsRefreshRef.current = false;
-                setHistoryNeedsRefresh(false);
+                commitVideoHistory(normalizedLogs);
+                restorePendingLogResults(normalizedLogs);
                 setDeleteConfirmOpen(false);
                 return normalizedLogs;
             });
@@ -1255,7 +1186,7 @@ export default function VideoPage() {
             historyRefreshingRef.current = true;
             setHistoryRefreshing(true);
             try {
-                const items = await loadAccountVideoHistory(token, userId, true);
+                const items = await loadAccountVideoHistory(token, userId);
                 if (items && isHistorySessionCurrent()) await syncBackendVideoTasks(items);
             } finally {
                 if (isHistorySessionCurrent()) {
@@ -1264,73 +1195,42 @@ export default function VideoPage() {
                 }
             }
         };
-        if (hasHistoryDraftRef.current) {
-            modal.confirm({
-                title: "刷新视频历史并丢弃当前草稿？",
-                content: "当前提示词、参考素材、未保存的生成结果和选择将被清空。只有成功读取服务器记录后才会丢弃草稿；已提交的生成任务不会取消。",
-                okText: "丢弃草稿并刷新",
-                cancelText: "保留草稿",
-                onOk: refresh,
-            });
-        } else {
-            void refresh();
-        }
+        void refresh();
     };
 
-    const markHistoryNeedsRefresh = () => {
-        historyNeedsRefreshRef.current = true;
-        setHistoryNeedsRefresh(true);
-    };
-
-    const historyErrorMessage = (error: unknown, fallback: string) => isBusinessConflict(error)
-        ? "视频历史版本已变化或尚未加载（409/428），本次操作未保存，草稿已保留。请点击刷新历史并确认后重试。"
-        : getErrorMessage(error, fallback);
-
+    const historyErrorMessage = getErrorMessage;
 
     const assertHistorySession = () => {
         if (!isHistorySessionCurrent(token, userId)) throw new Error("登录状态已变化，请重新打开生成记录");
     };
 
-    const assertHistoryWritable = () => {
-        assertHistorySession();
-        if (historyNeedsRefreshRef.current || historyRevisionRef.current === undefined) {
-            throw new ApiRequestError("视频历史需要刷新，草稿已保留", historyRevisionRef.current === undefined ? 428 : 409, 409, null);
-        }
-    };
-
     const serializeHistoryMutation = <T,>(operation: () => Promise<T>): Promise<T> => {
         const result = saveLogChainRef.current.then(async () => {
             assertHistorySession();
-            try {
-                return await operation();
-            } catch (error) {
-                if (isHistorySessionCurrent() && isBusinessConflict(error)) markHistoryNeedsRefresh();
-                throw error;
-            }
+            return operation();
         });
         saveLogChainRef.current = result.then(() => undefined, () => undefined);
         return result;
     };
 
-    const commitVideoHistory = (nextLogs: GenerationLog[], revision: number) => {
+    const commitVideoHistory = (nextLogs: GenerationLog[]) => {
         assertHistorySession();
         logsRef.current = sortVideoLogs(nextLogs);
-        historyRevisionRef.current = revision;
         setLogs(logsRef.current);
     };
 
     const saveGenerationLog = (log: GenerationLog, existingOnly = false, sourceLog?: GenerationLog) => serializeHistoryMutation(async () => {
-        assertHistoryWritable();
+        assertHistorySession();
         const current = logsRef.current.find((item) => item.id === log.id);
         if (existingOnly && !current) throw new Error("生成记录已删除");
-        if (sourceLog && current !== sourceLog) throw new ApiRequestError("生成记录已更新，请刷新后重试", 409, 409, null);
-        const saved = await saveVideoGenerationLogs(token, [serializeLog(log)], historyRevisionRef.current);
+        if (sourceLog && current !== sourceLog) throw new Error("生成记录已更新，请重试");
+        const saved = await saveVideoGenerationLogs(token, [serializeLog(log)]);
         assertHistorySession();
         const savedLog = saved.data.find((item) => item.id === log.id);
         if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
         const committed = await normalizeLog(savedLog);
         assertHistorySession();
-        commitVideoHistory(dedupeVideoLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]), saved.revision);
+        commitVideoHistory(dedupeVideoLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]));
     });
 
 
@@ -1431,9 +1331,9 @@ export default function VideoPage() {
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden text-[var(--workspace-ink)]">
             {token && userId ? (
-                <div role={historyNeedsRefresh ? "alert" : undefined} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--workspace-border)] px-4 py-2 text-sm">
-                    <span className="text-[var(--workspace-muted)]">{historyNeedsRefresh ? "视频历史有更新或版本冲突。当前草稿已保留；请确认刷新后再保存或删除。" : "视频历史以服务器已保存的记录为准"}</span>
-                    <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={running || Boolean(syncingVideoIds.length)} onClick={refreshVideoHistory}>刷新历史</Button>
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--workspace-border)] px-4 py-2 text-sm">
+                    <span className="text-[var(--workspace-muted)]">视频生成历史</span>
+                    <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={running} onClick={refreshVideoHistory}>刷新历史</Button>
                 </div>
             ) : null}
             <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden" : "relative flex flex-col overflow-hidden"} min-h-0 flex-1 gap-3 p-3`}>
@@ -1535,10 +1435,7 @@ export default function VideoPage() {
                             onRetryResult={retryResult}
                             onCopyPrompt={(value) => void copyPrompt(value, (content) => message.success(content))}
                             onDownload={downloadVideo}
-                            onSyncResult={syncResultVideo}
-                            onSyncLog={syncLogVideo}
                             onSaveAsset={saveResultToAssets}
-                            syncingVideoIds={syncingVideoIds}
                         />
                     </>
                 ) : (
@@ -1564,10 +1461,7 @@ export default function VideoPage() {
                             onRetryResult={retryResult}
                             onCopyPrompt={(value) => void copyPrompt(value, (content) => message.success(content))}
                             onDownload={downloadVideo}
-                            onSyncResult={syncResultVideo}
-                            onSyncLog={syncLogVideo}
                             onSaveAsset={saveResultToAssets}
-                            syncingVideoIds={syncingVideoIds}
                         />
                         <WorkbenchPanel
                             layout="bottom"
@@ -2354,10 +2248,7 @@ function ResultsPanel({
     onRetryResult,
     onCopyPrompt,
     onDownload,
-    onSyncResult,
-    onSyncLog,
     onSaveAsset,
-    syncingVideoIds,
 }: {
     className?: string;
     results: GenerationResult[];
@@ -2376,12 +2267,10 @@ function ResultsPanel({
     onRetryResult: (result: GenerationResult) => void;
     onCopyPrompt: (text: string) => void | Promise<void>;
     onDownload: (video: GeneratedVideo) => void;
-    onSyncResult: (resultId: string, video: GeneratedVideo, index: number) => void;
-    onSyncLog: (log: GenerationLog, video: GeneratedVideo, index: number) => void;
-    onSaveAsset: (video: GeneratedVideo) => void;
-    syncingVideoIds: string[];
+    onSaveAsset: (video: GeneratedVideo) => Promise<void>;
 }) {
-    const visibleResults = results.filter((result) => result.status !== "failed" || pendingCount > 0);
+    const visibleResults = results.filter((result) => !logs.some((log) =>
+        log.id === result.taskLogId || log.id === result.id || videoLogIdentityKeys(log).some((key) => videoResultIdentityKeys(result).includes(key))));
     const liveResultKeys = new Set(visibleResults.flatMap(videoResultIdentityKeys));
     const liveLogIds = new Set(visibleResults.flatMap((result) => [result.taskLogId, result.id]).filter((id): id is string => Boolean(id)));
     const visibleLogs = logs.filter((log) => !liveLogIds.has(log.id) && !videoLogIdentityKeys(log).some((key) => liveResultKeys.has(key)));
@@ -2419,10 +2308,8 @@ function ResultsPanel({
                                 result={result}
                                 video={result.video}
                                 index={index}
-                                syncing={syncingVideoIds.includes(result.video.id)}
                                 onCopyPrompt={onCopyPrompt}
                                 onDownload={onDownload}
-                                onSync={(video) => onSyncResult(result.id, video, index)}
                                 onSaveAsset={onSaveAsset}
                             />
                         ) : result.status === "failed" ? (
@@ -2438,14 +2325,12 @@ function ResultsPanel({
                             index={index}
                             selected={selectedLogIds.includes(log.id)}
                             active={activeLogId === log.id}
-                            syncing={Boolean(log.video && syncingVideoIds.includes(log.video.id))}
                             onSelectedChange={(checked) => onSelectedLogIdsChange(checked ? [...selectedLogIds, log.id] : selectedLogIds.filter((id) => id !== log.id))}
                             onDelete={() => onDeleteLog(log)}
                             onPreview={() => onPreviewLog(log)}
                             onRetry={() => onRetryLog(log)}
                             onCopyPrompt={onCopyPrompt}
                             onDownload={onDownload}
-                            onSync={(video) => onSyncLog(log, video, index)}
                             onSaveAsset={onSaveAsset}
                         />
                     ))}
@@ -2471,35 +2356,24 @@ function ResultVideoCard({
     result,
     video,
     index,
-    syncing,
     onCopyPrompt,
     onDownload,
-    onSync,
     onSaveAsset,
 }: {
     result: GenerationResult;
     video: GeneratedVideo;
     index: number;
-    syncing: boolean;
     onCopyPrompt: (text: string) => void | Promise<void>;
     onDownload: (video: GeneratedVideo) => void;
-    onSync: (video: GeneratedVideo) => void;
-    onSaveAsset: (video: GeneratedVideo) => void;
+    onSaveAsset: (video: GeneratedVideo) => Promise<void>;
 }) {
     return (
         <div className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
             <div className="relative aspect-video bg-[var(--workspace-surface)]">
-                <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
-                    <VideoSourceTag video={video} />
-                    <Tag className="m-0 text-[10px]" color="blue">
-                        成功
-                    </Tag>
-                </div>
-                <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
                 <WorkbenchVideo video={video} className="size-full object-contain" />
             </div>
             <TaskInfo item={result} onCopyPrompt={onCopyPrompt} />
-            <VideoMetaBar video={video} index={index} syncing={syncing} onDownload={onDownload} onSync={onSync} onSaveAsset={onSaveAsset} />
+            <VideoMetaBar video={video} index={index} onDownload={onDownload} onSaveAsset={onSaveAsset} />
         </div>
     );
 }
@@ -2540,7 +2414,6 @@ function FailedVideoCard({ result, error, onCopyPrompt, onPreview, onRetry }: { 
     return (
         <div className="overflow-hidden rounded-lg border border-[var(--ant-color-error-border)] bg-[var(--ant-color-error-bg)]  ">
             <div className="relative flex aspect-video flex-col items-center justify-center gap-3 p-5 text-center">
-                <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
                 <AlertCircle className="size-7 text-[var(--ant-color-error)]" />
                 <div className="text-sm font-medium text-[var(--ant-color-error)] ">生成失败</div>
                 <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--ant-color-error)] ">
@@ -2573,57 +2446,52 @@ function HistoryLogCard({
     index,
     selected,
     active,
-    syncing,
     onSelectedChange,
     onDelete,
     onPreview,
     onRetry,
     onCopyPrompt,
     onDownload,
-    onSync,
     onSaveAsset,
 }: {
     log: GenerationLog;
     index: number;
     selected: boolean;
     active: boolean;
-    syncing: boolean;
     onSelectedChange: (checked: boolean) => void;
     onDelete: () => void;
     onPreview: () => void;
     onRetry: () => void;
     onCopyPrompt: (text: string) => void | Promise<void>;
     onDownload: (video: GeneratedVideo) => void;
-    onSync: (video: GeneratedVideo) => void;
-    onSaveAsset: (video: GeneratedVideo) => void;
+    onSaveAsset: (video: GeneratedVideo) => Promise<void>;
 }) {
     const [expanded, setExpanded] = useState(false);
     const [detailOpen, setDetailOpen] = useState(false);
     return (
-        <div className={`overflow-hidden rounded-lg border bg-[var(--workspace-surface)]  ${active ? "border-[var(--workspace-ring)] " : "border-[var(--workspace-border)] "}`}>
+        <div className={`group/card overflow-hidden rounded-lg border bg-[var(--workspace-surface)] ${active || selected ? "border-[var(--user-action-bg)]" : "border-[var(--workspace-border)]"}`}>
             <div className="relative aspect-video bg-[var(--workspace-surface-muted)] ">
-                <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] px-1.5 py-1 shadow-sm ">
-                    <Checkbox aria-label="选择生成记录" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
-                    <Button aria-label="删除" size="small" type="text" danger title="删除" className="!h-6 !w-6 !p-0" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
+                <div className={`absolute left-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100 ${selected ? "opacity-100" : "opacity-0"}`}>
+                    <Checkbox aria-label="选择生成记录" className="[&_.ant-checkbox-checked_.ant-checkbox-inner]:!border-[var(--user-action-bg)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!bg-[var(--user-action-bg)] [&_.ant-checkbox-inner:after]:!border-[var(--user-action-foreground)]" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
+                    <Button aria-label="删除" size="small" type="primary" title="删除" className="!h-6 !w-6 !border-transparent !p-0 !shadow-none" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                 </div>
-                <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
-                    {log.video ? <VideoSourceTag video={log.video} /> : null}
-                    <Tag className="m-0 text-[10px]" color={log.status === "成功" ? "blue" : log.status === "生成中" ? "processing" : "red"}>
-                        {log.status}
-                    </Tag>
-                </div>
+                {log.status !== "成功" ? <div className="absolute right-1.5 top-1.5 z-10 flex gap-1"><Tag className="m-0 text-[10px]" color={log.status === "生成中" ? "processing" : "red"}>{log.status}</Tag></div> : null}
                 {log.video ? (
                     <WorkbenchVideo video={log.video} className="size-full bg-[var(--workspace-surface)] object-contain" />
+                ) : log.status === "生成中" ? (
+                    <div className="flex size-full flex-col items-center justify-center gap-2 text-[var(--workspace-muted)]">
+                        <LogoLoader size={28} /><span>生成中 {log.task?.progress || 0}%</span>
+                        {log.taskNotice ? <span role="status" className="px-3 text-center text-xs">{log.taskNotice}</span> : null}
+                    </div>
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-[var(--ant-color-error)]">
                         <AlertCircle className="size-7" />
                         <span>{log.error ? getErrorMessage(log.error, "生成失败") : "没有可显示的视频"}</span>
                     </div>
                 )}
-                <ReferenceThumbnailOverlay references={log.references} className="bottom-1.5 right-1.5" />
             </div>
             <div className="space-y-2 border-t border-[var(--workspace-border)] p-2.5 text-xs ">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{log.prompt}</div>
+                {expanded ? <div className="space-y-2"><div className="whitespace-pre-wrap text-[var(--workspace-ink)]">{log.prompt}</div><ReferenceImages references={[...log.references, log.firstFrame, log.lastFrame].filter((item): item is ReferenceImage => Boolean(item))} /></div> : null}
                 <div className="flex items-center justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => void onCopyPrompt(log.prompt)}>
                         复制
@@ -2655,15 +2523,17 @@ function HistoryLogCard({
                     <Button size="small" onClick={onPreview}>
                         载入
                     </Button>
-                    <Button size="small" icon={<RotateCcw className="size-3.5" />} onClick={onRetry}>
+                    <Button size="small" disabled={log.status === "生成中"} icon={<RotateCcw className="size-3.5" />} onClick={onRetry}>
                         重试
                     </Button>
                 </div>
                 {log.video ? (
                     <div className="flex shrink-0 gap-1">
-                        <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={isCloudVideo(log.video)} onClick={() => onSync(log.video!)} />
-                        <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => onSaveAsset(log.video!)} />
-                        <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(log.video!)} />
+                        <PublishShowcaseButton disabled={!log.video.storageKey?.startsWith("server:")}
+                            source={{ type: "video", objectId: log.video.storageKey?.slice(7),
+                                title: log.prompt.slice(0, 120) || "生成视频", width: log.video.width, height: log.video.height }} />
+                        <SaveGeneratedAssetButton kind="video" media={log.video!} onSave={() => onSaveAsset(log.video!)} />
+                        <Tooltip title="下载"><Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(log.video!)} /></Tooltip>
                     </div>
                 ) : null}
             </div>
@@ -2676,17 +2546,13 @@ function HistoryLogCard({
 
 function VideoMetaBar({
     video,
-    syncing,
     onDownload,
-    onSync,
     onSaveAsset,
 }: {
     video: GeneratedVideo;
     index: number;
-    syncing: boolean;
     onDownload: (video: GeneratedVideo) => void;
-    onSync: (video: GeneratedVideo) => void;
-    onSaveAsset: (video: GeneratedVideo) => void;
+    onSaveAsset: (video: GeneratedVideo) => Promise<void>;
 }) {
     return (
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
@@ -2698,19 +2564,10 @@ function VideoMetaBar({
                 <span>{formatDuration(video.durationMs)}</span>
             </div>
             <div className="flex shrink-0 gap-1">
-                <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={isCloudVideo(video)} onClick={() => onSync(video)} />
-                <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => onSaveAsset(video)} />
-                <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(video)} />
+                <SaveGeneratedAssetButton kind="video" media={video} onSave={() => onSaveAsset(video)} />
+                <Tooltip title="下载"><Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(video)} /></Tooltip>
             </div>
         </div>
-    );
-}
-
-function VideoSourceTag({ video }: { video: GeneratedVideo }) {
-    return (
-        <Tag className="m-0 text-[10px]" color={video.storageKey ? "default" : "gold"}>
-            {video.storageKey ? "本地缓存" : "AI 临时URL"}
-        </Tag>
     );
 }
 
@@ -2719,7 +2576,7 @@ function TaskInfo({ item, error, onCopyPrompt }: { item: GenerationResult; error
     return (
         <div className="space-y-2 border-t border-[var(--workspace-border)] px-3 py-2.5 text-xs text-[var(--workspace-muted)]  ">
             <div className="rounded-md bg-[var(--workspace-surface-muted)] p-2 ">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{item.prompt}</div>
+                {expanded ? <div className="space-y-2"><div className="whitespace-pre-wrap text-[var(--workspace-ink)]">{item.prompt}</div><ReferenceImages references={[...item.references, item.firstFrame, item.lastFrame].filter((entry): entry is ReferenceImage => Boolean(entry))} /></div> : null}
                 <div className="mt-2 flex justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => void onCopyPrompt(item.prompt)}>
                         复制
@@ -2743,15 +2600,15 @@ function TaskInfo({ item, error, onCopyPrompt }: { item: GenerationResult; error
     );
 }
 
-function ReferenceThumbnailOverlay({ references, className = "" }: { references?: ReferenceImage[]; className?: string }) {
-    const visibleReferences = (references || []).filter((item) => Boolean(item.dataUrl)).slice(0, 3);
-    if (!visibleReferences.length) return null;
+function ReferenceImages({ references }: { references: ReferenceImage[] }) {
+    const images = references.filter((item, index) => (item.dataUrl || item.storageKey) && references.findIndex((entry) => entry.id === item.id) === index);
+    if (!images.length) return null;
     return (
-        <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] p-1 shadow-sm  ${className}`}>
-            {visibleReferences.map((item) => (
-                <ControlledImage thumbnail={160} key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-[var(--workspace-border)] object-cover" />
-            ))}
-            {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-[var(--workspace-ink)]">+{(references || []).length - visibleReferences.length}</span> : null}
+        <div className="space-y-1">
+            <div className="text-[var(--workspace-muted)]">参考图片</div>
+            <div className="flex flex-wrap gap-2">
+                {images.map((item) => <ControlledPreviewImage key={item.id} thumbnail={160} storageKey={item.storageKey} src={item.dataUrl} alt={item.name} className="!size-14 rounded-md object-cover" />)}
+            </div>
         </div>
     );
 }
@@ -3228,9 +3085,7 @@ function isRecoverableBackendVideoTask(task: VideoResponse) {
     return !isCompletedVideoTask(task) && !isFailedVideoTask(task);
 }
 
-function isCloudVideo(video: GeneratedVideo) {
-    return Boolean(video.storageKey);
-}
+
 
 function errorMessage(error: unknown) {
     return error instanceof Error ? error.message : "生成失败";

@@ -1,9 +1,10 @@
 "use client";
 import { getErrorMessage } from "@/lib/error-message";
-import { ChevronRight, Film, ImageIcon, Layers, Plus, Workflow } from "lucide-react";
+import { trackPointerGlow } from "@/lib/pointer-glow";
+import { Aperture, ChevronRight, Film, ImageIcon, Layers, Plus } from "lucide-react";
 import { type ChangeEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { App, Grid, Modal } from "antd";
+import { App, Grid } from "antd";
 import { nanoid } from "nanoid";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -16,39 +17,27 @@ import { listShowcase } from "@/services/api/showcase";
 import { uploadAssetMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
 import { useEffectiveConfig } from "@/stores/use-config-store";
-import { useAgentSkillStore } from "@/stores/use-agent-skill-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useVisitorDraftStore } from "@/stores/use-visitor-draft-store";
-import { navigationTools } from "@/constant/navigation-tools";
 import { AssetPickerModal } from "./canvas/components/asset-picker-modal";
 import { CanvasAssistantComposer } from "./canvas/components/canvas-assistant-composer";
 import { useCanvasStore } from "./canvas/stores/use-canvas-store";
 import { canvasResourceLabel } from "./canvas/utils/canvas-resource-references";
 import { useShowcaseActions } from "./showcase/use-showcase-actions";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference, type InsertAssetPayload, type PendingAgentAsset } from "./canvas/types";
+import { techniques } from "./techniques/techniques-data";
 
-// Cards use lightweight local frames; the original animated demos load only when opened.
-const DEMOS: { title: string; cover: string; image?: string; video?: string; href?: string }[] = [
-    { title: "画布助手演示", cover: "/visitor-home/canvas-assistant.webp", video: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webm" },
-    { title: "3D 导演台", cover: "/visitor-home/director-board.webp", image: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.5/img/infinite-canvas/3ddirectortl.webp" },
-    { title: "全景空间", cover: "/visitor-home/panorama-stage.webp", image: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/panorama.webp" },
-    { title: "3D 镜头编排", cover: "/visitor-home/director-scene.webp", image: "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/3ddirector.webp" },
-    { title: "AI 创作平台", cover: "/visitor-home/ai-platform.webp", href: "https://ailili.chat" },
-];
 const WORK_TYPE_ICONS = { canvas: Layers, image: ImageIcon, video: Film };
 
-const MODULE_ART: Record<string, string> = {
-    canvas: "radial-gradient(circle at 30% 20%, #3b6cff 0, transparent 55%), radial-gradient(circle at 80% 85%, #19b6c9 0, transparent 50%), #0b1430",
-    image: "radial-gradient(circle at 70% 25%, #ff9b52 0, transparent 52%), radial-gradient(circle at 20% 90%, #e2457a 0, transparent 55%), #2a0f18",
-    video: "radial-gradient(circle at 25% 30%, #8b5cf6 0, transparent 55%), radial-gradient(circle at 85% 80%, #3b82f6 0, transparent 50%), #140c2c",
-    anatomy: "radial-gradient(circle at 75% 20%, #34d399 0, transparent 52%), radial-gradient(circle at 15% 85%, #0e7490 0, transparent 55%), #071f1c",
-};
 const HOME_MODULES = [
-    ...navigationTools.filter((tool) => tool.slug in MODULE_ART).map((tool) => ({ href: `/${tool.slug}`, label: tool.label, icon: tool.icon, art: MODULE_ART[tool.slug] })),
-    { href: "/workflows", label: "创作工作流", icon: Workflow, art: "radial-gradient(circle at 30% 75%, #22d3ee 0, transparent 52%), radial-gradient(circle at 80% 20%, #6366f1 0, transparent 50%), #08162a" },
+    { href: "/canvas", label: "画布", art: "url('/home-modules/canvas.webp?v=ae140763')", shade: 0.82 },
+    { href: "/canvas", label: "3D 导演工作台", art: "url('/home-modules/director.webp?v=93c96ef1')", shade: 0.46 },
+    { href: "/canvas", label: "全景空间", art: "url('/home-modules/panorama.webp?v=2a92ab5b')", shade: 0.7 },
+    { href: "/image", label: "生图工作台", art: "url('/home-modules/image.webp?v=350f628f')", shade: 0.8 },
+    { href: "/video", label: "视频工作台", art: "url('/home-modules/video.webp?v=a876e7c0')", shade: 0.62 },
+    { href: "/anatomy", label: "交互图解", art: "url('/home-modules/anatomy.webp?v=fe41a030')", shade: 0.46 },
+    { href: "/workflows", label: "创作工作台", art: "url('/home-modules/workbench.webp?v=f422eb84')", shade: 0.8 },
 ];
-
-
 function toPendingAgentAsset(payload: InsertAssetPayload, label: string): PendingAgentAsset {
     const nodeId = nanoid();
     let reference: CanvasAssistantReference;
@@ -69,10 +58,6 @@ export default function WorkspaceHomePage() {
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
-    const skills = useAgentSkillStore((state) => (Array.isArray(state.skills) ? state.skills : []));
-    const selectedSkillIds = useAgentSkillStore((state) => (Array.isArray(state.selectedIds) ? state.selectedIds : []));
-    const loadSkills = useAgentSkillStore((state) => state.loadSkills);
-    const toggleSkill = useAgentSkillStore((state) => state.toggleSkill);
     const createProject = useCanvasStore((state) => state.createProject);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const projects = useCanvasStore((state) => state.projects);
@@ -82,16 +67,15 @@ export default function WorkspaceHomePage() {
     const [pendingAssets, setPendingAssets] = useState<PendingAgentAsset[]>([]);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
     const [submitting, setSubmitting] = useState(false);
-    const [preview, setPreview] = useState<(typeof DEMOS)[number] | null>(null);
     const screens = Grid.useBreakpoint();
     const { clone, busyId } = useShowcaseActions();
     const works = useQuery({ queryKey: ["showcase", "", "", 1, 20], queryFn: () => listShowcase({ pageSize: 20 }), retry: false, staleTime: 60_000 });
     const dockRef = useRef<HTMLElement>(null);
     const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig>(() => ({
         imageQuality: effectiveConfig.quality,
-        imageSize: effectiveConfig.size,
+        imageSize: "9:16",
         videoQuality: effectiveConfig.vquality,
-        videoSize: effectiveConfig.videoSize,
+        videoSize: "9:16",
         autoSubmitMedia: true,
         reasoningEnabled: false,
     }));
@@ -107,10 +91,6 @@ export default function WorkspaceHomePage() {
         return () => observer.disconnect();
     }, []);
 
-    useEffect(() => {
-        if (!token || !userId) return;
-        void loadSkills(token || undefined).catch(() => undefined);
-    }, [loadSkills, token, userId]);
 
 
     const addPendingAsset = (payload: InsertAssetPayload) => {
@@ -153,11 +133,11 @@ export default function WorkspaceHomePage() {
         setSubmitting(true);
         try {
         const titles = new Set(useCanvasStore.getState().projects.map(({ title }) => title));
-        let title = "墨境";
-        for (let i = 1; titles.has(title); i++) title = `墨境 ${i}`;
+        let title = "画布";
+        for (let i = 1; titles.has(title); i++) title = `画布 ${i}`;
         const projectId = await createProject(title, {
             agentConfig,
-            pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)), skillIds: selectedSkillIds.slice(0, 5) },
+            pendingAgentRequest: { prompt: text, assets: pendingAssets.filter((asset) => referenceIds.includes(asset.nodeId)) },
         });
         router.push(`/canvas?id=${encodeURIComponent(projectId)}`);
         } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
@@ -170,15 +150,16 @@ export default function WorkspaceHomePage() {
         if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
         setSubmitting(true);
         try {
-            const id = await createProject(`墨境 ${projects.length + 1}`);
+            const id = await createProject(`画布 ${projects.length + 1}`);
             router.push(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
         finally { setSubmitting(false); }
     };
 
     const columnCount = screens.xl ? 5 : screens.md ? 3 : 2;
+    const showcaseWorks = works.data?.items || [];
     const feed = [
-        ...(works.data?.items || []).map((work) => {
+        ...showcaseWorks.map((work) => {
             const TypeIcon = WORK_TYPE_ICONS[work.type];
             const href = `/showcase?id=${encodeURIComponent(work.id)}`;
             return <article key={work.id} className={styles.template}>
@@ -194,11 +175,15 @@ export default function WorkspaceHomePage() {
                 <Link href={href} className={styles.templateTitle}>{work.title}</Link>
             </article>;
         }),
-        ...DEMOS.map((demo) => {
-            const cover = <><img src={demo.cover} alt="" /><span className={styles.templateActions}><span className={styles.useButton}>{demo.href ? "前往" : "查看"}</span></span></>;
-            return <article key={demo.title} className={styles.template}>
-                {demo.href ? <a href={demo.href} target="_blank" rel="noreferrer" className={styles.templateCover}>{cover}</a> : <button type="button" className={styles.templateCover} onClick={() => setPreview(demo)}>{cover}</button>}
-                <span className={styles.templateTitle}>{demo.title}</span>
+        ...techniques.slice(0, Math.max(0, 20 - showcaseWorks.length)).map((technique) => {
+            const href = `/techniques?id=${encodeURIComponent(technique.id)}`;
+            return <article key={`technique-${technique.id}`} className={styles.template}>
+                <Link href={href} className={styles.templateCover} aria-label={`查看技法「${technique.title}」`}>
+                    <img src={technique.thumbnail} alt={technique.title} loading="lazy" decoding="async" />
+                    <span className={styles.templateType} title={technique.category}><Aperture size={14} aria-hidden /></span>
+                    <span className={styles.templateActions}><span className={styles.useButton}>查看技法</span></span>
+                </Link>
+                <Link href={href} className={styles.templateTitle}>{technique.title} · 技法</Link>
             </article>;
         }),
     ];
@@ -218,10 +203,9 @@ export default function WorkspaceHomePage() {
                         <header className={styles.sectionHeader}>
                             <div className={styles.sectionTitle}><h2 id="home-modules-title">选择创作方式</h2><span>选一个入口，马上开始</span></div>
                         </header>
-                        <nav className={styles.typeRail} aria-label="创作入口">
-                            {HOME_MODULES.map(({ href, label, icon: Icon, art }) => (
-                                <Link key={href} href={href} className={styles.typeCard} style={{ "--art": art } as CSSProperties}>
-                                    <Icon size={36} strokeWidth={1.25} aria-hidden />
+                        <nav className={styles.typeRail} aria-label="创作入口" onPointerMove={trackPointerGlow}>
+                            {HOME_MODULES.map(({ href, label, art, shade }) => (
+                                <Link key={`${href}-${label}`} href={href} className={styles.typeCard} style={{ "--art": art, "--cover-shade": shade } as CSSProperties}>
                                     <span>{label}</span>
                                 </Link>
                             ))}
@@ -248,7 +232,7 @@ export default function WorkspaceHomePage() {
 
                     <section className={styles.section} aria-labelledby="home-featured-title">
                         <header className={styles.sectionHeader}>
-                            <div className={styles.sectionTitle}><h2 id="home-featured-title">精选作品</h2><span>从一件作品开始，克隆后继续创作</span></div>
+                            <div className={styles.sectionTitle}><h2 id="home-featured-title">作品演示</h2><span>公开作品优先，更多灵感来自技法库</span></div>
                             <Link href="/showcase" className={styles.sectionAction}>查看全部 <ChevronRight size={16} aria-hidden /></Link>
                         </header>
                         {works.isError ? <p className={styles.feedError}>公开作品加载失败 <button type="button" onClick={() => void works.refetch()}>重新加载</button></p> : null}
@@ -261,16 +245,13 @@ export default function WorkspaceHomePage() {
 
             <div className={styles.composerMask} aria-hidden />
             <section ref={dockRef} className={styles.composerDock} aria-label="画布助手">
-                <ForceDarkTheme className={styles.composerInner}>
+                <ForceDarkTheme className={styles.composerInner} data-login-composer>
                     <CanvasAssistantComposer
                         variant="home"
                         prompt={prompt}
                         isRunning={false}
                         references={pendingAssets.map((asset) => asset.reference)}
                         agentConfig={agentConfig}
-                        skills={skills}
-                        selectedSkillIds={selectedSkillIds}
-                        onSkillToggle={toggleSkill}
                         onAgentConfigChange={(patch) => setAgentConfig((current) => ({ ...current, ...patch }))}
                         onPromptChange={setPrompt}
                         onReferenceIdsChange={(ids) => setPendingAssets((current) => current.filter((asset) => ids.includes(asset.nodeId)))}
@@ -292,9 +273,6 @@ export default function WorkspaceHomePage() {
                 }}
                 onClose={() => setAssetPickerOpen(false)}
             />
-            <Modal title={preview?.title} open={Boolean(preview)} footer={null} centered width="min(960px, calc(100vw - 32px))" destroyOnHidden onCancel={() => setPreview(null)}>
-                {preview?.video ? <ControlledVideo src={preview.video} controls autoPlay playsInline className="max-h-[78vh] w-full bg-black object-contain" /> : preview ? <img src={preview.image} alt={preview.title} className="max-h-[78vh] w-full object-contain" /> : null}
-            </Modal>
         </main>
     );
 }

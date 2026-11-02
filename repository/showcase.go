@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -93,12 +94,7 @@ func CreateShowcaseWork(work model.ShowcaseWork, objects []model.StorageObject, 
 	})
 }
 
-func CreateShowcaseClone(project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) error {
-	db, err := DB()
-	if err != nil {
-		return err
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
+func insertShowcaseClone(tx *gorm.DB, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) error {
 		if len(objects) > 0 {
 			if err := tx.Create(&objects).Error; err != nil {
 				return err
@@ -142,7 +138,72 @@ func CreateShowcaseClone(project model.CanvasProject, flow model.Flow, objects [
 			return nil
 		}
 		return tx.Create(&refs).Error
-	})
+}
+
+// CreateShowcasePurchase 在账本事务中创建唯一副本，返回并发请求中已确认的项目。
+func CreateShowcasePurchase(workID string, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) (string, error) {
+    db, err := DB()
+    if err != nil { return "", err }
+    return createShowcasePurchase(db, workID, project, flow, objects, objectIDs, jobs)
+}
+
+func createShowcasePurchase(db *gorm.DB, workID string, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) (string, error) {
+    var projectID string
+    err := db.Transaction(func(tx *gorm.DB) error {
+        var work model.ShowcaseWork
+        if err := tx.First(&work, "id = ?", workID).Error; err != nil { return err }
+        users, err := lockPromotionUsers(tx, project.UserID, work.OwnerUserID)
+        if err != nil { return err }
+        buyer, author := users[project.UserID], users[work.OwnerUserID]
+        if !showcasePurchaseUser(buyer) || !showcasePurchaseUser(author) { return ErrShowcaseUnavailable }
+        var clone model.ShowcaseClone
+        err = tx.First(&clone, "user_id = ? AND work_id = ?", project.UserID, workID).Error
+        if err == nil { projectID = clone.ProjectID; return nil }
+        if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
+        // 用户锁后重新确认作品仍在架，并与下架删除串行化。
+        if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&work, "id = ?", workID).Error; err != nil { return err }
+        price := work.Price
+        if price < 0 || price > 2147483647 { return ErrShowcaseUnavailable }
+        if buyer.ID == author.ID { price = 0 }
+        if price > 0 {
+            if !validBillingBalance(buyer) || price > buyer.Credits-buyer.FrozenCredits { return ErrBillingInsufficientCredits }
+            if !canAddPromotionCredits(author, price) || author.Credits > 2147483647-price { return ErrShowcaseUnavailable }
+            buyer.Credits -= price
+            if err := saveBillingBalance(tx, buyer, project.CreatedAt); err != nil { return err }
+            if err := createPromotionLog(tx, buyer, -price, string(model.CreditLogTypeShowcasePurchase), workID, "克隆作品", project.CreatedAt); err != nil { return err }
+            if err := addPromotionCredits(tx, &author, price, string(model.CreditLogTypeShowcaseIncome), workID, "作品克隆收入", project.CreatedAt); err != nil { return err }
+        }
+        clone = model.ShowcaseClone{UserID: buyer.ID, WorkID: workID, ProjectID: project.ID, Price: price, CreatedAt: project.CreatedAt}
+        if err := tx.Create(&clone).Error; err != nil { return err }
+        if err := insertShowcaseClone(tx, project, flow, objects, objectIDs, jobs); err != nil { return err }
+        projectID = project.ID
+        return nil
+    })
+    return projectID, err
+}
+
+var ErrShowcaseUnavailable = errors.New("showcase purchase unavailable")
+
+func showcasePurchaseUser(user model.User) bool {
+    return user.ID != "" && (user.Status == "" || user.Status == model.UserStatusActive) &&
+        (user.Role == model.UserRoleUser || user.Role == model.UserRoleAdmin)
+}
+
+func GetShowcaseClone(userID, workID string) (model.ShowcaseClone, error) {
+    db, err := DB()
+    if err != nil { return model.ShowcaseClone{}, err }
+    var clone model.ShowcaseClone
+    err = db.First(&clone, "user_id = ? AND work_id = ?", userID, workID).Error
+    return clone, err
+}
+
+func ListShowcaseClones(userID string, workIDs []string) ([]model.ShowcaseClone, error) {
+    db, err := DB()
+    if err != nil { return nil, err }
+    clones := []model.ShowcaseClone{}
+    if len(workIDs) == 0 { return clones, nil }
+    err = db.Where("user_id = ? AND work_id IN ?", userID, workIDs).Find(&clones).Error
+    return clones, err
 }
 
 func DeleteShowcaseWork(id string) error {

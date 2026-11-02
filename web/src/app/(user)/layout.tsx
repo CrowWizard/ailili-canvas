@@ -1,8 +1,7 @@
 "use client";
 
 import { Suspense, useEffect } from "react";
-import type { ReactNode } from "react";
-import Link from "next/link";
+import type { ReactNode, SyntheticEvent } from "react";
 import { usePathname } from "next/navigation";
 
 import { AppWorkspaceShell } from "@/components/layout/app-workspace-shell";
@@ -22,14 +21,19 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const user = useUserStore((state) => state.user);
     const isReady = useUserStore((state) => state.isReady);
     const token = useUserStore((state) => state.token);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
     const requestLogin = useUserStore((state) => state.requestLogin);
     const isProtectedPage = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
     const isVisitorHome = pathname === "/" && (!isReady || !token || !user?.id);
     const isCanvasDetailPage = /^\/canvas\/[^/]+/.test(pathname);
 
-    useEffect(() => {
-        if (isReady && isProtectedPage && (!token || !user?.id)) requestLogin();
-    }, [isProtectedPage, isReady, pathname, requestLogin, token, user?.id]);
+    const interceptVisitorAction = (event: SyntheticEvent) => {
+        const account = useUserStore.getState();
+        if (!isProtectedPage || (account.isReady && account.token && account.user?.id)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (account.isReady) requestLogin();
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -72,15 +76,15 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     return (
         <Suspense fallback={<div className="h-dvh bg-background" aria-hidden />}>
             {isVisitorHome ? <WorkspacePage fluid>{children}</WorkspacePage> : <AppWorkspaceShell>
-                {isProtectedPage && (!isReady || !token || !user?.id) ? (
-                    <main className="flex h-full flex-col items-center justify-center gap-4 text-muted-foreground">
-                        {!isReady ? <p>正在确认登录状态...</p> : <>
-                            <p>请先登录后使用此功能。</p>
-                            <button type="button" className="rounded-xl border border-border px-4 py-2 text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={requestLogin}>登录以继续</button>
-                            <Link href="/" className="text-sm underline underline-offset-4">返回首页</Link>
-                        </>}
-                    </main>
-                ) : pathname === "/canvas" || isCanvasDetailPage ? children : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills', '/anatomy', '/techniques'].includes(pathname)}>{children}</WorkspacePage>}
+                <div key={`${sessionVersion}:${user?.id || "visitor"}`} className="h-full min-h-0 min-w-0"
+                    onPointerDownCapture={interceptVisitorAction} onClickCapture={interceptVisitorAction}
+                    onKeyDownCapture={(event) => { if (event.key !== "Tab") interceptVisitorAction(event); }}
+                    onBeforeInputCapture={interceptVisitorAction} onPasteCapture={interceptVisitorAction}
+                    onDropCapture={interceptVisitorAction} onSubmitCapture={interceptVisitorAction}>
+                    {isProtectedPage && !isReady ? <div role="status" className="p-6 text-muted-foreground">正在确认登录状态...</div>
+                        : pathname === "/canvas" || isCanvasDetailPage ? children
+                            : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills', '/anatomy', '/techniques'].includes(pathname)}>{children}</WorkspacePage>}
+                </div>
             </AppWorkspaceShell>}
         </Suspense>
     );

@@ -1,16 +1,18 @@
 "use client";
+import { Tooltip } from "antd";
+import { SaveGeneratedAssetButton } from "@/components/save-generated-asset-button";
+import { PublishShowcaseButton } from "../showcase/components/PublishShowcaseButton";
 import { ControlledImage, ControlledPreviewImage } from "@/components/controlled-media";
+import { readTechniqueLaunch, type TechniqueLaunchDraft } from "../techniques/technique-launch";
 
 import { getErrorMessage } from "@/lib/error-message";
 import {
     AlertCircle,
-    AtSign,
     BookOpen,
     CheckSquare,
     ChevronDown,
     ChevronUp,
     ClipboardPaste,
-    CloudUpload,
     Copy,
     Download,
     FolderPlus,
@@ -48,7 +50,6 @@ import { ImageRequestError, batchCanvasImageTaskStatus, createCanvasImageTask, d
 import { deleteImageGenerationLogs, fetchImageGenerationLogs, saveImageGenerationLogs } from "@/services/api/generation-logs";
 import { PendingGenerationTaskError } from "@/services/api/generation-task";
 import { fetchUserImageHistory, syncUserImageHistory } from "@/services/api/user-config";
-import { isBusinessConflict } from "@/services/api/request";
 import { subscribeBusinessChanges } from "@/services/business-events";
 import { deleteStoredImages, imageToDataUrl, resolveImageSource, uploadImage, uploadRemoteImageToServer } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -153,11 +154,11 @@ export default function ImagePage() {
         return matchesUserSession(currentToken, currentUserId) && current.sessionId === sessionId && current.sessionVersion === sessionVersion;
     };
     const [prompt, setPrompt] = useState("");
+    const techniqueDraftRef = useRef<TechniqueLaunchDraft | null>(null);
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [uploadingCount, setUploadingCount] = useState(0);
     const [results, setResults] = useState<GenerationResult[]>([]);
     const [logs, setLogs] = useState<GenerationLog[]>([]);
-    const [syncingImageIds, setSyncingImageIds] = useState<string[]>([]);
     const [categories, setCategories] = useState<GenerationCategory[]>([]);
     const [resultViewMode, setResultViewModeState] = useState<ResultViewMode>("all");
     const [activeResultCategoryId, setActiveResultCategoryId] = useState<string | null>(null);
@@ -168,9 +169,7 @@ export default function ImagePage() {
     const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
     const [previewLog, setPreviewLog] = useState<GenerationLog | null>(null);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const [historyUpdateAvailable, setHistoryUpdateAvailable] = useState(false);
     const [historyRefreshing, setHistoryRefreshing] = useState(false);
-    const [historyEditorVersion, setHistoryEditorVersion] = useState(0);
     const [now, setNow] = useState(Date.now());
     const [workflowButtonPosition, setWorkflowButtonPosition] = useState({ x: 0, y: 0 });
     const workflowButtonRef = useRef<HTMLButtonElement>(null);
@@ -179,12 +178,8 @@ export default function ImagePage() {
     const pollingLogIdsRef = useRef(new Set<string>());
     const logsRef = useRef<GenerationLog[]>([]);
     const categoriesRef = useRef<GenerationCategory[]>([]);
-    const historyRevisionRef = useRef<number | undefined>(undefined);
-    const historyNeedsRefreshRef = useRef(false);
     const historyDraftsRef = useRef<Record<string, true>>({});
     const historyConfirmationsRef = useRef(new Set<{ destroy: () => void }>());
-    const historyIntentRef = useRef(false);
-    historyIntentRef.current = deleteConfirmOpen || selectedLogIds.length > 0;
     const onHistoryDraftChange = useCallback((id: string, active: boolean) => {
         if (active) historyDraftsRef.current[id] = true;
         else delete historyDraftsRef.current[id];
@@ -255,19 +250,15 @@ export default function ImagePage() {
         if (!isUserReady) return;
         logsRef.current = [];
         categoriesRef.current = [];
-        historyRevisionRef.current = undefined;
-        historyNeedsRefreshRef.current = false;
         historyDraftsRef.current = {};
         saveLogChainRef.current = Promise.resolve();
         pollingLogIdsRef.current = new Set<string>();
         openedQueryIdRef.current = "";
-        setHistoryUpdateAvailable(false);
         setHistoryRefreshing(false);
         setDeleteConfirmOpen(false);
         setActiveResultCategoryId(null);
         setPrompt("");
         setUploadingCount(0);
-        setSyncingImageIds([]);
         setAssetPickerOpen(false);
         setPromptDialogOpen(false);
         setWorkflowDrawerOpen(false);
@@ -278,7 +269,14 @@ export default function ImagePage() {
         setSelectedLogIds([]);
         setPreviewLog(null);
         if (!token || !userId) return;
-        void loadAccountImageHistory(token, userId).then((items) => {
+        const techniqueDraft = (techniqueDraftRef.current?.userId === userId ? techniqueDraftRef.current : null)
+            || readTechniqueLaunch(userId, "image");
+        techniqueDraftRef.current = techniqueDraft;
+        if (techniqueDraft?.userId === userId) {
+            setPrompt(techniqueDraft.prompt);
+            setReferences(techniqueDraft.reference ? [techniqueDraft.reference] : []);
+        }
+        void loadAccountImageHistory(token, userId, true).then((items) => {
             if (items && isCurrentUserSession(token, userId)) void syncBackendImageTasks(items, token, userId);
         });
     }, [isUserReady, token, userId, sessionId, sessionVersion]);
@@ -287,7 +285,7 @@ export default function ImagePage() {
         if (!isUserReady || !token || !userId) return;
         return subscribeBusinessChanges((change) => {
             if (change.userId !== userId || change.resource !== "image-history" || !isCurrentUserSession(token, userId)) return;
-            void loadAccountImageHistory(token, userId, "background");
+            void loadAccountImageHistory(token, userId);
         });
     }, [isUserReady, token, userId, sessionId, sessionVersion]);
 
@@ -499,6 +497,8 @@ export default function ImagePage() {
                 lastPolledAt: Date.now(),
             });
         });
+        await serializeHistoryMutation(() => persistImageLogs(pendingLogs));
+        assertHistorySession();
         setResults((value) => mergePendingLogResults(value, pendingLogs));
         setNow(Date.now());
 
@@ -568,6 +568,8 @@ export default function ImagePage() {
         onHistoryDraftChange(draftId, true);
         try {
             await runGenerationBatch(snapshot);
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "生成记录保存失败，尚未提交生成请求"));
         } finally {
             if (isCurrentUserSession(token, userId)) onHistoryDraftChange(draftId, false);
         }
@@ -581,6 +583,14 @@ export default function ImagePage() {
         setPreviewLog(null);
         const taskCount = Math.max(1, Number(snapshot.displayConfig.count) || 1);
         const taskIds = Array.from({ length: taskCount }, () => nanoid());
+        const pendingLogs = taskIds.map((id) => buildLog({
+            id, prompt: snapshot.text, model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
+            config: { ...snapshot.displayConfig, count: "1" }, references: snapshot.references,
+            durationMs: 0, successCount: 0, failCount: 0, status: "生成中", images: [], errors: [],
+            categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
+        }));
+        await serializeHistoryMutation(() => persistImageLogs(pendingLogs));
+        assertHistorySession();
         const pendingTasks = taskIds.map((id) => createPendingResult(id, snapshot));
         setResults((value) => [...pendingTasks, ...value]);
         setNow(Date.now());
@@ -692,53 +702,10 @@ export default function ImagePage() {
                 ? { url: await resolveImageSource(image.storageKey, image.dataUrl), storageKey: image.storageKey, width: image.width, height: image.height, bytes: image.bytes, mimeType: image.mimeType || "image/png" }
                 : await uploadImage(await imageToDataUrl(image));
             if (!isCurrentUserSession(token, userId)) return;
-            await addAsset({ kind: "image", title: `生成结果 ${index + 1}`, coverUrl: stored.url, tags: [], source: "生图工作台", data: { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType }, metadata: { source: "image-page", prompt } });
+            await addAsset({ kind: "image", title: `生成结果 ${index + 1}`, coverUrl: stored.url, tags: [], source: "生图工作台", data: { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType }, metadata: { source: "image-page", generationResultId: image.id, prompt } });
             if (isCurrentUserSession(token, userId)) message.success("已加入我的素材");
         } catch (error) {
             if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "加入我的素材失败"));
-        }
-    };
-
-    const syncImage = async (image: GeneratedImage, index: number) => {
-        if (!isCurrentUserSession(token, userId) || image.storageKey?.startsWith("server:") || syncingImageIds.includes(image.id)) return null;
-        setSyncingImageIds((ids) => Array.from(new Set([...ids, image.id])));
-        const hideLoading = message.loading("正在同步图片到云端存储...", 0);
-        try {
-            const uploaded = await uploadRemoteImageToServer(image.dataUrl, "image-" + (index + 1) + "." + imageExtension(image.mimeType || image.dataUrl));
-            assertHistorySession();
-            return { ...image, dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width || image.width, height: uploaded.height || image.height, bytes: uploaded.bytes || image.bytes, mimeType: uploaded.mimeType || image.mimeType };
-        } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "图片同步失败"));
-            return null;
-        } finally {
-            hideLoading();
-            if (isCurrentUserSession(token, userId)) setSyncingImageIds((ids) => ids.filter((id) => id !== image.id));
-        }
-    };
-
-    const syncResultImage = async (resultId: string, image: GeneratedImage, index: number) => {
-        const synced = await syncImage(image, index);
-        if (!synced || !isCurrentUserSession(token, userId)) return;
-        try {
-            const log = logsRef.current.find((item) => item.images.some((entry) => entry.id === image.id));
-            if (log) await saveLog({ ...log, images: log.images.map((item) => item.id === image.id ? synced : item) }, true);
-            assertHistorySession();
-            setResults((value) => updateResult(value, resultId, { image: synced }));
-            message.success("图片已同步到云端存储");
-        } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "图片记录保存失败"));
-        }
-    };
-
-    const syncLogImage = async (log: GenerationLog, image: GeneratedImage, index: number) => {
-        const synced = await syncImage(image, index);
-        if (!synced || !isCurrentUserSession(token, userId)) return;
-        try {
-            await saveLog({ ...log, images: log.images.map((item) => item.id === image.id ? synced : item) }, true);
-            if (previewLog?.id === log.id) setPreviewLog(logsRef.current.find((item) => item.id === log.id) || null);
-            message.success("图片已同步到云端存储");
-        } catch (error) {
-            if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "图片记录保存失败"));
         }
     };
 
@@ -849,24 +816,14 @@ export default function ImagePage() {
     const serializeHistoryMutation = <T,>(operation: () => Promise<T>): Promise<T> => {
         const result = saveLogChainRef.current.then(async () => {
             assertHistorySession();
-            try {
-                return await operation();
-            } catch (error) {
-                if (isBusinessConflict(error) && isCurrentUserSession(token, userId)) {
-                    historyNeedsRefreshRef.current = true;
-                    setHistoryUpdateAvailable(true);
-                    throw new Error("生成历史已更新或缺少版本，请点击「刷新历史」后重试；当前草稿已保留。", { cause: error });
-                }
-                throw error;
-            }
+            return operation();
         });
         saveLogChainRef.current = result.then(() => undefined, () => undefined);
         return result;
     };
 
-    const commitImageHistory = async (nextLogs: GenerationLog[], nextCategories = categoriesRef.current, revision = historyRevisionRef.current) => {
+    const commitImageHistory = async (nextLogs: GenerationLog[], nextCategories = categoriesRef.current) => {
         assertHistorySession();
-        historyRevisionRef.current = revision;
         logsRef.current = nextLogs;
         categoriesRef.current = nextCategories;
         setLogs(nextLogs);
@@ -887,13 +844,13 @@ export default function ImagePage() {
     };
 
     const persistImageLogs = async (items: GenerationLog[]) => {
-        const saved = await saveImageGenerationLogs(token, items.map(serializeLog), historyRevisionRef.current);
+        const saved = await saveImageGenerationLogs(token, items.map(serializeLog));
         assertHistorySession();
         if (items.some((log) => !saved.data.some((item) => item.id === log.id))) throw new Error("服务端未返回已保存的生成记录，请刷新历史确认");
         const committed = await Promise.all(saved.data.map(normalizeLog));
         assertHistorySession();
         const savedIds = new Set(committed.map((log) => log.id));
-        await commitImageHistory(dedupeGenerationLogs([...committed, ...logsRef.current.filter((log) => !savedIds.has(log.id))]), categoriesRef.current, saved.revision);
+        await commitImageHistory(dedupeGenerationLogs([...committed, ...logsRef.current.filter((log) => !savedIds.has(log.id))]), categoriesRef.current);
     };
 
     const deleteHistoryLogs = (ids: string[]) => serializeHistoryMutation(async () => {
@@ -902,9 +859,9 @@ export default function ImagePage() {
         const imageKeys = disposableLogStorageKeys(deletedLogs, nextLogs);
         const accountIds = Array.from(new Set(deletedLogs.flatMap((item) => [item.id, item.task?.id].filter((id): id is string => Boolean(id)))));
         if (!accountIds.length) throw new Error("生成记录已删除，请刷新历史");
-        const saved = await deleteImageGenerationLogs(token, accountIds, historyRevisionRef.current);
+        await deleteImageGenerationLogs(token, accountIds);
         assertHistorySession();
-        await commitImageHistory(nextLogs, categoriesRef.current, saved.revision);
+        await commitImageHistory(nextLogs, categoriesRef.current);
         setResults((value) => value.filter((item) => !ids.includes(item.id) && !ids.includes(item.taskLogId || "")));
         try {
             await deleteBackendImageTasks(deletedLogs);
@@ -925,38 +882,19 @@ export default function ImagePage() {
         await persistImageLogs([nextLog]);
     });
 
-    const loadAccountImageHistory = async (currentToken: string, currentUserId: string, mode: "initial" | "background" | "refresh" = "initial") => {
+    const loadAccountImageHistory = async (currentToken: string, currentUserId: string, preferCache = false) => {
         try {
             return await serializeHistoryMutation(async () => {
-                const [remoteHistory, remoteLogs] = await Promise.all([fetchUserImageHistory<{ categories?: GenerationCategory[] }>(currentToken), fetchImageGenerationLogs<GenerationLog>(currentToken)]);
+                const [remoteHistory, remoteLogs] = await Promise.all([
+                    fetchUserImageHistory<{ categories?: GenerationCategory[] }>(currentToken, !preferCache),
+                    fetchImageGenerationLogs<GenerationLog>(currentToken, !preferCache),
+                ]);
                 assertHistorySession();
-                if (remoteHistory.revision !== remoteLogs.revision) {
-                    historyNeedsRefreshRef.current = true;
-                    setHistoryUpdateAvailable(true);
-                    throw new Error("生成历史在读取期间发生变化，请点击「刷新历史」重新加载；当前草稿已保留。");
-                }
-                if (mode === "background" && remoteHistory.revision === historyRevisionRef.current) return undefined;
-                if (mode !== "refresh" && (historyNeedsRefreshRef.current || historyIntentRef.current || Object.keys(historyDraftsRef.current).length > 0)) {
-                    setHistoryUpdateAvailable(true);
-                    return undefined;
-                }
                 const nextLogs = dedupeGenerationLogs(await Promise.all(remoteLogs.data.map(normalizeLog)));
                 assertHistorySession();
-                if (mode !== "refresh" && (historyNeedsRefreshRef.current || historyIntentRef.current || Object.keys(historyDraftsRef.current).length > 0)) {
-                    setHistoryUpdateAvailable(true);
-                    return undefined;
-                }
                 const previousLogs = logsRef.current;
-                await commitImageHistory(nextLogs, remoteHistory.data?.categories || [], remoteHistory.revision);
+                await commitImageHistory(nextLogs, remoteHistory.data?.categories || []);
                 setResults((items) => items.filter((item) => item.unsavedLog || !previousLogs.some((log) => imageResultMatchesLog(item, log)) || nextLogs.some((log) => log.status === "生成中" && imageResultMatchesLog(item, log))));
-                historyNeedsRefreshRef.current = false;
-                setHistoryUpdateAvailable(false);
-                if (mode === "refresh") {
-                    historyDraftsRef.current = {};
-                    setHistoryEditorVersion((version) => version + 1);
-                    setSelectedLogIds([]);
-                    setDeleteConfirmOpen(false);
-                }
                 return nextLogs;
             });
         } catch (error) {
@@ -970,17 +908,13 @@ export default function ImagePage() {
             assertHistorySession();
             setHistoryRefreshing(true);
             try {
-                const items = await loadAccountImageHistory(token, userId, "refresh");
+                const items = await loadAccountImageHistory(token, userId);
                 if (!items) throw new Error("刷新失败，草稿仍已保留");
             } finally {
                 if (isCurrentUserSession(token, userId)) setHistoryRefreshing(false);
             }
         };
-        if (historyIntentRef.current || Object.keys(historyDraftsRef.current).length > 0) {
-            await confirmHistoryAction({ title: "刷新生成历史", content: "刷新会丢弃尚未保存的分类编辑和历史选择，是否继续？生图提示词和参考图不会被清空。", okText: "丢弃并刷新", cancelText: "保留草稿", onOk: refresh });
-        } else {
-            await refresh().catch(() => undefined);
-        }
+        await refresh().catch(() => undefined);
     };
 
 
@@ -993,8 +927,10 @@ export default function ImagePage() {
                 assertHistorySession();
                 const recoverableTasks = tasks.filter(isRecoverableImageTask);
                 if (!recoverableTasks.length) return logsRef.current;
-                const mergedLogs = mergeBackendImageTasks(logsRef.current, recoverableTasks, currentConfig);
-                await persistImageLogs(mergedLogs);
+                const currentLogs = logsRef.current;
+                const mergedLogs = mergeBackendImageTasks(currentLogs, recoverableTasks, currentConfig);
+                const changedLogs = mergedLogs.filter((log) => !currentLogs.includes(log));
+                if (changedLogs.length) await persistImageLogs(changedLogs);
                 setResults((value) => mergePendingLogResults(value, mergedLogs));
                 return mergedLogs;
             });
@@ -1055,9 +991,9 @@ export default function ImagePage() {
                 if (existing) return existing;
                 const nextCategory = { id: nanoid(), name: trimmedName, createdAt: Date.now() };
                 const nextCategories = [...currentCategories, nextCategory];
-                const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories }, historyRevisionRef.current);
+                const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories });
                 assertHistorySession();
-                await commitImageHistory(logsRef.current, saved.data.categories, saved.revision);
+                await commitImageHistory(logsRef.current, saved.data.categories);
                 return saved.data.categories.find((item) => item.id === nextCategory.id) || null;
             });
         } catch (error) {
@@ -1074,9 +1010,9 @@ export default function ImagePage() {
                 const currentCategories = categoriesRef.current;
                 if (!currentCategories.some((item) => item.id === category.id)) throw new Error("分类已删除");
                 const nextCategories = currentCategories.map((item) => item.id === category.id ? { ...item, name: trimmedName } : item);
-                const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories }, historyRevisionRef.current);
+                const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories });
                 assertHistorySession();
-                await commitImageHistory(logsRef.current, saved.data.categories, saved.revision);
+                await commitImageHistory(logsRef.current, saved.data.categories);
             });
             message.success("已重命名分类");
             return true;
@@ -1101,9 +1037,9 @@ export default function ImagePage() {
                         const nextCategories = categoriesRef.current.filter((item) => item.id !== category.id);
                         const changedLogs = currentLogs.filter((log) => log.categoryIds.includes(category.id)).map((log) => ({ ...log, categoryIds: log.categoryIds.filter((id) => id !== category.id) }));
                         if (changedLogs.length) await persistImageLogs(changedLogs);
-                        const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories }, historyRevisionRef.current);
+                        const saved = await syncUserImageHistory(token, { logs: [], categories: nextCategories });
                         assertHistorySession();
-                        await commitImageHistory(logsRef.current, saved.data.categories, saved.revision);
+                        await commitImageHistory(logsRef.current, saved.data.categories);
                     });
                     message.success("已删除分类");
                 } catch (error) {
@@ -1281,7 +1217,7 @@ export default function ImagePage() {
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden text-[var(--workspace-ink)]">
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--workspace-border)] px-3 py-2 text-xs" role="status">
-                <span>{historyUpdateAvailable ? "生成历史已更新。当前分类草稿已保留，刷新后再提交。" : "图片生成历史"}</span>
+                <span>图片生成历史</span>
                 <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={!token || !userId} onClick={() => void refreshImageHistory()}>刷新历史</Button>
             </div>
             <main className={`${workbenchLayout === "side" ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden" : "relative flex flex-col overflow-hidden"} min-h-0 flex-1 gap-3 p-3`}>
@@ -1310,7 +1246,7 @@ export default function ImagePage() {
                             uploadingCount={uploadingCount}
                         />
                         <ResultsPanel
-                            key={`${userId}:${sessionId}:${sessionVersion}:${historyEditorVersion}`}
+                            key={`${userId}:${sessionId}:${sessionVersion}`}
                             onHistoryDraftChange={onHistoryDraftChange}
                             results={results}
                             logs={logs}
@@ -1339,16 +1275,13 @@ export default function ImagePage() {
                             onMention={addLogImagesToReferences}
                             onDownload={downloadImage}
                             onSaveAsset={saveResultToAssets}
-                            syncingImageIds={syncingImageIds}
-                            onSyncResult={syncResultImage}
-                            onSyncLog={syncLogImage}
                             onRetry={retryResult}
                         />
                     </>
                 ) : (
                     <>
                         <ResultsPanel
-                            key={`${userId}:${sessionId}:${sessionVersion}:${historyEditorVersion}`}
+                            key={`${userId}:${sessionId}:${sessionVersion}`}
                             onHistoryDraftChange={onHistoryDraftChange}
                             className="min-h-0 flex-1 overflow-y-auto"
                             results={results}
@@ -1378,9 +1311,6 @@ export default function ImagePage() {
                             onMention={addLogImagesToReferences}
                             onDownload={downloadImage}
                             onSaveAsset={saveResultToAssets}
-                            syncingImageIds={syncingImageIds}
-                            onSyncResult={syncResultImage}
-                            onSyncLog={syncLogImage}
                             onRetry={retryResult}
                         />
                         <WorkbenchPanel
@@ -1787,9 +1717,6 @@ function ResultsPanel({
     onMention,
     onDownload,
     onSaveAsset,
-    syncingImageIds,
-    onSyncResult,
-    onSyncLog,
     onRetry,
 }: {
     className?: string;
@@ -1820,10 +1747,7 @@ function ResultsPanel({
     onEdit: (image: GeneratedImage, index: number) => void;
     onMention: (log: GenerationLog, image: GeneratedImage, index: number) => void;
     onDownload: (image: GeneratedImage, index: number) => void;
-    onSaveAsset: (image: GeneratedImage, index: number) => void;
-    syncingImageIds: string[];
-    onSyncResult: (resultId: string, image: GeneratedImage, index: number) => void;
-    onSyncLog: (log: GenerationLog, image: GeneratedImage, index: number) => void;
+    onSaveAsset: (image: GeneratedImage, index: number) => Promise<void>;
     onRetry: (result: GenerationResult) => void;
 }) {
     const { message } = App.useApp();
@@ -1833,13 +1757,14 @@ function ResultsPanel({
         onHistoryDraftChange("new-category", creatingCategory || Boolean(categoryName));
         return () => onHistoryDraftChange("new-category", false);
     }, [creatingCategory, categoryName, onHistoryDraftChange]);
-    const liveImageIds = new Set(results.map((result) => result.image?.id).filter((id): id is string => Boolean(id)));
-    const liveLogIds = new Set(results.flatMap(imageResultIdentityKeys));
+    const visibleResults = results.filter((result) => result.unsavedLog || !logs.some((log) => imageResultMatchesLog(result, log)));
+    const liveImageIds = new Set(visibleResults.map((result) => result.image?.id).filter((id): id is string => Boolean(id)));
+    const liveLogIds = new Set(visibleResults.flatMap(imageResultIdentityKeys));
     const baseVisibleLogs = logs.filter((log) => !imageLogIdentityKeys(log).some((key) => liveLogIds.has(key)) && !log.images.some((image) => liveImageIds.has(image.id)));
     const categoryGroups = categories.map((category) => ({ category, logs: baseVisibleLogs.filter((log) => log.categoryIds.includes(category.id)) }));
     const activeCategory = activeCategoryId ? categories.find((category) => category.id === activeCategoryId) : null;
     const visibleLogs = resultViewMode === "category" ? (activeCategoryId ? baseVisibleLogs.filter((log) => log.categoryIds.includes(activeCategoryId)) : baseVisibleLogs.filter((log) => !log.categoryIds.length)) : baseVisibleLogs;
-    const totalCount = results.length + (resultViewMode === "category" ? (activeCategoryId ? visibleLogs.length : categories.length + visibleLogs.length) : visibleLogs.length);
+    const totalCount = visibleResults.length + (resultViewMode === "category" ? (activeCategoryId ? visibleLogs.length : categories.length + visibleLogs.length) : visibleLogs.length);
     const shouldShowGrid = totalCount > 0;
     const allVisibleLogsSelected = Boolean(visibleLogs.length) && visibleLogs.every((log) => selectedLogIds.includes(log.id));
     const toggleVisibleLogs = () => onSelectedLogIdsChange(allVisibleLogsSelected ? selectedLogIds.filter((id) => !visibleLogs.some((log) => log.id === id)) : Array.from(new Set([...selectedLogIds, ...visibleLogs.map((log) => log.id)])));
@@ -1902,7 +1827,7 @@ function ResultsPanel({
             </div>
             {shouldShowGrid ? (
                 <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-                    {results.map((result, index) =>
+                    {visibleResults.map((result, index) =>
                         result.status === "success" && result.image ? (
                             <ResultImageCard
                                 key={result.id}
@@ -1913,8 +1838,6 @@ function ResultsPanel({
                                 onEdit={onEdit}
                                 onDownload={onDownload}
                                 onSaveAsset={onSaveAsset}
-                                syncing={syncingImageIds.includes(result.image.id)}
-                                onSync={(image) => onSyncResult(result.id, image, index)}
                             />
                         ) : result.status === "failed" ? (
                             <FailedImageCard key={result.id} result={result} error={result.error || "生成失败"} onCopyPrompt={onCopyPrompt} onRetry={() => onRetry(result)} />
@@ -1952,8 +1875,6 @@ function ResultsPanel({
                             onMention={onMention}
                             onDownload={onDownload}
                             onSaveAsset={onSaveAsset}
-                            syncing={syncingImageIds.includes(log.images.find((image) => Boolean(image.dataUrl))?.id || "")}
-                            onSync={(image) => onSyncLog(log, image, index)}
                         />
                     ))}
                 </div>
@@ -2101,8 +2022,6 @@ function ResultImageCard({
     onEdit,
     onDownload,
     onSaveAsset,
-    syncing,
-    onSync,
 }: {
     result: GenerationResult;
     image: GeneratedImage;
@@ -2110,12 +2029,10 @@ function ResultImageCard({
     onCopyPrompt: (text: string) => void | Promise<void>;
     onEdit: (image: GeneratedImage, index: number) => void;
     onDownload: (image: GeneratedImage, index: number) => void;
-    onSaveAsset: (image: GeneratedImage, index: number) => void;
-    syncing: boolean;
-    onSync: (image: GeneratedImage) => void;
+    onSaveAsset: (image: GeneratedImage, index: number) => Promise<void>;
 }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
+        <div className="group/card overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
             <div className="relative aspect-[4/3] bg-[var(--workspace-surface-muted)] ">
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                     {!image.storageKey?.startsWith("server:") ? (
@@ -2127,9 +2044,8 @@ function ResultImageCard({
                         新生成
                     </Tag>
                 </div>
-                <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
                 <ControlledPreviewImage thumbnail={640} src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
-                <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md bg-[var(--workspace-surface)] text-sm font-semibold text-[var(--workspace-ink)] shadow-sm" onClick={() => void onEdit(image, index)}>@</button>
+                <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md border border-transparent bg-transparent text-sm font-semibold text-[var(--workspace-ink)] opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => void onEdit(image, index)}>@</button>
             </div>
             <TaskInfo result={result} onCopyPrompt={onCopyPrompt} />
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
@@ -2141,10 +2057,8 @@ function ResultImageCard({
                     <span>{formatDuration(image.durationMs)}</span>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                    <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={image.storageKey?.startsWith("server:")} onClick={() => onSync(image)} />
-                    <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => void onSaveAsset(image, index)} />
-                    <Button aria-label="加入参考图" size="small" icon={<AtSign className="size-3.5" />} onClick={() => void onEdit(image, index)} />
-                    <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} />
+                    <SaveGeneratedAssetButton kind="image" media={image} onSave={() => onSaveAsset(image, index)} />
+                    <Tooltip title="下载"><Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => onDownload(image, index)} /></Tooltip>
                 </div>
             </div>
         </div>
@@ -2180,7 +2094,6 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
     return (
         <div className="overflow-hidden rounded-lg border border-[var(--ant-color-error-border)] bg-[var(--ant-color-error-bg)]  ">
             <div className="relative flex aspect-[4/3] flex-col items-center justify-center gap-3 p-5 text-center">
-                <ReferenceThumbnailOverlay references={result.references} className="left-1.5 top-1.5" />
                 <AlertCircle className="size-7 text-[var(--ant-color-error)]" />
                 <div className="text-sm font-medium text-[var(--ant-color-error)] ">{result.unsavedLog ? "生成记录尚未保存" : "生成失败"}</div>
                 <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--ant-color-error)] ">
@@ -2209,7 +2122,7 @@ function TaskInfo({ result, error, onCopyPrompt }: { result: GenerationResult; e
     return (
         <div className="space-y-2 border-t border-[var(--workspace-border)] px-3 py-2.5 text-xs text-[var(--workspace-muted)]  ">
             <div className="rounded-md bg-[var(--workspace-surface-muted)] p-2 ">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{result.prompt}</div>
+                {expanded ? <div className="space-y-2"><div className="whitespace-pre-wrap text-[var(--workspace-ink)]">{result.prompt}</div><ReferenceImages references={result.references} /></div> : null}
                 <div className="mt-2 flex justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => void onCopyPrompt(result.prompt)}>
                         复制
@@ -2256,8 +2169,6 @@ function HistoryLogCard({
     onMention,
     onDownload,
     onSaveAsset,
-    syncing,
-    onSync,
 }: {
     log: GenerationLog;
     categories: GenerationCategory[];
@@ -2276,9 +2187,7 @@ function HistoryLogCard({
     onEdit: (image: GeneratedImage, index: number) => void;
     onMention: (log: GenerationLog, image: GeneratedImage, index: number) => void;
     onDownload: (image: GeneratedImage, index: number) => void;
-    onSaveAsset: (image: GeneratedImage, index: number) => void;
-    syncing: boolean;
-    onSync: (image: GeneratedImage) => void;
+    onSaveAsset: (image: GeneratedImage, index: number) => Promise<void>;
 }) {
     const displayImages = log.images.filter((image) => Boolean(image.dataUrl));
     const firstImage = displayImages[0];
@@ -2314,11 +2223,11 @@ function HistoryLogCard({
     }, [categoryOpen]);
 
     return (
-        <div className={`overflow-hidden rounded-lg border bg-[var(--workspace-surface)]  ${active ? "border-[var(--workspace-ring)] " : "border-[var(--workspace-border)] "}`}>
+        <div className={`group/card overflow-hidden rounded-lg border bg-[var(--workspace-surface)] ${active || selected ? "border-[var(--user-action-bg)]" : "border-[var(--workspace-border)]"}`}>
             <div className="relative aspect-[4/3] bg-[var(--workspace-surface-muted)] ">
-                <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] px-1.5 py-1 shadow-sm ">
-                    <Checkbox aria-label="选择生成记录" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
-                    {selected ? <Button aria-label="删除" size="small" danger type="text" icon={<Trash2 className="size-3.5" />} onClick={onDelete} /> : null}
+                <div className={`absolute left-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100 ${selected ? "opacity-100" : "opacity-0"}`}>
+                    <Checkbox aria-label="选择生成记录" className="[&_.ant-checkbox-checked_.ant-checkbox-inner]:!border-[var(--user-action-bg)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!bg-[var(--user-action-bg)] [&_.ant-checkbox-inner:after]:!border-[var(--user-action-foreground)]" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
+                    <Button aria-label="删除" size="small" type="primary" className="!h-6 !w-6 !border-transparent !p-0 !shadow-none" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                 </div>
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
                     {firstImage && !firstImage.storageKey?.startsWith("server:") ? (
@@ -2326,16 +2235,19 @@ function HistoryLogCard({
                             临时URL
                         </Tag>
                     ) : null}
-                    <Tag className="m-0 text-[10px]" color={log.status === "生成中" ? "processing" : log.failCount ? "red" : "blue"}>
-                        {log.status === "生成中" ? "生成中" : log.failCount ? `失败 ${log.failCount}` : "成功"}
-                    </Tag>
+                    {log.status !== "成功" ? <Tag className="m-0 text-[10px]" color={log.status === "生成中" ? "processing" : "red"}>{log.status}</Tag> : null}
                     <Tag className="m-0 text-[10px]">{log.imageCount} 张</Tag>
                 </div>
                 {firstImage ? (
                     <>
                         <ControlledPreviewImage thumbnail={640} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
-                        <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md bg-[var(--workspace-surface)] text-sm font-semibold text-[var(--workspace-ink)] shadow-sm" onClick={() => onMention(log, firstImage, 0)}>@</button>
+                        <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md border border-transparent bg-transparent text-sm font-semibold text-[var(--workspace-ink)] opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onMention(log, firstImage, 0)}>@</button>
                     </>
+                ) : log.status === "生成中" ? (
+                    <div className="flex size-full flex-col items-center justify-center gap-2 text-[var(--workspace-muted)]">
+                        <LogoLoader size={28} /><span>生成中 {log.task?.progress || 0}%</span>
+                        {log.taskNotice ? <span role="status" className="px-3 text-center text-xs">{log.taskNotice}</span> : null}
+                    </div>
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-[var(--ant-color-error)]">
                         <AlertCircle className="size-7" />
@@ -2343,16 +2255,15 @@ function HistoryLogCard({
                     </div>
                 )}
                 {displayImages.length > 1 ? (
-                    <div className="absolute bottom-1.5 left-1.5 right-1.5 flex gap-1 overflow-hidden">
+                    <div className="absolute bottom-1.5 left-12 right-1.5 flex gap-1 overflow-hidden">
                         {displayImages.slice(0, 4).map((image) => (
                             <ControlledImage thumbnail={160} key={image.id} src={image.dataUrl} alt="" className="size-8 shrink-0 rounded border border-[var(--workspace-border)] object-cover shadow-sm " />
                         ))}
                     </div>
                 ) : null}
-                <ReferenceThumbnailOverlay references={log.references} className="bottom-1.5 right-1.5" />
             </div>
             <div className="space-y-2 border-t border-[var(--workspace-border)] p-2.5 text-xs ">
-                <div className={`${expanded ? "" : "line-clamp-2"} whitespace-pre-wrap text-[var(--workspace-ink)] `}>{log.prompt}</div>
+                {expanded ? <div className="space-y-2"><div className="whitespace-pre-wrap text-[var(--workspace-ink)]">{log.prompt}</div><ReferenceImages references={log.references} /></div> : null}
                 <div className="flex items-center justify-end gap-1">
                     <Button size="small" type="text" icon={<Copy className="size-3.5" />} onClick={() => closeThen(() => void onCopyPrompt(log.prompt))}>
                         复制
@@ -2397,7 +2308,7 @@ function HistoryLogCard({
                     <Button size="small" onClick={() => closeThen(onPreview)}>
                         载入
                     </Button>
-                    <Button size="small" icon={<RotateCcw className="size-3.5" />} onClick={() => closeThen(onRetry)}>
+                    <Button size="small" disabled={log.status === "生成中"} icon={<RotateCcw className="size-3.5" />} onClick={() => closeThen(onRetry)}>
                         重试
                     </Button>
                     <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => setCategoryOpen((value) => !value)}>
@@ -2426,10 +2337,11 @@ function HistoryLogCard({
                 </div>
                 {firstImage ? (
                     <div className="flex shrink-0 gap-1">
-                        <Button aria-label="同步到云端存储" size="small" title="同步到云端存储" icon={<CloudUpload className="size-3.5" />} loading={syncing} disabled={firstImage.storageKey?.startsWith("server:")} onClick={() => closeThen(() => onSync(firstImage))} />
-                        <Button aria-label="保存到素材库" size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => closeThen(() => void onSaveAsset(firstImage, index))} />
-                        <Button aria-label="加入参考图" size="small" icon={<AtSign className="size-3.5" />} onClick={() => closeThen(() => onMention(log, firstImage, 0))} />
-                        <Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => closeThen(() => onDownload(firstImage, index))} />
+                        <PublishShowcaseButton disabled={!firstImage.storageKey?.startsWith("server:")}
+                            source={{ type: "image", objectId: firstImage.storageKey?.slice(7),
+                                title: log.prompt.slice(0, 120) || "生成图片", width: firstImage.width, height: firstImage.height }} />
+                        <SaveGeneratedAssetButton kind="image" media={firstImage} onSave={() => onSaveAsset(firstImage, index)} />
+                        <Tooltip title="下载"><Button aria-label="下载媒体" size="small" icon={<Download className="size-3.5" />} onClick={() => closeThen(() => onDownload(firstImage, index))} /></Tooltip>
                     </div>
                 ) : null}
             </div>
@@ -2440,15 +2352,15 @@ function HistoryLogCard({
     );
 }
 
-function ReferenceThumbnailOverlay({ references, className = "" }: { references?: ReferenceImage[]; className?: string }) {
-    const visibleReferences = (references || []).filter((item) => Boolean(item.dataUrl)).slice(0, 3);
-    if (!visibleReferences.length) return null;
+function ReferenceImages({ references }: { references: ReferenceImage[] }) {
+    const images = references.filter((item, index) => (item.dataUrl || item.storageKey) && references.findIndex((entry) => entry.id === item.id) === index);
+    if (!images.length) return null;
     return (
-        <div className={`absolute z-10 flex items-center gap-1 rounded-md bg-[var(--workspace-surface)] p-1 shadow-sm  ${className}`}>
-            {visibleReferences.map((item) => (
-                <ControlledImage thumbnail={160} key={item.id} src={item.dataUrl} alt={item.name} className="size-7 rounded border border-[var(--workspace-border)] object-cover" />
-            ))}
-            {(references || []).length > visibleReferences.length ? <span className="px-1 text-[10px] text-[var(--workspace-ink)]">+{(references || []).length - visibleReferences.length}</span> : null}
+        <div className="space-y-1">
+            <div className="text-[var(--workspace-muted)]">参考图片</div>
+            <div className="flex flex-wrap gap-2">
+                {images.map((item) => <ControlledPreviewImage key={item.id} thumbnail={160} storageKey={item.storageKey} src={item.dataUrl} alt={item.name} className="!size-14 rounded-md object-cover" />)}
+            </div>
         </div>
     );
 }
@@ -2714,37 +2626,8 @@ function mergeBackendImageTasks(logs: GenerationLog[], tasks: CanvasImageTask[],
 }
 
 function imageLogsFromTask(log: GenerationLog, task: CanvasImageTask): GenerationLog[] {
-    const urls = uniqueStrings(task.image_urls || []);
-    if (urls.length <= 1) return [imageLogFromTask(log, task)];
-    const parentTaskId = task.parent_task_id || task.id;
-
-    return urls.map((url, index) => {
-        const nextLog = imageLogFromTask(
-            {
-                ...log,
-                id: index === 0 ? log.id : `${log.id}:${index}`,
-            },
-            {
-                ...task,
-                id: index === 0 ? task.id : `${parentTaskId}:${index}`,
-                parent_task_id: parentTaskId,
-                url,
-                image_url: url,
-                storageKey: undefined,
-                bytes: 0,
-            },
-        );
-
-        return {
-            ...nextLog,
-            images: nextLog.images.map((image) => ({
-                ...image,
-                id: index === 0 ? task.id : `${parentTaskId}:${index}`,
-            })),
-        };
-    });
+    return [imageLogFromTask(log, task)];
 }
-
 function imageLogFromTask(log: GenerationLog, task: CanvasImageTask): GenerationLog {
     log = { ...log, taskNotice: undefined };
     const startedAt = parseImageTaskTime(task.started_at ?? task.startedAt ?? task.created_at ?? task.createdAt) || log.createdAt;
@@ -2758,8 +2641,15 @@ function imageLogFromTask(log: GenerationLog, task: CanvasImageTask): Generation
         if (!url) {
             return { ...log, task, status: "失败", durationMs, failCount: 1, errors: ["图片生成完成但没有返回图片地址"], errorDetails: [JSON.stringify(task, null, 2)], lastPolledAt: Date.now() };
         }
-        const image: GeneratedImage = { id: task.id, dataUrl: url, storageKey: task.storageKey, durationMs, width: task.width || 0, height: task.height || 0, bytes: task.bytes || 0, mimeType: task.mimeType || "image/png" };
-        return { ...log, task, status: "成功", durationMs, successCount: 1, failCount: 0, imageCount: 1, images: [image], thumbnails: [url], errors: [], errorDetails: [], lastPolledAt: Date.now() };
+        const urls = uniqueStrings(task.image_urls?.length ? task.image_urls : [url]);
+        const images: GeneratedImage[] = urls.map((dataUrl, index) => ({
+            id: `${task.id}:${index}`, dataUrl, durationMs,
+            storageKey: index === 0 ? task.storageKey : undefined,
+            width: index === 0 ? task.width || 0 : 0, height: index === 0 ? task.height || 0 : 0,
+            bytes: index === 0 ? task.bytes || 0 : 0, mimeType: task.mimeType || "image/png",
+        }));
+        return { ...log, task, status: "成功", durationMs, successCount: images.length, failCount: 0,
+            imageCount: images.length, images, thumbnails: urls, errors: [], errorDetails: [], lastPolledAt: Date.now() };
     }
     return { ...log, task, durationMs, lastPolledAt: Date.now() };
 }

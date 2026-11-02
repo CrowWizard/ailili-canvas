@@ -13,6 +13,7 @@ import { fetchUserAssetData, syncUserAssetData } from "@/services/api/user-confi
 import { stableStorageMedia, storageMediaId } from "@/lib/storage-media";
 import { useUserStore } from "@/stores/use-user-store";
 import { StaleSessionError } from "@/lib/auth-required";
+import { isGeneratedAssetSaved } from "@/lib/generated-asset";
 
 export type AssetKind = "text" | "image" | "video" | "audio";
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
@@ -112,7 +113,14 @@ export const useAssetStore = create<AssetStore>()(
             addAsset: async (asset, revision) => {
                 const now = new Date().toISOString();
                 const id = nanoid();
-                await commitAssets((assets) => [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...assets], revision);
+                await commitAssets((assets) => {
+                    if ((asset.kind === "image" || asset.kind === "video") && asset.metadata?.generationResultId) {
+                        const data = asset.data as ImageAsset["data"] | VideoAsset["data"];
+                        const media = { ...data, id: String(asset.metadata.generationResultId) };
+                        if (isGeneratedAssetSaved(assets, asset.kind, media)) throw new Error("已保存到我的素材，请勿重复保存");
+                    }
+                    return [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...assets];
+                }, revision);
                 return id;
             },
             updateAsset: async (id, patch, revision) => {

@@ -1,26 +1,56 @@
-/* Fixed card height keeps the background crop identical in login and register; only the glass form grows. */
 .panel { display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px 16px; color: var(--workspace-ink); }
-.card { position: relative; display: grid; width: min(100%, 800px); min-height: 620px; grid-template-columns: minmax(0, 1fr) minmax(0, 372px); overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 20px; background: #1a120a; isolation: isolate; }
-/* Crop from the right edge so the sun and rider stay in the open left area beside the form. */
-.background { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 100% 50%; }
-.card::before { position: absolute; z-index: -1; inset: 0; background: linear-gradient(270deg, rgba(0, 0, 0, .35), rgba(0, 0, 0, 0) 55%), linear-gradient(180deg, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, .45)); content: ""; }
-
-.formPane { display: flex; align-self: center; justify-content: center; margin: 16px; padding: 28px 24px 20px; border: 1px solid color-mix(in srgb, var(--workspace-border) 70%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--workspace-surface) 82%, transparent); backdrop-filter: blur(18px); }
+.card { width: min(100%, 390px); overflow: hidden; border: 1px solid var(--workspace-border); border-radius: 28px; background: var(--workspace-surface); }
+.formPane { padding: 32px 24px; }
 .formSection { width: 100%; }
 .homeLink { display: block; margin-top: 12px; color: var(--workspace-muted); font-size: 13px; text-align: center; text-decoration: underline; text-underline-offset: .2em; }
 .homeLink:focus-visible { outline: 2px solid var(--workspace-ring); outline-offset: 3px; }
 
-.showcaseCopy { display: flex; align-self: end; flex-direction: column; gap: 8px; padding: 32px 36px; color: #fff; text-shadow: 0 2px 16px rgba(0, 0, 0, .5); }
-.showcaseCopy span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; letter-spacing: .3em; opacity: .85; }
-.showcaseCopy strong { font-size: 32px; font-weight: 800; line-height: 1.15; }
+.embedded { min-height: 100%; padding: 64px 0 24px; }
+.embedded .card { width: min(100%, 390px); flex-shrink: 0; border: 0; border-radius: 0; background: transparent; }
 
-.embedded { min-height: 0; padding: 0; }
-.embedded .card { width: 100%; border: 0; border-radius: 0; }
+.drawer :global(.ant-drawer-section).drawerSection {
+    position: relative;
+    border: 0;
+    border-left: 1px solid color-mix(in srgb, var(--workspace-border) 70%, transparent);
+    background: color-mix(in srgb, var(--workspace-surface) 76%, transparent);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+}
 
-@media (max-width: 720px) {
-    .card { min-height: 0; grid-template-columns: 1fr; }
-    .background { object-position: 55% 50%; }
-    .card::before { background: linear-gradient(180deg, rgba(0, 0, 0, 0) 15%, rgba(0, 0, 0, .5)); }
-    .showcaseCopy { display: none; }
-    .formPane { margin: 120px 12px 12px; padding: 24px 18px 16px; }
+.drawer .drawerBody {
+    overscroll-behavior-y: contain;
+    scrollbar-color: var(--workspace-muted) transparent;
+    scrollbar-width: thin;
+}
+
+.drawer .closeButton:global(.ant-btn) {
+    position: absolute;
+    top: max(16px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    z-index: 1;
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--workspace-muted);
+}
+
+.drawer .closeButton:global(.ant-btn):hover {
+    background: color-mix(in srgb, var(--workspace-ink) 7%, transparent);
+    color: var(--workspace-ink);
+}
+
+.drawer .closeButton:focus-visible {
+    outline: 2px solid var(--workspace-ring);
+    outline-offset: 2px;
+}
+
+@media (max-width: 390px) {
+    .embedded .formPane { padding-right: 16px; padding-left: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drawer :global(.ant-drawer-content-wrapper) { transition: none !important; animation: none !important; }
 }

@@ -6,7 +6,7 @@ export type ModelPrice = {
     type: ModelType;
     reserveCredits: number;
     text?: { inputCredits: number; outputCredits: number; cachedInputCredits: number };
-    image?: { rules: { size: string; quality: string; credits: number }[] };
+    image?: { unit?: "image" | "request"; rules: { size: string; quality: string; credits: number }[] };
     video?: { unit: "second" | "request" | "token"; tokenField?: "output" | "total"; rules: { size: string; audio: "any" | "on" | "off"; credits: number }[] };
     audio?: { credits: number };
 };

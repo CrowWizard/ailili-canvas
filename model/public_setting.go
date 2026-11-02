@@ -38,6 +38,7 @@ type ModelPrice struct {
 	OutputCredits      int64
 	CachedInputCredits int64
 	AudioCredits       int
+	ImageUnit          string
 	VideoUnit          string
 	VideoTokenField    string
 }

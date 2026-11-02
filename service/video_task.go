@@ -127,6 +127,11 @@ func CreateVideoTask(input VideoTaskCreateInput) (model.VideoTask, error) {
 	if err == nil && !IsCompletedVideoTaskStatus(saved.Status) && !IsFailedVideoTaskStatus(saved.Status) {
 		WakeVideoTaskPoller()
 	}
+	if err == nil {
+		if syncErr := syncWorkbenchVideoTask(saved); syncErr != nil {
+			log.Printf("sync video history failed task=%s err=%v", saved.ID, syncErr)
+		}
+	}
 	return saved, err
 }
 
@@ -390,6 +395,7 @@ func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) e
 	saved, err := repository.SaveVideoTask(task)
 	if err == nil {
 		finalizeVideoTaskBilling(saved)
+		err = syncWorkbenchVideoTask(saved)
 	}
 	return err
 }

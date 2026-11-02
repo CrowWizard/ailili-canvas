@@ -32,6 +32,8 @@ func New() *gin.Engine {
 	api.POST("/admin/login", gin.WrapF(handler.AdminLogin))
 
 	api.GET("/models", gin.WrapF(handler.ListModels))
+	api.GET("/auth/me", gin.WrapF(handler.CurrentUser))
+	api.GET("/settings", gin.WrapF(handler.Settings))
 	api.GET("/contact", gin.WrapF(handler.PublicContact))
 	api.GET("/agent-skills", gin.WrapF(handler.AgentSkills))
 	api.GET("/agent-skills/:id/file", func(c *gin.Context) {
@@ -250,21 +252,21 @@ func New() *gin.Engine {
 	v1.POST("/canvas/projects/:id/flow/restore", func(c *gin.Context) {
 		handler.RestoreUserCanvasFlow(c.Writer, c.Request, c.Param("id"))
 	})
-	v1.GET("/user-data/image-history", gin.WrapF(handler.BusinessRevision("image-history", handler.UserImageHistory)))
-	v1.POST("/user-data/image-history", gin.WrapF(handler.BusinessRevision("image-history", handler.SaveUserImageHistory)))
-	v1.GET("/generation-logs/videos", gin.WrapF(handler.BusinessRevision("video-history", handler.UserVideoGenerationLogs)))
-	v1.POST("/generation-logs/videos", gin.WrapF(handler.BusinessRevision("video-history", handler.SaveUserVideoGenerationLogs)))
-	v1.POST("/generation-logs/videos/delete", gin.WrapF(handler.BusinessRevision("video-history", handler.DeleteUserVideoGenerationLogs)))
+	v1.GET("/user-data/image-history", gin.WrapF(handler.HistoryRecords("image-history", handler.UserImageHistory)))
+	v1.POST("/user-data/image-history", gin.WrapF(handler.HistoryRecords("image-history", handler.SaveUserImageHistory)))
+	v1.GET("/generation-logs/videos", gin.WrapF(handler.HistoryRecords("video-history", handler.UserVideoGenerationLogs)))
+	v1.POST("/generation-logs/videos", gin.WrapF(handler.HistoryRecords("video-history", handler.SaveUserVideoGenerationLogs)))
+	v1.POST("/generation-logs/videos/delete", gin.WrapF(handler.HistoryRecords("video-history", handler.DeleteUserVideoGenerationLogs)))
 	v1.DELETE("/generation-logs/videos/:id", func(c *gin.Context) {
-		handler.BusinessRevision("video-history", func(w http.ResponseWriter, r *http.Request) {
+		handler.HistoryRecords("video-history", func(w http.ResponseWriter, r *http.Request) {
 			handler.DeleteUserVideoGenerationLog(w, r, c.Param("id"))
 		})(c.Writer, c.Request)
 	})
-	v1.GET("/generation-logs/images", gin.WrapF(handler.BusinessRevision("image-history", handler.UserImageGenerationLogs)))
-	v1.POST("/generation-logs/images", gin.WrapF(handler.BusinessRevision("image-history", handler.SaveUserImageGenerationLogs)))
-	v1.POST("/generation-logs/images/delete", gin.WrapF(handler.BusinessRevision("image-history", handler.DeleteUserImageGenerationLogs)))
+	v1.GET("/generation-logs/images", gin.WrapF(handler.HistoryRecords("image-history", handler.UserImageGenerationLogs)))
+	v1.POST("/generation-logs/images", gin.WrapF(handler.HistoryRecords("image-history", handler.SaveUserImageGenerationLogs)))
+	v1.POST("/generation-logs/images/delete", gin.WrapF(handler.HistoryRecords("image-history", handler.DeleteUserImageGenerationLogs)))
 	v1.DELETE("/generation-logs/images/:id", func(c *gin.Context) {
-		handler.BusinessRevision("image-history", func(w http.ResponseWriter, r *http.Request) {
+		handler.HistoryRecords("image-history", func(w http.ResponseWriter, r *http.Request) {
 			handler.DeleteUserImageGenerationLog(w, r, c.Param("id"))
 		})(c.Writer, c.Request)
 	})

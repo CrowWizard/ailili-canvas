@@ -2,6 +2,8 @@ package model
 
 // ShowcaseWork 保存独立于源画布和素材的不可变公开快照。
 type ShowcaseWork struct {
+	Price         int    `json:"price" gorm:"not null;default:0"`
+	ClonedProjectID string `json:"clonedProjectId,omitempty" gorm:"-"`
 	ID            string `json:"id" gorm:"primaryKey"`
 	OwnerUserID   string `json:"ownerUserId" gorm:"index"`
 	AuthorName    string `json:"authorName"`
@@ -27,4 +29,13 @@ type ShowcaseFile struct {
 type ShowcaseList struct {
 	Items []ShowcaseWork `json:"items"`
 	Total int            `json:"total"`
+}
+
+// ShowcaseClone 保留每个账号的购买归属，删除画布不重复收费。
+type ShowcaseClone struct {
+    UserID string `json:"userId" gorm:"primaryKey"`
+    WorkID string `json:"workId" gorm:"primaryKey"`
+    ProjectID string `json:"projectId"`
+    Price int `json:"price"`
+    CreatedAt string `json:"createdAt"`
 }

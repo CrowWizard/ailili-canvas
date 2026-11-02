@@ -8,6 +8,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 
 import { UserStatusActions } from "@/components/layout/user-status-actions";
+import { BRAND } from "@/constant/brand";
 import { adminLayoutStyle, getAdminThemeConfig } from "@/lib/app-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -98,8 +99,8 @@ function AdminFrame({ children }: { children: ReactNode }) {
     const navigation = (
         <nav aria-label="后台导航" className={styles.navigation}>
             <Flex align="center" gap={10} style={{ minHeight: adminLayoutStyle.headerHeight, padding: "0 16px", borderBottom: `1px solid ${antToken.colorBorderSecondary}` }}>
-                <img src="/logo-32.png" alt="" width={24} height={24} className="shrink-0 object-contain dark:invert" />
-                <Typography.Text strong>枕墨</Typography.Text>
+                <img src={BRAND.mark} alt="" width={24} height={24} className={`shrink-0 object-contain ${BRAND.markClassName}`} />
+                <Typography.Text strong>{BRAND.name}</Typography.Text>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>管理</Typography.Text>
             </Flex>
             <Menu mode="inline" selectedKeys={[activeKey]} className={styles.menu} onClick={() => setMobileOpen(false)} items={adminMenus.map((item) => ({

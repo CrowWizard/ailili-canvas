@@ -255,7 +255,7 @@ func runCanvasImageTask(task model.CanvasImageTask, user model.AuthUser, body []
 		saveFailedCanvasImageTask(task, message, string(payload))
 		return
 	}
-	imageURLs, _, _, err := imageURLsFromAIResponse(payload, responseContentType, false, task.Endpoint == "/chat/completions")
+	imageURLs, _, _, err := imageURLsFromAIResponse(payload, responseContentType, true, task.Endpoint == "/chat/completions")
 	if err != nil {
 		saveFailedCanvasImageTask(task, err.Error(), string(payload))
 		return
@@ -270,6 +270,7 @@ func runCanvasImageTask(task model.CanvasImageTask, user model.AuthUser, body []
 	task.CompletedAt = taskTime()
 	task.ResponseBody = "[image persisted to server storage]"
 	task.ImageURL = imageURLs[0]
+	task.ImageURLs = imageURLs
 	task.StorageKey = storageKey
 	task.MimeType = mimeType
 	task.Bytes = bytes

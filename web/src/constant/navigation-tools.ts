@@ -3,7 +3,7 @@ import { Aperture, BrainCircuit, FileText, ImagePlus, Images, Maximize2, Video }
 export const navigationTools = [
     {
         slug: "canvas",
-        label: "我的墨集",
+        label: "我的画布",
         icon: Maximize2,
     },
     {

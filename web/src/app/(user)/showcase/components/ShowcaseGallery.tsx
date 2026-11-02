@@ -8,7 +8,7 @@ import { ArrowUpRight, Copy, Film, ImageIcon, Layers, Search } from "lucide-reac
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 import { WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
 import { getErrorMessage } from "@/lib/error-message";
-import { listShowcase } from "@/services/api/showcase";
+import { listShowcase, showcaseCloneLabel } from "@/services/api/showcase";
 import type { ShowcaseType, ShowcaseWork } from "@/services/api/showcase";
 import { useUserStore } from "@/stores/use-user-store";
 import { useShowcaseActions } from "../use-showcase-actions";
@@ -23,11 +23,13 @@ export function ShowcaseGallery({ preview = false }: { preview?: boolean }) {
     const [keyword, setKeyword] = useState("");
     const [page, setPage] = useState(1);
     const user = useUserStore((state) => state.user);
+    const token = useUserStore((state) => state.token);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
     const { clone, unpublish, busyId } = useShowcaseActions();
     const pageSize = preview ? 4 : 12;
     const query = useQuery({
-        queryKey: ["showcase", type, keyword, page, pageSize],
-        queryFn: () => listShowcase({ type, keyword, page, pageSize }),
+        queryKey: ["showcase", user?.id, sessionVersion, type, keyword, page, pageSize],
+        queryFn: () => listShowcase({ type, keyword, page, pageSize }, user ? token : undefined),
         retry: false,
     });
     const items = query.data?.items || [];
@@ -59,7 +61,7 @@ export function ShowcaseGallery({ preview = false }: { preview?: boolean }) {
                             <Link href={`/showcase?id=${encodeURIComponent(work.id)}`} className={styles.viewLink}>查看 <ArrowUpRight size={14} aria-hidden /></Link>
                             {!preview ? <div className="flex items-center gap-1">
                                 {user && (user.id === work.ownerUserId || user.role === "admin") ? <Button type="text" size="small" danger onClick={() => unpublish(work)}>下架</Button> : null}
-                                <Button size="small" icon={<Copy size={13} aria-hidden />} loading={busyId === work.id} disabled={Boolean(busyId && busyId !== work.id)} onClick={() => void clone(work)}>克隆</Button>
+                                <Button size="small" icon={<Copy size={13} aria-hidden />} loading={busyId === work.id} disabled={Boolean(busyId && busyId !== work.id)} onClick={() => void clone(work)}>{showcaseCloneLabel(work, user?.id)}</Button>
                             </div> : null}
                         </div>
                     </div>

@@ -30,6 +30,7 @@ func (e showcaseInputError) Error() string       { return string(e) }
 func (e showcaseInputError) SafeMessage() string { return string(e) }
 
 type PublishShowcaseInput struct {
+	Price         int    `json:"price"`
 	Title         string `json:"title"`
 	Description   string `json:"description"`
 	Type          string `json:"type"`
@@ -45,7 +46,7 @@ type ShowcaseDetail struct {
 	Project json.RawMessage `json:"project"`
 }
 
-func ListShowcase(_ context.Context, query model.Query) (model.ShowcaseList, error) {
+func ListShowcase(ctx context.Context, query model.Query) (model.ShowcaseList, error) {
 	query.Normalize()
 	query.Type = strings.TrimSpace(query.Type)
 	query.Keyword = strings.TrimSpace(query.Keyword)
@@ -62,15 +63,31 @@ func ListShowcase(_ context.Context, query model.Query) (model.ShowcaseList, err
 	for i := range result.Items {
 		result.Items[i] = showcaseWorkURLs(result.Items[i])
 	}
+	if err := attachShowcaseClones(ctx, result.Items); err != nil { return model.ShowcaseList{}, err }
 	return result, nil
 }
 
-func GetShowcase(_ context.Context, id string) (ShowcaseDetail, error) {
+func GetShowcase(ctx context.Context, id string) (ShowcaseDetail, error) {
 	work, err := getShowcaseWork(id)
 	if err != nil {
 		return ShowcaseDetail{}, err
 	}
-	return showcaseDetail(work)
+	items := []model.ShowcaseWork{work}
+	if err := attachShowcaseClones(ctx, items); err != nil { return ShowcaseDetail{}, err }
+	return showcaseDetail(items[0])
+}
+
+func attachShowcaseClones(ctx context.Context, works []model.ShowcaseWork) error {
+    user, ok := UserFromContext(ctx)
+    if !ok { return nil }
+    ids := make([]string, 0, len(works))
+    for _, work := range works { ids = append(ids, work.ID) }
+    clones, err := repository.ListShowcaseClones(user.ID, ids)
+    if err != nil { return err }
+    byWork := map[string]string{}
+    for _, clone := range clones { byWork[clone.WorkID] = clone.ProjectID }
+    for i := range works { works[i].ClonedProjectID = byWork[works[i].ID] }
+    return nil
 }
 
 func PublishShowcase(ctx context.Context, input PublishShowcaseInput) (ShowcaseDetail, error) {
@@ -79,6 +96,7 @@ func PublishShowcase(ctx context.Context, input PublishShowcaseInput) (ShowcaseD
 		return ShowcaseDetail{}, err
 	}
 	input.Title = strings.TrimSpace(input.Title)
+	if input.Price < 0 || input.Price > 2147483647 { return ShowcaseDetail{}, showcaseInputError("点券价格必须是 0 到 2147483647 的整数") }
 	input.Description = strings.TrimSpace(input.Description)
 	input.Type = strings.TrimSpace(input.Type)
 	input.ProjectID = strings.TrimSpace(input.ProjectID)
@@ -204,6 +222,7 @@ func PublishShowcase(ctx context.Context, input PublishShowcaseInput) (ShowcaseD
 	}
 	work := model.ShowcaseWork{ID: workID, OwnerUserID: user.ID, AuthorName: author, Title: input.Title, Description: input.Description, Type: input.Type, CreatedAt: now, UpdatedAt: now, SnapshotJSON: string(raw), CoverObjectID: remap[coverID], MediaObjectID: remap[mediaID]}
 	files := make([]model.ShowcaseFile, 0, len(copies))
+	work.Price = input.Price
 	for _, object := range copies {
 		files = append(files, model.ShowcaseFile{WorkID: work.ID, ObjectID: object.ID, OwnerUserID: user.ID})
 	}
@@ -224,6 +243,9 @@ func CloneShowcase(ctx context.Context, id string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	clone, err := repository.GetShowcaseClone(user.ID, work.ID)
+	if err == nil { return existingShowcaseProject(user.ID, clone.ProjectID) }
+	if !errors.Is(err, gorm.ErrRecordNotFound) { return nil, err }
 	files, err := repository.ListShowcaseFiles(work.ID)
 	if err != nil {
 		return nil, err
@@ -270,12 +292,24 @@ func CloneShowcase(ctx context.Context, id string) (json.RawMessage, error) {
 		return nil, err
 	}
 	flow.Revision = 1
-	if err := repository.CreateShowcaseClone(project, flow, copies, collectServerStorageObjectIDs(raw), newStorageThumbnailJobs(copies)); err != nil {
-		return nil, err
-	}
+	confirmedID, err := repository.CreateShowcasePurchase(work.ID, project, flow, copies, collectServerStorageObjectIDs(raw), newStorageThumbnailJobs(copies))
+	if errors.Is(err, repository.ErrBillingInsufficientCredits) { return nil, showcaseInputError("可用点券不足，请充值后重试") }
+	if errors.Is(err, repository.ErrShowcaseUnavailable) { return nil, showcaseInputError("作品或收款账号当前不可用") }
+	if errors.Is(err, gorm.ErrRecordNotFound) { return nil, ErrShowcaseNotFound }
+	if err != nil { return nil, err }
+	if confirmedID != project.ID { return existingShowcaseProject(user.ID, confirmedID) }
 	committed = true
 	wakeStorageThumbnailWorkers()
 	return composeCanvasProject(project, flow)
+}
+
+func existingShowcaseProject(userID, projectID string) (json.RawMessage, error) {
+    project, err := repository.GetOwnLiveCanvasProject(userID, projectID)
+    if errors.Is(err, gorm.ErrRecordNotFound) { return nil, showcaseInputError("已克隆的画布已删除，不会再次扣款") }
+    if err != nil { return nil, err }
+    flow, err := repository.GetUserFlow(userID, projectID)
+    if err != nil { return nil, err }
+    return composeCanvasProject(project, flow)
 }
 
 func DeleteShowcase(ctx context.Context, id string) error {

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -49,7 +50,9 @@ func CreateCanvasImageTask(input CanvasImageTaskCreateInput) (model.CanvasImageT
 		CreatedAt:       current,
 		UpdatedAt:       current,
 	}
-	return repository.SaveCanvasImageTask(task)
+	saved, err := repository.SaveCanvasImageTask(task)
+	if err != nil { return saved, err }
+	return saved, nil
 }
 
 func GetUserCanvasImageTask(userID string, id string) (model.CanvasImageTask, bool, error) {
@@ -122,10 +125,11 @@ func SaveCanvasImageTask(task model.CanvasImageTask) (model.CanvasImageTask, err
 	if err != nil {
 		return saved, err
 	}
-	if err := syncTaskStorageRef(saved.UserID, model.StorageRefCanvasImageTask, saved.ID, saved.StorageKey); err != nil {
+	if err := repository.ReplaceStorageObjectRefs(context.Background(), saved.UserID,
+		model.StorageRefCanvasImageTask, saved.ID, canvasImageTaskStorageIDs(saved)); err != nil {
 		return saved, err
 	}
-	return saved, nil
+	return saved, syncWorkbenchImageTask(saved)
 }
 
 func CanvasImageTaskResponse(task model.CanvasImageTask) map[string]any {

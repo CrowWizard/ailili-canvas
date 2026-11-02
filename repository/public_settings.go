@@ -84,6 +84,7 @@ func savePublicSettingsGroup(db *gorm.DB, group model.PublicSettingsGroup, setti
 				row.AudioCredits = price.Audio.Credits
 			}
 			if price.Image != nil {
+				row.ImageUnit = price.Image.Unit
 				for j, rule := range price.Image.Rules {
 					images = append(images, model.ImagePriceTier{Model: price.Model, Size: rule.Size, Quality: rule.Quality, Credits: rule.Credits, Position: j})
 				}

@@ -57,3 +57,20 @@ func TestBusinessRevisionConflictKeepsBusinessEnvelope(t *testing.T) {
 		t.Fatalf("unexpected conflict response: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestBusinessRevisionMissingVersionIdentifiesResource(t *testing.T) {
+    r := httptest.NewRequest(http.MethodPost, "/api/v1/user-data/assets", nil)
+    r = r.WithContext(service.WithUser(r.Context(), model.AuthUser{ID: "account-1"}))
+    w := httptest.NewRecorder()
+    BusinessRevision("assets", func(http.ResponseWriter, *http.Request) { t.Fatal("unexpected write") })(w, r)
+    var result struct {
+        Data struct {
+            Code string `json:"code"`
+            Resource string `json:"resource"`
+        } `json:"data"`
+    }
+    if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+    if w.Code != 428 || result.Data.Code != "BUSINESS_REVISION_REQUIRED" || result.Data.Resource != "assets" {
+        t.Fatalf("missing diagnostic resource: %s", w.Body.String())
+    }
+}

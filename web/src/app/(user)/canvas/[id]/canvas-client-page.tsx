@@ -1,4 +1,5 @@
 "use client";
+import { PublishShowcaseButton } from "../../showcase/components/PublishShowcaseButton";
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
 
 import { getErrorMessage } from "@/lib/error-message";
@@ -44,6 +45,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "../utils/canvas-image-data";
 import { fitNodeSize, nodeSizeFromRatio } from "../utils/canvas-node-size";
+import { groupCanvasImageResults } from "../utils/canvas-image-results";
 import { captureVideoFrame, type VideoFramePosition } from "../utils/canvas-video-frame";
 import { extractAudioWavFromMedia, trimAudioWav } from "../utils/canvas-audio";
 import { resolveCanvasVideoAudioSource } from "../utils/canvas-video-source";
@@ -545,7 +547,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const retryWorkspaceSync = useCanvasStore((state) => state.retryWorkspaceSync);
     const renameProject = useCanvasStore((state) => state.renameProject);
     const deleteProjects = useCanvasStore((state) => state.deleteProjects);
-    const currentProject = useCanvasStore((state) => state.projects.find((project) => project.id === projectId));
+    const currentProject = useCanvasStore((state) => state.projects.find((project) => project.id === projectId) || state.unsavedProjects[projectId]);
     const conflict = useCanvasStore((state) => state.conflicts[projectId]);
     const hasFailedDraft = useCanvasStore((state) => Boolean(state.failedDrafts[projectId]));
     const hasRemoteUpdate = useCanvasStore((state) => Object.hasOwn(state.remoteUpdates, projectId));
@@ -628,13 +630,13 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         () =>
             agentConfig || {
                 imageQuality: effectiveConfig.quality,
-                imageSize: effectiveConfig.size,
+                imageSize: "9:16",
                 videoQuality: effectiveConfig.vquality,
-                videoSize: effectiveConfig.videoSize,
+                videoSize: "9:16",
                 autoSubmitMedia: true,
                 reasoningEnabled: false,
             },
-        [agentConfig, effectiveConfig.quality, effectiveConfig.size, effectiveConfig.videoSize, effectiveConfig.vquality],
+        [agentConfig, effectiveConfig.quality, effectiveConfig.vquality],
     );
     const agentEffectiveConfig = useMemo(
         () => ({
@@ -709,7 +711,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 return combined;
             });
             if (sessionVersion !== useUserStore.getState().sessionVersion) throw new StaleSessionError();
-            const saved = useCanvasStore.getState().projects.find((item) => item.id === projectId);
+            const saved = useCanvasStore.getState().openProject(projectId);
             if (!saved) throw new Error("画布不存在，请刷新后重试");
             const visible = visibleProject(saved);
             nodesRef.current = visible.nodes;
@@ -738,12 +740,21 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         return operation;
     }, [message, projectId, updateProject, visibleProject]);
     const setNodes = useCallback((value: SetStateAction<CanvasNodeData[]>) => {
-        const project = useCanvasStore.getState().projects.find((item) => item.id === projectId);
+        const project = useCanvasStore.getState().openProject(projectId);
         if (!project) return Promise.reject(new Error("画布不存在，请刷新后重试"));
         const before = nodesRef.current;
         const next = typeof value === "function" ? value(before) : value;
         const candidate = { ...project, nodes: next };
-        if (canvasContentChanged(typeof value === "function" ? { ...project, nodes: before } : project, candidate)) return commitEditorPatch((current) => ({ nodes: typeof value === "function" ? value(current.nodes) : value }));
+        if (canvasContentChanged(typeof value === "function" ? { ...project, nodes: before } : project, candidate)) return commitEditorPatch((current) => {
+            const nextNodes = typeof value === "function" ? value(current.nodes) : value;
+            const existingIds = new Set(current.nodes.map((node) => node.id));
+            const addedConnections = nextNodes.flatMap((node) => {
+                const parentId = node.metadata?.groupId || node.metadata?.batchRootId;
+                if (!parentId || existingIds.has(node.id) || !node.metadata?.imageResultTaskId) return [];
+                return [{ id: `${parentId}:${node.id}`, fromNodeId: parentId, toNodeId: node.id }];
+            });
+            return { nodes: nextNodes, connections: [...current.connections, ...addedConnections] };
+        });
         nodesRef.current = next;
         setLocalNodes(next);
         return syncEditorWorkspace(canvasWorkspacePatch(project, candidate));
@@ -1648,6 +1659,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const deleteCanvasTaskRecords = useCallback(
         (nodeIds?: string[]) => {
+            if (useCanvasStore.getState().unsavedProjects[projectId]) return Promise.resolve();
             return deleteCanvasTasks(projectId, nodeIds);
         },
         [projectId],
@@ -2066,7 +2078,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             historyCommitTimerRef.current = null;
         }
         applyingHistoryRef.current = true;
-        const project = useCanvasStore.getState().projects.find((item) => item.id === projectId);
+        const project = useCanvasStore.getState().openProject(projectId);
         if (!project) { applyingHistoryRef.current = false; throw new Error("画布不存在"); }
         const currentNodes = new Map(nodesRef.current.map((node) => [node.id, node]));
         const restoredNodes = entry.nodes.map((node) => {
@@ -2120,7 +2132,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const createAndOpenProject = useCallback(async () => {
         try {
-            const id = await createProject(`墨境 ${useCanvasStore.getState().projects.length + 1}`);
+            const id = await createProject(`画布 ${useCanvasStore.getState().projects.length + 1}`);
             window.location.assign(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
     }, [createProject, message]);
@@ -4924,7 +4936,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     useEffect(() => {
         if (!projectLoaded || consumedAgentRequestProjectRef.current === projectId) return;
-        const request = useCanvasStore.getState().projects.find((project) => project.id === projectId)?.pendingAgentRequest;
+        const request = useCanvasStore.getState().openProject(projectId)?.pendingAgentRequest;
         if (!request) return;
         consumedAgentRequestProjectRef.current = projectId;
 
@@ -5046,7 +5058,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 }}
             />
             <section className="relative min-w-0 flex-1 overflow-hidden">
-                <CanvasTopBar header={!sidePanel.open ? projectHeader : undefined} />
+                <CanvasTopBar header={!sidePanel.open ? projectHeader : undefined}
+                    publishAction={<PublishShowcaseButton canvas source={{ type: "canvas", projectId,
+                        title: currentProject?.title }} disabled={Boolean(conflict || hasFailedDraft || hasRemoteUpdate)} />} />
                 {conflict || hasRemoteUpdate || hasFailedDraft ? (
                     <div role="status" aria-live="polite" className="absolute left-3 right-3 top-16 z-[90] mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 shadow-[var(--canvas-shadow)]" style={{ background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text }}>
                         <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm font-semibold" style={{ borderColor: theme.node.stroke }}>!</span>
@@ -5984,7 +5998,7 @@ function CanvasProjectHeader({
         <div className={floating ? "flex h-9 min-w-0 items-center gap-2 sm:gap-3" : "flex h-full min-w-0 items-center gap-2 px-3"} style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
             <Dropdown trigger={["click"]} menu={{ items: [
                 { key: "home", icon: <Home className="size-4" />, label: "主页", onClick: onHome },
-                { key: "projects", icon: <Images className="size-4" />, label: "我的墨集", onClick: onProjects },
+                { key: "projects", icon: <Images className="size-4" />, label: "我的画布", onClick: onProjects },
                 { type: "divider" },
                 { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
                 { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },
@@ -6022,7 +6036,7 @@ function CanvasProjectHeader({
     );
 }
 
-function CanvasTopBar({ header }: { header?: ReactNode }) {
+function CanvasTopBar({ header, publishAction }: { header?: ReactNode; publishAction?: ReactNode }) {
     const colorTheme = useThemeStore((state) => state.theme);
     const theme = canvasThemes[colorTheme];
     const accountRef = useRef<HTMLDivElement>(null);
@@ -6041,9 +6055,10 @@ function CanvasTopBar({ header }: { header?: ReactNode }) {
 
     return (
         <>
-            <div className={header ? "canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-[100] flex h-16 items-center justify-between gap-3 px-4" : "canvas-topbar pointer-events-none absolute right-2 top-2 z-[100] hidden h-9 items-center sm:right-3 sm:top-3 lg:flex"}>
+            <div className={header ? "canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-[100] flex h-16 items-center justify-between gap-3 px-4" : "canvas-topbar pointer-events-none absolute right-2 top-2 z-[100] flex h-9 items-center sm:right-3 sm:top-3"}>
                 {header ? <div className="pointer-events-auto min-w-0 flex-1">{header}</div> : null}
                 <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+                    {publishAction}
                     <UserStatusActions
                         variant="canvas"
                         accountOpen={accountOpen}
@@ -6448,6 +6463,8 @@ function canvasImageTaskURLs(task: CanvasImageTask) {
 
 function applyCanvasImageTaskUpdate(nodes: CanvasNodeData[], nodeId: string, task: CanvasImageTask, startedAt: number, fallbackSize: { width: number; height: number }) {
     const urls = canvasImageTaskURLs(task);
+    const previous = nodes.find((node) => node.id === nodeId);
+    if (previous?.metadata?.imageGroup && previous.metadata.imageTaskResultId === task.id) return nodes;
     const updated = nodes.map((node) => {
         if (node.id !== nodeId) return node;
         const progress = typeof task.progress === "number" ? Math.max(0, Math.min(100, task.progress)) : node.metadata?.progress || 0;
@@ -6490,7 +6507,7 @@ function applyCanvasImageTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
             },
         };
     });
-    return updated;
+    return groupCanvasImageResults(updated, nodeId, urls, task.id);
 }
 
 function applyCanvasAudioTaskUpdate(nodes: CanvasNodeData[], nodeId: string, task: CanvasAudioTask, startedAt: number) {

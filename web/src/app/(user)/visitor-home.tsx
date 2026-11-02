@@ -1,12 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Image, Modal } from "antd";
-import { BrainCircuit, Box, ChevronRight, Film, ImageIcon, ImagePlus, Layers, Maximize2, Orbit, Video, Workflow } from "lucide-react";
+import { ChevronRight, Film, ImageIcon, Layers } from "lucide-react";
 import Link from "next/link";
 
 import { ControlledImage, ControlledVideo } from "@/components/controlled-media";
+import { BRAND } from "@/constant/brand";
+import { trackPointerGlow } from "@/lib/pointer-glow";
 import { listShowcase, type ShowcaseType } from "@/services/api/showcase";
 import { fetchPublicContactSettings } from "@/services/api/promotion";
 import { useEffectiveConfig } from "@/stores/use-config-store";
@@ -21,13 +23,13 @@ import styles from "./visitor-home.module.css";
 const AGENT_VIDEO = "https://gcore.jsdelivr.net/gh/tigerowo/cdn-tdeh@v0.4/img/infinite-canvas/agent.webm";
 
 const creationTypes = [
-    { label: "无限画布", href: "/canvas", icon: Maximize2, art: "radial-gradient(circle at 30% 20%, #3b6cff 0, transparent 55%), radial-gradient(circle at 80% 85%, #19b6c9 0, transparent 50%), #0b1430" },
-    { label: "3D 导演台", href: "/canvas", icon: Box, art: "radial-gradient(circle at 70% 25%, #f43f5e 0, transparent 52%), radial-gradient(circle at 20% 85%, #7c3aed 0, transparent 55%), #1d0a1f" },
-    { label: "全景空间", href: "/canvas", icon: Orbit, art: "radial-gradient(circle at 25% 70%, #0ea5e9 0, transparent 52%), radial-gradient(circle at 80% 20%, #a3e635 0, transparent 45%), #06181f" },
-    { label: "生图工作台", href: "/image", icon: ImagePlus, art: "radial-gradient(circle at 70% 25%, #ff9b52 0, transparent 52%), radial-gradient(circle at 20% 90%, #e2457a 0, transparent 55%), #2a0f18" },
-    { label: "视频创作台", href: "/video", icon: Video, art: "radial-gradient(circle at 25% 30%, #8b5cf6 0, transparent 55%), radial-gradient(circle at 85% 80%, #3b82f6 0, transparent 50%), #140c2c" },
-    { label: "交互图解", href: "/anatomy", icon: BrainCircuit, art: "radial-gradient(circle at 75% 20%, #34d399 0, transparent 52%), radial-gradient(circle at 15% 85%, #0e7490 0, transparent 55%), #071f1c" },
-    { label: "创作工作流", href: "/workflows", icon: Workflow, art: "radial-gradient(circle at 30% 75%, #22d3ee 0, transparent 52%), radial-gradient(circle at 80% 20%, #6366f1 0, transparent 50%), #08162a" },
+    { label: "画布", href: "/canvas", art: "url('/home-modules/canvas.webp?v=ae140763')", shade: 0.82 },
+    { label: "3D 导演工作台", href: "/canvas", art: "url('/home-modules/director.webp?v=93c96ef1')", shade: 0.46 },
+    { label: "全景空间", href: "/canvas", art: "url('/home-modules/panorama.webp?v=2a92ab5b')", shade: 0.7 },
+    { label: "生图工作台", href: "/image", art: "url('/home-modules/image.webp?v=350f628f')", shade: 0.8 },
+    { label: "视频工作台", href: "/video", art: "url('/home-modules/video.webp?v=a876e7c0')", shade: 0.62 },
+    { label: "交互图解", href: "/anatomy", art: "url('/home-modules/anatomy.webp?v=fe41a030')", shade: 0.46 },
+    { label: "创作工作台", href: "/workflows", art: "url('/home-modules/workbench.webp?v=f422eb84')", shade: 0.8 },
 ];
 
 const canvasFeatures = [
@@ -40,11 +42,13 @@ const workTabs: { value: ShowcaseType | ""; label: string }[] = [{ value: "", la
 const workTypeIcons = { canvas: Layers, image: ImageIcon, video: Film };
 
 export function VisitorHome() {
+    const closeLogin = useUserStore((state) => state.closeLogin);
+    useEffect(() => { closeLogin(); }, [closeLogin]);
     const requestLogin = useUserStore((state) => state.requestLogin);
     const prompt = useVisitorDraftStore((state) => state.prompt);
     const onPromptChange = useVisitorDraftStore((state) => state.setPrompt);
     const effectiveConfig = useEffectiveConfig();
-    const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig>(() => ({ imageQuality: effectiveConfig.quality, imageSize: effectiveConfig.size, videoQuality: effectiveConfig.vquality, videoSize: effectiveConfig.videoSize, autoSubmitMedia: true, reasoningEnabled: false }));
+    const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig>(() => ({ imageQuality: effectiveConfig.quality, imageSize: "9:16", videoQuality: effectiveConfig.vquality, videoSize: "9:16", autoSubmitMedia: true, reasoningEnabled: false }));
     const [scrolled, setScrolled] = useState(false);
     const [featureIndex, setFeatureIndex] = useState(0);
     const [workType, setWorkType] = useState<ShowcaseType | "">("");
@@ -57,7 +61,7 @@ export function VisitorHome() {
     return (
         <main className={styles.page} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}>
             <header className={styles.header} data-scrolled={scrolled}>
-                <Link href="/" className={styles.brand} aria-label="枕墨首页"><span className={styles.brandMark} aria-hidden="true" />枕墨</Link>
+                <Link href="/" className={styles.brand} aria-label={`${BRAND.name}首页`}><img src={BRAND.visitorMark} className={styles.brandMark} width={32} height={32} alt="" aria-hidden="true" />{BRAND.name}</Link>
                 <button type="button" className={styles.tryButton} onClick={requestLogin}>开始创作</button>
             </header>
 
@@ -70,7 +74,7 @@ export function VisitorHome() {
                 <div className={styles.heroContent}>
                     <h1 id="visitor-home-title">你的下一部作品，从这里开始</h1>
                     <p className={styles.heroDescription}>用一句描述生成图片、视频与音频<br />再在无限画布上把素材、镜头和故事继续编排下去</p>
-                    <ForceDarkTheme className={styles.composer}>
+                    <ForceDarkTheme className={styles.composer} data-login-composer>
                         <CanvasAssistantComposer
                             variant="home"
                             prompt={prompt}
@@ -86,10 +90,9 @@ export function VisitorHome() {
                             onPasteImage={requestLogin}
                         />
                     </ForceDarkTheme>
-                    <nav className={styles.typeRail} aria-label="创作入口">
-                        {creationTypes.map(({ label, href, icon: Icon, art }) => (
-                            <Link key={label} href={href} className={styles.typeCard} style={{ "--art": art } as CSSProperties}>
-                                <Icon className={styles.typeIcon} size={40} strokeWidth={1.25} aria-hidden="true" />
+                    <nav className={styles.typeRail} aria-label="创作入口" onPointerMove={trackPointerGlow}>
+                        {creationTypes.map(({ label, href, art, shade }) => (
+                            <Link key={label} href={href} className={styles.typeCard} style={{ "--art": art, "--cover-shade": shade } as CSSProperties}>
                                 <span className={styles.typeLabel}>{label}</span>
                             </Link>
                         ))}
@@ -152,10 +155,10 @@ export function VisitorHome() {
                         <button type="button" onClick={() => setContactOpen(true)}>联系我们</button>
                     </nav>
                 </div>
-                <p className={styles.copyright}>© 枕墨 · 多媒体 AI 创作工作台</p>
+                <p className={styles.copyright}>© {BRAND.name} · 多媒体 AI 创作工作台</p>
             </footer>
             <Modal title="联系我们" open={contactOpen} footer={null} onCancel={() => setContactOpen(false)} centered width={360}>
-                {contact.data?.contactQRCodeUrl ? <div className={styles.contactModal}><Image src={contact.data.contactQRCodeUrl} alt="联系二维码" width={240} preview={false} /><p>扫码添加微信，联系枕墨。</p></div> : <p className={styles.contactModal}>联系方式尚未配置，请稍后再试。</p>}
+                {contact.data?.contactQRCodeUrl ? <div className={styles.contactModal}><Image src={contact.data.contactQRCodeUrl} alt="联系二维码" width={240} preview={false} /><p>扫码添加微信，联系{BRAND.name}。</p></div> : <p className={styles.contactModal}>联系方式尚未配置，请稍后再试。</p>}
             </Modal>
         </main>
     );

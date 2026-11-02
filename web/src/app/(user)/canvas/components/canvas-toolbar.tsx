@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { canvasThemes, type CanvasBackgroundMode, type CanvasColorTheme, type CanvasTheme } from "@/lib/canvas-theme";
+import { BRAND } from "@/constant/brand";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
 
@@ -219,11 +220,11 @@ export function CanvasToolbar({
                     type="button"
                     aria-label="展开画布助手"
                     title="展开画布助手"
-                    className="pointer-events-auto grid size-14 shrink-0 cursor-pointer place-items-center overflow-visible bg-transparent transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4"
+                    className="pointer-events-auto grid size-12 shrink-0 cursor-pointer place-items-center overflow-visible bg-transparent transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4"
                     style={{ outlineColor: theme.node.text }}
                     onClick={onExpandAssistant}
                 >
-                    <img src="/assistant-logo.png" alt="" aria-hidden draggable={false} className="size-14 object-contain transition-transform" style={{ filter: colorTheme === "dark" ? "invert(1) drop-shadow(0 1px 3px rgb(255 255 255 / 28%))" : "drop-shadow(0 1px 3px rgb(0 0 0 / 22%))" }} />
+                    <img src={BRAND.assistantMark} alt="" aria-hidden draggable={false} className="size-12 object-contain transition-transform" style={{ filter: `${(colorTheme === "dark") === BRAND.invertOnDark ? "invert(1) " : ""}${colorTheme === "dark" ? "drop-shadow(0 1px 3px rgb(255 255 255 / 28%))" : "drop-shadow(0 1px 3px rgb(0 0 0 / 22%))"}` }} />
                 </button>
             ) : null}
 

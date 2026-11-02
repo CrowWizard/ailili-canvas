@@ -47,6 +47,15 @@ func parseBusinessIfMatch(value string) (int64, bool) {
 // BusinessRevision buffers JSON until the transaction commits, so a failed CAS or
 // reference update never acknowledges or exposes an uncommitted business write.
 func BusinessRevision(resource string, next http.HandlerFunc) http.HandlerFunc {
+	return businessResource(resource, next, true)
+}
+
+// HistoryRecords 保留事务与删除保护，不要求客户端持有整个历史的版本。
+func HistoryRecords(resource string, next http.HandlerFunc) http.HandlerFunc {
+	return businessResource(resource, next, false)
+}
+
+func businessResource(resource string, next http.HandlerFunc, versioned bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		user, ok := service.UserFromContext(r.Context())
@@ -56,9 +65,13 @@ func BusinessRevision(resource string, next http.HandlerFunc) http.HandlerFunc {
 		}
 		write := r.Method != http.MethodGet && r.Method != http.MethodHead
 		var expected *int64
-		if write {
+		if write && versioned {
 			if strings.TrimSpace(r.Header.Get("If-Match")) == "" {
-				FailWithStatus(w, http.StatusPreconditionRequired, "缺少已读取的数据版本，请先加载后再操作")
+				writeJSONWithStatus(w, http.StatusPreconditionRequired, response{
+					Code: 1,
+					Data: map[string]any{"code": "BUSINESS_REVISION_REQUIRED", "resource": resource},
+					Msg: "缺少已读取的数据版本，请先加载后再操作",
+				})
 				return
 			}
 			value, valid := parseBusinessIfMatch(r.Header.Get("If-Match"))
@@ -87,7 +100,7 @@ func BusinessRevision(resource string, next http.HandlerFunc) http.HandlerFunc {
 		for key, values := range buffer.header {
 			w.Header()[key] = values
 		}
-		if err == nil {
+		if err == nil && versioned {
 			w.Header().Set("ETag", `"`+strconv.FormatInt(revision, 10)+`"`)
 		}
 		status := buffer.status

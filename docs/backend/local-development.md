@@ -62,6 +62,20 @@ http://localhost:3000
 
 当前前端为静态导出，`API_BASE_URL` 不再被读取，开发服务器也未配置 API rewrite。需要使用同时转发前端、`/api/`、`/media/files/` 与内部存储路径的同源 Nginx 入口访问完整应用；后端端口改变时调整代理配置，而不是添加无效环境变量。私有媒体代理要求见[部署说明](../deployment-without-docker.md#四配置环境变量)。
 
+### 前端品牌选择
+
+默认构建使用 **ZnMo**：图标来自根目录 `logo-1.png`，登录后的品牌文字来自 `name.png`，浏览器图标、加载图和画布 Agent 收起图标统一选择对应资源。裁切后的透明小图保存在 `web/public/brand/znmo/`，不直接加载原始大图；旧品牌资源继续保留。
+
+在 `web` 目录构建旧“枕墨”品牌：
+
+```bash
+NEXT_PUBLIC_BRAND=legacy bun run build
+```
+
+新品牌可不设置参数，或显式使用 `NEXT_PUBLIC_BRAND=znmo bun run build`。开发预览同样可在 `bun run dev` 前设置该变量。选择在构建时固化，不能只在已构建的静态站点上修改运行环境变量。
+
+根目录 Docker 构建使用 `--build-arg NEXT_PUBLIC_BRAND=legacy`；两个 Compose 文件读取根目录 `.env` 的 `NEXT_PUBLIC_BRAND` 并转成构建参数。品牌只切换显示名称和图像，不改变路由、认证接口、账号缓存键或历史画布内容；已构建镜像不会因运行环境变量变化自动切换品牌。
+
 ## 常见场景
 
 - 改画布、页面和交互：主要看 `web/`

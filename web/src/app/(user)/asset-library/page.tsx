@@ -4,6 +4,7 @@ import { ControlledImage, ControlledPreviewImage } from "@/components/controlled
 import { getErrorMessage } from "@/lib/error-message";
 import { ArrowUpRight, Copy, FolderPlus, Search, X } from "lucide-react";
 import { useState } from "react";
+import { useUserStore } from "@/stores/use-user-store";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Drawer, Input, Pagination } from "antd";
 import { FocusScope } from "@radix-ui/react-focus-scope";
@@ -19,6 +20,10 @@ const PAGE_SIZE = 12;
 const typeOptions = [{ label: "全部", value: "" }, { label: "文本", value: "text" }, { label: "图片", value: "image" }, { label: "视频", value: "video" }, { label: "音频", value: "audio" }];
 
 export default function AssetLibraryPage() {
+    const userId = useUserStore((state) => state.user?.id);
+    const token = useUserStore((state) => state.token);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const authenticated = Boolean(token && userId);
     const { message } = App.useApp();
     const copyText = useCopyText();
     const [keyword, setKeyword] = useState("");
@@ -29,9 +34,10 @@ export default function AssetLibraryPage() {
     const addAsset = useAssetStore((state) => state.addAsset);
 
     const query = useQuery({
-        queryKey: ["asset-library", keyword, selectedType, selectedTags, page],
+        queryKey: ["asset-library", userId, sessionVersion, keyword, selectedType, selectedTags, page],
         queryFn: () => fetchAssetLibrary({ keyword, type: selectedType, tag: selectedTags, page, pageSize: PAGE_SIZE }),
         retry: false,
+        enabled: authenticated,
     });
 
     const items = query.data?.items || [];
@@ -131,7 +137,7 @@ export default function AssetLibraryPage() {
                 ) : null}
             </section>
 
-            {query.isPending ? <WorkspaceLoadingState /> : query.isError && !query.data ? (
+            {authenticated && query.isPending ? <WorkspaceLoadingState /> : query.isError && !query.data ? (
                 <WorkspaceState variant="error" title={denied ? "暂无访问权限" : "素材加载失败"} description={denied ? "当前账号不能读取素材库，请联系管理员。" : getErrorMessage(query.error, "无法获取素材，请稍后重试。")} action={denied ? undefined : <Button onClick={() => void query.refetch()} loading={query.isFetching}>重新加载</Button>} />
             ) : (
                 <section aria-label="素材列表" aria-busy={query.isFetching} className="space-y-5">

@@ -273,7 +273,7 @@ export function CreativeWorkflowWorkspace({
     const workflowSavePendingRef = useRef(false);
     const workspaceWritePendingRef = useRef(0);
     const workflowRevisionRef = useRef<number | undefined>(undefined);
-    const imageHistorySnapshotRef = useRef<{ data: ImageHistorySnapshot; revision: number } | null>(null);
+    const imageHistorySnapshotRef = useRef<{ data: ImageHistorySnapshot } | null>(null);
     const hasWorkspaceDraftRef = useRef(false);
     const runnerLoadRef = useRef(0);
     const workflowSessionRef = useRef({ token, userId, sessionVersion });
@@ -443,7 +443,7 @@ export function CreativeWorkflowWorkspace({
         ]);
         if (!isWorkflowSessionCurrent()) return false;
         if (!discardDrafts && (hasWorkspaceDraftRef.current || workspaceWritePendingRef.current)) {
-            if ((remoteWorkflows && remoteWorkflows.revision !== workflowRevisionRef.current) || (remoteHistory && remoteHistory.revision !== imageHistorySnapshotRef.current?.revision)) {
+            if ((remoteWorkflows && remoteWorkflows.revision !== workflowRevisionRef.current)) {
                 setSnapshotNotice("工作流或图片历史已在其他页面更新，本地草稿未被替换。请确认丢弃草稿后刷新。");
             }
             return false;
@@ -459,7 +459,7 @@ export function CreativeWorkflowWorkspace({
             setAgentReferences([]);
             setAgentOpen(false);
         }
-        if (remoteHistory) imageHistorySnapshotRef.current = { data: remoteHistory.data || {}, revision: remoteHistory.revision };
+        if (remoteHistory) imageHistorySnapshotRef.current = { data: remoteHistory.data || {} };
         if (remoteWorkflows) {
             workflowRevisionRef.current = remoteWorkflows.revision;
             await commitWorkflows(remoteWorkflows.data.map(recordToWorkflow));
@@ -988,14 +988,13 @@ export function CreativeWorkflowWorkspace({
             return { ...log, categoryIds: [...new Set([...log.categoryIds, category.id])] };
         });
         if (categoriesChanged) {
-            const saved = await syncUserImageHistory(token, { ...history?.data, categories }, imageHistorySnapshotRef.current?.revision);
+            const saved = await syncUserImageHistory(token, { ...history?.data, categories });
             if (!isWorkflowSessionCurrent()) throw new Error("登录状态已变化，请重新操作");
             imageHistorySnapshotRef.current = saved;
             categories = saved.data.categories || [];
         }
-        const remoteLogs = await saveImageGenerationLogs(token, categorized.map(serializeHistoryLog), imageHistorySnapshotRef.current?.revision);
+        const remoteLogs = await saveImageGenerationLogs(token, categorized.map(serializeHistoryLog));
         if (!isWorkflowSessionCurrent()) throw new Error("登录状态已变化，请重新操作");
-        imageHistorySnapshotRef.current = { data: imageHistorySnapshotRef.current?.data || {}, revision: remoteLogs.revision };
         const requestedIds = new Set(logs.map((log) => log.id));
         const savedLogs = remoteLogs.data.filter((log) => requestedIds.has(log.id));
         if (savedLogs.length !== requestedIds.size) throw new Error("服务端未返回完整的图片历史记录");

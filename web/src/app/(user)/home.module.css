@@ -13,6 +13,7 @@
     --border-card: rgba(255, 255, 255, .08);
     --accent-nav: #63a5ff;
     --dock-height: 126px;
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
     position: relative;
     height: 100%;
     min-height: 0;
@@ -26,27 +27,36 @@
 .backgroundOverlay { background: rgba(0, 0, 0, .3); }
 .scroller { position: absolute; inset: 56px 0 0; overflow-y: auto; scrollbar-color: rgba(255, 255, 255, .22) transparent; scrollbar-width: thin; }
 .pageContent { width: min(1052px, calc(100% - 48px)); margin: 0 auto; padding: 64px 0 calc(var(--dock-height) + 54px); }
-.title { margin: 0; font-size: 42px; font-weight: 500; line-height: 50.4px; text-align: center; word-break: keep-all; text-wrap: balance; }
+.title { margin: 0; font-family: var(--app-font-body); font-size: 42px; font-weight: 500; line-height: 50.4px; text-align: center; word-break: keep-all; text-wrap: balance; }
 .firstSection { margin-top: 64px; }
 .section { margin-top: 26px; }
 .sectionHeader { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .sectionTitle { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .sectionTitle h2 { margin: 0; color: var(--foreground-secondary); font-size: 20px; font-weight: 510; line-height: 28px; }
 .sectionTitle span { color: var(--foreground-muted); font-size: 16px; line-height: 22px; }
-.sectionAction { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--foreground); font-size: 16px; }
+.sectionAction { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--foreground); font-size: 16px; transition: opacity 120ms; }
+.sectionAction svg { transition: transform 240ms var(--ease-out); }
 .sectionAction:hover { opacity: .8; }
+.sectionAction:hover svg { transform: translateX(3px); }
 
-.typeRail { display: flex; gap: 8px; margin: -10px -8px 0; padding: 10px 8px; overflow-x: auto; scrollbar-width: none; }
-.typeCard { position: relative; display: grid; width: 135px; height: 240px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid var(--border-card); border-radius: 12px; color: rgba(255, 255, 255, .9); background: var(--art); box-shadow: rgba(0, 0, 0, .2) 0 2px 8px 0; }
-.typeCard::after { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .24) 50%, rgba(0, 0, 0, .6)); content: ""; }
-.typeCard svg { transition: transform 300ms; }
-.typeCard:hover svg { transform: scale(1.12); }
+/* Extra bottom padding keeps the lifted card's shadow inside the scroll clip. */
+.typeRail { display: flex; gap: 8px; margin: -10px -8px -14px; padding: 10px 8px 24px; overflow-x: auto; scrollbar-width: none; }
+.typeCard { position: relative; display: grid; width: 135px; height: 240px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid var(--border-card); border-radius: 12px; color: rgba(255, 255, 255, .9); background: var(--art) center / cover no-repeat; box-shadow: rgba(0, 0, 0, .2) 0 2px 8px 0; transition: transform 320ms var(--ease-out), border-color 240ms, box-shadow 320ms var(--ease-out); }
+/* Light follows the pointer (see trackPointerGlow); keyboard focus lights the upper middle. */
+.typeCard::before { position: absolute; inset: 0; background: radial-gradient(140px circle at var(--glow-x, 50%) var(--glow-y, 35%), rgba(255, 255, 255, .26), transparent 70%); opacity: 0; transition: opacity 240ms; content: ""; }
+.typeCard::after { position: absolute; inset: 0; background: linear-gradient(transparent 55%, rgba(0, 0, 0, var(--cover-shade, .8))); content: ""; }
+.typeCard svg { transition: transform 320ms var(--ease-out); }
+.typeCard:is(:hover, :focus-visible) { border-color: rgba(255, 255, 255, .28); box-shadow: rgba(0, 0, 0, .55) 0 16px 32px -10px; }
+.typeCard:is(:hover, :focus-visible)::before { opacity: 1; }
+.typeCard:is(:hover, :focus-visible) svg { transform: scale(1.12); }
 .typeCard span { position: absolute; z-index: 1; right: 8px; bottom: 8px; left: 8px; color: #fff; font-size: 14px; font-weight: 510; line-height: 19.6px; }
 
 .recentGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 .recentCard { display: flex; min-width: 0; flex-direction: column; gap: 8px; padding: 0; border: 0; color: var(--foreground); background: none; text-align: left; cursor: pointer; }
-.recentPreview { display: grid; width: 100%; aspect-ratio: 16 / 10; place-items: center; overflow: hidden; border: 1px solid var(--border-card); border-radius: 12px; color: var(--foreground-muted); background: var(--surface-card); backdrop-filter: blur(8px); }
-.recentCard:hover .recentPreview { border-color: rgba(255, 255, 255, .24); }
+.recentPreview { display: grid; width: 100%; aspect-ratio: 16 / 10; place-items: center; overflow: hidden; border: 1px solid var(--border-card); border-radius: 12px; color: var(--foreground-muted); background: var(--surface-card); backdrop-filter: blur(8px); transition: border-color 240ms, background-color 240ms; }
+.recentPreview > * { transition: transform 480ms var(--ease-out); }
+.recentCard:is(:hover, :focus-visible) .recentPreview { border-color: rgba(255, 255, 255, .24); background-color: rgba(255, 255, 255, .09); }
+button.recentCard:is(:hover, :focus-visible) .recentPreview > svg { color: var(--foreground); transform: rotate(90deg); }
 .recentCopy { display: flex; min-width: 0; flex-direction: column; gap: 2px; padding: 0 8px; }
 .recentCopy strong, .recentCopy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recentCopy strong { font-size: 14px; font-weight: 400; line-height: 20px; }
@@ -58,14 +68,19 @@
 .templateColumns { display: flex; align-items: flex-start; gap: 16px; }
 .templateColumn { display: flex; min-width: 0; flex: 1 1 0; flex-direction: column; gap: 24px; }
 .template { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
-.templateCover { position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--border-card); border-radius: 12px; background: var(--surface-card); cursor: pointer; }
+.templateCover { position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--border-card); border-radius: 12px; background: var(--surface-card); cursor: pointer; transition: border-color 240ms; }
+.templateCover:hover { border-color: rgba(255, 255, 255, .2); }
 .templateLink { display: block; }
-.templateCover img, .templateCover video { display: block; width: 100%; height: auto; }
+.templateCover img, .templateCover video { display: block; width: 100%; height: auto; transition: transform 600ms var(--ease-out); }
 .templatePlaceholder { display: grid; aspect-ratio: 9 / 16; place-items: center; color: var(--foreground-inactive); }
 .templateType { position: absolute; top: 10px; left: 10px; display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, .45); backdrop-filter: blur(6px); pointer-events: none; }
-.templateActions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; height: 48px; align-items: flex-end; justify-content: flex-end; padding: 0 8px 8px; background: linear-gradient(to top, rgba(0, 0, 0, .3), rgba(0, 0, 0, 0)); opacity: 0; pointer-events: none; transition: opacity 160ms; }
+.templateActions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; height: 48px; align-items: flex-end; justify-content: flex-end; padding: 0 8px 8px; background: linear-gradient(to top, rgba(0, 0, 0, .3), rgba(0, 0, 0, 0)); opacity: 0; pointer-events: none; transition: opacity 180ms; }
 .templateCover:hover .templateActions, .templateCover:focus-within .templateActions, .templateCover:focus-visible .templateActions { opacity: 1; }
-.useButton { display: inline-flex; height: 28px; align-items: center; padding: 0 16px; border: 0; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; line-height: 20px; pointer-events: auto; cursor: pointer; }
+.useButton { display: inline-flex; height: 28px; align-items: center; padding: 0 16px; border: 0; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; line-height: 20px; pointer-events: auto; cursor: pointer; transition: transform 240ms var(--ease-out), background-color 120ms; }
+.templateActions .useButton { transform: translateY(6px); }
+.templateCover:is(:hover, :focus-within, :focus-visible) .useButton { transform: none; }
+.useButton:not(:disabled):hover { background: #ebebeb; }
+.useButton:not(:disabled):active { transform: scale(.96); }
 .useButton:disabled { opacity: .6; cursor: not-allowed; }
 span.useButton { pointer-events: none; }
 .templateTitle { overflow: hidden; padding: 0 8px; color: var(--foreground); font-size: 14px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
@@ -93,13 +108,22 @@ span.useButton { pointer-events: none; }
     .composerDock { gap: 8px; padding: 0 8px max(8px, env(safe-area-inset-bottom)); }
 }
 
+/* Movement only where a real pointer hovers, so taps never leave cards stuck mid-lift. */
+@media (hover: hover) {
+    .typeCard:hover { transform: translateY(-6px); }
+    .typeCard:active { transform: translateY(-3px) scale(.98); transition-duration: 100ms; }
+    .recentCard:hover .recentPreview > :not(svg) { transform: scale(1.04); }
+    .templateCover:hover :is(img, video) { transform: scale(1.04); }
+}
+.typeCard:focus-visible { transform: translateY(-6px); }
+
 @media (hover: none) {
     .templateActions { opacity: 1; }
+    .templateActions .useButton { transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .backgroundVideo { display: none; }
     .page { background: #1c1c1f url(/visitor-home/hero-galaxy.webp) center / cover; }
-    .typeCard svg, .templateActions { transition: none; }
-    .typeCard:hover svg { transform: none; }
+    .typeCard, .typeCard svg, .recentPreview > *, .templateCover :is(img, video), .useButton, .sectionAction svg { transform: none !important; }
 }

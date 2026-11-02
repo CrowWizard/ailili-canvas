@@ -180,6 +180,7 @@ func DeleteFinishedVideoTasksBefore(before string) error {
 	}
 	return db.
 		Where("completed_at <> ? AND completed_at < ?", "", before).
+		Where("source <> ? OR source IS NULL", "video-workbench").
 		Where("status IN ?", []string{"completed", "failed", "cancelled", "canceled"}).
 		Where("status <> ? OR (storage_key <> '' AND storage_key IS NOT NULL)", "completed").
 		Where("billing_id = '' OR billing_id IS NULL OR billing_id IN (SELECT id FROM billing_charges WHERE status IN ?)", []model.BillingStatus{model.BillingSettled, model.BillingRefunded}).

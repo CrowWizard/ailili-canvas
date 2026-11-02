@@ -4,6 +4,8 @@ import { apiDelete, apiGet, apiPost, compactApiParams } from "@/services/api/req
 export type ShowcaseType = "canvas" | "image" | "video";
 
 export type ShowcaseWork = {
+    price: number;
+    clonedProjectId?: string;
     id: string;
     ownerUserId: string;
     authorName: string;
@@ -19,6 +21,7 @@ export type ShowcaseWork = {
 export type ShowcaseDetail = ShowcaseWork & { project: CanvasProject };
 export type ShowcaseList = { items: ShowcaseWork[]; total: number };
 export type PublishShowcaseInput = {
+    price: number;
     title: string;
     description: string;
     type: ShowcaseType;
@@ -29,12 +32,17 @@ export type PublishShowcaseInput = {
     height?: number;
 };
 
-export function listShowcase({ type = "", keyword = "", page = 1, pageSize = 12 }: { type?: ShowcaseType | ""; keyword?: string; page?: number; pageSize?: number } = {}) {
-    return apiGet<ShowcaseList>("/api/showcase", compactApiParams({ type, keyword, page, pageSize }));
+export function listShowcase({ type = "", keyword = "", page = 1, pageSize = 12 }: { type?: ShowcaseType | ""; keyword?: string; page?: number; pageSize?: number } = {}, token?: string) {
+    return apiGet<ShowcaseList>("/api/showcase", compactApiParams({ type, keyword, page, pageSize }), token);
 }
 
-export function getShowcase(id: string) {
-    return apiGet<ShowcaseDetail>(`/api/showcase/${encodeURIComponent(id)}`);
+export function getShowcase(id: string, token?: string) {
+    return apiGet<ShowcaseDetail>(`/api/showcase/${encodeURIComponent(id)}`, undefined, token);
+}
+
+export function showcaseCloneLabel(work: ShowcaseWork, userId?: string) {
+    if (work.clonedProjectId) return "打开已克隆画布";
+    return `克隆 · ${work.price === 0 || work.ownerUserId === userId ? "免费" : `${work.price} 点券`}`;
 }
 
 export function publishShowcase(input: PublishShowcaseInput, token: string) {

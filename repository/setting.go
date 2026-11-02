@@ -68,7 +68,9 @@ SELECT json_build_object(
                         'inputCredits', price.input_credits, 'outputCredits', price.output_credits,
                         'cachedInputCredits', price.cached_input_credits
                     ) END,
-                    'image', CASE WHEN price.type = 'image' THEN json_build_object('rules', image.rules) END,
+                    'image', CASE WHEN price.type = 'image' THEN json_build_object(
+                        'unit', COALESCE(price.image_unit, ''), 'rules', image.rules
+                    ) END,
                     'video', CASE WHEN price.type = 'video' THEN json_build_object(
                         'unit', price.video_unit, 'tokenField', price.video_token_field, 'rules', video.rules
                     ) END,

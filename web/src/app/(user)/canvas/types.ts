@@ -40,6 +40,7 @@ export type CanvasNodeMetadata = {
     content?: string;
     thumbnailUrl?: string;
     groupId?: string;
+    imageResultTaskId?: string;
     groupKind?: "video-sequence";
     sequenceShotIds?: string[];
     sequenceOutputId?: string;

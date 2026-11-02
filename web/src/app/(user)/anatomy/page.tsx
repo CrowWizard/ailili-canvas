@@ -86,6 +86,12 @@ const initialDraft = { id: "", title: "百分表", prompt: "", svg: "", html: ""
 		operation.current = false;
 		setBusy("");
 		setListError("");
+		if (!token) {
+			setProjects([]);
+			setDraft({ ...initialDraft, title: "", example: undefined });
+			setProjectLoading(false);
+			return;
+		}
 		if (projectId) {
 			const key = `${sessionId}:${projectId}`;
 			if (loadedProjectKey.current === key) return () => { cancelled = true; };

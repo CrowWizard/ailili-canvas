@@ -148,7 +148,9 @@ func RebuildStorageObjectRefs() error {
 		return err
 	}
 	for _, task := range imageTasks {
-		add(task.UserID, model.StorageRefCanvasImageTask, task.ID, serverStorageObjectID(task.StorageKey))
+		for _, objectID := range canvasImageTaskStorageIDs(task) {
+			add(task.UserID, model.StorageRefCanvasImageTask, task.ID, objectID)
+		}
 	}
 	operations, err := repository.ListImageOperationsForStorageRefs()
 	if err != nil {
@@ -334,6 +336,11 @@ func syncTaskStorageRef(userID, refType, taskID, storageKey string) error {
 		ids = []string{objectID}
 	}
 	return repository.ReplaceStorageObjectRefs(context.Background(), userID, refType, taskID, ids)
+}
+
+func canvasImageTaskStorageIDs(task model.CanvasImageTask) []string {
+	raw, _ := json.Marshal(append([]string{task.StorageKey, task.ImageURL}, task.ImageURLs...))
+	return collectServerStorageObjectIDs(raw)
 }
 
 func releaseUnreferencedStorageObjects(ctx context.Context, userID string, objectIDs []string) error {

@@ -12,6 +12,7 @@ type RequestModelPrice struct {
 }
 
 type ImageModelPrice struct {
+	Unit  string           `json:"unit,omitempty"`
 	Rules []ImagePriceRule `json:"rules"`
 }
 

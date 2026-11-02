@@ -88,6 +88,7 @@ func DB() (*gorm.DB, error) {
 			&model.PendingStorageUpload{},
 			&model.ShowcaseWork{},
 			&model.ShowcaseFile{},
+			&model.ShowcaseClone{},
 			&model.VideoTask{},
 			&model.VideoGenerationLog{},
 			&model.ImageGenerationLog{},

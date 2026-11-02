@@ -38,6 +38,10 @@ func normalizeModelPrice(p model.ModelCost) model.ModelCost {
 	p.Model = strings.TrimSpace(p.Model)
 	if p.Image != nil {
 		v := *p.Image
+		v.Unit = strings.ToLower(strings.TrimSpace(v.Unit))
+		if v.Unit == "" {
+			v.Unit = "image"
+		}
 		v.Rules = append([]model.ImagePriceRule(nil), v.Rules...)
 		for i := range v.Rules {
 			v.Rules[i].Size = billingDimension(v.Rules[i].Size)
@@ -87,6 +91,9 @@ func ValidateModelCost(p model.ModelCost) error {
 		}
 	case model.AIModelTypeImage:
 		if p.Image == nil || len(p.Image.Rules) == 0 {
+			return invalid()
+		}
+		if p.Image.Unit != "image" && p.Image.Unit != "request" {
 			return invalid()
 		}
 		seen := map[string]bool{}
@@ -492,7 +499,11 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 		if e != nil {
 			return q, 0, e
 		}
-		n, e := billingRounded(1, [2]int64{int64(r), int64(q.Count)})
+		count := q.Count
+		if p.Image.Unit == "request" {
+			count = 1
+		}
+		n, e := billingRounded(1, [2]int64{int64(r), int64(count)})
 		return q, n, e
 	case model.AIModelTypeVideo:
 		q.Size = billingVideoSize(q.Size)
@@ -556,7 +567,11 @@ func CalculateModelBilling(p model.ModelCost, q model.BillingRequest, u model.Bi
 		if e != nil {
 			return 0, e
 		}
-		return billingRounded(1, [2]int64{int64(r), int64(u.Images)})
+		count := u.Images
+		if p.Image.Unit == "request" && count > 0 {
+			count = 1
+		}
+		return billingRounded(1, [2]int64{int64(r), int64(count)})
 	case model.AIModelTypeAudio:
 		return p.Audio.Credits, nil
 	case model.AIModelTypeVideo:

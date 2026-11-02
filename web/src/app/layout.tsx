@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { AppProviders } from "@/components/layout/app-providers";
+import { BRAND } from "@/constant/brand";
 import "antd/dist/reset.css";
 import "./globals.css";
 import React from "react";
 
 export const metadata: Metadata = {
-    title: "枕墨",
+    title: BRAND.name,
     description: "一个以灵感连接创作的无限画布工具",
-    icons: { icon: "/logo-32.png", shortcut: "/logo-32.png", apple: "/logo-128.png" },
+    icons: { icon: BRAND.favicon, shortcut: BRAND.favicon, apple: BRAND.appleIcon },
 };
 
 export default function RootLayout({
@@ -22,7 +23,7 @@ export default function RootLayout({
             <body
                 className="bg-background text-foreground antialiased"
                 style={{
-                    fontFamily: '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif',
+                    fontFamily: "var(--app-font-body)",
                 }}
             >
                 <Script

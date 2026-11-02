@@ -3,6 +3,7 @@
 import { getErrorMessage } from "@/lib/error-message";
 import { FolderPlus, Search, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
+import { useUserStore } from "@/stores/use-user-store";
 import type { UIEvent } from "react";
 import { App, Button, Input, Popover } from "antd";
 
@@ -17,6 +18,7 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { ALL_PROMPTS_OPTION, type Prompt } from "@/services/api/prompts";
 
 export default function PromptsPage() {
+    const authenticated = useUserStore((state) => Boolean(state.token && state.user?.id));
     const { message } = App.useApp();
     const [titleInput, setTitleInput] = useState("");
     const [titleKeyword, setTitleKeyword] = useState("");
@@ -77,7 +79,7 @@ export default function PromptsPage() {
                         <Button className="shrink-0" icon={<SlidersHorizontal className="size-4" aria-hidden />}>筛选{activeFilterCount ? ` ${activeFilterCount}` : ""}</Button>
                     </Popover>
                 </section>
-                {query.isPending ? <WorkspaceLoadingState label="正在加载提示词" /> : query.isError && !promptItems.length ? <WorkspaceState variant="error" title={denied ? "暂无访问权限" : "提示词加载失败"} description={denied ? "当前账号无法读取提示词，请联系管理员。" : getErrorMessage(query.error, "请稍后重新加载。")} action={denied ? undefined : <Button onClick={() => void query.refetch()}>重新加载</Button>} /> : <section aria-label="提示词列表" aria-busy={query.isFetching} className="space-y-5">
+                {authenticated && query.isPending ? <WorkspaceLoadingState label="正在加载提示词" /> : query.isError && !promptItems.length ? <WorkspaceState variant="error" title={denied ? "暂无访问权限" : "提示词加载失败"} description={denied ? "当前账号无法读取提示词，请联系管理员。" : getErrorMessage(query.error, "请稍后重新加载。")} action={denied ? undefined : <Button onClick={() => void query.refetch()}>重新加载</Button>} /> : <section aria-label="提示词列表" aria-busy={query.isFetching} className="space-y-5">
                     {query.isError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4 text-sm"><p>{denied ? "当前账号暂无访问权限。" : query.isFetchNextPageError ? "加载更多失败，已加载的提示词仍然保留。" : "更新失败，当前显示上次加载的提示词。"}</p>{!denied ? <Button size="small" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} loading={query.isFetching}>重新加载</Button> : null}</div> : null}
                     {promptItems.length ? <div className="workspace-collection-grid">{promptItems.map((item) => <PromptCard key={item.id} item={item} onOpen={() => setSelectedPrompt(item)} onCopy={() => copyText(item.prompt, "提示词已复制")} extraAction={<Button size="small" icon={<FolderPlus className="size-3.5" aria-hidden />} onClick={() => savePromptAsset(item)}>加入我的素材</Button>} />)}</div> : <WorkspaceState variant={hasFilters ? "no-results" : "empty"} title={hasFilters ? "没有匹配的提示词" : "还没有提示词"} description={hasFilters ? "调整关键词、分类或标签，再试一次。" : "发布的提示词会显示在这里。"} action={hasFilters ? <Button onClick={resetFilters}>清除筛选</Button> : undefined} />}
                     <div className="flex justify-center py-2 text-[13px] text-muted-foreground" aria-live="polite">{query.isFetchingNextPage ? "正在加载更多…" : query.hasNextPage && !query.isError ? <Button type="text" onClick={() => void query.fetchNextPage()}>加载更多</Button> : promptItems.length && !query.isError ? "已经到底了" : null}</div>

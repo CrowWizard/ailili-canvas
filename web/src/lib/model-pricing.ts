@@ -2,10 +2,12 @@ import type { ModelPrice, ModelType } from "../services/api/billing";
 
 export const modelTypeLabels: Record<ModelType, string> = { text: "文本", image: "图像", video: "视频", audio: "音频" };
 export const videoUnitLabels = { second: "点/秒", request: "点/条", token: "点/百万 Token" };
+export const imageUnitLabels = { request: "点/次", image: "点/条" };
 const audioLabels = { any: "不限音频", on: "有音频", off: "无音频" };
 
 export function normalizeModelPrice(price: ModelPrice): ModelPrice {
     const normalized = { ...price, reserveCredits: price.type === "video" && price.video?.unit === "token" ? price.reserveCredits : 0 };
+    if (price.image) normalized.image = { ...price.image, unit: price.image.unit || "image" };
     if (price.video && price.video.unit !== "token") {
         const { tokenField: _tokenField, ...video } = price.video;
         normalized.video = video;
@@ -21,6 +23,7 @@ export function modelPriceError(price: ModelPrice): string {
         if (!price.text || ![price.text.inputCredits, price.text.outputCredits, price.text.cachedInputCredits].every(nonnegative)) return "文本输入、输出和缓存输入单价均为必填非负整数（允许 0）";
     } else if (price.type === "image") {
         if (!price.image || !Array.isArray(price.image.rules) || !price.image.rules.length) return "请至少配置一条图像尺寸/质量价格";
+        if (price.image.unit !== undefined && !["image", "request"].includes(price.image.unit)) return "请选择图片计费方式：按次或按条";
         const keys = new Set<string>();
         for (const rule of price.image.rules) {
             if (!rule || typeof rule.size !== "string" || !rule.size.trim() || typeof rule.quality !== "string" || !rule.quality.trim() || !nonnegative(rule.credits)) return "图像尺寸、质量和非负整数单价均为必填；通用规则请显式填写 auto";
@@ -53,7 +56,7 @@ export function describeModelPrice(price: ModelPrice | undefined): string {
     if (price.type === "text" && price.text) {
         return `输入 ${price.text.inputCredits} / 输出 ${price.text.outputCredits} / 缓存输入 ${price.text.cachedInputCredits} 点/百万 Token · 按预计输入费用自动预冻结`;
     }
-    if (price.type === "image" && price.image) return price.image.rules.map((rule) => `${rule.size.trim().toLowerCase() === "auto" ? "通用尺寸（auto）" : rule.size} / ${rule.quality.trim().toLowerCase() === "auto" ? "通用质量（auto）" : rule.quality}：${rule.credits} 点/张`).join("；");
+    if (price.type === "image" && price.image) return price.image.rules.map((rule) => `${rule.size.trim().toLowerCase() === "auto" ? "通用尺寸（auto）" : rule.size} / ${rule.quality.trim().toLowerCase() === "auto" ? "通用质量（auto）" : rule.quality}：${rule.credits} ${imageUnitLabels[price.image!.unit || "image"]}`).join("；");
     if (price.type === "video" && price.video) {
         const rules = price.video.rules.map((rule) => `${rule.size.trim().toLowerCase() === "auto" ? "通用规格（auto）" : rule.size} / ${audioLabels[rule.audio]}：${rule.credits} ${videoUnitLabels[price.video!.unit]}`).join("；");
         return `${rules}${price.video.unit === "token" ? ` · ${price.video.tokenField === "total" ? "总" : "输出"} Token · 预冻结 ${price.reserveCredits} 点` : ""}`;

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { getErrorMessage } from "@/lib/error-message";
+import { BRAND } from "@/constant/brand";
 import { fetchAuthOptions, type AuthUser } from "@/services/api/auth";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -47,8 +48,8 @@ export function LoginForm({ onSuccess }: { onSuccess?: (user: AuthUser) => void 
     return (
         <>
             <div className="mb-6 text-center">
-                <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl bg-[var(--workspace-surface-muted)]"><img src="/logo-64.png" alt="枕墨" width={28} height={28} className="block size-7 object-contain dark:invert" /></span>
-                <h1 className="text-xl font-semibold tracking-tight text-foreground">{isRegistering ? "注册枕墨账号" : "欢迎使用枕墨"}</h1>
+                <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl bg-[var(--workspace-surface-muted)]"><img src={BRAND.mark} alt={BRAND.name} width={28} height={28} className={`block size-7 object-contain ${BRAND.markClassName}`} /></span>
+                <h1 className="text-xl font-semibold tracking-tight text-foreground">{isRegistering ? `注册${BRAND.name}账号` : `欢迎使用${BRAND.name}`}</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">{isRegistering ? "创建账号，注册后自动登录" : "登录或快速注册，开启创作"}</p>
             </div>
             <Form<LoginFormValues> key={isRegistering ? "register" : "login"} size="large" requiredMark={false} onFinish={submit}>

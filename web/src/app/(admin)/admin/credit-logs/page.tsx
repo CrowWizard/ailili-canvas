@@ -13,6 +13,8 @@ import { BillingReconciliation } from "./billing-reconciliation";
 type CreditLogFormValues = Partial<AdminCreditLog>;
 
 const creditLogTypeLabels: Record<string, string> = {
+    showcase_purchase: "作品克隆支出",
+    showcase_income: "作品克隆收入",
     admin_adjust: "后台调整",
     ai_consume: "模型消费",
     ai_refund: "失败返还",

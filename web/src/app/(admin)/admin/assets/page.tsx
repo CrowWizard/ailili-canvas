@@ -1,5 +1,6 @@
 "use client";
 import { ControlledPreviewImage } from "@/components/controlled-media";
+import { BRAND } from "@/constant/brand";
 
 import { CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { ProTable, type ProColumns } from "@ant-design/pro-components";
@@ -71,7 +72,7 @@ export default function AdminAssetsPage() {
             title: "封面",
             dataIndex: "coverUrl",
             width: 88,
-            render: (_, item) => <ControlledPreviewImage src={item.coverUrl || item.url || "/logo-96.png"} thumbnail={160} alt={item.title} width={56} height={42} style={{ objectFit: "cover", borderRadius: 6 }} preview={{ mask: "放大" }} fallback="/logo-96.png" />,
+            render: (_, item) => <ControlledPreviewImage src={item.coverUrl || item.url || BRAND.appleIcon} thumbnail={160} alt={item.title} width={56} height={42} style={{ objectFit: "cover", borderRadius: 6 }} preview={{ mask: "放大" }} fallback={BRAND.appleIcon} />,
         },
         {
             title: "标题",
@@ -239,7 +240,7 @@ export default function AdminAssetsPage() {
                 {detailAsset ? (
                     <Flex vertical gap={14}>
                         <Flex gap={14} align="start">
-                            <ControlledPreviewImage src={detailAsset.coverUrl || detailAsset.url || "/logo-96.png"} thumbnail={640} alt={detailAsset.title} width={116} height={84} style={{ objectFit: "cover", borderRadius: 8 }} preview={{ mask: "放大" }} fallback="/logo-96.png" />
+                            <ControlledPreviewImage src={detailAsset.coverUrl || detailAsset.url || BRAND.appleIcon} thumbnail={640} alt={detailAsset.title} width={116} height={84} style={{ objectFit: "cover", borderRadius: 8 }} preview={{ mask: "放大" }} fallback={BRAND.appleIcon} />
                             <Flex vertical gap={8} style={{ minWidth: 0 }}>
                                 <Typography.Title level={5} style={{ margin: 0 }}>
                                     {detailAsset.title}

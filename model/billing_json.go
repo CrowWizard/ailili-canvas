@@ -45,7 +45,7 @@ func (price *ImagePriceRule) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if fields.Credits == nil {
-		return errors.New("图片档位必须明确填写单张价格；免费请填 0")
+		return errors.New("图片档位必须明确填写计量单价；免费请填 0")
 	}
 	*price = ImagePriceRule{Size: fields.Size, Quality: fields.Quality, Credits: *fields.Credits}
 	return nil

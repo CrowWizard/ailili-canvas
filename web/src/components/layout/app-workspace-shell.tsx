@@ -12,6 +12,7 @@ import { formatBytes } from "@/lib/image-utils";
 import { getErrorMessage } from "@/lib/error-message";
 import { UserStatusActions } from "@/components/layout/user-status-actions";
 import { navigationTools } from "@/constant/navigation-tools";
+import { BRAND } from "@/constant/brand";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useWorkspaceStore } from "@/stores/use-workspace-store";
@@ -51,7 +52,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
         const canvas = useCanvasStore.getState();
         try {
-            const id = await canvas.createProject(`墨境 ${canvas.projects.length + 1}`);
+            const id = await canvas.createProject(`画布 ${canvas.projects.length + 1}`);
             setMobileOpen(false);
             router.push(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) {
@@ -63,9 +64,8 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
     const sidebar = (compact: boolean) => <div className={styles.sidebarContent} data-collapsed={compact}>
         <div className={styles.brandRow}>
-            {!compact ? <Link href="/" onClick={() => setMobileOpen(false)} className={styles.brand} aria-label="枕墨首页">
-                <span className={styles.brandMark} aria-hidden />
-                <span>枕墨</span>
+            {!compact ? <Link href="/" onClick={() => setMobileOpen(false)} className={styles.brand} aria-label={`${BRAND.name}首页`}>
+                {BRAND.wordmark ? <img src={BRAND.wordmark} alt={BRAND.name} width={100} height={36} className="h-9 w-[100px] object-contain dark:invert" /> : <><img src={BRAND.mark} alt="" width={40} height={40} className={`size-10 shrink-0 object-contain ${BRAND.markClassName}`} aria-hidden /><span>{BRAND.name}</span></>}
             </Link> : null}
             <button type="button" className={`${styles.iconButton} ${styles.collapseButton}`} aria-label={compact ? "展开侧栏菜单" : screens.lg ? "收起侧栏" : "关闭导航"} title={compact ? "展开侧栏菜单" : "收起侧栏"} onClick={() => screens.lg ? setCollapsed(!compact) : setMobileOpen(false)} aria-expanded={!compact}>
                 {compact ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}

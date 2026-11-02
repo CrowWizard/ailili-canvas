@@ -219,7 +219,7 @@ func TestSettingsSnapshotUsesOneQueryAndPreservesOrderedPriceTypes(t *testing.T)
 	public := settingsTestValue(12, true).Public
 	public.ModelChannel.AvailableModels = []string{"image-z", "text-a", "video-m", "audio-b"}
 	public.ModelChannel.ModelCosts = []model.ModelCost{
-		{Model: "image-z", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Rules: []model.ImagePriceRule{{Size: "large", Quality: "high", Credits: 9}, {Size: "auto", Quality: "auto", Credits: 3}}}},
+		{Model: "image-z", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Unit: "request", Rules: []model.ImagePriceRule{{Size: "large", Quality: "high", Credits: 9}, {Size: "auto", Quality: "auto", Credits: 3}}}},
 		{Model: "text-a", Type: model.AIModelTypeText, Text: &model.TextModelPrice{InputCredits: 2, OutputCredits: 4, CachedInputCredits: 1}},
 		{Model: "video-m", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "token", TokenField: "total", Rules: []model.VideoPriceRule{{Size: "1080p", Audio: "on", Credits: 8}, {Size: "auto", Audio: "any", Credits: 5}}}},
 		{Model: "audio-b", Type: model.AIModelTypeAudio, Audio: &model.RequestModelPrice{Credits: 6}},

@@ -122,6 +122,38 @@ func ListImageGenerationLogs(ctx context.Context, userID string, limit int) ([]m
 	return logs, err
 }
 
+func ImageGenerationLogsByTask(ctx context.Context, userID, taskID string) ([]model.ImageGenerationLog, error) {
+	db, err := DBContext(ctx)
+	if err != nil { return nil, err }
+	var logs []model.ImageGenerationLog
+	err = db.Where("user_id = ? AND task_id = ? AND deleted_at = ?", userID, taskID, "").Find(&logs).Error
+	return logs, err
+}
+
+func VideoGenerationLogsByTask(ctx context.Context, userID, taskID string) ([]model.VideoGenerationLog, error) {
+	db, err := DBContext(ctx)
+	if err != nil { return nil, err }
+	var logs []model.VideoGenerationLog
+	err = db.Where("user_id = ? AND task_id = ? AND deleted_at = ?", userID, taskID, "").Find(&logs).Error
+	return logs, err
+}
+
+func ImageTaskForHistory(ctx context.Context, userID, id string) (model.CanvasImageTask, error) {
+	db, err := DBContext(ctx)
+	if err != nil { return model.CanvasImageTask{}, err }
+	var task model.CanvasImageTask
+	err = db.Where("user_id = ? AND id = ?", userID, id).First(&task).Error
+	return task, err
+}
+
+func VideoTaskForHistory(ctx context.Context, userID, id string) (model.VideoTask, error) {
+	db, err := DBContext(ctx)
+	if err != nil { return model.VideoTask{}, err }
+	var task model.VideoTask
+	err = db.Where("user_id = ? AND id = ?", userID, id).First(&task).Error
+	return task, err
+}
+
 func HasAnyImageGenerationLog(ctx context.Context, userID string) (bool, error) {
 	db, err := DBContext(ctx)
 	if err != nil {

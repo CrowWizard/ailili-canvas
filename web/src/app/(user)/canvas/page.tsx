@@ -40,7 +40,8 @@ export default function CanvasPage() {
 
 function CanvasRoute() {
     const projectId = useSearchParams().get("id");
-    return projectId ? <CanvasSurface><CanvasClientPage key={projectId} projectId={projectId} /></CanvasSurface> : <WorkspacePage><CanvasProjectList key="project-list" /></WorkspacePage>;
+    const authenticated = useUserStore((state) => Boolean(state.token && state.user?.id));
+    return projectId && authenticated ? <CanvasSurface><CanvasClientPage key={projectId} projectId={projectId} /></CanvasSurface> : <WorkspacePage><CanvasProjectList key="project-list" /></WorkspacePage>;
 }
 
 function CanvasProjectList() {
@@ -51,11 +52,14 @@ function CanvasProjectList() {
     const [keyword, setKeyword] = useState("");
     const [sort, setSort] = useState<ProjectSort>("updated-desc");
     const searchTerm = useDeferredValue(keyword.trim().toLocaleLowerCase("zh-CN"));
-    const hydrated = useCanvasStore((state) => state.hydrated);
+    const accountHydrated = useCanvasStore((state) => state.hydrated);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
     const loadUsage = useStorageUsageStore((state) => state.load);
-    const projects = useCanvasStore((state) => state.projects);
+    const storedProjects = useCanvasStore((state) => state.projects);
+    const visitor = !token || !userId;
+    const hydrated = visitor || accountHydrated;
+    const projects = useMemo(() => visitor ? [] : storedProjects, [visitor, storedProjects]);
     const createProject = useCanvasStore((state) => state.createProject);
     const importProject = useCanvasStore((state) => state.importProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
@@ -85,7 +89,7 @@ function CanvasProjectList() {
     const createAndEnter = async () => {
         if (creating) return;
         setCreating(true);
-        try { enterProject(await createProject(`墨境 ${projects.length + 1}`)); }
+        try { enterProject(await createProject(`画布 ${projects.length + 1}`)); }
         catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
         finally { setCreating(false); }
     };
@@ -110,11 +114,11 @@ function CanvasProjectList() {
         <>
             <header className={styles.toolbar} aria-label="画布项目工具栏">
                 <div className={styles.heading}>
-                    <h1>我的墨集</h1>
+                    <h1>我的画布</h1>
                     <span className={styles.count} aria-live="polite">{hydrated ? searchTerm ? `${visibleProjects.length} / ${projects.length}` : projects.length : "…"}</span>
                 </div>
                 <div className={styles.filters}>
-                    <Input aria-label="搜索我的墨集" placeholder="搜索画布名称或节点内容" prefix={<Search className="size-3.5 text-muted-foreground" aria-hidden />} allowClear value={keyword} disabled={!hydrated} onChange={(event) => setKeyword(event.target.value)} className={styles.search} />
+                    <Input aria-label="搜索我的画布" placeholder="搜索画布名称或节点内容" prefix={<Search className="size-3.5 text-muted-foreground" aria-hidden />} allowClear value={keyword} disabled={!hydrated} onChange={(event) => setKeyword(event.target.value)} className={styles.search} />
                     <Dropdown menu={{ items: [...projectSortOptions], selectable: true, selectedKeys: [sort], onClick: ({ key }) => setSort(key as ProjectSort) }} trigger={["click"]} disabled={!hydrated}>
                         <Button aria-label={`画布排序：${sortLabel}`} icon={<ArrowDownWideNarrow className="size-3.5" aria-hidden />}>{sortLabel}<ChevronDown className="size-3" aria-hidden /></Button>
                     </Dropdown>

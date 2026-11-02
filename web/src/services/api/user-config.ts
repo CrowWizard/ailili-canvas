@@ -1,8 +1,9 @@
-import { apiDeleteVersioned, apiGetVersioned, apiPost, apiPostVersioned } from "@/services/api/request";
+import { apiDeleteVersioned, apiGet, apiGetVersioned, apiPost, apiPostVersioned } from "@/services/api/request";
 import { publishBusinessChange } from "@/services/business-events";
 import type { AiConfig } from "@/stores/use-config-store";
 import { toProviderPayload, type UserS3StorageProvider, type UserStorageProvider, type UserWebDAVStorageProvider } from "@/services/image-storage";
 import { stableStorageMedia } from "@/lib/storage-media";
+import { invalidateHistoryCache, readHistoryCache } from "./history-cache";
 const clientOnlyModelFields: Record<string, true> = { baseUrl: true, apiKey: true, models: true, imageModels: true, videoModels: true, textModels: true, audioModels: true, localChannels: true, publicChannels: true };
 
 export function userModelConfigSnapshot(config?: Partial<AiConfig>): Partial<AiConfig> {
@@ -46,14 +47,17 @@ export async function measureUserStorageProvider(token: string, provider: UserSt
     return apiPost<StorageCapacityResult>("/api/v1/storage/measure", { provider: toProviderPayload(provider) }, token);
 }
 
-export async function fetchUserImageHistory<T>(token: string) {
-    return stableStorageMedia(await apiGetVersioned<T>("/api/v1/user-data/image-history", undefined, token));
+export async function fetchUserImageHistory<T>(token: string, force = true) {
+    const data = await readHistoryCache("image-categories", token,
+        () => apiGet<T>("/api/v1/user-data/image-history", undefined, token), force);
+    return { data: stableStorageMedia(data) };
 }
 
-export async function syncUserImageHistory<T>(token: string, data: T, revision: number | undefined) {
-    const saved = await apiPostVersioned<T>("/api/v1/user-data/image-history", stableStorageMedia({ data }), token, revision);
-    publishBusinessChange("image-history", { revision: saved.revision });
-    return saved;
+export async function syncUserImageHistory<T>(token: string, data: T) {
+    const saved = await apiPost<T>("/api/v1/user-data/image-history", stableStorageMedia({ data }), token);
+    await invalidateHistoryCache("image-categories", token);
+    publishBusinessChange("image-history", {});
+    return { data: saved };
 }
 
 export async function fetchUserAssetData<T>(token: string) {

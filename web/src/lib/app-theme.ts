@@ -13,18 +13,19 @@ export const adminLayoutStyle = {
 
 
 export function getWorkspaceTheme(dark: boolean): { theme: ThemeConfig; style: CSSProperties } {
+    // Dark values follow DESIGN-migoo2.md; translucent tokens are flattened over page-backdrop #1C1C1F so derived antd colors stay stable.
     const color = dark ? {
-        page: "#0a0a0a", surface: "#181818", mutedSurface: "#202020", ink: "#f5f5f5", muted: "#a3a3a3", border: "#2d2d2d",
-        hover: "#262626", active: "#333333", selected: "#303030", action: "#f5f5f5", actionText: "#0a0a0a", actionHover: "#ffffff",
-        success: "#4ade80", warning: "#fbbf24", error: "#f87171", info: "#60a5fa",
+        page: "#1c1c1f", surface: "#262629", mutedSurface: "#2c2c30", ink: "#ffffff", muted: "#afafb0", border: "#333337",
+        hover: "#2a2a2e", active: "#34343a", selected: "#2f384b", action: "#ffffff", actionText: "#1c1c1f", actionHover: "#e8e8ea",
+        ring: "#63a5ff", success: "#4ade80", warning: "#fbbf24", error: "#f87171", info: "#338cff",
     } : {
         page: "#ffffff", surface: "#ffffff", mutedSurface: "#fafafa", ink: "#171717", muted: "#737373", border: "#e5e5e5",
         hover: "#f5f5f5", active: "#e5e5e5", selected: "#ededed", action: "#171717", actionText: "#ffffff", actionHover: "#000000",
-        success: "#16a34a", warning: "#d97706", error: "#dc2626", info: "#2563eb",
+        ring: "#171717", success: "#16a34a", warning: "#d97706", error: "#dc2626", info: "#2563eb",
     };
     const style: CSSProperties & Record<`--workspace-${string}`, string> = {
         "--workspace-page": color.page,
-        "--workspace-navigation": dark ? color.surface : color.mutedSurface,
+        "--workspace-navigation": dark ? color.page : color.mutedSurface,
         "--workspace-surface": color.surface,
         "--workspace-surface-muted": color.mutedSurface,
         "--workspace-ink": color.ink,
@@ -33,7 +34,9 @@ export function getWorkspaceTheme(dark: boolean): { theme: ThemeConfig; style: C
         "--workspace-hover": color.hover,
         "--workspace-active": color.active,
         "--workspace-selected": color.selected,
-        "--workspace-ring": color.ink,
+        "--workspace-ring": color.ring,
+        // Migoo still behind every workspace page in dark mode. `fixed` lets sticky title rows repaint the identical pixels, so they hide scrolled content without a colour band.
+        "--workspace-backdrop": dark ? `linear-gradient(rgba(28, 28, 31, .6), rgba(28, 28, 31, .6)) fixed, url(/visitor-home/hero-galaxy.webp) center / cover fixed ${color.page}` : color.page,
     };
     return {
         style,

@@ -85,7 +85,7 @@ function CanvasProjectList() {
     const createAndEnter = async () => {
         if (creating) return;
         setCreating(true);
-        try { enterProject(await createProject(`枕墨 ${projects.length + 1}`)); }
+        try { enterProject(await createProject(`墨境 ${projects.length + 1}`)); }
         catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
         finally { setCreating(false); }
     };
@@ -110,11 +110,11 @@ function CanvasProjectList() {
         <>
             <header className={styles.toolbar} aria-label="画布项目工具栏">
                 <div className={styles.heading}>
-                    <h1>我的画布</h1>
+                    <h1>我的墨集</h1>
                     <span className={styles.count} aria-live="polite">{hydrated ? searchTerm ? `${visibleProjects.length} / ${projects.length}` : projects.length : "…"}</span>
                 </div>
                 <div className={styles.filters}>
-                    <Input aria-label="搜索我的画布" placeholder="搜索画布名称或节点内容" prefix={<Search className="size-3.5 text-muted-foreground" aria-hidden />} allowClear value={keyword} disabled={!hydrated} onChange={(event) => setKeyword(event.target.value)} className={styles.search} />
+                    <Input aria-label="搜索我的墨集" placeholder="搜索画布名称或节点内容" prefix={<Search className="size-3.5 text-muted-foreground" aria-hidden />} allowClear value={keyword} disabled={!hydrated} onChange={(event) => setKeyword(event.target.value)} className={styles.search} />
                     <Dropdown menu={{ items: [...projectSortOptions], selectable: true, selectedKeys: [sort], onClick: ({ key }) => setSort(key as ProjectSort) }} trigger={["click"]} disabled={!hydrated}>
                         <Button aria-label={`画布排序：${sortLabel}`} icon={<ArrowDownWideNarrow className="size-3.5" aria-hidden />}>{sortLabel}<ChevronDown className="size-3" aria-hidden /></Button>
                     </Dropdown>

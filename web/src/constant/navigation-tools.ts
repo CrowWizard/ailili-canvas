@@ -1,9 +1,9 @@
-import { BrainCircuit, FileText, ImagePlus, Images, Maximize2, Video } from "lucide-react";
+import { Aperture, BrainCircuit, FileText, ImagePlus, Images, Maximize2, Video } from "lucide-react";
 
 export const navigationTools = [
     {
         slug: "canvas",
-        label: "我的画布",
+        label: "我的墨集",
         icon: Maximize2,
     },
     {
@@ -25,6 +25,11 @@ export const navigationTools = [
         slug: "prompts",
         label: "提示词库",
         icon: FileText,
+    },
+    {
+        slug: "techniques",
+        label: "技法库",
+        icon: Aperture,
     },
     {
         slug: "assets",

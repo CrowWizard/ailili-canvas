@@ -153,7 +153,7 @@ func TestPromotionRegistrationRejectsInvalidOrBannedInviter(t *testing.T) {
 	}
 }
 
-func TestPhoneVerificationCreditsInviterOnlyAfterSuccessfulBinding(t *testing.T) {
+func TestPhoneVerificationRewardsInviteeAndDefersInviterDraw(t *testing.T) {
 	db := promotionTestDB(t)
 	inviter := billingTestUser(t, db, 7)
 	inviteeID := uuid.NewString()
@@ -174,14 +174,14 @@ func TestPhoneVerificationCreditsInviterOnlyAfterSuccessfulBinding(t *testing.T)
 	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 11, func(hash string) bool { return hash == "verification-digest" }); err != nil {
 		t.Fatal(err)
 	}
-	promotionAssertBalance(t, db, inviter.ID, 107, 0)
-	promotionAssertBalance(t, db, invitee.ID, 14, 0)
-	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{invitee.ID, "invite_reward"}, 1)
-	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ? AND amount = ?", []any{invitee.ID, "phone_verification_reward", 11}, 1)
+	promotionAssertBalance(t, db, inviter.ID, 7, 0)
+	promotionAssertBalance(t, db, invitee.ID, 103, 0)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ?", []any{invitee.ID, "invite_reward"}, 0)
+	promotionAssertCount(t, db, &model.CreditLog{}, "related_id = ? AND type = ? AND amount = ?", []any{invitee.ID, "phone_verification_reward", 100}, 1)
 	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 5, func(string) bool { return true }); !errors.Is(err, ErrPhoneVerificationBound) {
 		t.Fatalf("repeat verification = %v", err)
 	}
-	promotionAssertBalance(t, db, inviter.ID, 107, 0)
+	promotionAssertBalance(t, db, inviter.ID, 7, 0)
 }
 
 func TestPhoneVerificationInviteRewardFailureRollsBackBinding(t *testing.T) {
@@ -200,7 +200,7 @@ func TestPhoneVerificationInviteRewardFailureRollsBackBinding(t *testing.T) {
 	if err := db.Create(&verification).Error; err != nil {
 		t.Fatal(err)
 	}
-	promotionRejectLogs(t, db, "invite_reward")
+	promotionRejectLogs(t, db, "phone_verification_reward")
 	if err := consumePhoneVerification(db, invitee.ID, phone, 100, 5, func(string) bool { return true }); err == nil {
 		t.Fatal("verification ignored failed invite reward ledger")
 	}

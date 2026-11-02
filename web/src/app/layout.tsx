@@ -9,6 +9,7 @@ import React from "react";
 export const metadata: Metadata = {
     title: "枕墨",
     description: "一个以灵感连接创作的无限画布工具",
+    icons: { icon: "/logo-32.png", shortcut: "/logo-32.png", apple: "/logo-128.png" },
 };
 
 export default function RootLayout({

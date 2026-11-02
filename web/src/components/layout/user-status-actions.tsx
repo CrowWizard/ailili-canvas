@@ -57,6 +57,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
     const rewardActionClass = "inline-flex h-9 w-auto min-w-9 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4";
     const avatarText = (userName.trim()[0] || "U").toUpperCase();
     const naturalIconClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4";
+    const rewardPointClass = variant === "canvas" ? "text-[10px] tabular-nums lg:hidden" : "hidden text-[10px] tabular-nums sm:inline lg:hidden";
     const iconStyle: CSSProperties | undefined = variant === "canvas" ? { color: canvasTheme.node.text } : undefined;
 
     const avatarStyle: CSSProperties | undefined = variant === "canvas" ? { borderColor: canvasTheme.toolbar.border, color: canvasTheme.node.text, background: "transparent" } : undefined;
@@ -105,13 +106,13 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
                             }).finally(() => {
                                 if (checkInRequest.current === requestId) setCheckInBusy(false);
                             });
-                        }}><CalendarCheck className="size-4" /><span className="hidden lg:inline">{promotion.data.checkedIn ? "已签到" : "签到"}</span><span className="text-[10px] tabular-nums lg:hidden">+{promotion.data.settings.checkInReward}点</span></button>
+                        }}><CalendarCheck className="size-4" /><span className="hidden lg:inline">{promotion.data.checkedIn ? "已签到" : "签到"}</span><span className={rewardPointClass}>+{promotion.data.settings.checkInReward}点</span></button>
                     </Tooltip>
                 ) : <Tooltip title={`验证手机 +${promotion.data.settings.phoneVerificationReward.toLocaleString()} 点，并解锁每日签到（+${promotion.data.settings.checkInReward.toLocaleString()} 点）`}>
-                    <button type="button" className={rewardActionClass} style={iconStyle} aria-label={`手机验证，+${promotion.data.settings.phoneVerificationReward} 点`} onClick={() => openSettings("promotion")}><Smartphone className="size-4" /><span className="hidden lg:inline">手机验证</span><span className="text-xs lg:hidden">验证</span><span className="text-[10px] tabular-nums lg:hidden">+{promotion.data.settings.phoneVerificationReward}点</span></button>
+                    <button type="button" className={rewardActionClass} style={iconStyle} aria-label={`手机验证，+${promotion.data.settings.phoneVerificationReward} 点`} onClick={() => openSettings("promotion")}><Smartphone className="size-4" />{variant === "canvas" ? <><span className="hidden lg:inline">手机验证</span><span className="text-xs lg:hidden">验证</span><span className={rewardPointClass}>+{promotion.data.settings.phoneVerificationReward}点</span></> : null}</button>
                 </Tooltip>}
-                <Tooltip title={`邀请好友注册：好友获 +${promotion.data.settings.registrationReward.toLocaleString()} 点；完成手机验证后，你获 +${promotion.data.settings.inviteReward.toLocaleString()} 点`}>
-                    <button type="button" className={rewardActionClass} style={iconStyle} aria-label={`邀请注册，好友注册 +${promotion.data.settings.registrationReward} 点，完成手机验证后邀请奖励 +${promotion.data.settings.inviteReward} 点`} onClick={() => copyText(`${window.location.origin}/login?invite=${encodeURIComponent(promotion.data.affCode)}`, "邀请注册链接已复制")}><UserRoundPlus className="size-4" /><span className="hidden lg:inline">邀请注册</span><span className="text-xs lg:hidden">邀请</span><span className="text-[10px] tabular-nums lg:hidden">+{promotion.data.settings.inviteReward}点</span></button>
+                <Tooltip title={`邀请好友注册：好友绑定手机获100点，你可在设置中抽取10–50算力点`}>
+                    <button type="button" className={rewardActionClass} style={iconStyle} aria-label={`邀请注册，好友绑定手机获100点，你可抽取10至50算力点`} onClick={() => copyText(`${window.location.origin}/login?invite=${encodeURIComponent(promotion.data.affCode)}`, "邀请注册链接已复制")}><UserRoundPlus className="size-4" />{variant === "canvas" ? <><span className="hidden lg:inline">邀请注册</span><span className="text-xs lg:hidden">邀请</span><span className={rewardPointClass}>10–50点</span></> : null}</button>
                 </Tooltip>
             </> : null}
             {user && promotion.isError ? <Tooltip title="签到信息读取失败，点击重试"><button type="button" className={naturalIconClass} style={iconStyle} aria-label="重试读取签到信息" onClick={() => void promotion.refetch()}><RotateCw className="size-4" /></button></Tooltip> : null}

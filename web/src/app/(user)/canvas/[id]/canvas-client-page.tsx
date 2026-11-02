@@ -2120,7 +2120,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
     const createAndOpenProject = useCallback(async () => {
         try {
-            const id = await createProject(`枕墨 ${useCanvasStore.getState().projects.length + 1}`);
+            const id = await createProject(`墨境 ${useCanvasStore.getState().projects.length + 1}`);
             window.location.assign(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) { message.error(getErrorMessage(error, "创建画布失败")); }
     }, [createProject, message]);
@@ -5984,7 +5984,7 @@ function CanvasProjectHeader({
         <div className={floating ? "flex h-9 min-w-0 items-center gap-2 sm:gap-3" : "flex h-full min-w-0 items-center gap-2 px-3"} style={{ "--canvas-hover": theme.toolbar.itemHover } as CSSProperties}>
             <Dropdown trigger={["click"]} menu={{ items: [
                 { key: "home", icon: <Home className="size-4" />, label: "主页", onClick: onHome },
-                { key: "projects", icon: <Images className="size-4" />, label: "我的画布", onClick: onProjects },
+                { key: "projects", icon: <Images className="size-4" />, label: "我的墨集", onClick: onProjects },
                 { type: "divider" },
                 { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
                 { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },

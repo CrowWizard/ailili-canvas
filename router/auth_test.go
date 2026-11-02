@@ -36,7 +36,7 @@ func TestAnonymousBusinessRoutesRejectBeforeHandler(t *testing.T) {
 	public := map[string]bool{
 		"GET /api/health": true, "GET /api/health/live": true, "GET /api/health/ready": true,
 		"POST /api/auth/login": true, "POST /api/auth/register": true, "POST /api/admin/login": true,
-		"POST /api/auth/logout": true, "GET /api/auth/options": true,
+		"POST /api/auth/logout": true, "GET /api/auth/options": true, "GET /api/contact": true,
 		"GET /api/showcase": true, "GET /api/showcase/:id": true,
 		"GET /api/showcase/:id/files/:objectId/content":    true,
 		"HEAD /api/showcase/:id/files/:objectId/content":   true,

@@ -26,7 +26,7 @@ export function stableStorageMediaUrl(storageKey?: string, fallback = "") {
     return id ? `/api/files/${encodeURIComponent(id)}/content` : fallback;
 }
 
-export type StorageImageSize = 160 | 640 | 1600;
+export type StorageImageSize = 32 | 160 | 640 | 1600;
 
 /** A size variant shares the original file's session-bound access ticket. */
 export function storageMediaThumbnailUrl(value: string, size?: StorageImageSize) {

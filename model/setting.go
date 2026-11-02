@@ -13,17 +13,24 @@ const (
 
 // ModelChannel 模型渠道配置。
 type ModelChannel struct {
-	ID          string   `json:"id"`
-	Protocol    string   `json:"protocol"`
-	Name        string   `json:"name"`
-	BaseURL     string   `json:"baseUrl"`
-	APIKey      string   `json:"apiKey"`
-	Models      []string `json:"models"`
-	Weight      int      `json:"weight"`
-	Timeout     int      `json:"timeout"`
-	Enabled     bool     `json:"enabled"`
-	Remark      string   `json:"remark"`
-	TextAPIMode string   `json:"textApiMode,omitempty"`
+	ID            string               `json:"id"`
+	Protocol      string               `json:"protocol"`
+	Name          string               `json:"name"`
+	BaseURL       string               `json:"baseUrl"`
+	APIKey        string               `json:"apiKey"`
+	Models        []string             `json:"models"`
+	Weight        int                  `json:"weight"`
+	Timeout       int                  `json:"timeout"`
+	Enabled       bool                 `json:"enabled"`
+	Remark        string               `json:"remark"`
+	TextAPIMode   string               `json:"textApiMode,omitempty"`
+	UpstreamUsage UpstreamUsageSetting `json:"upstreamUsage,omitempty"`
+}
+
+type UpstreamUsageSetting struct {
+	Enabled        bool  `json:"enabled"`
+	DailyThreshold int64 `json:"dailyThreshold"`
+	PageSize       int   `json:"pageSize"`
 }
 
 // ModelCost 保存模型的计量规则，未配置的模型不可发起共享渠道调用。
@@ -93,11 +100,19 @@ type PublicAuthSetting struct {
 
 // PrivateSetting 私有配置。
 type PrivateSetting struct {
-	Channels   []ModelChannel    `json:"channels"`
-	PromptSync PromptSyncSetting `json:"promptSync"`
-	AILog      AILogSetting      `json:"aiLog"`
+	Channels    []ModelChannel     `json:"channels"`
+	UsageReport UsageReportSetting `json:"usageReport"`
+	PromptSync  PromptSyncSetting  `json:"promptSync"`
+	AILog       AILogSetting       `json:"aiLog"`
 
 	Storage PrivateStorageSetting `json:"storage"`
+}
+
+type UsageReportSetting struct {
+	Enabled    bool   `json:"enabled"`
+	WebhookURL string `json:"webhookUrl"`
+	DailyCron  string `json:"dailyCron"`
+	SyncCron   string `json:"syncCron"`
 }
 
 type AILogSetting struct {

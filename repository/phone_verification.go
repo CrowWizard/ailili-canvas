@@ -191,13 +191,11 @@ func consumePhoneVerification(database *gorm.DB, userID, phone string, inviteRew
 		if err := tx.Save(&account).Error; err != nil {
 			return err
 		}
+		if user.InviterID != "" {
+			verificationReward = 100
+		}
 		if err := addPromotionCredits(tx, &user, verificationReward, string(model.CreditLogTypePhoneVerificationReward), user.ID, "手机验证奖励", at); err != nil {
 			return err
-		}
-		if inviter, ok := users[user.InviterID]; ok && inviter.Status == model.UserStatusActive && inviteReward > 0 {
-			if err := addPromotionCredits(tx, &inviter, inviteReward, "invite_reward", user.ID, "邀请用户完成手机验证", at); err != nil {
-				return err
-			}
 		}
 		return tx.Model(&verification).Updates(map[string]any{"code_hash": "", "expires_at": ""}).Error
 	})

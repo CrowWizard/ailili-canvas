@@ -177,7 +177,7 @@ export default function AssetsPage() {
 
     return (
         <>
-            <PageHeader title="我的素材" description="收藏常用文本、图片和音视频，在下一次创作中直接使用。" meta={`共 ${filteredAssets.length} 项`} actions={<>
+            <PageHeader title="我的素材" meta={`共 ${filteredAssets.length} 项`} actions={<>
                 <Button loading={refreshing} disabled={isAssetOpen} onClick={() => void refreshAssets()}>刷新</Button>
                 {pendingImports.length ? <Button onClick={() => void importAssetZip()}>继续导入剩余 {pendingImports.length} 个素材</Button> : null}
                 <Button icon={<FileDown className="size-4" aria-hidden />} onClick={() => void exportAllAssets()}>导出</Button>

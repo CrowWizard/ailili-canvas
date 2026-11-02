@@ -27,12 +27,18 @@ export type PromotionSettings = {
 export type PromotionAccount = { userId: string; phone?: string | null; phoneVerifiedAt?: string; agentStatus: "none" | "pending" | "approved" | "rejected"; application?: string; reviewRemark?: string; reviewedAt?: string; commissionBps: number; createdAt?: string; updatedAt?: string };
 	export type PromotionOverview = { affCode: string; inviteCount: number; settings: { inviteReward: number; checkInReward: number; registrationReward: number; phoneVerificationReward: number; commissionBps: number; purchaseUrl: string; contactQRCodeUrl: string; rechargePackages: RechargePackage[]; smsEnabled: boolean }; account: PromotionAccount; checkedIn: boolean; commissionCredits: number };
 export type PromotionCustomer = { id: string; username: string; displayName: string; createdAt: string; credits: number };
+export type PromotionInvitation = { id: string; username: string; displayName: string; createdAt: string; phoneBound: boolean; lotteryCredits: number; drawnAt: string };
 export type PromotionCommission = { id: string; agentId: string; customerId: string; rechargeId: string; credits: number; rateBps: number; createdAt: string };
 export type PromotionTransfer = { id: string; agentId: string; customerId: string; credits: number; createdAt: string };
 export type RechargeCard = { id: string; credits: number; batch: string; redeemedBy?: string; redeemedAt: string; createdAt: string };
 export type PageResult<T> = { items: T[]; total: number };
 
+export type PublicContactSettings = { contactQRCodeUrl: string };
+export const fetchPublicContactSettings = () => apiGet<PublicContactSettings>("/api/contact");
+
 export const fetchPromotionOverview = () => apiGet<PromotionOverview>("/api/v1/promotion");
+export const fetchPromotionInvitations = (params: { page: number; pageSize: number }) => apiGet<PageResult<PromotionInvitation>>("/api/v1/promotion/invitations", params);
+export const drawPromotionInvitation = (inviteeId: string) => apiPost<{ credits: number }>("/api/v1/promotion/invitations/draw", { inviteeId });
 export const checkInPromotion = () => apiPost<{ id: string; userId: string; day: string; reward: number; createdAt: string }>("/api/v1/promotion/check-in", {});
 export const sendPhoneVerification = (phone: string) => apiPost<boolean>("/api/v1/promotion/phone/send", { phone });
 export const verifyPhone = (phone: string, code: string) => apiPost<boolean>("/api/v1/promotion/phone/verify", { phone, code });

@@ -5,7 +5,7 @@
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
-    background: var(--workspace-page);
+    background: var(--workspace-backdrop);
     color: var(--workspace-ink);
 }
 
@@ -37,7 +37,7 @@
 .createButton { justify-content: center; background: var(--primary); color: var(--primary-foreground); text-align: center; }
 .createButton:hover { opacity: .85; }
 .footer { flex-shrink: 0; border-top: 1px solid var(--workspace-border); padding: 8px; }
-.identity { display: flex; min-width: 0; max-width: 240px; flex-direction: column; gap: 2px; font-size: 13px; text-align: right; }
+.credits { overflow: hidden; color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .storageButton { display: flex; width: 100%; min-width: 0; min-height: 44px; align-items: center; gap: 10px; border-radius: 6px; padding: 6px 10px; color: var(--workspace-ink); font-size: 13px; text-align: left; transition: background 120ms, color 120ms; }
 .storageButton:hover { background: var(--workspace-hover); color: var(--workspace-ink); }
 .storageCopy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; line-height: 18px; }
@@ -47,21 +47,53 @@
 .sidebarContent[data-collapsed="true"] :is(.navLink, .createButton) { justify-content: center; padding-inline: 0; }
 .sidebarContent[data-collapsed="true"] .storageButton { min-height: 36px; justify-content: center; padding-inline: 0; }
 .stage { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
-.content { min-width: 0; min-height: 0; flex: 1; overflow: hidden; }
-.accountHeader { display: flex; min-height: 64px; flex-shrink: 0; align-items: center; gap: 12px; border-bottom: 1px solid var(--workspace-border); padding: 12px 40px; background: var(--workspace-surface); }
-.headerAccount { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 12px; margin-left: auto; }
-.identity > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobileToggle { background: var(--workspace-surface); }
+/* The account pill floats over each page's title row; narrow screens keep a strip because the toggle and pill fill it. */
+.content { min-width: 0; min-height: 0; flex: 1; overflow: hidden; padding-top: 56px; }
+.accountHeader { position: absolute; z-index: 20; inset: 0 0 auto; display: flex; min-height: 56px; align-items: center; gap: 12px; padding: 6px 24px; pointer-events: none; }
+.accountHeader > * { pointer-events: auto; }
+.headerAccount { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; margin-left: auto; border: 1px solid var(--workspace-border); border-radius: 8px; padding: 0 4px 0 12px; background: var(--workspace-surface); }
+.mobileToggle { border: 1px solid var(--workspace-border); border-radius: 8px; background: var(--workspace-surface); }
 .shell :is(a, button):focus-visible, .sidebarContent :is(a, button):focus-visible { outline: 2px solid var(--workspace-ring); outline-offset: -2px; }
 .shell[data-expanded="true"] > .sidebar, .shell[data-expanded="true"] > .stage > .accountHeader { display: none; }
+.shell[data-expanded="true"] .content, .shell[data-home="true"] .content { padding-top: 0; }
+
+/* The home route is a dark immersive page: the sidebar stays dark and the account header floats over its video. */
+.shell[data-home="true"] > .sidebar {
+    --workspace-navigation: #1c1c1f;
+    --workspace-ink: #fff;
+    --workspace-muted: rgba(255, 255, 255, .7);
+    --workspace-border: rgba(255, 255, 255, .1);
+    --workspace-hover: rgba(255, 255, 255, .06);
+    --workspace-ring: #63a5ff;
+    --muted-foreground: rgba(255, 255, 255, .65);
+}
+.shell[data-home="true"] .brandMark { filter: invert(1); }
+.shell[data-home="true"] .navLink { border-radius: 10px; }
+.shell[data-home="true"] .navLink[aria-current="page"] { background: #2f384b; color: #63a5ff; font-weight: 500; }
+.shell[data-home="true"] .createButton { border-radius: 10px; background: #fff; color: #000; }
+.shell[data-home="true"] .accountHeader {
+    --foreground: #fff;
+    --muted: rgba(255, 255, 255, .1);
+    --muted-foreground: rgba(255, 255, 255, .65);
+    --workspace-ring: #63a5ff;
+    color: #fff;
+}
+.shell[data-home="true"] .headerAccount { border-color: rgba(84, 156, 255, .3); background: #1e1e1e; }
+.shell[data-home="true"] .mobileToggle { border-color: rgba(84, 156, 255, .3); background: #1e1e1e; color: #fff; }
 
 @media (min-width: 1024px) {
     .sidebar { display: flex; }
     .mobileToggle { display: none; }
+    .shell { --account-reserve: 340px; }
+    .content { padding-top: 0; }
 }
 
-@media (max-width: 900px) {
-    .accountHeader { padding-inline: 20px; }
+@media (max-width: 720px) {
+    .accountHeader { padding-inline: 12px; }
+}
+
+@media (max-width: 380px) {
+    .creditsLabel { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

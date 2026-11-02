@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { Image } from "antd";
 import { FileText, Image as ImageIcon, Music2, Video } from "lucide-react";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useResolvedTheme } from "@/components/layout/force-dark-theme";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
 import { CanvasEditorContextMenu, type CanvasEditorCommand } from "./canvas-editor-context-menu";
 
@@ -55,7 +55,7 @@ export function CanvasPromptChipInput({
     placeholder,
     placeholderClassName,
 }: CanvasPromptChipInputProps) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useResolvedTheme()];
     const editorRef = useRef<HTMLDivElement>(null);
     const composingRef = useRef(false);
     const lastEmittedRef = useRef(value);

@@ -60,6 +60,8 @@ description: 业务接口统一响应结构与前端处理约定
 | --- | --- |
 | GET `/api/v1/promotion` | 邀请码、真实邀请人数、奖励配置、联系二维码图片地址、本人手机及代理状态、当天签到状态、累计返佣积分和已配置充值商品 `{ credits, url }` 列表；不包含短信密钥 |
 | POST `/api/v1/promotion/check-in` | `{}`；必须已验证手机，按北京时间每天一次，返回本次签到记录 |
+| GET `/api/v1/promotion/invitations` | `page/pageSize`；所有登录用户可查看自己直接邀请的人，返回 `{ items, total }`；条目包含 `id/username/displayName/createdAt/phoneBound/lotteryCredits/drawnAt`，不含手机号及余额 |
+| POST `/api/v1/promotion/invitations/draw` | `{ inviteeId }`；本人有效直属邀请且已绑定手机才可抽奖，服务端均匀随机生成 10–50 整数点；返回 `{ credits }`，重复请求返回已入账金额，不重复奖励 |
 | POST `/api/v1/promotion/phone/send` | `{ phone }`；按后台选择调用阿里云 Dysmsapi 或号码认证服务 Dypnsapi 发送验证码；两种发送方式都由本站生成并在本站一次性校验验证码 |
 | POST `/api/v1/promotion/phone/verify` | `{ phone, code }`；一次性校验并绑定大陆手机号 |
 | POST `/api/v1/promotion/agent/apply` | `{ application }`；验证手机后申请；待审核／已通过不能重复申请，驳回后可重新申请 |
@@ -73,7 +75,7 @@ description: 业务接口统一响应结构与前端处理约定
 | POST `/api/admin/promotion/cards` | `{ count, credits, batch }`；每批 1–1000 张，返回 `{ codes, batch }`，明文仅此一次供保存并导入寄售平台 |
 | GET `/api/admin/promotion/cards` | `page/pageSize/keyword/type` 分页查询卡密库存；`keyword` 搜索批次或内部记录 ID，`type=unused/redeemed` 筛选兑换状态；返回卡密面额、批次、兑换用户及时间，不返回哈希或明文 |
 
-注册 `POST /api/auth/register` 增加可选 `inviteCode`；所有新用户注册成功后在注册事务中获得后台配置的注册奖励。无效邀请码拒绝注册，成功后绑定推荐关系并增加邀请人数；受邀新用户成功完成手机号验证时，邀请奖励与手机号绑定在同一事务中入账。所有用户另在首次手机号验证成功时获得后台配置的手机验证奖励；验证失败不发任一奖励，重复验证不能重复发放。奖励上限均为 10 亿点，配置值为 0 时不增加积分流水。邀请奖励、注册奖励和手机验证奖励使用独立流水。邀请链接为 `/login?invite=邀请码`，邀请码只在注册时绑定，不允许后来修改推荐人。
+注册 `POST /api/auth/register` 接受可选 `inviteCode`；注册奖励保持后台配置，无效邀请码拒绝注册，成功后一次性绑定推荐关系并增加邀请人数。被邀请人首次绑定手机固定获得 100 算力点，替代而非叠加普通手机验证奖励；无邀请人用户仍按后台普通手机验证奖励配置。每个手机号只能绑定一个账号，每个账号只能绑定一次手机；归属检查、唯一索引与手机号行锁共同防止复用。邀请人在设置中查看邀请列表，对已绑定手机的好友手动抽奖一次，金额为 10–50 整数点。绑定与奖励、抽奖与余额流水各自同事务提交；验证失败不发奖励，重复验证或抽奖不重复入账。`inviteReward` 固定返回／保存为 100，表示被邀请人绑定奖励；当前用户的 `phoneVerificationReward` 返回其适用金额。邀请链接为 `/login?invite=邀请码`，注册后不能修改推荐人。
 
 转币 `requestId` 必须在同一次操作的显式重试中保持不变，重试相同参数返回原记录，改变金额／客户／代理则失败；成功响应前不能本地扣减或增加积分。充值卡同用户重试返回原兑换记录且不再次发积分／返佣，其他用户使用已兑换卡失败。佣金以积分入账，不提供现金提现；审核通过代理的直属客户兑换充值卡时按核定比例返积分，转币与邀请奖励不触发返佣。
 

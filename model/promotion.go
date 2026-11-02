@@ -106,6 +106,16 @@ type PromotionCustomer struct {
 	Credits     int    `json:"credits"`
 }
 
+type PromotionInvitation struct {
+	ID             string `json:"id"`
+	Username       string `json:"username"`
+	DisplayName    string `json:"displayName"`
+	CreatedAt      string `json:"createdAt"`
+	PhoneBound     bool   `json:"phoneBound"`
+	LotteryCredits int    `json:"lotteryCredits"`
+	DrawnAt        string `json:"drawnAt"`
+}
+
 type PromotionOverview struct {
 	AffCode           string                  `json:"affCode"`
 	InviteCount       int64                   `json:"inviteCount"`

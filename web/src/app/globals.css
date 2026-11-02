@@ -615,7 +615,7 @@
     --muted-foreground: var(--workspace-muted);
     --surface-hover: var(--workspace-hover);
     --ring: var(--workspace-ring);
-    background: var(--workspace-page);
+    background: var(--workspace-backdrop, var(--workspace-page));
     color: var(--workspace-ink);
 }
 

@@ -89,3 +89,20 @@ func AdminTestChannelModel(w http.ResponseWriter, r *http.Request) {
 	}
 	OK(w, result)
 }
+
+func AdminUpstreamUsageSync(w http.ResponseWriter, r *http.Request) {
+	if err := service.SyncAllUpstreamUsage(); err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, true)
+}
+
+func AdminUpstreamUsageStatus(w http.ResponseWriter, r *http.Request) {
+	result, err := service.UpstreamUsageStatus()
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}

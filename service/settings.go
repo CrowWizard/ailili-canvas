@@ -58,6 +58,7 @@ func SavePrivateSettings(private model.PrivateSetting) (model.PrivateSetting, er
 	if err == nil {
 		RefreshPromptSyncScheduler()
 		RefreshAILogCleanupScheduler()
+		RefreshUpstreamUsageScheduler()
 	}
 	return hidePrivateAPIKeys(model.Settings{Private: result}).Private, err
 }
@@ -196,6 +197,13 @@ func normalizePrivateSetting(setting model.PrivateSetting) model.PrivateSetting 
 	setting.PromptSync = normalizePromptSyncSetting(setting.PromptSync)
 	setting.AILog = normalizeAILogSetting(setting.AILog)
 	setting.Storage = normalizePrivateStorageSetting(setting.Storage)
+	if strings.TrimSpace(setting.UsageReport.DailyCron) == "" {
+		setting.UsageReport.DailyCron = "0 9 * * *"
+	}
+	if strings.TrimSpace(setting.UsageReport.SyncCron) == "" {
+		setting.UsageReport.SyncCron = "*/10 * * * *"
+	}
+	setting.UsageReport.WebhookURL = strings.TrimSpace(setting.UsageReport.WebhookURL)
 	for i := range setting.Channels {
 		if setting.Channels[i].Protocol == "" {
 			setting.Channels[i].Protocol = "openai"

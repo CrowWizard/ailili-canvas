@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/url"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ func promotionSettings() (model.PromotionSettings, error) {
 	} else if err := json.Unmarshal([]byte(settings.RechargePackagesJSON), &settings.RechargePackages); err != nil {
 		return model.PromotionSettings{}, err
 	}
+	settings.InviteReward = 100
 	return settings, nil
 }
 
@@ -67,6 +69,9 @@ func GetPromotion(userID string) (model.PromotionOverview, error) {
 		return model.PromotionOverview{}, err
 	}
 	count, checked, commission, err := repository.PromotionStats(userID, promotionDay())
+	if user.InviterID != "" {
+		s.PhoneVerificationReward = 100
+	}
 	return model.PromotionOverview{
 		AffCode: user.AffCode, InviteCount: count, Account: account, CheckedIn: checked, CommissionCredits: commission,
 		Settings: model.PublicPromotionSettings{InviteReward: s.InviteReward, CheckInReward: s.CheckInReward, RegistrationReward: s.RegistrationReward, PhoneVerificationReward: s.PhoneVerificationReward, CommissionBPS: s.CommissionBPS, PurchaseURL: s.PurchaseURL, ContactQRCodeURL: s.ContactQRCodeURL, RechargePackages: s.RechargePackages, SMSEnabled: promotionSMSEnabled(s)},
@@ -134,7 +139,16 @@ func AdminPromotionSettings() (map[string]any, error) {
 	return map[string]any{"inviteReward": s.InviteReward, "checkInReward": s.CheckInReward, "registrationReward": s.RegistrationReward, "phoneVerificationReward": s.PhoneVerificationReward, "commissionBps": s.CommissionBPS, "purchaseUrl": s.PurchaseURL, "contactQRCodeUrl": s.ContactQRCodeURL, "rechargePackages": s.RechargePackages, "aliyunAccessKeyId": s.AliyunAccessKeyID, "aliyunAccessKeySecret": "", "smsSender": firstNonEmpty(s.SMSSender, "dysmsapi"), "aliyunSignName": s.AliyunSignName, "aliyunTemplateCode": s.AliyunTemplateCode, "dypnsSignName": s.DypnsSignName, "dypnsTemplateCode": s.DypnsTemplateCode, "smsConfigured": configured, "updatedAt": s.UpdatedAt}, nil
 }
 
+func PublicContactSettings() (map[string]string, error) {
+	s, err := promotionSettings()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"contactQRCodeUrl": s.ContactQRCodeURL}, nil
+}
+
 func SavePromotionSettings(s model.PromotionSettings) (map[string]any, error) {
+	s.InviteReward = 100
 	if s.InviteReward < 0 || s.InviteReward > maxPromotionCredits || s.CheckInReward < 0 || s.CheckInReward > maxPromotionCredits || s.RegistrationReward < 0 || s.RegistrationReward > maxPromotionCredits || s.PhoneVerificationReward < 0 || s.PhoneVerificationReward > maxPromotionCredits || s.CommissionBPS < 0 || s.CommissionBPS > 10000 {
 		return nil, safeMessageError{message: "奖励必须为 0 至 10 亿的整数积分，返佣比例须在 0% 至 100% 之间"}
 	}
@@ -186,6 +200,27 @@ func SavePromotionSettings(s model.PromotionSettings) (map[string]any, error) {
 		return nil, err
 	}
 	return AdminPromotionSettings()
+}
+
+func PromotionInvitations(userID string, q model.Query) (map[string]any, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, promotionError(repository.ErrPromotionInvite)
+	}
+	items, total, err := repository.ListPromotionInvitations(userID, q)
+	return map[string]any{"items": items, "total": total}, promotionError(err)
+}
+
+func PromotionDrawInvitation(userID, inviteeID string) (map[string]int, error) {
+	userID, inviteeID = strings.TrimSpace(userID), strings.TrimSpace(inviteeID)
+	if userID == "" || inviteeID == "" || userID == inviteeID || len(inviteeID) > 100 {
+		return nil, safeMessageError{message: "请选择自己邀请且已绑定手机的用户"}
+	}
+	value, err := rand.Int(rand.Reader, big.NewInt(41))
+	if err != nil {
+		return nil, err
+	}
+	credits, err := repository.DrawPromotionInvitation(userID, inviteeID, int(value.Int64())+10, now())
+	return map[string]int{"credits": credits}, promotionError(err)
 }
 
 func normalizeContactQRCodeURL(value string) (string, error) {

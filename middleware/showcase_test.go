@@ -7,6 +7,7 @@ import (
 
 func TestShowcasePublicReadBoundary(t *testing.T) {
 	for _, test := range []struct{ method, path string }{
+		{http.MethodGet, "/api/contact"},
 		{http.MethodGet, "/api/showcase"},
 		{http.MethodGet, "/api/showcase/work"},
 		{http.MethodGet, "/api/showcase/work/files/object/content"},

@@ -46,34 +46,34 @@ export function LoginForm({ onSuccess }: { onSuccess?: (user: AuthUser) => void 
 
     return (
         <>
-            <div className="mb-7 text-center">
-                <img src="/logo-64.png" alt="枕墨" width={40} height={40} className="mx-auto mb-4 block size-10 object-contain dark:invert" />
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">{isRegistering ? "注册账号" : "账号登录"}</h1>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{isRegistering ? "创建本地账号，注册后自动登录。" : "登录后使用画布、素材和云端服务。"}</p>
+            <div className="mb-6 text-center">
+                <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl bg-[var(--workspace-surface-muted)]"><img src="/logo-64.png" alt="枕墨" width={28} height={28} className="block size-7 object-contain dark:invert" /></span>
+                <h1 className="text-xl font-semibold tracking-tight text-foreground">{isRegistering ? "注册枕墨账号" : "欢迎使用枕墨"}</h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">{isRegistering ? "创建账号，注册后自动登录" : "登录或快速注册，开启创作"}</p>
             </div>
-            <Form<LoginFormValues> key={isRegistering ? "register" : "login"} layout="vertical" size="large" requiredMark={false} onFinish={submit}>
-                <Form.Item name="username" label={<span className="font-medium text-foreground">用户名</span>} rules={[{ required: true, message: "请输入用户名" }]}>
-                    <Input prefix={<UserOutlined />} autoComplete="username" />
+            <Form<LoginFormValues> key={isRegistering ? "register" : "login"} size="large" requiredMark={false} onFinish={submit}>
+                <Form.Item name="username" className="!mb-3.5" rules={[{ required: true, message: "请输入用户名" }]}>
+                    <Input prefix={<UserOutlined />} placeholder="用户名" aria-label="用户名" autoComplete="username" />
                 </Form.Item>
-                <Form.Item name="password" label={<span className="font-medium text-foreground">密码</span>} rules={[{ required: true, message: "请输入密码" }]}>
-                    <Input.Password prefix={<LockOutlined />} autoComplete={isRegistering ? "new-password" : "current-password"} />
+                <Form.Item name="password" className="!mb-3.5" rules={[{ required: true, message: "请输入密码" }]}>
+                    <Input.Password prefix={<LockOutlined />} placeholder="密码" aria-label="密码" autoComplete={isRegistering ? "new-password" : "current-password"} />
                 </Form.Item>
                 {isRegistering ? (
                     <>
                         <Form.Item
                             name="confirmPassword"
-                            label={<span className="font-medium text-foreground">确认密码</span>}
+                            className="!mb-3.5"
                             dependencies={["password"]}
                             rules={[{ required: true, message: "请再次输入密码" }, ({ getFieldValue }) => ({ validator: (_, value) => !value || getFieldValue("password") === value ? Promise.resolve() : Promise.reject(new Error("两次输入的密码不一致")) })]}
                         >
-                            <Input.Password prefix={<LockOutlined />} autoComplete="new-password" />
+                            <Input.Password prefix={<LockOutlined />} placeholder="确认密码" aria-label="确认密码" autoComplete="new-password" />
                         </Form.Item>
-                        <Form.Item name="inviteCode" label={<span className="font-medium text-foreground">邀请码（可选）</span>} initialValue={searchParams.get("invite") || undefined}>
-                            <Input prefix={<GiftOutlined />} placeholder="输入邀请人的邀请码" autoComplete="off" />
+                        <Form.Item name="inviteCode" className="!mb-3.5" initialValue={searchParams.get("invite") || undefined}>
+                            <Input prefix={<GiftOutlined />} placeholder="邀请码（可选）" aria-label="邀请码（可选）" autoComplete="off" />
                         </Form.Item>
                     </>
                 ) : null}
-                <Button block type="primary" htmlType="submit" loading={isLoading}>{isRegistering ? "注册并登录" : "登录"}</Button>
+                <Button block type="primary" htmlType="submit" loading={isLoading} className="!mt-1.5">{isRegistering ? "注册并登录" : "登录"}</Button>
             </Form>
             {allowRegister ? (
                 <Button type="link" block disabled={isLoading} onClick={() => setRegistering(!isRegistering)} className="mt-3">

@@ -1,5 +1,5 @@
 "use client";
-import { ControlledAudio, ControlledImage, ControlledVideo } from "@/components/controlled-media";
+import { ControlledAudio, ControlledVideo, ProgressiveImage } from "@/components/controlled-media";
 
 import { getErrorMessage } from "@/lib/error-message";
 import { REQUEST_TIMEOUT_MS } from "@/lib/request-timeout";
@@ -669,7 +669,7 @@ function GroupImagePreview({ node, previewSize, batchCount, batchExpanded, onTog
         <BatchFrame batchCount={visibleCount} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-3xl" style={{ background: theme.node.fill }}>
                 {node?.metadata?.content ? (
-                    <ControlledImage src={node.metadata.content} storageKey={node.metadata.storageKey} thumbnail={previewSize} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
+                    <ProgressiveImage src={node.metadata.content} storageKey={node.metadata.storageKey} highThumbnail={previewSize} alt={node.title} draggable={false} className="pointer-events-none block h-full w-full select-none object-contain" />
                 ) : (
                     <div className="text-xs opacity-55" style={{ color: theme.node.muted }}>
                         拖入图片
@@ -700,12 +700,14 @@ function GroupImagePreview({ node, previewSize, batchCount, batchExpanded, onTog
 function GroupVideoSequencePreview({ node, previewSize, batchCount, batchExpanded, onToggleBatch, theme }: { node?: CanvasNodeData; previewSize: StorageImageSize; batchCount: number; batchExpanded: boolean; onToggleBatch: () => void; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
     const src = node?.metadata?.content?.startsWith("blob:") ? node.metadata.content : stableStorageMediaUrl(node?.metadata?.storageKey, node?.metadata?.content || "");
     const isServerVideo = Boolean(storageMediaId(undefined, src));
-    const posterSrc = node?.metadata?.thumbnailUrl || (isServerVideo ? src : undefined);
+    const storedPoster = node?.metadata?.thumbnailUrl && storageMediaId(undefined, node.metadata.thumbnailUrl) ? node.metadata.thumbnailUrl : undefined;
+    const posterSrc = storedPoster || (isServerVideo ? src : node?.metadata?.thumbnailUrl);
+    const posterStorageKey = storedPoster ? undefined : isServerVideo ? node?.metadata?.storageKey : undefined;
     return (
         <BatchFrame batchCount={Math.max(batchCount, 1)} batchExpanded={batchExpanded} batchOpening={false} batchRecovering={false} onToggleBatch={onToggleBatch}>
             <div className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl" style={{ background: theme.node.fill, color: theme.node.text }}>
                 {posterSrc ? (
-                    <ControlledImage src={posterSrc} thumbnail={previewSize} loading="lazy" alt="视频序列首帧" draggable={false} className="pointer-events-none block h-full w-full object-cover opacity-80" />
+                    <ProgressiveImage src={posterSrc} storageKey={posterStorageKey} highThumbnail={previewSize} alt="视频序列首帧" draggable={false} className="pointer-events-none block h-full w-full object-cover opacity-80" />
                 ) : (
                     <Video className="size-10 opacity-45" />
                 )}
@@ -1040,7 +1042,9 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
     const [mediaDurationMs, setMediaDurationMs] = useState(0);
     const [currentTime, setCurrentTime] = useState(0);
     const isServerVideo = Boolean(storageMediaId(undefined, src));
-    const posterSrc = node.metadata?.thumbnailUrl || (isServerVideo ? src : undefined);
+    const storedPoster = node.metadata?.thumbnailUrl && storageMediaId(undefined, node.metadata.thumbnailUrl) ? node.metadata.thumbnailUrl : undefined;
+    const posterSrc = storedPoster || (isServerVideo ? src : node.metadata?.thumbnailUrl);
+    const posterStorageKey = storedPoster ? undefined : isServerVideo ? node.metadata?.storageKey : undefined;
     const clearLoadingHint = useCallback(() => {
         if (loadingHintTimerRef.current !== null) window.clearTimeout(loadingHintTimerRef.current);
         loadingHintTimerRef.current = null;
@@ -1177,7 +1181,7 @@ function VideoNodePlayer({ src, node, previewSize, theme, isSelected, onViewImag
             }}
         >
             {!hasFrame ? posterSrc ? (
-                <ControlledImage src={posterSrc} thumbnail={previewSize} loading="lazy" alt={`${node.title}首帧`} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
+                <ProgressiveImage src={posterSrc} storageKey={posterStorageKey} highThumbnail={previewSize} alt={`${node.title}首帧`} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />
             ) : (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center" style={{ color: theme.node.placeholder }}><Video className="size-7 opacity-35" /></div>
             ) : null}
@@ -1467,13 +1471,13 @@ function ImageContent({
         <BatchFrame batchCount={isBatchRoot ? batchCount : 0} batchExpanded={batchExpanded} batchOpening={batchOpening} batchRecovering={batchRecovering} onToggleBatch={onToggleBatch}>
             <div className="h-full w-full overflow-hidden rounded-3xl">
                 {media ?? (
-                    <ControlledImage src={node.metadata!.content!}
-                    storageKey={node.metadata?.storageKey}
-                    thumbnail={previewSize}
-                    alt={node.title}
-                    draggable={false}
-                    onDragStart={(event) => event.preventDefault()}
-                    className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`} />
+                    <ProgressiveImage src={node.metadata!.content!}
+                        storageKey={node.metadata?.storageKey}
+                        highThumbnail={previewSize}
+                        alt={node.title}
+                        draggable={false}
+                        onDragStart={(event) => event.preventDefault()}
+                        className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`} />
                 )}
             </div>
             {isBatchRoot ? (

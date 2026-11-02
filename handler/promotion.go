@@ -18,9 +18,45 @@ func UserPromotion(w http.ResponseWriter, r *http.Request) {
 	OK(w, result)
 }
 
+func PublicContact(w http.ResponseWriter, r *http.Request) {
+	result, err := service.PublicContactSettings()
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
 func UserPromotionCheckIn(w http.ResponseWriter, r *http.Request) {
 	user, _ := service.UserFromContext(r.Context())
 	result, err := service.PromotionCheckIn(user.ID)
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
+func UserPromotionInvitations(w http.ResponseWriter, r *http.Request) {
+	user, _ := service.UserFromContext(r.Context())
+	result, err := service.PromotionInvitations(user.ID, parseQuery(r))
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, result)
+}
+
+func UserPromotionDrawInvitation(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		InviteeID string `json:"inviteeId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		Fail(w, "抽奖参数无效")
+		return
+	}
+	user, _ := service.UserFromContext(r.Context())
+	result, err := service.PromotionDrawInvitation(user.ID, request.InviteeID)
 	if err != nil {
 		FailError(w, err)
 		return

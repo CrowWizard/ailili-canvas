@@ -107,7 +107,7 @@ export default function AssetLibraryPage() {
 
     return (
         <>
-            <PageHeader title="素材库" description="挑选团队素材，加入我的素材后继续编辑和使用。" meta={query.data ? `共 ${total} 项${query.isFetching ? " · 正在更新" : ""}` : undefined} />
+            <PageHeader title="素材库" meta={query.data ? `共 ${total} 项${query.isFetching ? " · 正在更新" : ""}` : undefined} />
 
             <section aria-label="素材搜索与筛选" className="space-y-4 border-b border-[var(--workspace-border)] pb-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">

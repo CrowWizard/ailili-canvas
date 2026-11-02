@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { CheckSquare, ClipboardPaste, Copy, Scissors } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useResolvedTheme } from "@/components/layout/force-dark-theme";
 
 export type CanvasEditorCommand = "copy" | "cut" | "paste" | "selectAll";
 
@@ -16,7 +16,7 @@ type CanvasEditorContextMenuProps = {
 };
 
 export function CanvasEditorContextMenu({ x, y, hasSelection, onCommand }: CanvasEditorContextMenuProps) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useResolvedTheme()];
     const buttons = [
         { label: "复制", shortcut: "Ctrl+C", icon: <Copy className="size-3.5" />, command: "copy" as const, disabled: !hasSelection },
         { label: "剪切", shortcut: "Ctrl+X", icon: <Scissors className="size-3.5" />, command: "cut" as const, disabled: !hasSelection },

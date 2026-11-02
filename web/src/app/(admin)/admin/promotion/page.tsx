@@ -50,11 +50,11 @@ export default function AdminPromotionPage() {
                 { key: "settings", label: "推广配置", icon: <SettingOutlined />, children: <Card>
                     <Form form={settingsForm} layout="vertical" disabled={!settings}>
                         <div className="grid gap-4 md:grid-cols-3">
-                            <Form.Item name="inviteReward" label="邀请奖励（点）" rules={[{ required: true, type: "number", min: 0 }]}><InputNumber min={0} max={1_000_000_000} precision={0} className="w-full" /></Form.Item>
+                            <Form.Item name="inviteReward" label="被邀请人绑定手机奖励（点）" extra="固定100点，邀请人可手动抽取一次10–50点" rules={[{ required: true, type: "number", min: 0 }]}><InputNumber disabled min={0} max={1_000_000_000} precision={0} className="w-full" /></Form.Item>
                             <Form.Item name="checkInReward" label="每日签到奖励（点）" rules={[{ required: true, type: "number", min: 0 }]}><InputNumber min={0} max={1_000_000_000} precision={0} className="w-full" /></Form.Item>
                             <Form.Item name="commissionPercent" label="默认佣金比例（%）" rules={[{ required: true, type: "number", min: 0, max: 100 }]}><InputNumber min={0} max={100} step={0.01} className="w-full" /></Form.Item>
                             <Form.Item name="registrationReward" label="注册奖励（点）" rules={[{ required: true, type: "number", min: 0, max: 1000000000 }]}><InputNumber min={0} max={1000000000} precision={0} className="w-full" /></Form.Item>
-                            <Form.Item name="phoneVerificationReward" label="手机验证奖励（点）" rules={[{ required: true, type: "number", min: 0, max: 1000000000 }]}><InputNumber min={0} max={1000000000} precision={0} className="w-full" /></Form.Item>
+                            <Form.Item name="phoneVerificationReward" label="非邀请用户绑定手机奖励（点）" rules={[{ required: true, type: "number", min: 0, max: 1000000000 }]}><InputNumber min={0} max={1000000000} precision={0} className="w-full" /></Form.Item>
                         </div>
                         <Form.Item name="contactQRCodeUrl" label="联系我们二维码图片 HTTPS 地址" extra="请填写可公开访问的 HTTPS 图片地址。">
                             <Input placeholder="https://..." />

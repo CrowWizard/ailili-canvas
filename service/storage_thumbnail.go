@@ -28,10 +28,10 @@ const (
 	thumbnailInputFormats = "mov,matroska,webm,avi,mpegts,mpeg,ogg,flv,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,gif,apng,avif"
 )
 
-var thumbnailSizes = [...]int{160, 640, 1600}
+var thumbnailSizes = [...]int{32, 160, 640, 1600}
 
 var (
-	ErrThumbnailSize        = errors.New("thumbnail size must be 160, 640 or 1600")
+	ErrThumbnailSize        = errors.New("thumbnail size must be 32, 160, 640 or 1600")
 	ErrThumbnailMissing     = errors.New("thumbnail not cached")
 	ErrThumbnailUnsupported = errors.New("thumbnail media type unsupported")
 	ErrThumbnailTimeout     = errors.New("thumbnail generation timed out")
@@ -81,7 +81,7 @@ func StorageObjectThumbnail(ctx context.Context, id, ticket, method string, size
 }
 
 func validThumbnailSize(size int) bool {
-	return size == 160 || size == 640 || size == 1600
+	return size == 32 || size == 160 || size == 640 || size == 1600
 }
 
 func supportsStorageThumbnails(object model.StorageObject) bool {
@@ -247,9 +247,9 @@ func thumbnailGenerationError(ctx context.Context) error {
 
 func renderStorageThumbnails(ctx context.Context, source, dir string) error {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-filter_complex_threads", "1", "-protocol_whitelist", "file", "-format_whitelist", thumbnailInputFormats, "-i", source}
-	filters := "[0:v:0]split=3[small][medium][large]"
+	filters := "[0:v:0]split=4[tiny][small][medium][large]"
 	for index, size := range thumbnailSizes {
-		label := [...]string{"small", "medium", "large"}[index]
+		label := [...]string{"tiny", "small", "medium", "large"}[index]
 		filters += fmt.Sprintf(";[%s]scale=w='max(1,round(iw*sar*min(1,min(%d/(iw*sar),%d/ih))))':h='max(1,round(ih*min(1,min(%d/(iw*sar),%d/ih))))',setsar=1[out%d]", label, size, size, size, size, size)
 	}
 	args = append(args, "-filter_complex", filters)

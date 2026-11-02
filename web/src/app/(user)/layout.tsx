@@ -14,7 +14,7 @@ import { App } from "antd";
 import { getErrorMessage } from "@/lib/error-message";
 import { subscribeBusinessChanges } from "@/services/business-events";
 
-const protectedPrefixes = ["/canvas", "/asset-library", "/assets", "/anatomy", "/image", "/prompts", "/skills", "/video", "/workflows"];
+const protectedPrefixes = ["/canvas", "/asset-library", "/assets", "/anatomy", "/image", "/prompts", "/skills", "/techniques", "/video", "/workflows"];
 
 export default function UserLayout({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
@@ -24,6 +24,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const token = useUserStore((state) => state.token);
     const requestLogin = useUserStore((state) => state.requestLogin);
     const isProtectedPage = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+    const isVisitorHome = pathname === "/" && (!isReady || !token || !user?.id);
     const isCanvasDetailPage = /^\/canvas\/[^/]+/.test(pathname);
 
     useEffect(() => {
@@ -70,7 +71,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
 
     return (
         <Suspense fallback={<div className="h-dvh bg-background" aria-hidden />}>
-            <AppWorkspaceShell>
+            {isVisitorHome ? <WorkspacePage fluid>{children}</WorkspacePage> : <AppWorkspaceShell>
                 {isProtectedPage && (!isReady || !token || !user?.id) ? (
                     <main className="flex h-full flex-col items-center justify-center gap-4 text-muted-foreground">
                         {!isReady ? <p>正在确认登录状态...</p> : <>
@@ -79,8 +80,8 @@ export default function UserLayout({ children }: { children: ReactNode }) {
                             <Link href="/" className="text-sm underline underline-offset-4">返回首页</Link>
                         </>}
                     </main>
-                ) : pathname === "/canvas" || isCanvasDetailPage ? children : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills', '/anatomy'].includes(pathname)}>{children}</WorkspacePage>}
-            </AppWorkspaceShell>
+                ) : pathname === "/canvas" || isCanvasDetailPage ? children : <WorkspacePage fluid={!['/asset-library', '/assets', '/skills', '/anatomy', '/techniques'].includes(pathname)}>{children}</WorkspacePage>}
+            </AppWorkspaceShell>}
         </Suspense>
     );
 }

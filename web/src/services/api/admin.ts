@@ -178,6 +178,7 @@ export type AdminModelChannel = {
     enabled: boolean;
     remark: string;
     textApiMode?: "chat-completions" | "responses";
+    upstreamUsage?: { enabled: boolean; dailyThreshold: number; pageSize: number };
 };
 
 export type AdminPublicModelChannelSettings = {
@@ -249,6 +250,7 @@ export type AdminStorageProvider = {
 
 export type AdminPrivateSettings = {
     channels: AdminModelChannel[];
+    usageReport: { enabled: boolean; webhookUrl: string; dailyCron: string; syncCron: string };
     promptSync: {
         enabled: boolean;
         cron: string;
@@ -328,6 +330,14 @@ export async function saveAdminPublicSettings<K extends keyof AdminPublicSetting
 
 export async function saveAdminPrivateSettings(token: string, settings: AdminPrivateSettings) {
     return apiPost<AdminPrivateSettings>("/api/admin/settings/private", settings, token);
+}
+
+export async function syncAdminUpstreamUsage(token: string) {
+    return apiPost<boolean>("/api/admin/upstream-usage/sync", {}, token);
+}
+
+export async function fetchAdminUpstreamUsageStatus(token: string) {
+    return apiGet<{ logs: { channelId: string; channelName: string; modelName: string; quota: number; createdAt: number }[]; states: { channelId: string; lastSuccess: number; lastError: string }[] }>("/api/admin/upstream-usage/status", undefined, token);
 }
 
 export type AdminChannelActionRequest = {

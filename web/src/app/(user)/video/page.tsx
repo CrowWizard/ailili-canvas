@@ -1429,7 +1429,7 @@ export default function VideoPage() {
     };
 
     return (
-        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden text-[var(--workspace-ink)]">
             {token && userId ? (
                 <div role={historyNeedsRefresh ? "alert" : undefined} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--workspace-border)] px-4 py-2 text-sm">
                     <span className="text-[var(--workspace-muted)]">{historyNeedsRefresh ? "视频历史有更新或版本冲突。当前草稿已保留；请确认刷新后再保存或删除。" : "视频历史以服务器已保存的记录为准"}</span>

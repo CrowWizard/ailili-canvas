@@ -1293,21 +1293,21 @@ export function CreativeWorkflowWorkspace({
     const refreshNotice = snapshotNotice ? <Alert type="warning" showIcon className="mb-3" title={snapshotNotice} action={<Button size="small" disabled={refreshDisabled} onClick={refreshWorkspace}>刷新</Button>} /> : null;
 
     return (
-        <WorkspaceRoot aria-label="创作工作流" className="h-full min-h-0 overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
-            <div className={`thin-scrollbar h-full min-h-0 overflow-y-auto p-4 ${embedded ? "" : "mx-auto max-w-7xl"} flex flex-col gap-4`}>
+        <WorkspaceRoot aria-label="创作工作流" className="h-full min-h-0 overflow-hidden text-[var(--workspace-ink)]">
+            <div className={`thin-scrollbar h-full min-h-0 overflow-y-auto ${embedded ? "p-4" : "mx-auto max-w-7xl px-4 pb-4"} flex flex-col gap-4`}>
                 <section
-                    className={`${embedded ? "border-b border-[var(--workspace-border)] pb-4" : "rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface)] p-4"} flex flex-wrap items-center justify-between gap-3`}
+                    className={`${embedded ? "justify-between gap-3 border-b border-[var(--workspace-border)] pb-4" : "z-10 min-h-14 shrink-0 content-center gap-x-4 gap-y-2 py-2 pr-[var(--account-reserve,0px)] [background:var(--workspace-backdrop)] lg:sticky lg:top-0"} flex flex-wrap items-center`}
                 >
                     <div className="min-w-0">
-                        <WorkspaceHeading className="flex items-center gap-2 text-lg font-semibold">
+                        <WorkspaceHeading className="!m-0 flex items-center gap-2 text-lg font-semibold">
                             <WandSparkles className="size-5" />
                             创作工作流
                         </WorkspaceHeading>
-                        <p className="mt-1 text-sm text-[var(--workspace-muted)] ">{embedded ? "选择模板并启动任务，结果会写入生图历史。" : "把固定提示词和参数沉淀成模板，每次只填写变量即可批量复用。"}</p>
+                        {embedded ? <p className="mt-1 text-sm text-[var(--workspace-muted)] ">选择模板并启动任务，结果会写入生图历史。</p> : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <Select className="w-36" value={workflowCategory} options={[{ value: "all", label: "全部分类" }, ...workflowCategories.map((category) => ({ value: category, label: category }))]} onChange={setWorkflowCategory} />
-                        <Input.Search allowClear placeholder="搜索名称、分类、描述" className="w-72 max-w-full" value={query} onChange={(event) => setQuery(event.target.value)} />
+                        <Select className={embedded ? "w-36" : "w-28"} value={workflowCategory} options={[{ value: "all", label: "全部分类" }, ...workflowCategories.map((category) => ({ value: category, label: category }))]} onChange={setWorkflowCategory} />
+                        <Input.Search allowClear placeholder="搜索名称、分类、描述" className={embedded ? "w-72 max-w-full" : undefined} style={embedded ? undefined : { width: 160, maxWidth: "100%" }} value={query} onChange={(event) => setQuery(event.target.value)} />
                         <Button loading={workflowLoading} disabled={refreshDisabled || !token || !userId} onClick={refreshWorkspace}>刷新</Button>
                         <Button disabled={workspaceUnavailable} icon={<Bot className="size-4" />} onClick={() => setAgentOpen(true)}>
                             AI 创建

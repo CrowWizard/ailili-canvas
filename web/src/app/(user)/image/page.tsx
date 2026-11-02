@@ -1279,7 +1279,7 @@ export default function ImagePage() {
     };
 
     return (
-        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-page)] text-[var(--workspace-ink)]">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden text-[var(--workspace-ink)]">
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--workspace-border)] px-3 py-2 text-xs" role="status">
                 <span>{historyUpdateAvailable ? "生成历史已更新。当前分类草稿已保留，刷新后再提交。" : "图片生成历史"}</span>
                 <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={!token || !userId} onClick={() => void refreshImageHistory()}>刷新历史</Button>

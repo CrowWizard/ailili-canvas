@@ -51,6 +51,7 @@ const emptySettings: AdminSettings = {
     },
     private: {
         channels: [],
+        usageReport: { enabled: false, webhookUrl: "", dailyCron: "0 9 * * *", syncCron: "*/10 * * * *" },
         promptSync: { enabled: true, cron: "0 0 * * *" },
         aiLog: { localDirectReportEnabled: false, cleanup: { enabled: false, retentionDays: 14, cron: "0 3 * * *" } },
         storage: { mode: "local_indexeddb", providers: [], roundRobinCursor: 0, capacityCheck: { enabled: false, cron: "0 */6 * * *" }, capacityLimitBytes: 9 * 1024 * 1024 * 1024 },
@@ -493,6 +494,33 @@ export default function AdminSettingsPage() {
                                         </Col>
                                     </Row>
                                 </Card>
+                                <Card size="small" title="消耗报告与上游同步">
+                                    <Row gutter={16}>
+                                        <Col xs={24} md={6}>
+                                            <Form.Item name={["private", "usageReport", "enabled"]} label="开启报告" valuePropName="checked">
+                                                <Switch />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={18}>
+                                            <Form.Item name={["private", "usageReport", "webhookUrl"]} label="Webhook URL">
+                                                <Input.Password visibilityToggle placeholder="https://..." />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={12}>
+                                            <Form.Item name={["private", "usageReport", "syncCron"]} label="上游同步 Cron" extra="默认每 10 分钟同步，复用对应渠道 API Key。">
+                                                <Input placeholder="*/10 * * * *" />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={12}>
+                                            <Form.Item name={["private", "usageReport", "dailyCron"]} label="日报 Cron" extra="按 Asia/Shanghai 时区执行，默认每天 09:00。">
+                                                <Input placeholder="0 9 * * *" />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col span={24}>
+                                            <Typography.Text type="secondary">渠道的上游统计需在编辑渠道时单独开启并设置每日 quota 阈值。new-api 返回值按原始 quota 展示，不换算币种。</Typography.Text>
+                                        </Col>
+                                    </Row>
+                                </Card>
                                 <Card size="small" title="数据存储">
                                     <Typography.Text type="secondary">对象存储由服务端环境变量统一配置。Access Key 和 Secret Key 不会下发到浏览器，普通用户和管理员均不能在页面中修改 S3/WebDAV Provider。</Typography.Text>
                                 </Card>
@@ -669,6 +697,21 @@ export default function AdminSettingsPage() {
                                     <Input.TextArea rows={3} />
                                 </Form.Item>
                             </Col>
+                            <Col xs={24} sm={8}>
+                                <Form.Item name={["upstreamUsage", "enabled"]} label="同步上游消耗" valuePropName="checked">
+                                    <Switch />
+                                </Form.Item>
+                            </Col>
+                            <Col xs={24} sm={8}>
+                                <Form.Item name={["upstreamUsage", "dailyThreshold"]} label="每日 quota 告警阈值">
+                                    <InputNumber min={0} precision={0} style={{ width: "100%" }} />
+                                </Form.Item>
+                            </Col>
+                            <Col xs={24} sm={8}>
+                                <Form.Item name={["upstreamUsage", "pageSize"]} label="日志分页大小">
+                                    <InputNumber min={1} max={1000} precision={0} style={{ width: "100%" }} />
+                                </Form.Item>
+                            </Col>
                         </Row>
                     </Form>
                 </Drawer>
@@ -811,6 +854,12 @@ function normalizePrivateSetting(setting: Partial<AdminSettings["private"]> = {}
                 cron: setting.aiLog?.cleanup?.cron || "0 3 * * *",
             },
         },
+        usageReport: {
+            enabled: setting.usageReport?.enabled === true,
+            webhookUrl: setting.usageReport?.webhookUrl || "",
+            dailyCron: setting.usageReport?.dailyCron || "0 9 * * *",
+            syncCron: setting.usageReport?.syncCron || "*/10 * * * *",
+        },
         storage: {
             mode: setting.storage?.mode || "local_indexeddb",
             providers: (setting.storage?.providers || []).map(normalizeStorageProvider),
@@ -861,6 +910,11 @@ function normalizeChannel(item: Partial<AdminModelChannel> = {}): AdminModelChan
         enabled: item.enabled !== false,
         remark: item.remark || "",
         textApiMode: item.textApiMode === "responses" ? "responses" : "chat-completions",
+        upstreamUsage: {
+            enabled: item.upstreamUsage?.enabled === true,
+            dailyThreshold: Math.max(0, Number(item.upstreamUsage?.dailyThreshold) || 0),
+            pageSize: Math.min(1000, Math.max(1, Number(item.upstreamUsage?.pageSize) || 100)),
+        },
     };
 }
 

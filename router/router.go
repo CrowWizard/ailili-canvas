@@ -32,8 +32,7 @@ func New() *gin.Engine {
 	api.POST("/admin/login", gin.WrapF(handler.AdminLogin))
 
 	api.GET("/models", gin.WrapF(handler.ListModels))
-	api.GET("/auth/me", gin.WrapF(handler.CurrentUser))
-	api.GET("/settings", gin.WrapF(handler.Settings))
+	api.GET("/contact", gin.WrapF(handler.PublicContact))
 	api.GET("/agent-skills", gin.WrapF(handler.AgentSkills))
 	api.GET("/agent-skills/:id/file", func(c *gin.Context) {
 		handler.AgentSkillFile(c.Writer, c.Request, c.Param("id"))
@@ -157,6 +156,8 @@ func New() *gin.Engine {
 	v1.GET("/credit-logs", gin.WrapF(handler.UserCreditLogs))
 	v1.GET("/promotion", gin.WrapF(handler.UserPromotion))
 	v1.POST("/promotion/check-in", gin.WrapF(handler.UserPromotionCheckIn))
+	v1.GET("/promotion/invitations", gin.WrapF(handler.UserPromotionInvitations))
+	v1.POST("/promotion/invitations/draw", gin.WrapF(handler.UserPromotionDrawInvitation))
 	v1.POST("/promotion/phone/send", gin.WrapF(handler.UserPromotionSendPhone))
 	v1.POST("/promotion/phone/verify", gin.WrapF(handler.UserPromotionVerifyPhone))
 	v1.POST("/promotion/agent/apply", gin.WrapF(handler.UserPromotionApplyAgent))
@@ -312,6 +313,8 @@ func New() *gin.Engine {
 	admin.POST("/settings/public/access", gin.WrapF(handler.AdminSavePublicAccess))
 	admin.POST("/settings/channel-models", gin.WrapF(handler.AdminChannelModels))
 	admin.POST("/settings/channel-test", gin.WrapF(handler.AdminTestChannelModel))
+	admin.POST("/upstream-usage/sync", gin.WrapF(handler.AdminUpstreamUsageSync))
+	admin.GET("/upstream-usage/status", gin.WrapF(handler.AdminUpstreamUsageStatus))
 
 	admin.GET("/prompt-categories", gin.WrapF(handler.AdminPromptCategories))
 	admin.POST("/prompt-categories/sync", gin.WrapF(handler.AdminSyncPromptCategories))

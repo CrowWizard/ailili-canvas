@@ -8,7 +8,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useResolvedTheme } from "@/components/layout/force-dark-theme";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasNodeType, type CanvasAgentConfig, type CanvasAssistantReference } from "../types";
 import type { CanvasResourceReference } from "../utils/canvas-resource-references";
@@ -63,7 +63,7 @@ export function CanvasAssistantComposer({
     const { message } = App.useApp();
     const voice = useVoiceInput(prompt, onPromptChange);
     const listening = voice.state !== "idle";
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useResolvedTheme()];
     const effectiveConfig = useEffectiveConfig();
     const token = useUserStore((state) => state.token);
     const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
@@ -115,7 +115,7 @@ export function CanvasAssistantComposer({
 
     return (
         <div className={variant === "home" ? undefined : "px-3 pb-3"} onWheelCapture={(event) => event.stopPropagation()}>
-            <div className="rounded-xl border px-3 pb-2.5 pt-2.5" style={{ background: theme.toolbar.panel, borderColor: theme.node.stroke }}>
+            <div className={`${variant === "home" ? "rounded-[20px]" : "rounded-xl"} border px-3 pb-2.5 pt-2.5`} style={{ background: variant === "home" ? "#1c1c1f" : theme.toolbar.panel, borderColor: theme.node.stroke }}>
                 {variant === "canvas" ? modelControl : null}
                 {textModelUnavailable ? <div role="alert" className="mb-3 text-xs leading-5 text-[var(--destructive)]">当前文本模型「{textModel}」已停用或移除，请重新选择。</div> : null}
                 <CanvasPromptChipInput
@@ -210,7 +210,7 @@ export function CanvasAssistantComposer({
                     <Button
                         type="primary"
                         shape="circle"
-                        className="!size-9 !min-w-9 !rounded-lg"
+                        className={variant === "home" ? "!size-9 !min-w-9 !rounded-full !border-0 !bg-[#338cff] !text-white disabled:!opacity-50" : "!size-9 !min-w-9 !rounded-lg"}
                         disabled={!isRunning && (!prompt.trim() || textModelUnavailable || Boolean(token && !textModel))}
                         onClick={() => (isRunning ? onStop?.() : void submit())}
                         aria-label={isRunning ? "停止" : "发送"}

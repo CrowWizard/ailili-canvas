@@ -60,13 +60,13 @@ func TestThumbnailRendererPreservesAllSizesAndFirstVideoFrame(t *testing.T) {
 	for _, item := range []struct {
 		name          string
 		width, height int
-		want          [3]image.Point
+		want          [4]image.Point
 		video         bool
 	}{
-		{"landscape", 1920, 1080, [3]image.Point{{160, 90}, {640, 360}, {1600, 900}}, false},
-		{"portrait", 1080, 1920, [3]image.Point{{90, 160}, {360, 640}, {900, 1600}}, false},
-		{"small", 120, 80, [3]image.Point{{120, 80}, {120, 80}, {120, 80}}, false},
-		{"video-first-frame", 960, 540, [3]image.Point{{160, 90}, {640, 360}, {960, 540}}, true},
+		{"landscape", 1920, 1080, [4]image.Point{{32, 18}, {160, 90}, {640, 360}, {1600, 900}}, false},
+		{"portrait", 1080, 1920, [4]image.Point{{18, 32}, {90, 160}, {360, 640}, {900, 1600}}, false},
+		{"small", 120, 80, [4]image.Point{{32, 21}, {120, 80}, {120, 80}, {120, 80}}, false},
+		{"video-first-frame", 960, 540, [4]image.Point{{32, 18}, {160, 90}, {640, 360}, {960, 540}}, true},
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			var data []byte

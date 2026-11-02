@@ -20,6 +20,9 @@ description: 当前后端主要数据表与字段说明
 - `users`
 - `credit_logs`
 - `billing_charges`
+- `upstream_usage_logs`
+- `upstream_usage_sync_states`
+- `usage_report_deliveries`
 - `promotion_settings`
 - `promotion_accounts`
 - `daily_check_ins`
@@ -81,7 +84,7 @@ description: 当前后端主要数据表与字段说明
 | `promotion_transfers` | 客户端 `id` 主键；`agent_id`、`customer_id`、`credits`、`created_at` | 转币幂等记录；同编号必须匹配原代理、客户与金额 |
 | `promotion_commissions` | `id` 主键，`recharge_id` 唯一；`agent_id`、`customer_id`、`credits`、`rate_bps`、`created_at` | 直属客户充值卡兑换返积分，保留结算比例与金额 |
 
-`users.aff_code/inviter_id/aff_count` 复用为邀请关系：注册时一次性绑定，邀请奖励与注册、邀请人数在同一事务；后续登录或管理员修改资料不会覆盖关系和人数。积分统一进入 `credit_logs`，新增类型 `invite_reward/check_in/recharge/commission/transfer_out/transfer_in`。
+`users.aff_code/inviter_id/aff_count` 复用为邀请关系：注册时一次性绑定并更新邀请人数，注册奖励保持原配置。受邀用户首次绑定手机固定获得 100 点（不叠加普通手机验证奖励）；邀请人不再自动获得奖励，而是针对每位已绑定手机的受邀用户手动抽取一次 10–50 整数点。抽奖复用 `credit_logs` 的 `invite_reward` 流水，以邀请人 `user_id` 和受邀人 `related_id` 查询已领取结果；用户行锁串行化并发领取，余额和流水同事务提交，重试返回原金额。邀请记录只返回绑定状态，不返回被邀请人手机号。
 
 转币和兑换按用户 ID 升序锁定涉及用户，之后锁推广账号和充值卡；余额、流水、卡密消费和返佣在同一事务中提交。只能向自己的有效直属客户转可用积分，保留冻结余额。返佣仅一层，按兑换时有效代理的审核比例向下取整；同用户重试已兑换卡只返回原记录，跨用户不能兑换。
 

@@ -51,7 +51,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         if (!hydrated) { message.info("画布数据正在加载，请稍后再试"); return; }
         const canvas = useCanvasStore.getState();
         try {
-            const id = await canvas.createProject(`枕墨 ${canvas.projects.length + 1}`);
+            const id = await canvas.createProject(`墨境 ${canvas.projects.length + 1}`);
             setMobileOpen(false);
             router.push(`/canvas?id=${encodeURIComponent(id)}`);
         } catch (error) {
@@ -59,7 +59,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         }
     };
 
-    const identity = user ? <div className={styles.identity}><span className="truncate" title={user.displayName || user.username}>{user.displayName || user.username}</span><span className="text-xs text-muted-foreground tabular-nums">{(user.availableCredits ?? user.credits - (user.frozenCredits ?? 0)).toLocaleString()} 可用算力点</span></div> : null;
+    const credits = user ? <span className={styles.credits}>{(user.availableCredits ?? user.credits - (user.frozenCredits ?? 0)).toLocaleString()}<span className={styles.creditsLabel}> 可用算力点</span></span> : null;
 
     const sidebar = (compact: boolean) => <div className={styles.sidebarContent} data-collapsed={compact}>
         <div className={styles.brandRow}>
@@ -93,13 +93,13 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     </div>;
 
     return <>
-        {standalone ? <div className="h-dvh min-h-0 overflow-hidden">{children}</div> : <div className={styles.shell} data-workspace-shell data-expanded={expandedShowcase}>
+        {standalone ? <div className="h-dvh min-h-0 overflow-hidden">{children}</div> : <div className={styles.shell} data-workspace-shell data-expanded={expandedShowcase} data-home={pathname === "/"}>
             <aside className={styles.sidebar} data-collapsed={collapsed} aria-label="工作区侧栏">{screens.lg ? sidebar(collapsed) : null}</aside>
             <div className={styles.stage} data-workspace-stage>
                 <header className={styles.accountHeader} aria-label="用户信息">
                     <button type="button" className={`${styles.iconButton} ${styles.mobileToggle}`} onClick={() => setMobileOpen(true)} aria-label="展开侧栏" aria-expanded={mobileOpen} aria-controls="workspace-mobile-navigation"><PanelLeftOpen className="size-4" /></button>
                     <div className={styles.headerAccount}>
-                        {identity}
+                        {credits}
                         <UserStatusActions showConfig={false} />
                     </div>
                 </header>

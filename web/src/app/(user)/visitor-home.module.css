@@ -1,0 +1,127 @@
+/* Values follow DESIGN-migoo.md (reconstructed from migoo.ai/feature/ai-video-generator). */
+.page {
+    --background: #000;
+    --surface-panel: #111;
+    --surface-card: rgba(255, 255, 255, .06);
+    --foreground: #fff;
+    --foreground-secondary: rgba(255, 255, 255, .87);
+    --foreground-muted: rgba(255, 255, 255, .7);
+    --foreground-tab: rgba(255, 255, 255, .65);
+    --foreground-placeholder: rgba(255, 255, 255, .5);
+    --foreground-inactive: rgba(255, 255, 255, .4);
+    --foreground-on-light: #262936;
+    --accent: #338cff;
+    --gutter: 24px;
+    height: 100dvh;
+    min-height: 0;
+    flex: 0 0 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    color: var(--foreground);
+    background: var(--background);
+    font-size: 16px;
+    line-height: 24px;
+}
+
+.header { position: sticky; z-index: 20; top: 0; display: flex; height: 76px; align-items: center; justify-content: space-between; padding: 0 var(--gutter); transition: background-color 200ms, backdrop-filter 200ms; }
+.header[data-scrolled="true"] { background: rgba(0, 0, 0, .75); backdrop-filter: blur(15px); }
+.brand { display: inline-flex; align-items: center; gap: 8px; color: var(--foreground); font-size: 20px; font-weight: 600; line-height: 32px; }
+.brandMark { width: 32px; height: 32px; background: url(/visitor-home/logo-filled.png) center / contain no-repeat; }
+.tryButton { height: 32px; padding: 0 11px 0 13px; border: 2px solid rgba(255, 255, 255, .8); border-radius: 30px; color: var(--foreground-on-light); background: #fff; font-size: 14px; line-height: 24px; cursor: pointer; }
+.tryButton:hover { background: #ebebeb; }
+
+.hero { position: relative; min-height: 1080px; margin-top: -76px; overflow: hidden; }
+.heroVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.heroFade { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0) 39%, rgba(0, 0, 0, .2) 55%, #000 100%); pointer-events: none; }
+.heroContent { position: relative; display: flex; align-items: center; flex-direction: column; padding: 240px var(--gutter) 100px; text-align: center; }
+.hero h1 { max-width: 1208px; margin: 0; font-size: 72px; font-weight: 500; line-height: 90px; word-break: keep-all; text-wrap: balance; }
+.heroDescription { margin: 18px 0 40px; color: var(--foreground); font-size: 18px; line-height: 36px; }
+
+.composer { width: min(800px, 100%); text-align: left; }
+
+.typeRail { display: flex; width: calc(100% + var(--gutter) * 2); max-width: 1670px; gap: 26px; margin-top: 98px; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
+.typeCard { position: relative; display: grid; width: 180px; height: 320px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 2px solid rgba(255, 255, 255, .1); border-radius: 12px; background: var(--art, var(--surface-card)); }
+.typeCard::after { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, .8)); content: ""; }
+.typeIcon { color: rgba(255, 255, 255, .9); transition: transform 300ms; }
+.typeCard:hover .typeIcon { transform: scale(1.12); }
+.typeLabel { position: absolute; z-index: 1; right: 12px; bottom: 14px; left: 14px; color: var(--foreground); font-size: 18px; font-weight: 600; line-height: 22px; text-align: left; }
+
+.section { display: flex; align-items: center; flex-direction: column; gap: 36px; padding: 96px var(--gutter); }
+.heading { display: flex; align-items: center; flex-direction: column; gap: 12px; text-align: center; }
+.heading h2 { margin: 0; font-size: 46px; font-weight: 600; line-height: 64px; word-break: keep-all; text-wrap: balance; }
+.heading p { margin: 0; color: var(--foreground-secondary); font-size: 22px; line-height: 30.8px; word-break: keep-all; text-wrap: balance; }
+
+.featureBody { display: grid; width: 100%; max-width: 1377px; grid-template-columns: minmax(0, 443px) minmax(0, 760px); align-items: center; justify-content: space-between; padding-left: 34px; }
+.featureTabs { display: flex; flex-direction: column; gap: 72px; }
+.featureTab { display: flex; flex-direction: column; gap: 16px; padding: 0; border: 0; color: var(--foreground-inactive); background: none; text-align: left; cursor: pointer; }
+.featureTab strong { font-size: 22px; font-weight: 600; line-height: 28px; }
+.featureTab span { font-size: 16px; line-height: 22px; }
+.featureTab[aria-selected="true"] strong { color: var(--foreground); }
+.featureTab[aria-selected="true"] span { color: var(--foreground-muted); }
+.featureTab:hover strong { color: var(--foreground); }
+.panel { width: 100%; aspect-ratio: 760 / 474; overflow: hidden; border-radius: 16px; background: var(--surface-panel); }
+.panel img, .panel video { display: block; width: 100%; height: 100%; object-fit: cover; animation: fade 400ms ease-out; }
+
+.workTabs { display: flex; max-width: 100%; gap: 32px; overflow-x: auto; scrollbar-width: none; }
+.workTabs button { flex: 0 0 auto; height: 34px; padding: 0; border: 0; color: var(--foreground-tab); background: none; font-size: 16px; line-height: 24px; cursor: pointer; }
+.workTabs button:hover { color: var(--foreground); }
+.workTabs button[aria-selected="true"] { color: var(--foreground); font-weight: 600; }
+.workGrid { display: grid; width: 100%; max-width: 1377px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px 16px; }
+.workCard { display: flex; min-width: 0; flex-direction: column; gap: 8px; color: var(--foreground); }
+.workSkeleton { aspect-ratio: 9 / 16; border-radius: 12px; background: linear-gradient(110deg, #111 30%, #1c1c1c 50%, #111 70%) 0 0 / 200% 100%; animation: shimmer 1.4s linear infinite; }
+.workCover { position: relative; display: grid; aspect-ratio: 9 / 16; place-items: center; overflow: hidden; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; color: var(--foreground-inactive); background: var(--surface-card); }
+.workCover img, .workCover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.workType { position: absolute; top: 10px; left: 10px; display: grid; width: 26px; height: 26px; place-items: center; border-radius: 6px; color: #fff; background: rgba(0, 0, 0, .45); backdrop-filter: blur(6px); }
+.workActions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; height: 48px; align-items: flex-end; justify-content: flex-end; padding: 0 8px 8px; background: linear-gradient(to top, rgba(0, 0, 0, .3), rgba(0, 0, 0, 0)); opacity: 0; transition: opacity 160ms; }
+.workCard:hover .workActions, .workCard:focus-visible .workActions { opacity: 1; }
+.useButton { height: 28px; padding: 0 16px; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; line-height: 28px; }
+.workTitle { overflow: hidden; padding: 0 8px; font-size: 14px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.workState { display: flex; width: 100%; max-width: 1377px; min-height: 240px; align-items: center; justify-content: center; flex-direction: column; gap: 16px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--surface-card); color: var(--foreground-muted); }
+.workState p { margin: 0; }
+.workState button { height: 32px; padding: 0 16px; border: 0; border-radius: 8px; color: rgba(0, 0, 0, .87); background: #fff; font-size: 14px; cursor: pointer; }
+.showMore { display: inline-flex; height: 36px; align-items: center; gap: 12px; color: var(--foreground); font-weight: 500; }
+.showMore:hover { opacity: .8; }
+
+.footer { display: flex; align-items: center; flex-direction: column; gap: 16px; padding: 40px var(--gutter) 48px; }
+.footerRow { display: flex; align-items: center; justify-content: center; gap: 20px 32px; }
+.footerLinks { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 20px; }
+.footerLinks > * { display: inline-flex; align-items: center; gap: 20px; padding: 0; border: 0; color: var(--foreground-muted); background: none; font: inherit; line-height: 22px; }
+.footerLinks > :not(:last-child)::after { width: 6px; height: 6px; border-radius: 50%; background: var(--foreground-muted); content: ""; }
+.footerLinks button { cursor: pointer; }
+.footerLinks button:hover, .footerLinks a:hover { color: var(--foreground); }
+.copyright { margin: 0; color: var(--foreground-inactive); font-size: 14px; }
+.contactModal { display: flex; align-items: center; flex-direction: column; gap: 12px; margin: 0; padding: 8px 0 16px; color: #8c97a5; font-size: 12px; text-align: center; }
+.contactModal p { margin: 0; }
+.page a:focus-visible, .page button:focus-visible, .page textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* Migoo keeps a 1024px min-width; below that this page stacks instead of scrolling sideways. */
+@media (max-width: 1100px) {
+    .workGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .featureBody { grid-template-columns: 1fr; gap: 40px; padding-left: 0; }
+    .featureTabs { gap: 32px; }
+}
+
+@media (max-width: 720px) {
+    .page { --gutter: 16px; }
+    .hero { min-height: 0; }
+    .heroContent { padding-top: 140px; padding-bottom: 56px; }
+    .hero h1 { font-size: 36px; line-height: 46px; }
+    .heroDescription { margin-bottom: 28px; font-size: 15px; line-height: 26px; }
+    .typeRail { margin-top: 48px; gap: 12px; }
+    .typeCard { width: 128px; height: 228px; }
+    .typeLabel { font-size: 15px; }
+    .section { gap: 28px; padding-block: 64px; }
+    .heading h2 { font-size: 30px; line-height: 40px; }
+    .heading p { font-size: 16px; line-height: 24px; }
+    .workGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+    .workActions { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .heroVideo { display: none; }
+    .hero { background: url(/visitor-home/hero-galaxy.webp) center / cover; }
+    .panel img, .panel video, .workSkeleton { animation: none; }
+}

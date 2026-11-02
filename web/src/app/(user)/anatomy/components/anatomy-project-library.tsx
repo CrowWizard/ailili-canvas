@@ -15,7 +15,7 @@ export function AnatomyProjectLibrary({ projects, loading, error, onRefresh }: {
 		return search ? projects.filter((project) => project.title.toLocaleLowerCase("zh-CN").includes(search)) : projects;
 	}, [keyword, projects]);
 	return <>
-		<PageHeader title="交互图解" description="管理制作项目，打开后继续和 Agent 对话修改。" actions={<Link href="/anatomy?new=1" className="inline-flex h-8 items-center gap-2 rounded-md bg-[var(--workspace-ink)] px-3 text-sm text-[var(--workspace-page)]"><Plus className="size-4" />新建项目</Link>} />
+		<PageHeader title="交互图解" actions={<Link href="/anatomy?new=1" className="inline-flex h-8 items-center gap-2 rounded-md bg-[var(--workspace-ink)] px-3 text-sm text-[var(--workspace-page)]"><Plus className="size-4" />新建项目</Link>} />
 		<div className="flex flex-wrap items-center gap-3">
 			<Input aria-label="搜索图解项目" placeholder="搜索项目名称" prefix={<Search className="size-3.5 text-[var(--workspace-muted)]" />} allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} className="w-full sm:max-w-sm" />
 			<span className="text-xs tabular-nums text-[var(--workspace-muted)]" aria-live="polite">{visible.length} 个项目</span>

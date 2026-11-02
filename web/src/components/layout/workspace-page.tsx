@@ -30,17 +30,14 @@ export function WorkspacePage({ children, fluid = false }: { children: ReactNode
     );
 }
 
-export function PageHeader({ title, description, meta, actions }: { title: string; description?: string; meta?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, meta, actions }: { title: string; meta?: ReactNode; actions?: ReactNode }) {
     return (
-        <header className="sticky top-0 z-10 flex min-h-16 flex-col justify-center gap-2 bg-[var(--workspace-page)] py-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <h1 className="text-base font-medium leading-[22px]">{title}</h1>
-                    <div className="text-xs text-[var(--workspace-muted)]" aria-live="polite">{meta}</div>
-                </div>
-                {description ? <p className="text-xs leading-[18px] text-[var(--workspace-muted)]">{description}</p> : null}
+        <header className="sticky top-0 z-10 flex min-h-14 flex-wrap content-center items-center gap-x-4 gap-y-2 py-2 pr-[var(--account-reserve,0px)] [background:var(--workspace-backdrop)]">
+            <div className="flex min-w-0 items-center gap-3 whitespace-nowrap">
+                <h1 className="!m-0 text-lg font-semibold leading-7">{title}</h1>
+                {meta ? <div className="text-xs text-[var(--workspace-muted)]" aria-live="polite">{meta}</div> : null}
             </div>
-            {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+            {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </header>
     );
 }

@@ -36,7 +36,9 @@ func run() error {
 	if err := service.RebuildStorageObjectRefs(); err != nil {
 		return err
 	}
-	if err := service.ReconcileImageOperationsAfterRestart(); err != nil { return err }
+	if err := service.ReconcileImageOperationsAfterRestart(); err != nil {
+		return err
+	}
 	if config.Cfg.StorageNormalizePublicURL {
 		if err := service.NormalizeStorageObjectPublicURLs(); err != nil {
 			return err
@@ -59,6 +61,7 @@ func run() error {
 	}()
 	service.StartVideoMediaBackfill()
 	service.StartPromptSyncScheduler()
+	service.StartUpstreamUsageScheduler()
 	service.StartStorageUploadCleanupScheduler()
 	handler.StartVideoTaskPoller()
 	server := &http.Server{Addr: ":" + config.Cfg.Port, Handler: router.New()}

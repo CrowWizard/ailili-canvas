@@ -202,8 +202,8 @@ func FileThumbnail(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	sizeText := r.URL.Query()["size"]
-	if len(sizeText) != 1 || (sizeText[0] != "160" && sizeText[0] != "640" && sizeText[0] != "1600") {
-		FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+	if len(sizeText) != 1 || (sizeText[0] != "32" && sizeText[0] != "160" && sizeText[0] != "640" && sizeText[0] != "1600") {
+		FailWithStatus(w, http.StatusBadRequest, "size 必须为 32、160、640 或 1600")
 		return
 	}
 	size, _ := strconv.Atoi(sizeText[0])
@@ -211,7 +211,7 @@ func FileThumbnail(w http.ResponseWriter, r *http.Request, id string) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrThumbnailSize):
-			FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+			FailWithStatus(w, http.StatusBadRequest, "size 必须为 32、160、640 或 1600")
 		case errors.Is(err, service.ErrThumbnailMissing):
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Retry-After", "2")

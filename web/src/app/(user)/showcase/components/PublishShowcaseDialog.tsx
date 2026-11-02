@@ -133,7 +133,7 @@ export function PublishShowcaseDialog({ onClose, onPublished }: { onClose: () =>
         <form ref={formRef} className={styles.publishForm} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             <div className={styles.publishNotice}><ShieldCheck size={19} className="shrink-0" aria-hidden /><p>发布后，所有人都可以查看和克隆这份画布快照及其中的媒体。聊天记录、密钥和私人运行信息不会公开；后续修改不会自动更新作品。请仅发布你有权公开的内容，发布后可随时下架。</p></div>
             <div role="group" aria-label="发布类型" className={styles.tabs}>
-                {([ ["canvas", "我的画布"], ["image", "图片"], ["video", "短视频"] ] as const).map(([value, label]) => <button key={value} type="button" disabled={busy} aria-pressed={type === value} onClick={() => { setType(value); setFile(null); }}>{label}</button>)}
+                {([ ["canvas", "我的墨集"], ["image", "图片"], ["video", "短视频"] ] as const).map(([value, label]) => <button key={value} type="button" disabled={busy} aria-pressed={type === value} onClick={() => { setType(value); setFile(null); }}>{label}</button>)}
             </div>
             {type === "canvas" ? <div className={styles.field}>
                 <label htmlFor="showcase-project">选择自己的画布</label>

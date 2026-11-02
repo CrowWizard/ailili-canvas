@@ -36,7 +36,7 @@ func publicAuthRoute(method, path string) bool {
 	}
 	switch method {
 	case http.MethodGet:
-		return path == "/api/health" || path == "/api/health/live" || path == "/api/health/ready" || path == "/api/auth/options"
+		return path == "/api/health" || path == "/api/health/live" || path == "/api/health/ready" || path == "/api/auth/options" || path == "/api/contact"
 	case http.MethodPost:
 		return path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/admin/login" || path == "/api/auth/logout"
 	}

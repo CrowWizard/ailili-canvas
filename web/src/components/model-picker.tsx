@@ -10,7 +10,7 @@ import { filterModelsByCapability, useConfigStore, type AiConfig, type ModelCapa
 import { describeModelPrice, modelTypeLabels } from "@/lib/model-pricing";
 import type { ModelPrice } from "@/services/api/billing";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useResolvedTheme } from "@/components/layout/force-dark-theme";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -30,7 +30,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
     const [open, setOpen] = useState(false);
     const [previewKey, setPreviewKey] = useState<string | null>(null);
     const screens = Grid.useBreakpoint();
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useResolvedTheme()];
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const channelOptions = useMemo(() => {
         const baseModels = capability === "image" ? config.imageModels : capability === "video" ? config.videoModels : capability === "audio" ? config.audioModels : capability === "text" ? config.textModels : config.models;
@@ -145,7 +145,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
 }
 
 function ModelPriceDetails({ model, channelName, price, platform }: { model: string; channelName: string; price?: ModelPrice; platform: boolean }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useResolvedTheme()];
     const description = platform ? describeModelPrice(price) : "自有渠道，不扣平台算力点";
     return (
         <div className="space-y-2 text-xs leading-5">

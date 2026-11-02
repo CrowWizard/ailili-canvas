@@ -4,12 +4,13 @@
     z-index: 10;
     display: flex;
     min-width: 0;
-    min-height: 72px;
+    min-height: 56px;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 20px;
-    padding-block: 16px;
-    background: var(--workspace-page);
+    gap: 8px 16px;
+    padding-block: 8px;
+    padding-right: var(--account-reserve, 0px);
+    background: var(--workspace-backdrop);
 }
 .toolbar > section { flex-basis: 100%; }
 
@@ -22,9 +23,9 @@
 
 .heading h1 {
     margin: 0;
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 28px;
 }
 
 .count {
@@ -41,14 +42,14 @@
 .filters {
     display: flex;
     min-width: 0;
-    flex: 1 1 320px;
+    flex: 1 1 240px;
     align-items: center;
     gap: 8px;
 }
 
 .search {
     min-width: 0;
-    max-width: 300px;
+    max-width: 260px;
     flex: 1;
 }
 

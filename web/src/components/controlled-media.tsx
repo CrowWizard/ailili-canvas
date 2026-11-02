@@ -105,6 +105,47 @@ export const ControlledImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HT
     return <img {...props} loading={loading} ref={(element) => { imageRef.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={media.url} onError={(event) => { void media.onError(); onError?.(event); }} />;
 });
 
+type ProgressiveImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "onLoad" | "onError"> & MediaIdentity & {
+    src?: string;
+    lowThumbnail?: 32;
+    highThumbnail?: StorageImageSize;
+};
+
+export const ProgressiveImage = forwardRef<HTMLImageElement, ProgressiveImageProps>(function ProgressiveImage({ src = "", storageKey, lowThumbnail = 32, highThumbnail = 640, loading = "lazy", className, alt, ...props }, ref) {
+    const hostRef = useRef<HTMLSpanElement>(null);
+    const [visible, setVisible] = useState(loading !== "lazy");
+    const [lowLoaded, setLowLoaded] = useState(false);
+    const [highLoaded, setHighLoaded] = useState(false);
+    const progressive = Boolean(storageMediaId(storageKey, src) && lowThumbnail < highThumbnail);
+    const enabled = visible || loading !== "lazy";
+    const lowMedia = useControlledMediaSource(src, storageKey, undefined, progressive ? lowThumbnail : highThumbnail, enabled, enabled);
+    const highMedia = useControlledMediaSource(src, storageKey, undefined, highThumbnail, enabled, enabled);
+
+    useEffect(() => {
+        if (loading !== "lazy" || typeof IntersectionObserver === "undefined") {
+            setVisible(true);
+            return;
+        }
+        const element = hostRef.current;
+        if (!element) return;
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) setVisible(true);
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [loading]);
+
+    const lowSource = progressive ? lowMedia.url : highMedia.url;
+    const highSource = progressive ? highMedia.url : undefined;
+    const imageClassName = `absolute inset-0 h-full w-full ${className || ""}`;
+    return (
+        <span ref={hostRef} className={`relative block overflow-hidden ${className || ""}`}>
+            {lowSource ? <img {...props} src={lowSource} alt="" aria-hidden className={`${imageClassName} ${progressive && (highLoaded || !lowLoaded) ? "opacity-0" : "opacity-100"} ${progressive ? "blur-xl scale-105" : ""}`} onLoad={() => setLowLoaded(true)} onError={() => { void lowMedia.onError(); }} /> : null}
+            {highSource ? <img {...props} ref={(element) => { if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={highSource} alt={alt} className={`${imageClassName} motion-safe:transition-opacity motion-safe:duration-300 ${highLoaded ? "opacity-100" : "opacity-0"}`} onLoad={() => setHighLoaded(true)} onError={() => { void highMedia.onError(); }} /> : highMedia.url ? <img {...props} ref={(element) => { if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={highMedia.url} alt={alt} className={imageClassName} onError={() => { void highMedia.onError(); }} /> : null}
+        </span>
+    );
+});
+
 export function ControlledPreviewImage({ src, storageKey, thumbnail, onError, preview, loading = "lazy", ...props }: ImageProps & MediaIdentity & { thumbnail?: StorageImageSize }) {
     const [image, setImage] = useState<HTMLImageElement | null>(null);
     const [visible, setVisible] = useState(false);

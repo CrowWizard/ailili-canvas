@@ -107,7 +107,7 @@ function AdminFrame({ children }: { children: ReactNode }) {
                 label: <Link href={item.key} aria-current={activeKey === item.key ? "page" : undefined} style={{ color: "inherit" }}>{item.label}</Link>,
             }))} />
             <Flex vertical gap={8} style={{ marginTop: "auto", padding: 12, borderTop: `1px solid ${antToken.colorBorderSecondary}` }}>
-                <Button block icon={<HomeOutlined />} href="/canvas" target="_blank" rel="noreferrer">前往画布</Button>
+                <Button block icon={<HomeOutlined />} href="/" target="_blank" rel="noreferrer">返回首页</Button>
                 <Button block icon={<LogoutOutlined />} onClick={() => { void logout().catch((error) => message.error(getErrorMessage(error, "退出登录失败"))); }}>退出登录</Button>
             </Flex>
         </nav>

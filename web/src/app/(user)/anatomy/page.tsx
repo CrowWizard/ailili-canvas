@@ -225,7 +225,6 @@ const initialDraft = { id: "", title: "百分表", prompt: "", svg: "", html: ""
 	return <>
             <PageHeader
                 title="交互图解"
-                description="与 Agent 对话制作图解，预览结果后继续提出修改。"
                 meta={<Tag>{dirty ? "未保存" : draft.id ? "已保存" : draft.example ? "内置示例" : "新项目"}</Tag>}
                 actions={
                     <div className="flex flex-wrap gap-2">

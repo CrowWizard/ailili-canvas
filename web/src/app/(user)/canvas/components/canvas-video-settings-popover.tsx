@@ -10,7 +10,7 @@ import { VideoSettingsPanel, isAPIMartKlingMotionControlConfig, isAPIMartKlingV3
 import { canvasThemes } from "@/lib/canvas-theme";
 import { GROK_VIDEO_SPLIT_MAX, GROK_VIDEO_SPLIT_MIN, isGrokVideoModel, normalizeGrokVideoSplitCount } from "@/lib/grok-video";
 import { supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
-import { useThemeStore } from "@/stores/use-theme-store";
+import { useResolvedTheme } from "@/components/layout/force-dark-theme";
 import { channelProtocolForConfig, type AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeMetadata } from "../types";
 
@@ -48,7 +48,7 @@ export function CanvasVideoSettingsPopover({
     placement = "topLeft",
     visualOnly = false,
 }: CanvasVideoSettingsPopoverProps) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useResolvedTheme()];
     const buttonRef = useRef<HTMLSpanElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);

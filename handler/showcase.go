@@ -81,12 +81,12 @@ func ShowcaseThumbnail(w http.ResponseWriter, r *http.Request, workID, objectID 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	sizeText := r.URL.Query()["size"]
 	if len(sizeText) != 1 {
-		FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		FailWithStatus(w, http.StatusBadRequest, "size 必须为 32、160、640 或 1600")
 		return
 	}
 	size, err := strconv.Atoi(sizeText[0])
 	if err != nil {
-		FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+		FailWithStatus(w, http.StatusBadRequest, "size 必须为 32、160、640 或 1600")
 		return
 	}
 	file, err := service.ShowcaseThumbnail(r.Context(), workID, objectID, r.Method, size)
@@ -95,7 +95,7 @@ func ShowcaseThumbnail(w http.ResponseWriter, r *http.Request, workID, objectID 
 		case errors.Is(err, service.ErrShowcaseNotFound):
 			failShowcase(w, err)
 		case errors.Is(err, service.ErrThumbnailSize):
-			FailWithStatus(w, http.StatusBadRequest, "size 必须为 160、640 或 1600")
+			FailWithStatus(w, http.StatusBadRequest, "size 必须为 32、160、640 或 1600")
 		case errors.Is(err, service.ErrThumbnailMissing):
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Retry-After", "2")

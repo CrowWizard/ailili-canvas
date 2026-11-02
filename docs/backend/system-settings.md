@@ -9,6 +9,8 @@ description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 
 后台公开配置分为「模型与默认值」「模型算力点」「系统提示词」「访问控制」，每组有独立保存按钮，只提交本组内容；没有公开配置总保存按钮或整体 JSON 编辑。其他组未保存的草稿不会被提交或回填覆盖。私有配置保留原编辑方式，但只保存私有配置。
 
+私有配置中的 `usageReport` 用于 new-api 上游消耗同步和日报 Webhook。同步任务复用每个渠道的 API Key，请求渠道根地址下的 `/api/log/token`，只查询 `type=2` 消费记录。`dailyCron` 默认每天 09:00，按 `Asia/Shanghai` 统计前一天；`syncCron` 默认每 10 分钟。渠道的 `upstreamUsage.dailyThreshold` 只比较 new-api 原始 `quota`，不换算货币单位；`pageSize` 达到返回上限时会记录同步错误，避免静默漏算。
+
 `GET /api/settings` 和管理员 `GET /api/admin/settings` 的读取对象不变，HTTP 响应仍为 `{ code, data, msg }`。写入使用 `POST /api/admin/settings/public/models|pricing|prompts|access` 及 `/api/admin/settings/private`，请求和响应只包含本组；旧整体写入入口已移除。字段见 [接口约定](./api-response.md#系统配置)。
 
 读取配置以一条 PostgreSQL 聚合查询获取私有配置、公开字段、模型及价格档位，使用同一语句快照，减少串行数据库往返；不增加进程缓存，其他实例成功保存的设置在下一次读取可见。保存计价时批量读取模型类型，避免逐模型查询。普通用户响应仍不包含渠道密钥。

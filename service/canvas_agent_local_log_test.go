@@ -31,16 +31,25 @@ const canvasAgentDiagnosticTestSecret = "local-guard-provider-secret"
 
 func canvasAgentDiagnosticTestLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
-	previousDir, previousWriter := appconfig.Cfg.AILogDir, log.Writer()
+	aiCallLogTestMu.Lock()
+	previousDir, previousWriter, previousLogSink := appconfig.Cfg.AILogDir, log.Writer(), aiCallLogWriter
+	previousLogs := canvasAgentDiagnosticTestLogSink
 	appconfig.Cfg.AILogDir = t.TempDir()
 	var stdout bytes.Buffer
+	canvasAgentDiagnosticTestLogSink = []model.AICallLog{}
+	aiCallLogWriter = func(item model.AICallLog) error { canvasAgentDiagnosticTestLogSink = append(canvasAgentDiagnosticTestLogSink, item); return nil }
 	log.SetOutput(&stdout)
 	t.Cleanup(func() {
 		appconfig.Cfg.AILogDir = previousDir
 		log.SetOutput(previousWriter)
+		aiCallLogWriter = previousLogSink
+		canvasAgentDiagnosticTestLogSink = previousLogs
+		aiCallLogTestMu.Unlock()
 	})
 	return &stdout
 }
+
+var canvasAgentDiagnosticTestLogSink []model.AICallLog
 
 func canvasAgentDiagnosticTestExecution() (*AgentExecution, model.ModelChannel) {
 	return &AgentExecution{
@@ -336,11 +345,7 @@ func TestCanvasAgentDiagnosticGuardClassification(t *testing.T) {
 		if !errors.Is(err, test.err) || errors.Unwrap(err) != original {
 			t.Fatalf("%s error chain changed: %v", test.code, err)
 		}
-		items, readErr := readAICallLogs()
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		d := canvasAgentDiagnosticTestMetadata(t, items[len(items)-1])
+		d := canvasAgentDiagnosticTestMetadata(t, canvasAgentDiagnosticTestLogSink[len(canvasAgentDiagnosticTestLogSink)-1])
 		if d.ErrorCode != test.code || d.LocalStatus != http.StatusBadRequest {
 			t.Fatalf("guard not classified: want=%s got=%+v", test.code, d)
 		}

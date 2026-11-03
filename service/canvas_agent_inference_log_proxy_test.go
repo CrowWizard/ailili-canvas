@@ -21,8 +21,11 @@ import (
 
 const canvasAgentLogProxySecret = "provider-log-secret-do-not-record"
 
+var canvasAgentProxyLogSink []model.AICallLog
+
 func newCanvasAgentLogProxyFixture(t *testing.T, protocol string, extraConfig map[string]any, handler func(http.ResponseWriter, *http.Request, []byte)) (*canvasAgentProviderProxy, <-chan string) {
 	t.Helper()
+	aiCallLogTestMu.Lock()
 	requests := make(chan string, 8)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -34,12 +37,17 @@ func newCanvasAgentLogProxyFixture(t *testing.T, protocol string, extraConfig ma
 		requests <- string(body)
 		handler(w, r, body)
 	}))
-	previousClient, previousLogDir := safeProxyHTTPClient, config.Cfg.AILogDir
+	previousClient, previousLogDir, previousWriter, previousLogs := safeProxyHTTPClient, config.Cfg.AILogDir, aiCallLogWriter, canvasAgentProxyLogSink
 	safeProxyHTTPClient = upstream.Client()
 	config.Cfg.AILogDir = t.TempDir()
+	canvasAgentProxyLogSink = []model.AICallLog{}
+	aiCallLogWriter = func(item model.AICallLog) error { canvasAgentProxyLogSink = append(canvasAgentProxyLogSink, item); return nil }
 	t.Cleanup(func() {
 		safeProxyHTTPClient = previousClient
 		config.Cfg.AILogDir = previousLogDir
+		aiCallLogWriter = previousWriter
+		canvasAgentProxyLogSink = previousLogs
+		aiCallLogTestMu.Unlock()
 	})
 	t.Cleanup(upstream.Close)
 	cfg := map[string]any{"textModel": "log-model", "apiKey": canvasAgentLogProxySecret}
@@ -78,9 +86,9 @@ func postCanvasAgentLogProxy(t *testing.T, proxy *canvasAgentProviderProxy, body
 
 func canvasAgentProxyLogs(t *testing.T, count int) []model.AICallLog {
 	t.Helper()
-	logs, err := readAICallLogs()
-	if err != nil {
-		t.Fatal(err)
+	logs := canvasAgentDiagnosticTestLogSink
+	if len(canvasAgentProxyLogSink) > len(logs) {
+		logs = canvasAgentProxyLogSink
 	}
 	if len(logs) != count {
 		t.Fatalf("expected %d persisted inference logs, got %d: %+v", count, len(logs), logs)

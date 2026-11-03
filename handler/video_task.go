@@ -325,7 +325,9 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 			storageKey = key
 		}
 	}
-	saveAIProxyLog(logContext, status, string(transformed), firstNonEmpty(parsed.Error, ""))
+	if service.ShouldLogVideoPoll(parsed.Status, status) {
+		saveAIProxyLog(logContext, status, string(transformed), firstNonEmpty(parsed.Error, ""))
+	}
 	return service.VideoTaskPollUpdate{
 		Status:       parsed.Status,
 		Progress:     parsed.Progress,

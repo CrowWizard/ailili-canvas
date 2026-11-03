@@ -457,6 +457,14 @@ func IsCompletedVideoTaskStatus(status string) bool {
 func IsFailedVideoTaskStatus(status string) bool {
 	return NormalizeVideoTaskStatus(status) == "failed"
 }
+
+func ShouldLogVideoPoll(status string, httpStatus int) bool {
+	if httpStatus < 200 || httpStatus >= 400 {
+		return true
+	}
+	return IsCompletedVideoTaskStatus(status) || IsFailedVideoTaskStatus(status)
+}
+
 func normalizeStoredVideoTaskFailure(task model.VideoTask) model.VideoTask {
 	if IsFailedVideoTaskStatus(task.Status) || strings.TrimSpace(task.Error) != "" || strings.TrimSpace(task.LastResponse) == "" {
 		return task

@@ -93,5 +93,5 @@ func AdminDeleteAICallLogs(w http.ResponseWriter, r *http.Request) {
 		FailError(w, err)
 		return
 	}
-	OK(w, map[string]int{"removedFiles": removed})
+	OK(w, map[string]int64{"deletedRecords": removed})
 }

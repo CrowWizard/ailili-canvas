@@ -305,7 +305,7 @@ export async function fetchAdminAICallLogs(token: string, query: AdminUserQuery 
 }
 
 export async function deleteAdminAICallLogs(token: string, olderThanDays = 7) {
-    return apiDelete<{ removedFiles: number }>(`/api/admin/ai-logs?olderThanDays=${encodeURIComponent(String(olderThanDays))}`, token);
+    return apiDelete<{ deletedRecords: number }>(`/api/admin/ai-logs?olderThanDays=${encodeURIComponent(String(olderThanDays))}`, token);
 }
 
 export type AdminSettings = {

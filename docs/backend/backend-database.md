@@ -61,6 +61,7 @@ description: 当前后端主要数据表与字段说明
 - `showcase_files`
 - `showcase_clones`
 - `ai_models`
+- `ai_call_logs`
 - `user_ai_models`
 - `agent_skills`
 - `agent_skill_files`

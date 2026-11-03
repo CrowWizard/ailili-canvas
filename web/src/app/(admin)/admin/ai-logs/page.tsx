@@ -53,7 +53,7 @@ export default function AdminAICallLogsPage() {
         setClearing(true);
         try {
             const result = await deleteAdminAICallLogs(token, clearDays);
-            message.success(`已清理 ${result.removedFiles} 个日志文件`);
+            message.success(`已清理 ${result.deletedRecords} 条日志记录`);
             setPage(1);
             await loadLogs();
         } catch (error) {

@@ -44,6 +44,21 @@ type newAPIUsageResponse struct {
 	} `json:"data"`
 }
 
+func validateUsageWebhookResponse(statusCode int, body []byte) error {
+	if statusCode < 200 || statusCode >= 300 {
+		return fmt.Errorf("Webhook 返回 HTTP %d", statusCode)
+	}
+	var result struct {
+		ErrCode int    `json:"errcode"`
+		Code    int    `json:"code"`
+		Message string `json:"errmsg"`
+	}
+	if json.Unmarshal(body, &result) == nil && (result.ErrCode != 0 || result.Code != 0) {
+		return fmt.Errorf("Webhook 拒绝消息: %s", strings.TrimSpace(result.Message))
+	}
+	return nil
+}
+
 func StartUpstreamUsageScheduler() {
 	upstreamUsageOnce.Do(func() {
 		location, err := time.LoadLocation("Asia/Shanghai")
@@ -157,19 +172,7 @@ func SyncChannelUpstreamUsage(channel model.ModelChannel) error {
 	if pageSize < 1 || pageSize > 1000 {
 		pageSize = 100
 	}
-	root, err := url.Parse(strings.TrimRight(channel.BaseURL, "/"))
-	if err != nil {
-		return errors.New("new-api 日志地址无效")
-	}
-	root.Path = strings.TrimSuffix(strings.TrimRight(root.Path, "/"), "/v1") + "/api/log/token"
-	baseURL := root
-	query := baseURL.Query()
-	query.Set("type", "2")
-	query.Set("start_timestamp", fmt.Sprint(start))
-	query.Set("end_timestamp", fmt.Sprint(now))
-	query.Set("page_size", fmt.Sprint(pageSize))
-	baseURL.RawQuery = query.Encode()
-	request, err := http.NewRequest(http.MethodGet, baseURL.String(), nil)
+	request, err := buildUpstreamUsageRequest(channel, start, now, pageSize)
 	if err != nil {
 		return err
 	}
@@ -212,6 +215,26 @@ func SyncChannelUpstreamUsage(channel model.ModelChannel) error {
 	}
 	state.LastSuccess, state.LastError = now, ""
 	return repository.SaveUpstreamUsageSyncState(state)
+}
+
+func buildUpstreamUsageRequest(channel model.ModelChannel, start, end int64, pageSize int) (*http.Request, error) {
+	root, err := url.Parse(strings.TrimRight(channel.BaseURL, "/"))
+	if err != nil {
+		return nil, errors.New("new-api 日志地址无效")
+	}
+	root.Path = strings.TrimSuffix(strings.TrimRight(root.Path, "/"), "/v1") + "/api/log/token"
+	query := root.Query()
+	query.Set("type", "2")
+	query.Set("start_timestamp", fmt.Sprint(start))
+	query.Set("end_timestamp", fmt.Sprint(end))
+	query.Set("page_size", fmt.Sprint(pageSize))
+	root.RawQuery = query.Encode()
+	request, err := http.NewRequest(http.MethodGet, root.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	SetModelChannelAuthHeader(request, channel)
+	return request, nil
 }
 
 func SendPreviousDayUsageReport() {
@@ -289,23 +312,12 @@ func deliverUsageReport(target, kind, period, channelID, content string) error {
 		return err
 	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		err = fmt.Errorf("Webhook 返回 HTTP %d", response.StatusCode)
-		_ = finish("", err.Error())
-		return err
-	}
 	responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if readErr != nil {
 		_ = finish("", readErr.Error())
 		return readErr
 	}
-	var webhookResult struct {
-		ErrCode int    `json:"errcode"`
-		Code    int    `json:"code"`
-		Message string `json:"errmsg"`
-	}
-	if json.Unmarshal(responseBody, &webhookResult) == nil && (webhookResult.ErrCode != 0 || webhookResult.Code != 0) {
-		err = fmt.Errorf("Webhook 拒绝消息: %s", strings.TrimSpace(webhookResult.Message))
+	if err := validateUsageWebhookResponse(response.StatusCode, responseBody); err != nil {
 		_ = finish("", err.Error())
 		return err
 	}

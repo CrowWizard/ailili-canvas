@@ -360,3 +360,58 @@ func TestBillingLogFailureRollsBackEveryMonetaryMutation(t *testing.T) {
 		t.Fatalf("failed transactions leaked logs: got %d, want reservation only", logs)
 	}
 }
+
+func TestClaimUsageReportDeliveryIsExclusive(t *testing.T) {
+	db := billingTestDB(t)
+	if err := db.AutoMigrate(&model.UsageReportDelivery{}); err != nil {
+		t.Fatal(err)
+	}
+	const workers = 16
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	claims := 0
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			claimed, err := claimUsageReportDelivery(db, model.UsageReportDelivery{ID: uuid.NewString(), Kind: "daily", Period: "2025-01-03"}, "2025-01-03T00:00:00Z", "2025-01-02T23:58:00Z")
+			if err != nil {
+				errs <- err
+				return
+			}
+			if claimed {
+				mu.Lock()
+				claims++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if claims != 1 {
+		t.Fatalf("successful claims = %d, want 1", claims)
+	}
+}
+
+func TestUsageReportDeliveryFailureCanBeReclaimed(t *testing.T) {
+	db := billingTestDB(t)
+	if err := db.AutoMigrate(&model.UsageReportDelivery{}); err != nil {
+		t.Fatal(err)
+	}
+	first := model.UsageReportDelivery{ID: uuid.NewString(), Kind: "daily", Period: "2025-01-04"}
+	claimed, err := claimUsageReportDelivery(db, first, "2025-01-04T00:00:00Z", "2025-01-03T23:58:00Z")
+	if err != nil || !claimed {
+		t.Fatalf("initial claim = %v, %v", claimed, err)
+	}
+	if err := db.Model(&model.UsageReportDelivery{}).Where("kind = ? AND period = ?", "daily", "2025-01-04").Updates(map[string]any{"claimed_at": "", "last_error": "HTTP 500"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	claimed, err = claimUsageReportDelivery(db, model.UsageReportDelivery{ID: uuid.NewString(), Kind: "daily", Period: "2025-01-04"}, "2025-01-04T00:01:00Z", "2025-01-03T23:59:00Z")
+	if err != nil || !claimed {
+		t.Fatalf("retry claim = %v, %v", claimed, err)
+	}
+}

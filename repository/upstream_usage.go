@@ -102,9 +102,13 @@ func ClaimUsageReportDelivery(item model.UsageReportDelivery, now, staleBefore s
 	if err != nil {
 		return false, err
 	}
+	return claimUsageReportDelivery(db, item, now, staleBefore)
+}
+
+func claimUsageReportDelivery(db *gorm.DB, item model.UsageReportDelivery, now, staleBefore string) (bool, error) {
 	item.ClaimedAt = now
 	claimed := false
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "kind"}, {Name: "period"}, {Name: "channel_id"}},
 			DoNothing: true,

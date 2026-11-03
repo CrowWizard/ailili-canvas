@@ -214,3 +214,43 @@ func TestPublicChannelInfosExcludeSecretsAndDetachModelLists(t *testing.T) {
 		t.Fatal("public channel model list aliases private configuration")
 	}
 }
+
+func TestSyncChannelUpstreamUsageBuildsRequest(t *testing.T) {
+	channel := model.ModelChannel{ID: "channel-test", BaseURL: "https://example.test/v1", APIKey: "secret", UpstreamUsage: model.UpstreamUsageSetting{PageSize: 50, OverlapMinutes: 5}}
+	got, err := buildUpstreamUsageRequest(channel, 100, 200, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || got.URL.Path != "/api/log/token" || got.URL.Query().Get("type") != "2" || got.URL.Query().Get("page_size") != "50" {
+		t.Fatalf("unexpected upstream usage request: %v", got)
+	}
+	if got.Header.Get("Authorization") == "" {
+		t.Fatal("channel authorization header missing")
+	}
+}
+
+func TestUsageWebhookResponseValidation(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   int
+		body     string
+		wantErr  bool
+		contains string
+	}{
+		{name: "http failure", status: 500, body: `{}`, wantErr: true, contains: "HTTP 500"},
+		{name: "business code", status: 200, body: `{"errcode":19024,"errmsg":"denied"}`, wantErr: true, contains: "denied"},
+		{name: "alternate business code", status: 200, body: `{"code":1}`, wantErr: true, contains: "拒绝"},
+		{name: "success", status: 200, body: `{"errcode":0,"code":0}`, wantErr: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateUsageWebhookResponse(tt.status, []byte(tt.body))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error=%v wantErr=%v", err, tt.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), tt.contains) {
+				t.Fatalf("error=%q missing %q", err, tt.contains)
+			}
+		})
+	}
+}

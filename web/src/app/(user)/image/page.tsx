@@ -18,6 +18,7 @@ import {
     FolderPlus,
     History,
     ImagePlus,
+    ZoomIn,
     PanelBottom,
     PanelLeft,
     PenLine,
@@ -2031,6 +2032,7 @@ function ResultImageCard({
     onDownload: (image: GeneratedImage, index: number) => void;
     onSaveAsset: (image: GeneratedImage, index: number) => Promise<void>;
 }) {
+    const [zoomOpen, setZoomOpen] = useState(false);
     return (
         <div className="group/card overflow-hidden rounded-lg border border-[var(--workspace-border)] bg-[var(--workspace-surface)] ">
             <div className="relative aspect-[4/3] bg-[var(--workspace-surface-muted)] ">
@@ -2044,7 +2046,12 @@ function ResultImageCard({
                         新生成
                     </Tag>
                 </div>
-                <ProgressivePreviewImage thumbnail={640} storageKey={image.storageKey} src={image.dataUrl} alt={`生成结果 ${index + 1}`} />
+                <ProgressivePreviewImage thumbnail={640} storageKey={image.storageKey} src={image.dataUrl} alt={`生成结果 ${index + 1}`} preview={{ open: zoomOpen, onOpenChange: setZoomOpen }} />
+                <div className="absolute bottom-1.5 right-1.5 z-10">
+                    <Tooltip title="放大图片">
+                        <Button aria-label="放大图片" size="small" className="!h-8 !w-8 !min-w-8 !border-[var(--workspace-border)] !bg-[var(--workspace-surface)] !p-0 !text-[var(--workspace-ink)] shadow-sm" icon={<ZoomIn className="size-4" />} onClick={() => setZoomOpen(true)} />
+                    </Tooltip>
+                </div>
                 <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md border border-transparent bg-transparent text-sm font-semibold text-[var(--workspace-ink)] opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => void onEdit(image, index)}>@</button>
             </div>
             <TaskInfo result={result} onCopyPrompt={onCopyPrompt} />
@@ -2192,6 +2199,7 @@ function HistoryLogCard({
     const displayImages = log.images.filter((image) => Boolean(image.dataUrl));
     const firstImage = displayImages[0];
     const [expanded, setExpanded] = useState(false);
+    const [zoomOpen, setZoomOpen] = useState(false);
     const [categoryOpen, setCategoryOpen] = useState(false);
     const [categoryName, setCategoryName] = useState("");
     useEffect(() => {
@@ -2226,7 +2234,7 @@ function HistoryLogCard({
         <div className={`group/card overflow-hidden rounded-lg border bg-[var(--workspace-surface)] ${active || selected ? "border-[var(--user-action-bg)]" : "border-[var(--workspace-border)]"}`}>
             <div className="relative aspect-[4/3] bg-[var(--workspace-surface-muted)] ">
                 <div className={`absolute left-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100 ${selected ? "opacity-100" : "opacity-0"}`}>
-                    <Checkbox aria-label="选择生成记录" className="[&_.ant-checkbox-checked_.ant-checkbox-inner]:!border-[var(--user-action-bg)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!bg-[var(--user-action-bg)] [&_.ant-checkbox-inner:after]:!border-[var(--user-action-foreground)]" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
+                    <Checkbox aria-label="选择生成记录" className="[&_.ant-checkbox-inner]:!border-[var(--workspace-muted)] [&:hover_.ant-checkbox-inner]:!border-[var(--workspace-ring)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!border-[var(--workspace-selected)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!bg-[var(--workspace-selected)] [&_.ant-checkbox-checked_.ant-checkbox-inner:after]:!border-[var(--workspace-ink)]" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
                     <Button aria-label="删除" size="small" type="primary" className="!h-6 !w-6 !border-transparent !p-0 !shadow-none" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                 </div>
                 <div className="absolute right-1.5 top-1.5 z-10 flex gap-1">
@@ -2240,7 +2248,12 @@ function HistoryLogCard({
                 </div>
                 {firstImage ? (
                     <>
-                        <ProgressivePreviewImage thumbnail={640} storageKey={firstImage.storageKey} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} />
+                        <ProgressivePreviewImage thumbnail={640} storageKey={firstImage.storageKey} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} preview={{ open: zoomOpen, onOpenChange: setZoomOpen }} />
+                        <div className="absolute bottom-1.5 right-1.5 z-10">
+                            <Tooltip title="放大图片">
+                                <Button aria-label="放大图片" size="small" className="!h-8 !w-8 !min-w-8 !border-[var(--workspace-border)] !bg-[var(--workspace-surface)] !p-0 !text-[var(--workspace-ink)] shadow-sm" icon={<ZoomIn className="size-4" />} onClick={() => setZoomOpen(true)} />
+                            </Tooltip>
+                        </div>
                         <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md border border-transparent bg-transparent text-sm font-semibold text-[var(--workspace-ink)] opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onMention(log, firstImage, 0)}>@</button>
                     </>
                 ) : log.status === "生成中" ? (
@@ -2256,8 +2269,8 @@ function HistoryLogCard({
                 )}
                 {displayImages.length > 1 ? (
                     <div className="absolute bottom-1.5 left-12 right-1.5 flex gap-1 overflow-hidden">
-                        {displayImages.slice(0, 4).map((image) => (
-                            <ControlledImage thumbnail={160} key={image.id} src={image.dataUrl} alt="" className="size-8 shrink-0 rounded border border-[var(--workspace-border)] object-cover shadow-sm " />
+                        {displayImages.slice(0, 4).map((image, imageIndex) => (
+                            <ControlledPreviewImage thumbnail={160} key={image.id} storageKey={image.storageKey} src={image.dataUrl} alt={`历史附图 ${imageIndex + 1}`} className="size-8 shrink-0 rounded border border-[var(--workspace-border)] object-cover shadow-sm " />
                         ))}
                     </div>
                 ) : null}

@@ -186,10 +186,11 @@ export function ProgressivePreviewImage({ src = "", storageKey, thumbnail = 640,
         observer.observe(element);
         return () => observer.disconnect();
     }, [loading]);
+    const displaySource = highMedia.thumbnailStatus === "failed" ? previewMedia.url : highMedia.url;
     return (
         <span ref={hostRef} className="relative block size-full overflow-hidden">
             {progressive && lowMedia.url ? <img src={lowMedia.url} alt="" aria-hidden className={`absolute inset-0 size-full object-cover ${highLoaded || !lowLoaded ? "opacity-0" : "opacity-100"} blur-xl scale-105`} onLoad={() => setLowLoaded(true)} onError={() => { void lowMedia.onError(); }} /> : null}
-            {highMedia.url ? <Image {...props} src={highMedia.url} loading={loading} preview={preview === false ? false : { ...(typeof preview === "object" ? preview : {}), src: previewMedia.url }} className={`absolute inset-0 !size-full object-cover motion-safe:transition-opacity motion-safe:duration-300 ${progressive && !highLoaded ? "opacity-0" : "opacity-100"}`} onLoad={(event) => { setHighLoaded(true); onLoad?.(event); }} onError={(event) => { void highMedia.onError(); onError?.(event); }} /> : null}
+            {displaySource ? <Image {...props} src={displaySource} loading={loading} styles={{ root: { position: "absolute", inset: 0, width: "100%", height: "100%" }, image: { width: "100%", height: "100%", objectFit: "cover" } }} preview={preview === false ? false : { ...(typeof preview === "object" ? preview : {}), src: previewMedia.url }} className={`absolute inset-0 !size-full motion-safe:transition-opacity motion-safe:duration-300 ${progressive && !highLoaded ? "opacity-0" : "opacity-100"}`} onLoad={(event) => { setHighLoaded(true); onLoad?.(event); }} onError={(event) => { void highMedia.onError(); onError?.(event); }} /> : null}
         </span>
     );
 }

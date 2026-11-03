@@ -495,6 +495,9 @@ func normalizedVideoTaskOutcome(status, errorMessage, videoURL string) string {
 
 func videoTaskErrorCode(detail, message string) string {
 	combined := detail + "\n" + message
+	if strings.Contains(combined, "FaceDetectionSuspect") {
+		return "FaceDetectionSuspect"
+	}
 	if strings.Contains(combined, "DataInspectionFailed") || strings.Contains(strings.ToLower(combined), "green net check") {
 		return "DataInspectionFailed"
 	}
@@ -525,6 +528,9 @@ func videoTaskErrorCodeFromPayload(payload map[string]any) string {
 }
 
 func videoTaskUserMessage(code, message, detail string) string {
+	if code == "FaceDetectionSuspect" {
+		return "疑似包含真人面部，模型分控生成失败"
+	}
 	hint := videoTaskErrorHint(code, message+"\n"+detail)
 	if strings.TrimSpace(code) != "" {
 		return strings.TrimSpace(code) + "：" + hint

@@ -311,8 +311,9 @@ export async function recoverVideoMedia(input: { url?: string; storageKey?: stri
 export function formatVideoTaskError(task: VideoResponse) {
     const detail = typeof (task as Record<string, unknown>).error_detail === "string" ? String((task as Record<string, unknown>).error_detail) : "";
     const raw = task.error?.message || "";
+    const combined = `${task.error?.code || ""}\n${raw}\n${detail}`;
+    if (/FaceDetectionSuspect/i.test(combined)) return "疑似包含真人面部，模型分控生成失败";
     if (/[\u4e00-\u9fff]/.test(raw) && !raw.trim().startsWith("{")) return raw.trim();
-    const combined = `${raw}\n${detail}`;
     const code = task.error?.code || (/DataInspectionFailed|Green net check|inappropriate content/i.test(combined) ? "DataInspectionFailed" : "");
     const hint = videoTaskErrorHint(code, combined, raw);
     return code ? `${code}：${hint}` : hint;

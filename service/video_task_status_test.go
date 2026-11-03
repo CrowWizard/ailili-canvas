@@ -45,3 +45,20 @@ func TestVideoTaskResponseNormalizesFailureFromLastProviderResponse(t *testing.T
 		t.Fatalf("unexpected provider rejection: %#v", response["error"])
 	}
 }
+
+func TestVideoTaskResponseFaceDetectionSuspect(t *testing.T) {
+	const payload = `{"billingUsage":{"reported":false},"id":"task-test","model":"wan3.0-video","progress":100,"status":"failed","error":{"code":"FaceDetectionSuspect","message":"The input content is suspected to include real human faces."}}`
+	for _, task := range []model.VideoTask{
+		{Status: "failed", Error: "The input content is suspected to include real human faces.", ErrorDetail: payload},
+		{Status: "failed", Error: "FaceDetectionSuspect"},
+	} {
+		response := VideoTaskResponse(task)
+		errorPayload, ok := response["error"].(map[string]any)
+		if !ok || errorPayload["code"] != "FaceDetectionSuspect" || errorPayload["message"] != "疑似包含真人面部，模型分控生成失败" {
+			t.Fatalf("unexpected face detection error: %#v", response["error"])
+		}
+		if response["status"] != "failed" || response["error_detail"] != task.ErrorDetail {
+			t.Fatalf("status or original detail changed: %#v", response)
+		}
+	}
+}

@@ -12,6 +12,29 @@ import (
 	"github.com/CrowWizard/canvas/model"
 )
 
+func TestNormalizePrivateSettingDefaultsUpstreamUsageOptions(t *testing.T) {
+	setting := normalizePrivateSetting(model.PrivateSetting{Channels: []model.ModelChannel{{}}})
+	if setting.UsageReport.DailyEnabled == nil || !*setting.UsageReport.DailyEnabled {
+		t.Fatal("daily report should default to enabled")
+	}
+	if setting.UsageReport.ThresholdAlertsEnabled == nil || !*setting.UsageReport.ThresholdAlertsEnabled {
+		t.Fatal("threshold alerts should default to enabled")
+	}
+	if setting.UsageReport.OverlapMinutes != 10 || setting.Channels[0].UpstreamUsage.OverlapMinutes != 10 || setting.Channels[0].UpstreamUsage.PageSize != 100 {
+		t.Fatalf("unexpected defaults: %+v %+v", setting.UsageReport, setting.Channels[0].UpstreamUsage)
+	}
+}
+
+func TestNormalizePrivateSettingClampsUpstreamUsageOptions(t *testing.T) {
+	setting := normalizePrivateSetting(model.PrivateSetting{
+		UsageReport: model.UsageReportSetting{OverlapMinutes: 2000},
+		Channels:    []model.ModelChannel{{UpstreamUsage: model.UpstreamUsageSetting{OverlapMinutes: -1, PageSize: 5000}}},
+	})
+	if setting.UsageReport.OverlapMinutes != 10 || setting.Channels[0].UpstreamUsage.OverlapMinutes != 10 || setting.Channels[0].UpstreamUsage.PageSize != 100 {
+		t.Fatalf("unexpected normalized values: %+v %+v", setting.UsageReport, setting.Channels[0].UpstreamUsage)
+	}
+}
+
 func TestFetchAdminChannelModelsParsesOpenAIModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {

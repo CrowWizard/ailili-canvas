@@ -4,6 +4,7 @@ package model
 type ShowcaseWork struct {
 	Price         int    `json:"price" gorm:"not null;default:0"`
 	ClonedProjectID string `json:"clonedProjectId,omitempty" gorm:"-"`
+    ClonedLogID string `json:"clonedLogId,omitempty" gorm:"-"`
 	ID            string `json:"id" gorm:"primaryKey"`
 	OwnerUserID   string `json:"ownerUserId" gorm:"index"`
 	AuthorName    string `json:"authorName"`
@@ -36,6 +37,7 @@ type ShowcaseClone struct {
     UserID string `json:"userId" gorm:"primaryKey"`
     WorkID string `json:"workId" gorm:"primaryKey"`
     ProjectID string `json:"projectId"`
+    LogID string `json:"logId"`
     Price int `json:"price"`
     CreatedAt string `json:"createdAt"`
 }

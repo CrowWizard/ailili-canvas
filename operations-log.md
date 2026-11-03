@@ -1,5 +1,20 @@
 # Operations Log
 
+- 调整重试语义：画布仍运行的图片／音频／视频任务从节点“重试”入口查询原任务，失败后图片／音频重生成改用唯一任务 ID；查询失败显式提示且不提交新任务。视频工作台两处重试统一先确认会提交新任务且可能再次计费，参数缺失、创建失败及成功路径显示反馈。待补款账单映射为“当前未提交新任务；补足余额并由管理员结算后，再重新生成”。TDD 契约先失败后实现，相关 Node 回归 9 项通过，`git diff --check` 通过。anatomy 日志原文是模型上下文中的资源/工具约束和 1/100 轮次标注，不是 worker 执行结果或错误；本次未改其配置。未运行浏览器／实际计费测试、未构建、未重打包或部署。
+
+- 添加节点菜单选项原为 h-16（64px）、44px 图标底座和双行说明，标准右键菜单为 h-8（32px）。将共用 ConnectionCreateOption 改为 32px 单行、16px 图标、12px 文字，两个创建菜单容器统一 w-52、p-1.5；说明保留为 title，业务回调不变。新增源码契约先失败后通过，未执行构建、类型或浏览器验收；未重打现有更新包、未部署。已同步 todo 与 pending-test。
+
+- 按用户授权在 `43.255.159.8` 仅构建 API Docker 镜像：登录 Shell 显式导出 CANVES_PASSWORD 并在子进程验证存在，未输出密码；本地与远端源码摘要均匹配批次 ebe87bf47b2c4aac99af。独立上下文为 `/opt/infinite-canvas-docker/build-checks/ebe87bf47b2c4aac99af/source`。首次构建专用 playbook 因 YAML 引号解析失败，尚未连接远端；修正后执行成功，Ansible failed=0、unreachable=0。Docker 24 步构建成功（Go 编译层命中缓存），镜像 `infinite-canvas-api:build-check-ebe87bf47b2c4aac99af`，ID `sha256:3d498011e5fbe20bf9e4db3bd6494eae3b7282a8253a24f331d65165cb3bd963`，平台 linux/amd64。未启动应用容器、未改 Compose/current、未重启服务或操作数据库。构建日志保留在本次 manual-build 目录的 api-docker-build.log，未重打更新总包，原摘要不变。
+
+- 手动打包完成：Node 直接构建并限制 RAYON_NUM_THREADS=1 后退出码 0，26 个静态页面导出完成（现有配置跳过类型检查）。生成批次 ebe87bf47b2c4aac99af，API 源码 613100 字节／319 文件，前端归档 81261885 字节／708 文件；总包 81893498 字节，SHA-256 为 068907292467d70db597a212ff30e310f2123e5e70feb258086ad4b2ffda80c7。校验内外归档摘要、成员路径、用户端／后台／工作台入口以及总包与目录逐项一致性均通过。旧包已备份到 `.deploy-artifacts/manual-build-2f4a7b3e8c4c/previous-manual-update`，当前目录及总包已替换为新批次。未连接服务器、未构建目标 API Docker 镜像、未执行部署或改版本／提交 Git；todo 与 pending-test 已同步。
+
+- 按 canvas-manual-update 准备配套更新包：校验既有两份归档成功，冻结 newui 基准提交 e04ba0b 及当前未提交业务修改到 `.deploy-artifacts/manual-build-2f4a7b3e8c4c`，API 源码归档已生成并核对内部导入、资源及新文件。首次前端 webpack 构建发生 SIGSEGV，未替换旧更新包；诊断子任务额度耗尽未产出。确认 SWC 可加载、本机可用内存约 7 GiB 后，改用 Node 直接执行并限制 RAYON_NUM_THREADS=1，结果待构建终态确认。未连接服务器、未修改版本或提交 Git。
+
+- 付费作品公开详情在 showcaseDetail 序列化前过滤提示词字段、创作内容、音频指令及文字／配置等非媒体节点正文；不改存储快照或克隆路径，免费作品与公开媒体结果保持不变。测试先因付费文字泄露失败，实现后 `go test ./service -run TestShowcase -count=1` 通过。主会话核对过滤覆盖节点展开与嵌套字段、公开响应不含 SnapshotJSON；未执行浏览器验收、构建、类型／独立语法检查、部署或提交推送。已更新 API、todo 与 pending-test。
+
+- 作品克隆按类型保存：画布仍创建项目／Flow，图片／视频创建成功历史与媒体引用；购买归属增加 log_id，复用原锁与账本事务，重复克隆返回同一副本。核对发布 MediaObjectID 指向作品专用副本，克隆再次重映射至当前账号独立媒体；历史读取限制 user_id 与未删除状态。工作台已有 id 查询参数预览入口可接收新记录。
+- 详情页独立返回作品展示，业务按钮、只读及鼠标／键盘提示、缩放／展开操作合并底部 dock。新增返回入口测试先失败，删除旧返回首页后定向 Node 回归 8 项通过；Go Showcase service 测试通过，4 项 repository 事务测试缺少 BILLING_TEST_DATABASE_DSN 而跳过。安全审查子任务额度耗尽未产出，改由主会话静态核对，未冒充独立审查成功。未执行构建、类型／独立语法检查、浏览器验收、部署或本轮提交／推送。已同步数据库、API、todo 与 pending-test 文档。
+
 - GitHub 更新准备：用户确认提交全部业务代码及运行所需资源，排除临时目录、设计原图和资料压缩包；目标为 `origin/newui`，不发版本、不部署。已检查暂存文件清单及凭据模式，未发现匹配或超过 90 MiB 的文件。暂存空白检查发现 `web/src/app/globals.css` 已有文件末尾空行，原样保留并告知；此次未重新执行构建或测试。提交及推送结果以实际 Git 返回为准。
 
 - 作品详情改为当前内容区全高展示、8px 外留白，标题／作者／说明与业务操作移动至画布内悬浮窗；只读及展开控制浮于右下，作品列表不变。复用主题变量，窄屏纵向排列并限制说明窗高度，保持克隆价格、鉴权、下架和只读画布回调。布局契约先失败后实现，作品相关 6 项契约通过；未执行构建、类型／独立语法检查、浏览器最终布局验收或部署。已更新 todo／pending-test。

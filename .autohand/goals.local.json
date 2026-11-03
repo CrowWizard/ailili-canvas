@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "goals": {
+    "024d72ec-edd0-4f8f-831b-b98782f46d2c-1793672640550": {
+      "goalId": "bc096cbd-25f2-41fc-b83a-05450f271ead",
+      "objective": "为上游用量同步和Webhook流程补齐专门测试、运行测试并核对复合和文档一致性",
+      "status": "active",
+      "checkpoint": {
+        "summary": "用户明确授权将工作区所有变更（包括其他功能）提交并推送。此前发现 service/settings_test.go 导入 sync 和 repository 未使用，导致编译失败；该文件已尝试清理，需重新检查实际内容。",
+        "nextStep": "用户已授权提交并推送工作区全部变更。继续之前先检查真实 Git 状态及 remote。所有变更可一并纳入，但发现编译失败的 service/settings_test.go 必须先修复；验证后 add 全部、commit、push。",
+        "artifacts": [
+          "service/settings_test.go",
+          "service/upstream_usage.go",
+          "repository/upstream_usage.go",
+          "docs/progress/pending-test.md"
+        ],
+        "recordedAt": 1793683732745
+      },
+      "acceptanceCriteria": [
+        "同步查询、失败游标、Webhook claim 并发、失败重试与业务错误响应有针对性回归测试",
+        "Go 定向测试结果已核实，任何跳过均明确说明",
+        "上游用量设置、API 与数据库/待测试文档经对照一致",
+        "最终差异已复核且没有覆盖无关用户改动"
+      ],
+      "tokenBudget": 50000,
+      "timeBudgetSeconds": 1800,
+      "minTokensBeforeWrapUp": 5000,
+      "minTimeSecondsBeforeWrapUp": 1,
+      "tokensUsed": 0,
+      "timeUsedSeconds": 14.596,
+      "createdAt": 1793683179642,
+      "updatedAt": 1793683732745
+    }
+  },
+  "queue": [],
+  "completed": [],
+  "updatedAt": 1793683732745
+}

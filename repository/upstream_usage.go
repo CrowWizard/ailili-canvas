@@ -97,6 +97,44 @@ func GetUsageReportDelivery(kind, period, channelID string) (model.UsageReportDe
 	return item, err
 }
 
+func ClaimUsageReportDelivery(item model.UsageReportDelivery, now, staleBefore string) (bool, error) {
+	db, err := DB()
+	if err != nil {
+		return false, err
+	}
+	item.ClaimedAt = now
+	claimed := false
+	err = db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "kind"}, {Name: "period"}, {Name: "channel_id"}},
+			DoNothing: true,
+		}).Create(&item)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 1 {
+			claimed = true
+			return nil
+		}
+		result = tx.Model(&model.UsageReportDelivery{}).
+			Where("kind = ? AND period = ? AND channel_id = ? AND sent_at = '' AND (claimed_at = '' OR claimed_at < ?)", item.Kind, item.Period, item.ChannelID, staleBefore).
+			Updates(map[string]any{"id": item.ID, "claimed_at": now, "last_error": ""})
+		claimed = result.RowsAffected == 1
+		return result.Error
+	})
+	return claimed, err
+}
+
+func FinishUsageReportDelivery(kind, period, channelID, claimedAt, sentAt, lastError string) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Model(&model.UsageReportDelivery{}).
+		Where("kind = ? AND period = ? AND channel_id = ? AND claimed_at = ?", kind, period, channelID, claimedAt).
+		Updates(map[string]any{"claimed_at": "", "sent_at": sentAt, "last_error": lastError}).Error
+}
+
 func SaveUsageReportDelivery(item model.UsageReportDelivery) error {
 	db, err := DB()
 	if err != nil {

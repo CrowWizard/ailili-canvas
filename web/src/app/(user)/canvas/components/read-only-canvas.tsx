@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Clapperboard, Focus, Globe2, Group, ImageIcon, Info, Layers3, Minus, Music2, Plus, Settings2, Type, Video, X } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -82,7 +82,7 @@ function directorSnapshot(value: unknown) {
         .map((key) => [key, project[key]]));
 }
 
-export function ReadOnlyCanvas({ project }: { project: CanvasProject }) {
+export function ReadOnlyCanvas({ project, footerActions }: { project: CanvasProject; footerActions?: ReactNode }) {
     const colorTheme = useThemeStore((state) => state.theme);
     const theme = canvasThemes[colorTheme];
     const containerRef = useRef<HTMLDivElement>(null);
@@ -216,14 +216,17 @@ export function ReadOnlyCanvas({ project }: { project: CanvasProject }) {
                 {project.nodes.filter((node) => node.type === CanvasNodeType.Group).map((node) => <ReadonlyNode key={node.id} node={node} onInspect={setSelectedId} />)}
                 {project.nodes.filter((node) => node.type !== CanvasNodeType.Group).map((node) => <ReadonlyNode key={node.id} node={node} onInspect={setSelectedId} />)}
             </InfiniteCanvas>
-            <p className={styles.hint} id={hintId}>只读预览 · 拖动空白处移动 · 双指缩放 / Ctrl + 滚轮<span className={styles.keyboardHint}> · 聚焦画布后用方向键移动、+ / − 缩放</span></p>
             {!project.nodes.length ? <div className={styles.empty}>此作品的画布暂无节点</div> : null}
+            <div className={styles.bottomDock}>
+            <p className={styles.hint} id={hintId}>只读预览 · 拖动空白处移动 · 双指缩放 / Ctrl + 滚轮<span className={styles.keyboardHint}> · 聚焦画布后用方向键移动、+ / − 缩放</span></p>
             <div className={styles.toolbar} role="group" aria-label="画布视图控制">
                 <button type="button" onClick={() => zoom(0.8)} aria-label="缩小画布" title="缩小画布" disabled={viewport.k <= 0.05}><Minus size={17} aria-hidden="true" /></button>
                 <output className={styles.zoom} aria-label="当前缩放比例">{Math.round(viewport.k * 100)}%</output>
                 <button type="button" onClick={() => zoom(1.25)} aria-label="放大画布" title="放大画布" disabled={viewport.k >= 5}><Plus size={17} aria-hidden="true" /></button>
                 <span className={styles.divider} aria-hidden="true" />
                 <button type="button" className={styles.fitButton} onClick={fit}><Focus size={17} aria-hidden="true" />适应画布</button>
+            </div>
+            {footerActions}
             </div>
             <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={dialogTitleId} onClose={() => setSelectedId(null)} onCancel={() => setSelectedId(null)} onClick={(event) => { if (event.target === event.currentTarget) setSelectedId(null); }}>
                 {selectedNode ? <>

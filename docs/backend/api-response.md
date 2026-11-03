@@ -8,8 +8,8 @@ description: 业务接口统一响应结构与前端处理约定
 ## 作品定价与克隆
 
 - 发布作品接受 `price`，默认 0，只允许 0 到 2147483647 的整数点券。公开列表和详情返回价格；有效登录身份可额外返回本人 `clonedProjectId`，匿名仍可浏览。响应保持 `no-store`，前端查询缓存按账号和会话隔离。
-- 克隆 POST 仍返回画布项目。首次成功后，重复请求复用原项目，不重复收费；已删除的克隆返回明确提示，不重新扣款。余额不足、收款账号不可用或任一账本写入失败时不创建购买记录。作者自克隆免费。
-- 价格作用于服务端创建独立可编辑副本，不是内容保密或 DRM；公开详情仍可浏览快照和媒体。
+- 克隆 POST 按作品类型返回：画布为 `CanvasProject`，图片／视频为对应工作台的成功历史记录，均含顶层 `id`。列表和详情对当前账号返回画布 `clonedProjectId` 或媒体 `clonedLogId`。首次成功后重复请求复用原副本，不重复收费；已删除的副本返回明确提示，不重新扣款。余额不足、收款账号不可用或任一账本写入失败时不创建购买记录。作者自克隆免费。
+- 付费作品（`price > 0`）公开详情在服务端移除提示词、反向提示词、分镜／全景提示词、创作内容、音频指令和文字／配置节点正文；免费作品保持原内容。过滤只作用于公开响应，不修改克隆使用的原始快照；媒体结果仍可公开浏览，不提供媒体 DRM。已购买账号在展示详情中也不返回这些提示词，可进入已克隆画布查看副本。
 
 画布图片任务完成时，`image_urls` 返回本次上游全部已存储图片 URL，`image_url`／`url` 保留首张入口；`storageKey`、尺寸、字节和 MIME 字段描述首张，不应套用为其余图片的文件元数据。前端必须保留并展示完整结果数组，不以首图覆盖其余输出。
 
@@ -221,7 +221,7 @@ description: 业务接口统一响应结构与前端处理约定
 | GET / HEAD | `/api/showcase/:id/files/:objectId/content` | 公开但每次校验作品、活跃作者和专用文件成员关系；仅传输该作品独立副本 |
 | GET / HEAD | `/api/showcase/:id/files/:objectId/thumbnail?size=160\|640\|1600` | 公开且逐次校验作品文件成员关系；GET 仅返回 JPEG 缩略图，缓存缺失时排队并返回 `202`；HEAD 只检查缓存，不触发生成 |
 | POST | `/api/showcase` | 已登录；发布并返回 `ShowcaseDetail` |
-| POST | `/api/showcase/:id/clone` | 已登录；返回已经完整保存、可编辑的当前账号 `CanvasProject` |
+| POST | `/api/showcase/:id/clone` | 已登录；画布返回 `CanvasProject`，图片／视频返回当前账号对应工作台历史记录，不提交生成任务 |
 | DELETE | `/api/showcase/:id` | 作者或管理员；下架成功返回 `true` |
 
 列表沿用 `model.Query` 的 `keyword`、`page`、`pageSize`，`type` 为空或 `canvas`／`image`／`video`。页码默认 `1`，每页默认 `20`，最大 `500`。关键字检索标题、说明和发布作者名称，按发布时间倒序。`ShowcaseWork` 字段为 `{ id, ownerUserId, authorName, title, description, type, coverUrl, mediaUrl, createdAt, updatedAt }`；时间为 UTC RFC3339，未设置封面或主媒体时对应 URL 为空字符串，不填充虚假图片。
@@ -256,6 +256,8 @@ description: 业务接口统一响应结构与前端处理约定
 | `/api/admin/settings/public/prompts` | `{ image, video, text, workflow, workflowAgent }` |
 | `/api/admin/settings/public/access` | `{ allowRegister, allowCustomChannel }`，两个开关都需明确填写 |
 | `/api/admin/settings/private` | 私有配置对象，不接受公开配置 |
+| `/api/admin/upstream-usage/sync`（POST） | 手动同步已启用的上游消耗渠道，成功返回 `true`；任一渠道失败返回统一失败响应，同时在同步状态中记录渠道错误 |
+| `/api/admin/upstream-usage/status`（GET） | 返回近两天上游记录及各渠道同步状态 `{ logs, states }`；字段含 `channelId`、`lastSuccess`、`lastError` |
 
 各接口只更新对应组的字段或子表，不用客户端整份快照覆盖其他组；价格与档位在同一事务内提交，失败保持原价格。独立保存成功仅返回本组规范化结果，前端只回填本组，保留其他组未保存的草稿。公开保存不解析私有 JSON，也不校验无关组价格；私有渠道、日志开关与容量统计保存不再写公开配置。公开读取不包含渠道密钥，已冻结账单的价格快照不受改价影响。
 
@@ -373,3 +375,10 @@ Anatomy 每轮不再要求模型把工具调用写在普通文本中，也不使
 
 项目保存/读取新增 `html` 与 `report`（保存接口 report 为说明文本字符串）。服务端校验自包含 HTML 并插入禁网 CSP；前端只能使用不含 allow-same-origin 的 `sandbox="allow-scripts"` iframe。不得把 HTML 插入主站 DOM。静态 SVG 仍执行原白名单校验。HTML 模板限制 512 KiB，内嵌图片后的完整作品限制 8 MiB；HTML 中的实体图片只能使用系统替换的 `anatomy-entity:<id>` 占位符。
 - Anatomy Agent 的参考资源来自项目内 `web/public/anatomy/references/`、`kit/`、`scripts/`，内容同步自 `../videoskills/anatomy` 的 MIT 许可资源。`read_reference` 仅允许这三个目录及三个内置入口文件，单文件不超过256KiB；不会执行脚本、安装依赖或开放任意文件路径。
+
+
+## new-api 上游用量同步／Webhook
+
+- `usageReport.dailyEnabled`、`thresholdAlertsEnabled` 与 `overlapMinutes` 可配置；渠道可覆盖重叠窗口。配置未显式提供开关时后端默认开启，原固定窗口默认值为 10 分钟。
+- `/api/admin/upstream-usage/sync` 手动同步启用中的渠道，`/api/admin/upstream-usage/status` 返回近两天记录与逐渠道游标和错误；设置页提供同步和状态查看控件。
+- Webhook 使用投递键、数据库 claim 和超时 claim 回收，降低并发重复发送；失败保留错误并允许后续重试，2xx 响应中常见错误码会判为失败。

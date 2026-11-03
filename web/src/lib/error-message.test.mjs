@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getErrorMessage } from "./error-message.ts";
 
+test("pending settlement cannot be mistaken for a recharge-only problem", () => {
+    assert.equal(getErrorMessage("存在待补款账单，预授权仍保留，请补足余额后联系管理员结算"), "存在待补款账单，当前未提交新任务；补足余额并由管理员结算后，再重新生成");
+});
+
 test("capacity and output-token failures explain the relevant limit in Chinese", () => {
     assert.match(getErrorMessage(new Error("assemble context: token budget exceeded")), /上下文窗口/);
     assert.match(getErrorMessage(new Error("max_output_tokens must be less than 8192")), /输出长度.*上游限制/);

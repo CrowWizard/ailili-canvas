@@ -10,7 +10,7 @@ import { EditorView } from "@uiw/react-codemirror";
 
 import { ChannelModelSelectorModal } from "@/components/channel-model-selector-modal";
 import { modelChannelApiKeyUrls, modelChannelDefaultBaseUrls } from "@/lib/model-channel";
-import { fetchAdminSettings, fetchChannelModels, measureAdminStorageProvider, saveAdminPrivateSettings, saveAdminPublicSettings, testChannelModel, type AdminModelChannel, type AdminModelCost, type AdminSettings, type AdminStorageProvider, type AdminPrivateSettings, type AdminPublicSettingsParts } from "@/services/api/admin";
+import { fetchAdminSettings, fetchAdminUpstreamUsageStatus, fetchChannelModels, measureAdminStorageProvider, saveAdminPrivateSettings, saveAdminPublicSettings, syncAdminUpstreamUsage, testChannelModel, type AdminModelChannel, type AdminModelCost, type AdminSettings, type AdminStorageProvider, type AdminPrivateSettings, type AdminPublicSettingsParts, type AdminUpstreamUsageStatus } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 import { ModelPricingEditor } from "./components/model-pricing-editor";
 import { LogoLoader } from "@/components/logo-loader";
@@ -51,7 +51,7 @@ const emptySettings: AdminSettings = {
     },
     private: {
         channels: [],
-        usageReport: { enabled: false, webhookUrl: "", dailyCron: "0 9 * * *", syncCron: "*/10 * * * *" },
+        usageReport: { enabled: false, dailyEnabled: true, thresholdAlertsEnabled: true, webhookUrl: "", dailyCron: "0 9 * * *", syncCron: "*/10 * * * *", overlapMinutes: 10 },
         promptSync: { enabled: true, cron: "0 0 * * *" },
         aiLog: { localDirectReportEnabled: false, cleanup: { enabled: false, retentionDays: 14, cron: "0 3 * * *" } },
         storage: { mode: "local_indexeddb", providers: [], roundRobinCursor: 0, capacityCheck: { enabled: false, cron: "0 */6 * * *" }, capacityLimitBytes: 9 * 1024 * 1024 * 1024 },
@@ -104,6 +104,9 @@ export default function AdminSettingsPage() {
     const [isModelSelectorOpen, setIsModelSelectorOpen] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+    const [usageStatus, setUsageStatus] = useState<AdminUpstreamUsageStatus | null>(null);
+    const [isUsageLoading, setIsUsageLoading] = useState(false);
+    const [isUsageSyncing, setIsUsageSyncing] = useState(false);
     const [activePublicGroup, setActivePublicGroup] = useState<PublicGroup>("models");
     const [savingPublic, setSavingPublic] = useState<Partial<Record<PublicGroup, boolean>>>({});
     const [measuringProviderIndex, setMeasuringProviderIndex] = useState<number | null>(null);
@@ -138,6 +141,33 @@ export default function AdminSettingsPage() {
     useEffect(() => {
         void loadSettings();
     }, [token]);
+
+    const loadUsageStatus = async () => {
+        if (!token) return;
+        setIsUsageLoading(true);
+        try {
+            setUsageStatus(await fetchAdminUpstreamUsageStatus(token));
+        } catch (error) {
+            message.error(getErrorMessage(error, "读取上游同步状态失败"));
+        } finally {
+            setIsUsageLoading(false);
+        }
+    };
+
+    const syncUpstreamUsageNow = async () => {
+        if (!token) return;
+        setIsUsageSyncing(true);
+        try {
+            await syncAdminUpstreamUsage(token);
+            message.success("上游消耗同步完成");
+            await loadUsageStatus();
+        } catch (error) {
+            message.error(getErrorMessage(error, "上游消耗同步失败"));
+            await loadUsageStatus();
+        } finally {
+            setIsUsageSyncing(false);
+        }
+    };
 
     const changeTab = (nextTab: SettingsTabKey) => {
         setActiveTab(nextTab);
@@ -497,7 +527,7 @@ export default function AdminSettingsPage() {
                                 <Card size="small" title="消耗报告与上游同步">
                                     <Row gutter={16}>
                                         <Col xs={24} md={6}>
-                                            <Form.Item name={["private", "usageReport", "enabled"]} label="开启报告" valuePropName="checked">
+                                            <Form.Item name={["private", "usageReport", "enabled"]} label="启用上游用量功能" valuePropName="checked">
                                                 <Switch />
                                             </Form.Item>
                                         </Col>
@@ -515,6 +545,32 @@ export default function AdminSettingsPage() {
                                             <Form.Item name={["private", "usageReport", "dailyCron"]} label="日报 Cron" extra="按 Asia/Shanghai 时区执行，默认每天 09:00。">
                                                 <Input placeholder="0 9 * * *" />
                                             </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={6}>
+                                            <Form.Item name={["private", "usageReport", "dailyEnabled"]} label="发送每日汇总" valuePropName="checked">
+                                                <Switch />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={6}>
+                                            <Form.Item name={["private", "usageReport", "thresholdAlertsEnabled"]} label="发送阈值告警" valuePropName="checked">
+                                                <Switch />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col xs={24} md={12}>
+                                            <Form.Item name={["private", "usageReport", "overlapMinutes"]} label="默认同步重叠分钟" extra="渠道可单独覆盖，范围 1–1440 分钟。">
+                                                <InputNumber min={1} max={1440} precision={0} style={{ width: "100%" }} />
+                                            </Form.Item>
+                                        </Col>
+                                        <Col span={24}>
+                                            <Space wrap>
+                                                <Button loading={isUsageSyncing} onClick={() => void syncUpstreamUsageNow()}>立即同步</Button>
+                                                <Button loading={isUsageLoading} onClick={() => void loadUsageStatus()}>查看同步状态</Button>
+                                            </Space>
+                                            {usageStatus ? <Table size="small" pagination={false} rowKey="channelId" style={{ marginTop: 12 }} dataSource={usageStatus.states.map((state) => ({ ...state, channelName: channels.find((channel) => channel.id === state.channelId)?.name || state.channelId }))} columns={[
+                                                { title: "渠道", dataIndex: "channelName" },
+                                                { title: "最近成功", dataIndex: "lastSuccess", render: (value: number) => value ? new Date(value * 1000).toLocaleString("zh-CN") : "尚无成功同步" },
+                                                { title: "最近错误", dataIndex: "lastError", render: (value: string) => value || "—" },
+                                            ]} /> : null}
                                         </Col>
                                         <Col span={24}>
                                             <Typography.Text type="secondary">渠道的上游统计需在编辑渠道时单独开启并设置每日 quota 阈值。new-api 返回值按原始 quota 展示，不换算币种。</Typography.Text>
@@ -712,6 +768,11 @@ export default function AdminSettingsPage() {
                                     <InputNumber min={1} max={1000} precision={0} style={{ width: "100%" }} />
                                 </Form.Item>
                             </Col>
+                            <Col xs={24} sm={8}>
+                                <Form.Item name={["upstreamUsage", "overlapMinutes"]} label="重叠同步分钟">
+                                    <InputNumber min={1} max={1440} precision={0} style={{ width: "100%" }} />
+                                </Form.Item>
+                            </Col>
                         </Row>
                     </Form>
                 </Drawer>
@@ -856,9 +917,12 @@ function normalizePrivateSetting(setting: Partial<AdminSettings["private"]> = {}
         },
         usageReport: {
             enabled: setting.usageReport?.enabled === true,
+            dailyEnabled: setting.usageReport?.dailyEnabled !== false,
+            thresholdAlertsEnabled: setting.usageReport?.thresholdAlertsEnabled !== false,
             webhookUrl: setting.usageReport?.webhookUrl || "",
             dailyCron: setting.usageReport?.dailyCron || "0 9 * * *",
             syncCron: setting.usageReport?.syncCron || "*/10 * * * *",
+            overlapMinutes: Math.min(1440, Math.max(1, Number(setting.usageReport?.overlapMinutes) || 10)),
         },
         storage: {
             mode: setting.storage?.mode || "local_indexeddb",
@@ -914,6 +978,7 @@ function normalizeChannel(item: Partial<AdminModelChannel> = {}): AdminModelChan
             enabled: item.upstreamUsage?.enabled === true,
             dailyThreshold: Math.max(0, Number(item.upstreamUsage?.dailyThreshold) || 0),
             pageSize: Math.min(1000, Math.max(1, Number(item.upstreamUsage?.pageSize) || 100)),
+            ...(item.upstreamUsage?.overlapMinutes ? { overlapMinutes: Math.min(1440, Math.max(1, Number(item.upstreamUsage.overlapMinutes) || 10)) } : {}),
         },
     };
 }

@@ -1,6 +1,7 @@
 package repository
 
 import (
+    "encoding/json"
     "errors"
     "sync"
     "testing"
@@ -14,7 +15,8 @@ func showcasePurchaseDB(t *testing.T) *gorm.DB {
     t.Helper()
     db := billingTestDB(t)
     if err := db.AutoMigrate(&model.ShowcaseWork{}, &model.ShowcaseClone{}, &model.CanvasProject{},
-        &model.Flow{}, &model.FlowVersion{}, &model.StorageObjectRef{}); err != nil { t.Fatal(err) }
+        &model.Flow{}, &model.FlowVersion{}, &model.StorageObjectRef{},
+        &model.ImageGenerationLog{}, &model.VideoGenerationLog{}); err != nil { t.Fatal(err) }
     return db
 }
 
@@ -91,4 +93,33 @@ func TestShowcasePurchaseFreeSelfAndDeletedClone(t *testing.T) {
     if _, err := showcasePurchase(t, db, free.ID, buyer.ID); err != nil { t.Fatal(err) }
     promotionAssertBalance(t, db, author.ID, 0, 0)
     promotionAssertCount(t, db, &model.CreditLog{}, "user_id = ?", []any{author.ID}, 0)
+}
+
+func TestShowcasePurchaseWorkbenchDestination(t *testing.T) {
+    db := showcasePurchaseDB(t)
+    for _, kind := range []string{"image", "video"} {
+        buyer, author := billingTestUser(t, db, 100), billingTestUser(t, db, 0)
+        db.Model(&model.User{}).Where("id IN ?", []string{buyer.ID, author.ID}).Update("role", model.UserRoleUser)
+        work := showcasePurchaseWork(t, db, author.ID, 12)
+        if err := db.Model(&work).Update("type", kind).Error; err != nil { t.Fatal(err) }
+        id := uuid.NewString()
+        project := model.CanvasProject{ID: id, UserID: buyer.ID, CreatedAt: promotionTestAt}
+        payload := json.RawMessage(`{"id":"` + id + `","status":"成功"}`)
+        confirmed, err := createShowcasePurchase(db, work.ID, project, model.Flow{}, nil, nil, nil, payload)
+        if err != nil || confirmed != id { t.Fatalf("history clone failed: %s %v", confirmed, err) }
+        project.ID = uuid.NewString()
+        again, err := createShowcasePurchase(db, work.ID, project, model.Flow{}, nil, nil, nil, payload)
+        if err != nil || again != id { t.Fatalf("repeat clone changed destination: %s %v", again, err) }
+        var clone model.ShowcaseClone
+        if err := db.First(&clone, "user_id = ? AND work_id = ?", buyer.ID, work.ID).Error; err != nil {
+            t.Fatal(err)
+        }
+        if clone.LogID != id || clone.ProjectID != "" { t.Fatal("media clone created canvas destination") }
+        promotionAssertCount(t, db, &model.CanvasProject{}, "user_id = ?", []any{buyer.ID}, 0)
+        var logModel any = &model.ImageGenerationLog{}
+        if kind == "video" { logModel = &model.VideoGenerationLog{} }
+        promotionAssertCount(t, db, logModel, "user_id = ?", []any{buyer.ID}, 1)
+        promotionAssertBalance(t, db, buyer.ID, 88, 0)
+        promotionAssertBalance(t, db, author.ID, 12, 0)
+    }
 }

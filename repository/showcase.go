@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -141,13 +142,13 @@ func insertShowcaseClone(tx *gorm.DB, project model.CanvasProject, flow model.Fl
 }
 
 // CreateShowcasePurchase 在账本事务中创建唯一副本，返回并发请求中已确认的项目。
-func CreateShowcasePurchase(workID string, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) (string, error) {
+func CreateShowcasePurchase(workID string, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob, payload ...json.RawMessage) (string, error) {
     db, err := DB()
     if err != nil { return "", err }
-    return createShowcasePurchase(db, workID, project, flow, objects, objectIDs, jobs)
+    return createShowcasePurchase(db, workID, project, flow, objects, objectIDs, jobs, payload...)
 }
 
-func createShowcasePurchase(db *gorm.DB, workID string, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob) (string, error) {
+func createShowcasePurchase(db *gorm.DB, workID string, project model.CanvasProject, flow model.Flow, objects []model.StorageObject, objectIDs []string, jobs []model.StorageThumbnailJob, payload ...json.RawMessage) (string, error) {
     var projectID string
     err := db.Transaction(func(tx *gorm.DB) error {
         var work model.ShowcaseWork
@@ -158,7 +159,11 @@ func createShowcasePurchase(db *gorm.DB, workID string, project model.CanvasProj
         if !showcasePurchaseUser(buyer) || !showcasePurchaseUser(author) { return ErrShowcaseUnavailable }
         var clone model.ShowcaseClone
         err = tx.First(&clone, "user_id = ? AND work_id = ?", project.UserID, workID).Error
-        if err == nil { projectID = clone.ProjectID; return nil }
+        if err == nil {
+            projectID = clone.ProjectID
+            if work.Type == "image" || work.Type == "video" { projectID = clone.LogID }
+            return nil
+        }
         if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
         // 用户锁后重新确认作品仍在架，并与下架删除串行化。
         if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&work, "id = ?", workID).Error; err != nil { return err }
@@ -174,8 +179,14 @@ func createShowcasePurchase(db *gorm.DB, workID string, project model.CanvasProj
             if err := addPromotionCredits(tx, &author, price, string(model.CreditLogTypeShowcaseIncome), workID, "作品克隆收入", project.CreatedAt); err != nil { return err }
         }
         clone = model.ShowcaseClone{UserID: buyer.ID, WorkID: workID, ProjectID: project.ID, Price: price, CreatedAt: project.CreatedAt}
+        if work.Type == "image" || work.Type == "video" {
+            clone.ProjectID, clone.LogID = "", project.ID
+        }
         if err := tx.Create(&clone).Error; err != nil { return err }
-        if err := insertShowcaseClone(tx, project, flow, objects, objectIDs, jobs); err != nil { return err }
+        if work.Type == "image" || work.Type == "video" {
+            if len(payload) != 1 { return errors.New("missing showcase history payload") }
+            if err := insertShowcaseWorkbenchClone(tx, clone, work.Type, project.CreatedAt, payload[0], objects, jobs); err != nil { return err }
+        } else if err := insertShowcaseClone(tx, project, flow, objects, objectIDs, jobs); err != nil { return err }
         projectID = project.ID
         return nil
     })

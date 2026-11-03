@@ -158,7 +158,7 @@ type AssetPickerTarget = "general" | "image" | "video" | "audio" | "firstFrame" 
 
 const WORKBENCH_LAYOUT_KEY = "infinite-canvas:video-workbench-layout";
 export default function VideoPage() {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const elementFileInputRef = useRef<HTMLInputElement>(null);
     const firstFrameInputRef = useRef<HTMLInputElement>(null);
@@ -846,10 +846,16 @@ export default function VideoPage() {
             const failedCount = nextLogs.filter((item) => item.status === "失败").length;
             const uncertain = settled.filter((item) => item.status === "rejected" && item.reason instanceof PendingGenerationTaskError);
             const saveFailed = settled.some((item) => item.status === "rejected" && !(item.reason instanceof PendingGenerationTaskError));
-            if (createdCount && !saveFailed) message.success(`已创建 ${createdCount} 个视频任务`);
+            if (createdCount && !saveFailed) message.success(`已创建 ${createdCount} 个新视频任务，请在结果区查看进度`);
             else if (createdCount) message.warning(`已保存 ${createdCount} 个视频任务，部分记录未保存，请刷新历史，不要重复生成`);
             if (uncertain.length) message.warning(uncertain.map((item) => item.status === "rejected" ? item.reason.message : "").join("；"));
-            if (failedCount) message.warning(`${failedCount} 个视频任务创建失败`);
+            if (failedCount) message.warning(`${failedCount} 个视频任务创建失败，请查看对应记录的错误详情`);
+            for (const item of settled) {
+                if (item.status === "rejected" && !(item.reason instanceof PendingGenerationTaskError)
+                    && isHistorySessionCurrent(token, userId)) {
+                    message.error(getErrorMessage(item.reason, "视频任务未能提交"));
+                }
+            }
             return !saveFailed;
         } catch (error) {
             if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "生成记录保存失败，尚未提交生成请求"));
@@ -938,8 +944,8 @@ export default function VideoPage() {
             configValue: { ...videoConfig, ...result.config, ...(retryChannelId ? { videoChannelId: retryChannelId, activeChannelId: retryChannelId } : {}), model: result.model, videoModel: result.model },
             modelValue: result.model,
         });
-        if (!snapshot) return;
-        void submitGenerationSnapshot(snapshot);
+        if (!snapshot) { message.warning("原参数不完整，未提交重新生成任务"); return; }
+        modal.confirm({ title: "重新生成这个视频？", content: "将提交新的模型任务，可能再次计费；不会返回原任务的旧结果。", okText: "确认重新生成", cancelText: "取消", onOk: () => void submitGenerationSnapshot(snapshot) });
     };
 
     const previewGenerationResult = (result: GenerationResult) => {
@@ -1324,8 +1330,8 @@ export default function VideoPage() {
             configValue: { ...videoConfig, ...log.config, ...(retryChannelId ? { videoChannelId: retryChannelId, activeChannelId: retryChannelId } : {}), model: log.model, videoModel: log.model },
             modelValue: log.model,
         });
-        if (!snapshot) return;
-        void submitGenerationSnapshot(snapshot);
+        if (!snapshot) { message.warning("原参数不完整，未提交重新生成任务"); return; }
+        modal.confirm({ title: "重新生成这个视频？", content: "将提交新的模型任务，可能再次计费；不会返回原任务的旧结果。", okText: "确认重新生成", cancelText: "取消", onOk: () => void submitGenerationSnapshot(snapshot) });
     };
 
     return (

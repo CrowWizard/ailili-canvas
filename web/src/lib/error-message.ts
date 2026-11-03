@@ -37,6 +37,9 @@ export function getErrorMessage(error: unknown, fallback = DEFAULT_FALLBACK): st
     const code = typeof item?.code === "string" ? item.code : "";
     const name = typeof item?.name === "string" ? item.name : "";
     const text = `${name} ${code} ${message}`;
+    if (/存在待补款账单|awaiting[_ -]?payment|补足余额后由管理员结算/i.test(text)) {
+        return "存在待补款账单，当前未提交新任务；补足余额并由管理员结算后，再重新生成";
+    }
     if (/可用.*(?:算力点|积分).*不足|无法预授权|先补足余额|余额不足/i.test(text)) return "余额不足，请先充值";
     if (/insufficient[_ -]?(?:quota|balance|credit)|quota.{0,15}(?:exceed|exhaust)|billing.{0,15}(?:limit|quota)|credit.{0,15}(?:insufficient|exhaust)|额度不足/i.test(text)) return "可用额度不足，请检查账户余额或上游服务额度";
     if (/文本模型没有返回结构化内容|没有返回结构化内容|structured content/i.test(text)) return "文本处理失败，请稍后重试";

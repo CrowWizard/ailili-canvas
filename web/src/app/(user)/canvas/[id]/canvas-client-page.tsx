@@ -372,7 +372,7 @@ function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: Pending
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     return (
         <div
-            className="absolute z-[120] w-[300px] rounded-xl border p-3 shadow-[var(--canvas-shadow)]"
+            className="absolute z-[120] w-52 rounded-lg border p-1.5 shadow-[var(--canvas-shadow)]"
             data-connection-create-menu
             style={{ left: pending.position.x, top: pending.position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
@@ -404,23 +404,17 @@ function ConnectionCreateOption({ theme, icon, title, description, onClick }: { 
     return (
         <button
             type="button"
-            className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left transition-colors"
+            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs transition-colors"
+            title={description}
             style={{ color: theme.node.text }}
             onClick={onClick}
             onMouseEnter={(event) => (event.currentTarget.style.background = theme.node.fill)}
             onMouseLeave={(event) => (event.currentTarget.style.background = "transparent")}
         >
-            <span className="grid size-11 shrink-0 place-items-center rounded-xl" style={{ background: theme.node.fill, color: theme.node.muted }}>
+            <span className="grid size-4 shrink-0 place-items-center [&>svg]:size-4" style={{ color: theme.node.muted }}>
                 {icon}
             </span>
-            <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 text-base font-semibold leading-5">{title}</span>
-                {description ? (
-                    <span className="mt-1 block truncate text-sm" style={{ color: theme.node.muted }}>
-                        {description}
-                    </span>
-                ) : null}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{title}</span>
         </button>
     );
 }
@@ -454,7 +448,7 @@ function NodeCreateMenu({
     return (
         <div
             ref={menuRef}
-            className="absolute z-[120] w-[300px] rounded-xl border p-3 shadow-[var(--canvas-shadow)]"
+            className="absolute z-[120] w-52 rounded-lg border p-1.5 shadow-[var(--canvas-shadow)]"
             data-canvas-no-zoom
             style={{ left: position.x, top: position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -4678,6 +4672,28 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const handleRetryNode = useCallback(
         async (node: CanvasNodeData) => {
             if (!useUserStore.getState().token || !useUserStore.getState().user?.id) { useUserStore.getState().requestLogin(); return; }
+            const taskId = node.metadata?.status === NODE_STATUS_LOADING ? node.type === CanvasNodeType.Video ? canvasVideoTaskId(node.metadata)
+                : isCanvasImageNodeType(node.type) ? node.metadata?.imageTaskId
+                    : node.type === CanvasNodeType.Audio ? node.metadata?.audioTaskId : "" : "";
+            if (taskId && !node.metadata?.errorDetails) {
+                message.info("正在查询原任务，不会重新提交生成");
+                try {
+                    if (node.type === CanvasNodeType.Video) {
+                        const config = buildGenerationConfig(effectiveConfig, node, "video");
+                        const task = await pollVideoGenerationTaskStatus(config, canvasVideoTaskFromMetadata(node.metadata));
+                        setNodes((previous) => applyCanvasVideoTaskUpdate(previous, node.id, task, config, node.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
+                    } else if (isCanvasImageNodeType(node.type)) {
+                        const task = await pollCanvasImageTaskStatus(taskId);
+                        setNodes((previous) => applyCanvasImageTaskUpdate(previous, node.id, task, node.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
+                    } else if (node.type === CanvasNodeType.Audio) {
+                        const task = await pollCanvasAudioTaskStatus(taskId);
+                        setNodes((previous) => applyCanvasAudioTaskUpdate(previous, node.id, task, node.metadata?.startedAt || Date.now()));
+                    }
+                } catch (error) {
+                    message.error(getErrorMessage(error, "查询原任务状态失败，未重新提交生成"));
+                }
+                return;
+            }
             if (node.metadata?.imagePromptKind && !node.metadata.generationType) {
                 await handleGenerateNode(node.id, "image", node.metadata.prompt || "", { count: 1 });
                 return;
@@ -4756,8 +4772,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             setRunningNodeId(node.id);
             const retryVideoTaskId = node.type === CanvasNodeType.Video ? `client_video_task_${node.id}_${nanoid()}` : "";
             const isSequenceComposeRetry = node.metadata?.sequenceStatus === "error" && Boolean(node.metadata?.sequenceOutputId);
-            const retryImageTaskId = isCanvasImageNodeType(node.type) ? `client_image_task_${node.id}${savedImageMetadata?.imagePromptKind ? `_${nanoid()}` : ""}` : "";
-            const retryAudioTaskId = node.type === CanvasNodeType.Audio ? `client_audio_task_${node.id}` : "";
+            const retryImageTaskId = isCanvasImageNodeType(node.type) ? `client_image_task_${node.id}_${nanoid()}` : "";
+            const retryAudioTaskId = node.type === CanvasNodeType.Audio ? `client_audio_task_${node.id}_${nanoid()}` : "";
             setNodes((prev) =>
                 prev.map((item) =>
                     item.id === node.id

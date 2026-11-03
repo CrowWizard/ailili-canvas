@@ -84,9 +84,12 @@ func attachShowcaseClones(ctx context.Context, works []model.ShowcaseWork) error
     for _, work := range works { ids = append(ids, work.ID) }
     clones, err := repository.ListShowcaseClones(user.ID, ids)
     if err != nil { return err }
-    byWork := map[string]string{}
-    for _, clone := range clones { byWork[clone.WorkID] = clone.ProjectID }
-    for i := range works { works[i].ClonedProjectID = byWork[works[i].ID] }
+    byWork := map[string]model.ShowcaseClone{}
+    for _, clone := range clones { byWork[clone.WorkID] = clone }
+    for i := range works {
+        works[i].ClonedProjectID = byWork[works[i].ID].ProjectID
+        works[i].ClonedLogID = byWork[works[i].ID].LogID
+    }
     return nil
 }
 
@@ -244,7 +247,7 @@ func CloneShowcase(ctx context.Context, id string) (json.RawMessage, error) {
 		return nil, err
 	}
 	clone, err := repository.GetShowcaseClone(user.ID, work.ID)
-	if err == nil { return existingShowcaseProject(user.ID, clone.ProjectID) }
+	if err == nil { return existingShowcaseClone(user.ID, clone, work.Type) }
 	if !errors.Is(err, gorm.ErrRecordNotFound) { return nil, err }
 	files, err := repository.ListShowcaseFiles(work.ID)
 	if err != nil {
@@ -287,19 +290,32 @@ func CloneShowcase(ctx context.Context, id string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	project, flow, _, err := splitCanvasProject(raw, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	flow.Revision = 1
-	confirmedID, err := repository.CreateShowcasePurchase(work.ID, project, flow, copies, collectServerStorageObjectIDs(raw), newStorageThumbnailJobs(copies))
+    project := model.CanvasProject{ID: projectID, UserID: user.ID, CreatedAt: now}
+    var flow model.Flow
+    var history json.RawMessage
+    if work.Type == "canvas" {
+        project, flow, _, err = splitCanvasProject(raw, user.ID)
+        if err != nil { return nil, err }
+        flow.Revision = 1
+    } else {
+        object, ok := objects[work.MediaObjectID]
+        if !ok || remap[object.ID] == "" { return nil, errors.New("missing showcase media") }
+        object.ID = remap[object.ID]
+        history, err = showcaseWorkbenchPayload(work, projectID, object, now)
+        if err != nil { return nil, err }
+    }
+	confirmedID, err := repository.CreateShowcasePurchase(work.ID, project, flow, copies, collectServerStorageObjectIDs(raw), newStorageThumbnailJobs(copies), history)
 	if errors.Is(err, repository.ErrBillingInsufficientCredits) { return nil, showcaseInputError("可用点券不足，请充值后重试") }
 	if errors.Is(err, repository.ErrShowcaseUnavailable) { return nil, showcaseInputError("作品或收款账号当前不可用") }
 	if errors.Is(err, gorm.ErrRecordNotFound) { return nil, ErrShowcaseNotFound }
 	if err != nil { return nil, err }
-	if confirmedID != project.ID { return existingShowcaseProject(user.ID, confirmedID) }
+	if confirmedID != project.ID {
+        return existingShowcaseClone(user.ID,
+            model.ShowcaseClone{ProjectID: confirmedID, LogID: confirmedID}, work.Type)
+    }
 	committed = true
 	wakeStorageThumbnailWorkers()
+    if work.Type != "canvas" { return history, nil }
 	return composeCanvasProject(project, flow)
 }
 
@@ -462,6 +478,7 @@ func showcaseDetail(work model.ShowcaseWork) (ShowcaseDetail, error) {
 		return ShowcaseDetail{}, errors.New("invalid stored showcase snapshot")
 	}
 	remapShowcaseMedia(snapshot, nil, true, work.ID)
+	if work.Price > 0 { hideShowcasePrompts(snapshot) }
 	raw, err := json.Marshal(snapshot)
 	return ShowcaseDetail{ShowcaseWork: showcaseWorkURLs(work), Project: raw}, err
 }

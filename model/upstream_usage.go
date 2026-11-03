@@ -25,6 +25,7 @@ type UsageReportDelivery struct {
 	Kind      string `json:"kind" gorm:"uniqueIndex:idx_usage_report_delivery"`
 	Period    string `json:"period" gorm:"uniqueIndex:idx_usage_report_delivery"`
 	ChannelID string `json:"channelId" gorm:"uniqueIndex:idx_usage_report_delivery"`
+	ClaimedAt string `json:"claimedAt"`
 	SentAt    string `json:"sentAt"`
 	LastError string `json:"lastError" gorm:"type:text"`
 }

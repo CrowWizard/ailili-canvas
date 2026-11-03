@@ -31,6 +31,7 @@ type UpstreamUsageSetting struct {
 	Enabled        bool  `json:"enabled"`
 	DailyThreshold int64 `json:"dailyThreshold"`
 	PageSize       int   `json:"pageSize"`
+	OverlapMinutes int   `json:"overlapMinutes,omitempty"`
 }
 
 // ModelCost 保存模型的计量规则，未配置的模型不可发起共享渠道调用。
@@ -109,10 +110,13 @@ type PrivateSetting struct {
 }
 
 type UsageReportSetting struct {
-	Enabled    bool   `json:"enabled"`
-	WebhookURL string `json:"webhookUrl"`
-	DailyCron  string `json:"dailyCron"`
-	SyncCron   string `json:"syncCron"`
+	Enabled                bool   `json:"enabled"`
+	DailyEnabled           *bool  `json:"dailyEnabled,omitempty"`
+	ThresholdAlertsEnabled *bool  `json:"thresholdAlertsEnabled,omitempty"`
+	WebhookURL             string `json:"webhookUrl"`
+	DailyCron              string `json:"dailyCron"`
+	SyncCron               string `json:"syncCron"`
+	OverlapMinutes         int    `json:"overlapMinutes,omitempty"`
 }
 
 type AILogSetting struct {

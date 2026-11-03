@@ -212,19 +212,27 @@ video.media {
     text-underline-offset: 3px;
 }
 
-.hint {
+.bottomDock {
     position: absolute;
-    z-index: 2;
-    top: 14px;
-    left: 16px;
-    right: 16px;
-    margin: 0;
-    width: fit-content;
-    max-width: calc(100% - 32px);
-    padding: 6px 9px;
+    z-index: 3;
+    inset: auto 12px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 12px;
+    max-height: 35%;
+    overflow-y: auto;
+    padding: 10px;
     border: 1px solid var(--readonly-border);
-    border-radius: 6px;
+    border-radius: 14px;
     background: var(--readonly-panel);
+}
+
+.hint {
+    margin: 0;
+    flex-basis: 100%;
+    text-align: center;
     color: var(--readonly-muted);
     font-size: 11px;
     line-height: 1.6;
@@ -243,19 +251,10 @@ video.media {
 }
 
 .toolbar {
-    position: absolute;
-    z-index: 3;
-    left: 50%;
-    bottom: 16px;
     display: flex;
     align-items: center;
     gap: 2px;
-    max-width: calc(100% - 24px);
-    padding: 5px;
-    border: 1px solid var(--readonly-border);
-    border-radius: 10px;
-    background: var(--readonly-panel);
-    transform: translateX(-50%);
+    flex-shrink: 0;
 }
 
 .toolbar button {
@@ -422,20 +421,8 @@ video.media {
 }
 
 @media (max-width: 640px) {
-    .keyboardHint {
-        display: none;
-    }
-
     .hint {
-        top: 10px;
-        left: 10px;
-        right: 10px;
-        max-width: calc(100% - 20px);
         font-size: 10px;
-    }
-
-    .toolbar {
-        bottom: 12px;
     }
 
     .dialogHeader,

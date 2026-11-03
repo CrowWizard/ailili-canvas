@@ -203,6 +203,17 @@ func normalizePrivateSetting(setting model.PrivateSetting) model.PrivateSetting 
 	if strings.TrimSpace(setting.UsageReport.SyncCron) == "" {
 		setting.UsageReport.SyncCron = "*/10 * * * *"
 	}
+	if setting.UsageReport.DailyEnabled == nil {
+		enabled := true
+		setting.UsageReport.DailyEnabled = &enabled
+	}
+	if setting.UsageReport.ThresholdAlertsEnabled == nil {
+		enabled := true
+		setting.UsageReport.ThresholdAlertsEnabled = &enabled
+	}
+	if setting.UsageReport.OverlapMinutes < 1 || setting.UsageReport.OverlapMinutes > 1440 {
+		setting.UsageReport.OverlapMinutes = 10
+	}
 	setting.UsageReport.WebhookURL = strings.TrimSpace(setting.UsageReport.WebhookURL)
 	for i := range setting.Channels {
 		if setting.Channels[i].Protocol == "" {
@@ -219,6 +230,12 @@ func normalizePrivateSetting(setting model.PrivateSetting) model.PrivateSetting 
 		}
 		if setting.Channels[i].Timeout <= 0 {
 			setting.Channels[i].Timeout = 600
+		}
+		if setting.Channels[i].UpstreamUsage.OverlapMinutes < 1 || setting.Channels[i].UpstreamUsage.OverlapMinutes > 1440 {
+			setting.Channels[i].UpstreamUsage.OverlapMinutes = setting.UsageReport.OverlapMinutes
+		}
+		if setting.Channels[i].UpstreamUsage.PageSize < 1 || setting.Channels[i].UpstreamUsage.PageSize > 1000 {
+			setting.Channels[i].UpstreamUsage.PageSize = 100
 		}
 	}
 	return setting

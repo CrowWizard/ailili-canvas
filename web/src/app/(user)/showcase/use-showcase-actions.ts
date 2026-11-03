@@ -5,9 +5,10 @@ import { App } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCanvasStore } from "@/app/(user)/canvas/stores/use-canvas-store";
+import type { CanvasProject } from "@/app/(user)/canvas/stores/use-canvas-store";
 import { getErrorMessage } from "@/lib/error-message";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
-import { cloneShowcase, deleteShowcase } from "@/services/api/showcase";
+import { cloneShowcase, deleteShowcase, showcaseCloneDestination } from "@/services/api/showcase";
 import type { ShowcaseWork } from "@/services/api/showcase";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -27,11 +28,14 @@ export function useShowcaseActions() {
     const clone = async (work: ShowcaseWork) => {
         const account = useUserStore.getState();
         if (!account.token || !account.user?.id) { account.requestLogin(); return; }
-        if (work.clonedProjectId) {
-            router.push(`/canvas?id=${encodeURIComponent(work.clonedProjectId)}`);
+        const destinationId = work.type === "canvas" ? work.clonedProjectId : work.clonedLogId;
+        if (destinationId) {
+            router.push(showcaseCloneDestination(work.type, destinationId));
             return;
         }
-        if (!useCanvasStore.getState().hydrated) { message.info("画布正在加载，请稍后再试"); return; }
+        if (work.type === "canvas" && !useCanvasStore.getState().hydrated) {
+            message.info("画布正在加载，请稍后再试"); return;
+        }
         if (pending.current) return;
         const { token, sessionVersion } = account;
         const userId = account.user.id;
@@ -41,20 +45,19 @@ export function useShowcaseActions() {
             if (work.price > 0 && work.ownerUserId !== userId) {
                 const confirmed = await new Promise<boolean>((resolve) => modal.confirm({
                     title: `克隆「${work.title}」`,
-                    content: `将扣除 ${work.price} 点券并转给作者，成功后可直接打开已克隆画布，不重复扣款。`,
+                    content: `将扣除 ${work.price} 点券并转给作者，成功后可直接打开已克隆作品，不重复扣款。`,
                     okText: `支付 ${work.price} 点券并克隆`, cancelText: "取消",
                     onOk: () => resolve(true), onCancel: () => resolve(false), afterClose: () => resolve(false),
                 }));
                 if (!confirmed || !mounted.current || !isCurrentUserSession(token, userId) || useUserStore.getState().sessionVersion !== sessionVersion) return;
             }
-            const project = await cloneShowcase(work.id, token);
+            const project = await cloneShowcase(work, token);
             if (!mounted.current || !isCurrentUserSession(token, userId) || useUserStore.getState().sessionVersion !== sessionVersion) return;
-            const added = useCanvasStore.getState().addCloudProject(project);
+            if (work.type === "canvas") useCanvasStore.getState().addCloudProject(project as CanvasProject);
             void queryClient.invalidateQueries({ queryKey: ["showcase"] });
             void queryClient.invalidateQueries({ queryKey: ["showcase-detail", work.id] });
             void useUserStore.getState().hydrateUser();
-            if (!added) throw new Error("画布未能加入当前账号，请重新打开作品后再试");
-            router.push(`/canvas?id=${encodeURIComponent(project.id)}`);
+            router.push(showcaseCloneDestination(work.type, project.id));
         } catch (error) {
             if (mounted.current && isCurrentUserSession(token, userId) && useUserStore.getState().sessionVersion === sessionVersion) message.error(getErrorMessage(error, "克隆失败，请稍后重试"));
         } finally {

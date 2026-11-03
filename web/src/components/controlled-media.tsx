@@ -88,9 +88,10 @@ export function useControlledMediaSource(source = "", storageKey?: string, befor
 type MediaIdentity = { storageKey?: string };
 
 export const ControlledImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement> & MediaIdentity & { thumbnail?: StorageImageSize }>(function ControlledImage({ src, storageKey, thumbnail, loading = "lazy", onError, ...props }, ref) {
+    const source = typeof src === "string" ? src : "";
     const imageRef = useRef<HTMLImageElement>(null);
     const [visible, setVisible] = useState(loading !== "lazy");
-    const [seen, setSeen] = useState(() => loading !== "lazy" || Boolean(cachedStorageMediaUrl(storageKey, src)));
+    const [seen, setSeen] = useState(() => loading !== "lazy" || Boolean(cachedStorageMediaUrl(storageKey, source)));
     useEffect(() => {
         if (loading !== "lazy") return;
         if (typeof IntersectionObserver === "undefined") { setVisible(true); setSeen(true); return; }
@@ -101,7 +102,7 @@ export const ControlledImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HT
         if (imageRef.current) observer.observe(imageRef.current);
         return () => observer.disconnect();
     }, [loading]);
-    const media = useControlledMediaSource(src, storageKey, undefined, thumbnail, seen || loading !== "lazy", visible || loading !== "lazy");
+    const media = useControlledMediaSource(source, storageKey, undefined, thumbnail, seen || loading !== "lazy", visible || loading !== "lazy");
     return <img {...props} loading={loading} ref={(element) => { imageRef.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={media.url} onError={(event) => { void media.onError(); onError?.(event); }} />;
 });
 
@@ -161,6 +162,38 @@ export function ControlledPreviewImage({ src, storageKey, thumbnail, onError, pr
     const previewMedia = useControlledMediaSource(alternatePreview || src, alternatePreview ? undefined : storageKey, undefined, undefined, preview !== false);
     return <Image {...props} loading={loading} src={media.url} preview={preview === false ? false : { ...(typeof preview === "object" ? preview : {}), src: previewMedia.url }} onError={(event) => { setImage(event.currentTarget); void media.onError(); onError?.(event); }} />;
 }
+type ProgressivePreviewImageProps = ImageProps & MediaIdentity & { thumbnail?: StorageImageSize };
+
+export function ProgressivePreviewImage({ src = "", storageKey, thumbnail = 640, preview, onLoad, onError, loading = "lazy", ...props }: ProgressivePreviewImageProps) {
+    const hostRef = useRef<HTMLSpanElement>(null);
+    const [visible, setVisible] = useState(loading !== "lazy");
+    const [lowLoaded, setLowLoaded] = useState(false);
+    const [highLoaded, setHighLoaded] = useState(false);
+    const progressive = Boolean(storageMediaId(storageKey, src) && 32 < thumbnail);
+    const enabled = visible || loading !== "lazy";
+    const lowMedia = useControlledMediaSource(src, storageKey, undefined, progressive ? 32 : thumbnail, enabled, enabled);
+    const highMedia = useControlledMediaSource(src, storageKey, undefined, thumbnail, enabled, enabled);
+    const alternatePreview = typeof preview === "object" && preview.src !== src ? preview.src || "" : "";
+    const previewMedia = useControlledMediaSource(alternatePreview || src, alternatePreview ? undefined : storageKey, undefined, undefined, preview !== false);
+    useEffect(() => {
+        if (loading !== "lazy" || typeof IntersectionObserver === "undefined") {
+            setVisible(true);
+            return;
+        }
+        const element = hostRef.current;
+        if (!element) return;
+        const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) setVisible(true); });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [loading]);
+    return (
+        <span ref={hostRef} className="relative block size-full overflow-hidden">
+            {progressive && lowMedia.url ? <img src={lowMedia.url} alt="" aria-hidden className={`absolute inset-0 size-full object-cover ${highLoaded || !lowLoaded ? "opacity-0" : "opacity-100"} blur-xl scale-105`} onLoad={() => setLowLoaded(true)} onError={() => { void lowMedia.onError(); }} /> : null}
+            {highMedia.url ? <Image {...props} src={highMedia.url} loading={loading} preview={preview === false ? false : { ...(typeof preview === "object" ? preview : {}), src: previewMedia.url }} className={`absolute inset-0 !size-full object-cover motion-safe:transition-opacity motion-safe:duration-300 ${progressive && !highLoaded ? "opacity-0" : "opacity-100"}`} onLoad={(event) => { setHighLoaded(true); onLoad?.(event); }} onError={(event) => { void highMedia.onError(); onError?.(event); }} /> : null}
+        </span>
+    );
+}
+
 
 type PlaybackState = { time: number; paused: boolean; volume: number; muted: boolean; rate: number };
 function usePlaybackRenewal() {
@@ -185,18 +218,22 @@ function usePlaybackRenewal() {
     return { element, beforeRenew, restore };
 }
 
-export const ControlledVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTMLVideoElement> & MediaIdentity>(function ControlledVideo({ src, storageKey, onError, onLoadedMetadata, ...props }, ref) {
+export const ControlledVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTMLVideoElement> & MediaIdentity & { posterThumbnail?: StorageImageSize }>(function ControlledVideo({ src, storageKey, poster, posterThumbnail, onError, onLoadedMetadata, ...props }, ref) {
     const playback = usePlaybackRenewal();
-    const media = useControlledMediaSource(src, storageKey, playback.beforeRenew);
-    return <video {...props} ref={(element) => { playback.element.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={media.url}
+    const source = typeof src === "string" ? src : "";
+    const media = useControlledMediaSource(source, storageKey, playback.beforeRenew);
+    const posterUrl = posterThumbnail && storageMediaId(storageKey, source) ? storageMediaPreviewUrl(media.url || "", posterThumbnail) : poster;
+    const videoSource = typeof src === "string" ? media.url : src;
+    return <video {...props} ref={(element) => { playback.element.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={videoSource} poster={posterUrl}
         onError={(event) => { void media.onError(); onError?.(event); }}
         onLoadedMetadata={(event) => { playback.restore(); onLoadedMetadata?.(event); }} />;
 });
-
 export const ControlledAudio = forwardRef<HTMLAudioElement, AudioHTMLAttributes<HTMLAudioElement> & MediaIdentity>(function ControlledAudio({ src, storageKey, onError, onLoadedMetadata, ...props }, ref) {
     const playback = usePlaybackRenewal();
-    const media = useControlledMediaSource(src, storageKey, playback.beforeRenew);
-    return <audio {...props} ref={(element) => { playback.element.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={media.url}
+    const source = typeof src === "string" ? src : "";
+    const media = useControlledMediaSource(source, storageKey, playback.beforeRenew);
+    const audioSource = typeof src === "string" ? media.url : src;
+    return <audio {...props} ref={(element) => { playback.element.current = element; if (typeof ref === "function") ref(element); else if (ref) ref.current = element; }} src={audioSource}
         onError={(event) => { void media.onError(); onError?.(event); }}
         onLoadedMetadata={(event) => { playback.restore(); onLoadedMetadata?.(event); }} />;
 });

@@ -2,7 +2,7 @@
 import { Tooltip } from "antd";
 import { SaveGeneratedAssetButton } from "@/components/save-generated-asset-button";
 import { PublishShowcaseButton } from "../showcase/components/PublishShowcaseButton";
-import { ControlledImage, ControlledPreviewImage } from "@/components/controlled-media";
+import { ControlledImage, ControlledPreviewImage, ProgressivePreviewImage } from "@/components/controlled-media";
 import { readTechniqueLaunch, type TechniqueLaunchDraft } from "../techniques/technique-launch";
 
 import { getErrorMessage } from "@/lib/error-message";
@@ -2044,7 +2044,7 @@ function ResultImageCard({
                         新生成
                     </Tag>
                 </div>
-                <ControlledPreviewImage thumbnail={640} src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                <ProgressivePreviewImage thumbnail={640} storageKey={image.storageKey} src={image.dataUrl} alt={`生成结果 ${index + 1}`} />
                 <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md border border-transparent bg-transparent text-sm font-semibold text-[var(--workspace-ink)] opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => void onEdit(image, index)}>@</button>
             </div>
             <TaskInfo result={result} onCopyPrompt={onCopyPrompt} />
@@ -2240,7 +2240,7 @@ function HistoryLogCard({
                 </div>
                 {firstImage ? (
                     <>
-                        <ControlledPreviewImage thumbnail={640} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} className="aspect-[4/3] object-cover" />
+                        <ProgressivePreviewImage thumbnail={640} storageKey={firstImage.storageKey} src={firstImage.dataUrl} alt={`历史结果 ${index + 1}`} />
                         <button type="button" aria-label="加入参考图" title="加入参考图" className="absolute bottom-1.5 left-1.5 z-10 flex size-8 items-center justify-center rounded-md border border-transparent bg-transparent text-sm font-semibold text-[var(--workspace-ink)] opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onMention(log, firstImage, 0)}>@</button>
                     </>
                 ) : log.status === "生成中" ? (

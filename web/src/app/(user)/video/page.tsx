@@ -2349,7 +2349,7 @@ function HistoryIcon() {
     return <History className="size-4 shrink-0 text-[var(--workspace-muted)]" />;
 }
 function WorkbenchVideo({ video, className }: { video: GeneratedVideo; className: string }) {
-    return <ControlledVideo storageKey={video.storageKey} src={stableStorageMediaUrl(video.storageKey, video.url)} controls preload="metadata" className={className} />;
+    return <ControlledVideo storageKey={video.storageKey} src={stableStorageMediaUrl(video.storageKey, video.url)} posterThumbnail={640} controls preload="metadata" className={className} />;
 }
 
 function ResultVideoCard({

@@ -53,7 +53,8 @@ type CanvasAssistantSessionView struct {
 	ExpiresAt      string           `json:"expiresAt,omitempty"`
 }
 type CanvasAgentPrincipal struct {
-	UserID string
+	UserID          string
+	UserDisplayName string
 }
 type canvasAgentRun struct {
 	mu             sync.Mutex
@@ -415,6 +416,9 @@ func StartCanvasAgentRun(ctx context.Context, p CanvasAgentPrincipal, sessionID 
 		return AgentRunSnapshot{}, errors.New("账号不可用")
 	}
 	user := model.PublicUser(u)
+	if p.UserDisplayName != "" {
+		user.DisplayName = p.UserDisplayName
+	}
 	exec := &AgentExecution{User: user, SessionID: sess.ID, Local: sess.Local, Project: project, State: agentObject(sess.AgentState), Config: cfg, SelectedNodeIDs: req.SelectedNodeIDs}
 	skillPrompt, e := BuildAgentSkillPrompt(ctx, exec, req.SkillIDs)
 	if e != nil {

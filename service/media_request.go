@@ -49,10 +49,35 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	started := time.Now()
 	requestID := uuid.NewString()
 	ctx = WithUser(ctx, input.User)
-	body, contentType, prepareErr := PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
+	body, contentType := input.Body, input.ContentType
+	var billingErr error
+	var responseHeaders http.Header
+	upstreamStatus := 0
+	upstreamRequestSent := false
+	defer func() {
+		message := ""
+		if err != nil {
+			message = redactMediaError(err.Error(), input.Channel.APIKey)
+		}
+		phase := "local_prepare"
+		if upstreamStatus != 0 {
+			phase = "provider_response"
+		} else if upstreamRequestSent {
+			phase = "provider_request"
+		}
+		metadata, _ := json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": phase, "upstreamRequestSent": upstreamRequestSent, "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders})
+		requestBody, _ := json.Marshal(map[string]any{"model": input.Model, "endpoint": input.Endpoint, "source": "canvas", "requestId": requestID, "body": SummarizeAIMediaRequest(body, contentType)})
+		responseBody := string(payload)
+		if strings.HasPrefix(responseType, "audio/") || strings.HasPrefix(responseType, "image/") || strings.HasPrefix(responseType, "video/") {
+			responseBody = fmt.Sprintf("[binary media contentType=%s bytes=%d]", responseType, len(payload))
+		}
+		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: string(requestBody), ResponseBody: responseBody, Error: message, Metadata: string(metadata)})
+	}()
+	preparedBody, preparedType, prepareErr := PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
 	if prepareErr != nil {
 		return nil, http.StatusForbidden, "", nil, prepareErr
 	}
+	body, contentType = preparedBody, preparedType
 	if !input.BYOK {
 		modelType := model.AIModelTypeImage
 		if input.Endpoint == "/videos" {
@@ -83,8 +108,6 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		}
 	}
 	definiteFailure := true
-	var billingErr error
-	var responseHeaders http.Header
 	defer func() {
 		if err != nil {
 			if definiteFailure {
@@ -94,15 +117,6 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 			}
 		}
 		err = errors.Join(err, billingErr)
-		message := ""
-		if err != nil || billingErr != nil {
-			message = redactMediaError(errors.Join(err, billingErr).Error(), input.Channel.APIKey)
-		}
-		metadata, _ := json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": "provider_response", "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders})
-		if err != nil {
-			metadata, _ = json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": "error", "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders, "definiteFailure": definiteFailure})
-		}
-		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: fmt.Sprintf(`{"model":%q,"endpoint":%q,"source":"canvas","requestId":%q,"body":%s}`, input.Model, input.Endpoint, requestID, string(body)), ResponseBody: string(payload), Error: message, Metadata: string(metadata)})
 	}()
 	path := MediaResolveAIProxyPath(input.Channel, input.Model, input.Endpoint)
 	if IsGeminiChannel(input.Channel) {
@@ -132,6 +146,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("X-Request-ID", requestID)
 	definiteFailure = false
+	upstreamRequestSent = true
 	response, requestErr := MediaHTTPClientForChannel(input.Channel).Do(request)
 	if requestErr != nil {
 		err = errors.New("媒体接口请求失败；提交结果可能未知，请查询任务，勿重复提交")
@@ -140,6 +155,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	defer response.Body.Close()
 	responseHeaders = response.Header.Clone()
 	status, responseType = response.StatusCode, response.Header.Get("Content-Type")
+	upstreamStatus = response.StatusCode
 	payload, err = io.ReadAll(io.LimitReader(response.Body, 80<<20))
 	if err != nil {
 		err = errors.New("媒体接口响应读取失败；提交结果可能未知")

@@ -88,11 +88,30 @@ export default function AdminUsersPage() {
             render: (_, item) => <Space direction="vertical" size={0}><Typography.Text>总额 {item.credits}</Typography.Text><Typography.Text type="secondary">冻结 {item.frozenCredits ?? 0} · 可用 {item.credits - (item.frozenCredits ?? 0)}</Typography.Text></Space>,
         },
 
+
+        {
+            title: "手机号",
+            dataIndex: "phone",
+            width: 140,
+            render: (_, item) => <Typography.Text>{item.phone || "-"}</Typography.Text>,
+        },
+        {
+            title: "注册时间",
+            dataIndex: "createdAt",
+            width: 180,
+            render: (_, item) => <Typography.Text type="secondary">{item.createdAt ? dayjs(item.createdAt).format("YYYY-MM-DD HH:mm:ss") : "-"}</Typography.Text>,
+        },
         {
             title: "最近登录",
             dataIndex: "lastLoginAt",
             width: 180,
-            render: (_, item) => <Typography.Text type="secondary">{item.lastLoginAt ? dayjs(item.lastLoginAt).format("YYYY-MM-DD HH:mm:ss") : "-"}</Typography.Text>,
+            render: (_, item) => <Typography.Text type="secondary">{item.lastLoginAt ? dayjs(item.lastLoginAt).format("YYYY-MM-DD HH:mm:ss") : item.createdAt ? dayjs(item.createdAt).format("YYYY-MM-DD HH:mm:ss") : "-"}</Typography.Text>,
+        },
+        {
+            title: "邀请人",
+            dataIndex: "inviterId",
+            width: 180,
+            render: (_, item) => <Typography.Text type="secondary">{item.inviterId || "-"}</Typography.Text>,
         },
         {
             title: "操作",
@@ -158,7 +177,7 @@ export default function AdminUsersPage() {
                     search={false}
                     defaultSize="small"
                     tableLayout="fixed"
-                    scroll={{ x: 1050 }}
+                    scroll={{ x: 1350 }}
                     cardProps={{ variant: "borderless" }}
                     headerTitle={
                         <Space>

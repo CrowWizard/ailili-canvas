@@ -2,7 +2,7 @@ import type { CanvasProject } from "../stores/use-canvas-store";
 import type { CanvasNodeData, CanvasNodeMetadata } from "../types";
 
 export const NODE_LAYOUT_METADATA_KEYS = ["fontSize", "freeResize", "imageBatchExpanded", "sequenceExpanded"] as const;
-export const NODE_RUNTIME_METADATA_KEYS = ["status", "errorDetails", "generationDurationMs", "startedAt", "progress", "imageTaskId", "imageTaskResultId", "videoTaskId", "videoTaskVideoId", "audioTaskId", "audioTaskResultId", "sequenceStatus", "composeStartedAt"] as const;
+export const NODE_RUNTIME_METADATA_KEYS = ["status", "errorDetails", "generationDurationMs", "startedAt", "generationStoppedAt", "progress", "imageTaskId", "imageTaskPhase", "imageTaskConfirmationStartedAt", "imageTaskResultId", "videoTaskId", "videoTaskVideoId", "audioTaskId", "audioTaskResultId", "sequenceStatus", "composeStartedAt"] as const;
 const WORKSPACE_FIELDS = ["viewport", "sidePanel", "agentPanel", "backgroundMode", "showImageInfo", "activeChatId", "assistantDraft", "pendingAgentRequest"] as const;
 const METADATA_FIELDS = ["title", "cover", "autoTitlePending"] as const;
 const nonContentMetadataKeys = [...NODE_LAYOUT_METADATA_KEYS, ...NODE_RUNTIME_METADATA_KEYS] as const;

@@ -5,6 +5,8 @@ import { PublishShowcaseButton } from "../showcase/components/PublishShowcaseBut
 import { ControlledAudio, ControlledImage, ControlledPreviewImage, ControlledVideo } from "@/components/controlled-media";
 import { readTechniqueLaunch, type TechniqueLaunchDraft } from "../techniques/technique-launch";
 import { getErrorMessage } from "@/lib/error-message";
+import { createVideoWaitRound, retainVideoStop, VideoWaitStoppedError, type VideoWaitRound } from "./video-wait";
+import { VideoWaitControls } from "./video-wait-controls";
 
 import {
     AlertCircle,
@@ -102,6 +104,8 @@ type GenerationResult = {
     errorDetail?: string;
     lastPolledAt?: number;
     taskNotice?: string;
+    stoppedAt?: number;
+    stoppedBeforeSubmit?: boolean;
 };
 
 type GenerationLog = {
@@ -129,7 +133,11 @@ type GenerationLog = {
     errorDetail?: string;
     lastPolledAt?: number;
     taskNotice?: string;
+    stoppedAt?: number;
+    stoppedBeforeSubmit?: boolean;
+    attempts?: VideoGenerationAttempt[];
 };
+type VideoGenerationAttempt = Pick<GenerationLog, "task" | "status" | "durationMs" | "video" | "error" | "errorDetail" | "stoppedAt" | "stoppedBeforeSubmit"> & { attemptId: string; createdAt: number };
 
 type GenerationLogConfig = Pick<
     AiConfig,
@@ -217,6 +225,10 @@ export default function VideoPage() {
     const [results, setResults] = useState<GenerationResult[]>([]);
     const [logs, setLogs] = useState<GenerationLog[]>([]);
     const [running, setRunning] = useState(false);
+    const [stoppingLogIds, setStoppingLogIds] = useState<string[]>([]);
+    const stoppingLogIdsRef = useRef(new Set<string>());
+    const currentRoundRef = useRef<VideoWaitRound | null>(null);
+    const roundsByLogIdRef = useRef(new Map<string, VideoWaitRound>());
     const [workbenchLayout, setWorkbenchLayoutState] = useState<WorkbenchLayout>("side");
     const [bottomSettingsCollapsed, setBottomSettingsCollapsed] = useState(true);
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
@@ -242,30 +254,32 @@ export default function VideoPage() {
         const state = useUserStore.getState();
         return isCurrentUserSession(currentToken, currentUserId) && state.sessionId === sessionId && state.sessionVersion === sessionVersion;
     };
-    historyBusyRef.current = running;
+    historyBusyRef.current = Boolean(currentRoundRef.current);
     const model = effectiveConfig.videoModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
-    const pendingCount = results.filter((item) => item.status === "pending").length;
+    const pendingCount = results.filter((item) => item.status === "pending" && !item.stoppedAt).length;
     const klingWorkbench = resolveKlingWorkbenchConfig(videoConfig, model);
     const klingWorkbenchVariant = klingWorkbench?.variant || "";
     const isKlingWorkbench = Boolean(klingWorkbench);
     const referenceImageLimit = isKlingWorkbench ? 2 : SEEDANCE_REFERENCE_LIMITS.images;
     const videoReferenceLimit = SEEDANCE_REFERENCE_LIMITS.videos;
-    const pendingLogCount = logs.filter((log) => log.status === "生成中" && log.task && !log.video).length;
+    const pendingLogCount = logs.filter((log) => log.status === "生成中" && log.task && !log.video && !log.stoppedBeforeSubmit).length;
     const usesBackendVideoTasks = (value: AiConfig) => value.channelMode === "remote";
 
     const restorePendingLogResults = (sourceLogs: GenerationLog[]) => {
-        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.video);
+        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.video && !log.stoppedAt);
         if (!pendingLogs.length) return;
         setResults((value) => mergePendingLogResults(value, pendingLogs));
     };
 
     const pollPendingLogsOnce = (sourceLogs: GenerationLog[]) => {
         if (!isHistorySessionCurrent()) return;
-        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.video);
+        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.video && !log.stoppedBeforeSubmit);
         if (!pendingLogs.length) return;
         pendingLogs.forEach((log) => {
             if (pollingLogIdsRef.current.has(log.id)) return;
+            const round = roundsByLogIdRef.current.get(log.id);
+            if (round && !round.submitted.has(log.id)) return;
             const resumeConfig = buildResumeVideoConfig(effectiveConfigRef.current, log);
             const taskId = videoLogTaskId(log);
             if (!taskId || !isAiConfigReady(resumeConfig, log.model, "video")) return;
@@ -292,6 +306,10 @@ export default function VideoPage() {
         logsRef.current = [];
 
         historyBusyRef.current = false;
+        currentRoundRef.current = null;
+        roundsByLogIdRef.current = new Map();
+        setStoppingLogIds([]);
+        stoppingLogIdsRef.current = new Set();
         historyRefreshingRef.current = false;
         pollingLogIdsRef.current = new Set();
         saveLogChainRef.current = Promise.resolve();
@@ -810,16 +828,18 @@ export default function VideoPage() {
         videoReferences: ReferenceVideo[];
         audioReferences: ReferenceAudio[];
         taskCount: number;
-    }) => {
-        if (!isHistorySessionCurrent() || historyRefreshingRef.current) return false;
+    }, retry?: GenerationLog) => {
+        if (!isHistorySessionCurrent() || historyRefreshingRef.current || currentRoundRef.current) return false;
         historyBusyRef.current = true;
         setRunning(true);
         setPreviewLog(null);
         setNow(Date.now());
-        const pendingLogs = Array.from({ length: snapshot.taskCount }, () => {
+        const pendingLogs = Array.from({ length: retry ? 1 : snapshot.taskCount }, (_, index) => {
+            const retryLog = index === 0 ? retry : undefined;
             const clientTaskId = `client_video_task_${nanoid()}`;
             const task: VideoResponse = { id: clientTaskId, task_id: clientTaskId, model: snapshot.model, status: "queued", progress: 0, created_at: Date.now(), size: snapshot.config.size, seconds: snapshot.config.videoSeconds };
-            return buildLog({
+            const next = buildLog({
+                id: retryLog?.id,
                 prompt: snapshot.text,
                 model: snapshot.model,
                 config: snapshot.config,
@@ -834,13 +854,19 @@ export default function VideoPage() {
                 taskCount: snapshot.taskCount,
                 lastPolledAt: Date.now(),
             });
+            if (retryLog) return { ...next, attempts: retryLog.attempts, video: undefined, error: undefined, errorDetail: undefined, stoppedAt: undefined, stoppedBeforeSubmit: undefined };
+            return next;
         });
+        const round = createVideoWaitRound(pendingLogs.map((log) => log.id));
+        currentRoundRef.current = round;
+        for (const log of pendingLogs) roundsByLogIdRef.current.set(log.id, round);
         try {
-            for (const log of pendingLogs) await saveGenerationLog(log);
+            await serializeHistoryMutation(() => persistVideoHistoryLogs(pendingLogs));
             assertHistorySession();
-            setResults((value) => sortVideoResults([...pendingLogs.map((log) => createResultFromLog(log, "pending")), ...value]));
-            const settled = await Promise.allSettled(pendingLogs.map((log) => runVideoTask(log, snapshot)));
-            if (!isHistorySessionCurrent(token, userId)) return;
+            round.ready = true;
+            setResults((value) => sortVideoResults([...pendingLogs.filter((log) => !round.stopped.has(log.id)).map((log) => createResultFromLog(log, "pending")), ...value]));
+            const settled = await Promise.allSettled(pendingLogs.map((log) => runVideoTask(log, snapshot, round)));
+            if (!isHistorySessionCurrent(token, userId) || currentRoundRef.current !== round) return false;
             const nextLogs = settled.map((item) => item.status === "fulfilled" ? item.value : null).filter((item): item is NonNullable<typeof item> => Boolean(item));
             const createdCount = nextLogs.filter((item) => item.status === "生成中").length;
             const failedCount = nextLogs.filter((item) => item.status === "失败").length;
@@ -861,7 +887,13 @@ export default function VideoPage() {
             if (isHistorySessionCurrent(token, userId)) message.error(getErrorMessage(error, "生成记录保存失败，尚未提交生成请求"));
             return false;
         } finally {
-            if (isHistorySessionCurrent(token, userId)) setRunning(false);
+            if (isHistorySessionCurrent(token, userId)) {
+                if (!round.ready && currentRoundRef.current === round) {
+                    currentRoundRef.current = null;
+                    historyBusyRef.current = false;
+                    setRunning(false);
+                } else releaseFinishedVideoRound(round);
+            }
         }
     };
 
@@ -878,6 +910,7 @@ export default function VideoPage() {
             audioReferences: ReferenceAudio[];
             taskCount: number;
         },
+        round: VideoWaitRound,
     ) => {
         let created: { task: VideoResponse };
         let latestTask = pendingLog.task!;
@@ -886,19 +919,23 @@ export default function VideoPage() {
                 { references: snapshot.references, firstFrame: snapshot.firstFrame, lastFrame: snapshot.lastFrame, videoReferences: snapshot.videoReferences, audioReferences: snapshot.audioReferences },
                 (progress, task) => {
                     latestTask = { ...task, progress };
-                    if (isHistorySessionCurrent(token, userId)) setResults((value) => updateResultByLogId(value, pendingLog.id, { progress, task: latestTask }));
                 },
-                { clientTaskId: pendingLog.task?.id, source: "video-workbench", sourceId: pendingLog.id });
+                { clientTaskId: pendingLog.task?.id, source: "video-workbench", sourceId: pendingLog.id, onSubmitting: async () => {
+                    assertHistorySession();
+                    await round.beforeSubmit(pendingLog.id);
+                    assertHistorySession();
+                } });
         } catch (error) {
+            if (error instanceof VideoWaitStoppedError) return logsRef.current.find((log) => log.id === pendingLog.id);
             if (error instanceof PendingGenerationTaskError) {
                 const nextLog = { ...pendingLog, task: { ...latestTask, id: error.taskId, task_id: error.taskId }, taskNotice: error.message, lastPolledAt: Date.now() };
                 assertHistorySession();
-                setResults((value) => updateResultByLogId(value, pendingLog.id, { task: nextLog.task, taskNotice: error.message }));
                 try {
                     await saveGenerationLog(nextLog);
+                    assertHistorySession();
+                    if (!round.stopped.has(pendingLog.id)) setResults((value) => updateResultByLogId(value, pendingLog.id, { task: nextLog.task, taskNotice: error.message }));
                 } catch (saveError) {
                     if (isHistorySessionCurrent()) {
-                        commitVideoHistory(dedupeVideoLogs([nextLog, ...logsRef.current.filter((log) => log.id !== nextLog.id)]));
                         message.error(`待确认任务记录保存失败：${historyErrorMessage(saveError, "请刷新历史确认，不要重复生成")}`);
                     }
                 }
@@ -931,7 +968,9 @@ export default function VideoPage() {
     };
 
     const retryResult = (result: GenerationResult) => {
-        const retryChannelId = videoTaskChannelId(result.task);
+        const sourceLog = result.taskLogId ? logsRef.current.find((log) => log.id === result.taskLogId) : logsRef.current.find((log) => log.task?.id === result.task?.id);
+        if (sourceLog?.status === "生成中" && !(sourceLog.stoppedAt && sourceLog.stoppedBeforeSubmit)) { message.info("已提交的原任务仍在运行，请等待结束后再试"); return; }
+        const retryChannelId = videoTaskChannelId(sourceLog?.task || result.task);
         const snapshot = buildRequestSnapshot({
             promptText: result.prompt,
             negativePromptText: result.config.videoNegativePrompt || "",
@@ -945,7 +984,11 @@ export default function VideoPage() {
             modelValue: result.model,
         });
         if (!snapshot) { message.warning("原参数不完整，未提交重新生成任务"); return; }
-        modal.confirm({ title: "重新生成这个视频？", content: "将提交新的模型任务，可能再次计费；不会返回原任务的旧结果。", okText: "确认重新生成", cancelText: "取消", onOk: () => void submitGenerationSnapshot(snapshot) });
+        if (sourceLog?.status === "成功") {
+            Modal.confirm({ title: "重新生成这个视频？", content: "新任务可能再次计费。请选择替换原记录、新建记录，或取消。", footer: <div className="flex justify-end gap-2"><Button onClick={() => Modal.destroyAll()}>取消</Button><Button onClick={() => { Modal.destroyAll(); void submitGenerationSnapshot(snapshot); }}>新建生成记录</Button><Button type="primary" onClick={() => { Modal.destroyAll(); void submitGenerationSnapshot(snapshot, startVideoLogAttempt(sourceLog, createRetryVideoTask(sourceLog))); }}>替换结果</Button></div> });
+            return;
+        }
+        void submitGenerationSnapshot(snapshot, sourceLog ? startVideoLogAttempt(sourceLog, createRetryVideoTask(sourceLog)) : undefined);
     };
 
     const previewGenerationResult = (result: GenerationResult) => {
@@ -1219,10 +1262,84 @@ export default function VideoPage() {
         return result;
     };
 
+    const releaseFinishedVideoRound = (round = currentRoundRef.current) => {
+        if (!round || currentRoundRef.current !== round || !round.ready) return;
+        if (round.ids.some((id) => logsRef.current.some((log) => log.id === id && log.status === "生成中" && !log.stoppedAt))) return;
+        currentRoundRef.current = null;
+        historyBusyRef.current = false;
+        setRunning(false);
+    };
+
+    const persistVideoHistoryLogs = async (items: GenerationLog[]) => {
+        assertHistorySession();
+        const saved = await saveVideoGenerationLogs(token, items.map(serializeLog));
+        assertHistorySession();
+        const normalized = await Promise.all(items.map(async (item) => {
+            const savedLog = saved.data.find((entry) => entry.id === item.id);
+            if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
+            if (item.stoppedAt && (savedLog.stoppedAt !== item.stoppedAt || Boolean(savedLog.stoppedBeforeSubmit) !== Boolean(item.stoppedBeforeSubmit))) throw new Error("服务端未确认停止记录，仍保留当前等待");
+            return normalizeLog(savedLog);
+        }));
+        assertHistorySession();
+        const ids = new Set(items.map((item) => item.id));
+        commitVideoHistory(dedupeVideoLogs([...normalized, ...logsRef.current.filter((item) => !ids.has(item.id))]));
+    };
+
+    const stopVideoWaiting = async (logId?: string, confirmed = false) => {
+        if (!confirmed) {
+            modal.confirm({ title: "停止等待？", content: "停止后，已提交的任务仍会继续生成且可能继续计费，结果会保留在历史中。", okText: "停止等待", cancelText: "继续等待", onOk: () => stopVideoWaiting(logId, true) });
+            return;
+        }
+        if (!isHistorySessionCurrent()) return;
+        const ids = (logId ? [logId] : currentRoundRef.current?.ids || logsRef.current.filter((log) => log.status === "生成中" && !log.stoppedAt).map((log) => log.id))
+            .filter((id) => {
+                const log = logsRef.current.find((item) => item.id === id);
+                return !stoppingLogIdsRef.current.has(id) && (!log || (log.status === "生成中" && !log.stoppedAt));
+            });
+        if (!ids.length) return;
+        for (const id of ids) stoppingLogIdsRef.current.add(id);
+        setStoppingLogIds([...stoppingLogIdsRef.current]);
+        const groups = new Map<VideoWaitRound, string[]>();
+        for (const id of ids) {
+            let round = roundsByLogIdRef.current.get(id);
+            if (!round) {
+                round = createVideoWaitRound([id]);
+                round.submitted.add(id);
+                roundsByLogIdRef.current.set(id, round);
+            }
+            groups.set(round, [...(groups.get(round) || []), id]);
+        }
+        try {
+            await Promise.all([...groups].map(([round, targets]) => round.stop(targets, (decisions) => serializeHistoryMutation(async () => {
+                const stoppedAt = Date.now();
+                const items = decisions.map(({ id, stoppedBeforeSubmit }) => {
+                    const log = logsRef.current.find((item) => item.id === id);
+                    if (!log) throw new Error("生成记录尚未保存或已删除，请重试");
+                    return { ...log, stoppedAt: log.stoppedAt || stoppedAt, stoppedBeforeSubmit: stoppedBeforeSubmit || undefined };
+                });
+                await persistVideoHistoryLogs(items);
+            }))));
+            assertHistorySession();
+            setResults((value) => value.filter((item) => !ids.includes(item.taskLogId || item.id)));
+            releaseFinishedVideoRound();
+        } catch (error) {
+            if (isHistorySessionCurrent()) message.error(`停止等待未保存，已保留当前状态：${historyErrorMessage(error, "请重试")}`);
+        } finally {
+            if (isHistorySessionCurrent()) {
+                for (const id of ids) stoppingLogIdsRef.current.delete(id);
+                setStoppingLogIds([...stoppingLogIdsRef.current]);
+            }
+        }
+    };
+
+    const confirmStopVideoWaiting = (logId?: string) => stopVideoWaiting(logId);
+
     const commitVideoHistory = (nextLogs: GenerationLog[]) => {
         assertHistorySession();
         logsRef.current = sortVideoLogs(nextLogs);
         setLogs(logsRef.current);
+        setResults((value) => value.filter((result) => !nextLogs.some((log) => (log.id === result.taskLogId || log.id === result.id) && (log.stoppedAt || log.status !== "生成中"))));
+        releaseFinishedVideoRound();
     };
 
     const saveGenerationLog = (log: GenerationLog, existingOnly = false, sourceLog?: GenerationLog) => serializeHistoryMutation(async () => {
@@ -1230,13 +1347,13 @@ export default function VideoPage() {
         const current = logsRef.current.find((item) => item.id === log.id);
         if (existingOnly && !current) throw new Error("生成记录已删除");
         if (sourceLog && current !== sourceLog) throw new Error("生成记录已更新，请重试");
-        const saved = await saveVideoGenerationLogs(token, [serializeLog(log)]);
-        assertHistorySession();
-        const savedLog = saved.data.find((item) => item.id === log.id);
-        if (!savedLog) throw new Error("服务端未返回已保存的生成记录");
-        const committed = await normalizeLog(savedLog);
-        assertHistorySession();
-        commitVideoHistory(dedupeVideoLogs([committed, ...logsRef.current.filter((item) => item.id !== log.id)]));
+        if (current?.task?.id && log.task?.id && current.task.id !== log.task.id) throw new Error("当前任务已更换，忽略旧任务回写");
+        const nextLog = current && current.task?.id !== log.task?.id
+            ? { ...current, attempts: log.attempts || current.attempts, task: log.task, status: log.status, video: log.video, error: log.error, errorDetail: log.errorDetail, durationMs: log.durationMs, stoppedAt: log.stoppedAt, stoppedBeforeSubmit: log.stoppedBeforeSubmit, taskNotice: log.taskNotice }
+            : current && current.status !== "生成中" && log.status === "生成中"
+                ? { ...log, status: current.status, video: current.video, error: current.error, errorDetail: current.errorDetail }
+            : log;
+        await persistVideoHistoryLogs([retainVideoStop(nextLog, current)]);
     });
 
 
@@ -1317,6 +1434,7 @@ export default function VideoPage() {
     }, [logs]);
 
     const retryGenerationLog = (log: GenerationLog) => {
+        if (log.status === "生成中" && !(log.stoppedAt && log.stoppedBeforeSubmit)) { message.info("已提交的任务仍在后台运行，请等任务结束后再替换或重试"); return; }
         const retryChannelId = videoTaskChannelId(log.task);
         const snapshot = buildRequestSnapshot({
             promptText: log.prompt,
@@ -1331,7 +1449,12 @@ export default function VideoPage() {
             modelValue: log.model,
         });
         if (!snapshot) { message.warning("原参数不完整，未提交重新生成任务"); return; }
-        modal.confirm({ title: "重新生成这个视频？", content: "将提交新的模型任务，可能再次计费；不会返回原任务的旧结果。", okText: "确认重新生成", cancelText: "取消", onOk: () => void submitGenerationSnapshot(snapshot) });
+        const submit = (sameHistory: boolean) => void submitGenerationSnapshot(snapshot, sameHistory ? startVideoLogAttempt(log, createRetryVideoTask(log)) : undefined);
+        if (log.status === "成功") {
+            Modal.confirm({ title: "重新生成这个视频？", content: "新任务可能再次计费。请选择替换原记录、新建记录，或取消。", footer: <div className="flex justify-end gap-2"><Button onClick={() => Modal.destroyAll()}>取消</Button><Button onClick={() => { Modal.destroyAll(); submit(false); }}>新建生成记录</Button><Button type="primary" onClick={() => { Modal.destroyAll(); submit(true); }}>替换结果</Button></div> });
+            return;
+        }
+        submit(true);
     };
 
     return (
@@ -1339,6 +1462,7 @@ export default function VideoPage() {
             {token && userId ? (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--workspace-border)] px-4 py-2 text-sm">
                     <span className="text-[var(--workspace-muted)]">视频生成历史</span>
+                <VideoWaitControls canStop={running || logs.some((log) => log.status === "生成中" && !log.stoppedAt)} stopping={stoppingLogIds.length > 0} onStop={() => confirmStopVideoWaiting()} />
                     <Button size="small" icon={<RotateCcw className="size-3.5" />} loading={historyRefreshing} disabled={running} onClick={refreshVideoHistory}>刷新历史</Button>
                 </div>
             ) : null}
@@ -1442,6 +1566,8 @@ export default function VideoPage() {
                             onCopyPrompt={(value) => void copyPrompt(value, (content) => message.success(content))}
                             onDownload={downloadVideo}
                             onSaveAsset={saveResultToAssets}
+                            stoppingLogIds={stoppingLogIds}
+                            onStopWaiting={(id) => confirmStopVideoWaiting(id)}
                         />
                     </>
                 ) : (
@@ -1468,6 +1594,8 @@ export default function VideoPage() {
                             onCopyPrompt={(value) => void copyPrompt(value, (content) => message.success(content))}
                             onDownload={downloadVideo}
                             onSaveAsset={saveResultToAssets}
+                            stoppingLogIds={stoppingLogIds}
+                            onStopWaiting={(id) => confirmStopVideoWaiting(id)}
                         />
                         <WorkbenchPanel
                             layout="bottom"
@@ -1689,7 +1817,7 @@ function WorkbenchPanel({
                                 autoSize={{ minRows: 2, maxRows: 4 }}
                                 className="rounded-2xl"
                                 onPressEnter={(event) => {
-                                    if (!event.shiftKey && canGenerate) onGenerate();
+                                    if (!event.shiftKey && canGenerate && !running) onGenerate();
                                 }}
                             />
                             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -1705,8 +1833,8 @@ function WorkbenchPanel({
                                     onClick={() => setBottomSettingsCollapsed?.(!bottomSettingsCollapsed)}
                                 />
                                 <Button aria-label="切换到侧边工作台" title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
-                                <Button type="primary" className="h-9 rounded-xl px-4 font-medium lg:!hidden" icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
-                                    {pendingCount ? `${pendingCount} 生成中` : "开始创作"}
+                                <Button type="primary" className="h-9 rounded-xl px-4 font-medium lg:!hidden" icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || running} onClick={onGenerate}>
+                                    {running ? `${pendingCount} 生成中` : "开始创作"}
                                 </Button>
                             </div>
                         </div>
@@ -1766,8 +1894,8 @@ function WorkbenchPanel({
                             )}
                             <QuickNumber label="任务" value={String(taskCount)} min={1} max={6} onChange={(value) => onTaskCountChange(normalizeVideoCount(value))} />
                             <ReferenceQuickActions imageCount={references.length} videoCount={videoReferences.length} audioCount={audioReferences.length} onPasteReferences={onPasteReferences} onUploadReferences={onUploadReferences} />
-                            <Button type="primary" className="hidden h-11 min-w-28 items-center justify-center gap-1.5 rounded-xl lg:flex" icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
-                                {pendingCount ? `${pendingCount} 生成中` : "开始创作"}
+                            <Button type="primary" className="hidden h-11 min-w-28 items-center justify-center gap-1.5 rounded-xl lg:flex" icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || running} onClick={onGenerate}>
+                                {running ? `${pendingCount} 生成中` : "开始创作"}
                             </Button>
                         </div>
                         {firstFrame || lastFrame || references.length || videoReferences.length || audioReferences.length ? (
@@ -1869,8 +1997,8 @@ function WorkbenchPanel({
                 </WorkbenchSection>
             </div>
             <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
-                <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
-                    {pendingCount ? `生成中（${pendingCount}）` : "开始生成"}
+                <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || running} onClick={onGenerate}>
+                    {running ? `生成中（${pendingCount}）` : "开始生成"}
                 </Button>
             </div>
         </div>
@@ -2255,6 +2383,8 @@ function ResultsPanel({
     onCopyPrompt,
     onDownload,
     onSaveAsset,
+    stoppingLogIds,
+    onStopWaiting,
 }: {
     className?: string;
     results: GenerationResult[];
@@ -2274,6 +2404,8 @@ function ResultsPanel({
     onCopyPrompt: (text: string) => void | Promise<void>;
     onDownload: (video: GeneratedVideo) => void;
     onSaveAsset: (video: GeneratedVideo) => Promise<void>;
+    stoppingLogIds: string[];
+    onStopWaiting: (id: string) => void;
 }) {
     const visibleResults = results.filter((result) => !logs.some((log) =>
         log.id === result.taskLogId || log.id === result.id || videoLogIdentityKeys(log).some((key) => videoResultIdentityKeys(result).includes(key))));
@@ -2321,7 +2453,7 @@ function ResultsPanel({
                         ) : result.status === "failed" ? (
                             <FailedVideoCard key={result.id} result={result} error={result.error || "生成失败"} onCopyPrompt={onCopyPrompt} onPreview={() => onPreviewResult(result)} onRetry={() => onRetryResult(result)} />
                         ) : (
-                            <PendingVideoCard key={result.id} result={result} now={now} onCopyPrompt={onCopyPrompt} />
+                            <PendingVideoCard key={result.id} result={result} now={now} onCopyPrompt={onCopyPrompt} stopping={stoppingLogIds.includes(result.taskLogId || result.id)} onStop={() => onStopWaiting(result.taskLogId || result.id)} />
                         ),
                     )}
                     {visibleLogs.map((log, index) => (
@@ -2338,6 +2470,8 @@ function ResultsPanel({
                             onCopyPrompt={onCopyPrompt}
                             onDownload={onDownload}
                             onSaveAsset={onSaveAsset}
+                            stopping={stoppingLogIds.includes(log.id)}
+                            onStop={() => onStopWaiting(log.id)}
                         />
                     ))}
                 </div>
@@ -2384,7 +2518,7 @@ function ResultVideoCard({
     );
 }
 
-function PendingVideoCard({ result, now, onCopyPrompt }: { result: GenerationResult; now: number; onCopyPrompt: (text: string) => void | Promise<void> }) {
+function PendingVideoCard({ result, now, onCopyPrompt, stopping, onStop }: { result: GenerationResult; now: number; onCopyPrompt: (text: string) => void | Promise<void>; stopping: boolean; onStop: () => void }) {
     const progress = typeof result.progress === "number" ? Math.max(0, Math.min(100, Math.floor(result.progress))) : null;
     const durationMs = Math.max(0, now - result.createdAt);
     return (
@@ -2410,6 +2544,7 @@ function PendingVideoCard({ result, now, onCopyPrompt }: { result: GenerationRes
                 ) : null}
             </div>
             <TaskInfo item={{ ...result, durationMs }} onCopyPrompt={onCopyPrompt} />
+            {!result.stoppedAt ? <div className="border-t border-[var(--workspace-border)] p-3"><Button size="small" loading={stopping} onClick={onStop}>停止等待</Button></div> : null}
         </div>
     );
 }
@@ -2459,6 +2594,8 @@ function HistoryLogCard({
     onCopyPrompt,
     onDownload,
     onSaveAsset,
+    stopping,
+    onStop,
 }: {
     log: GenerationLog;
     index: number;
@@ -2471,6 +2608,8 @@ function HistoryLogCard({
     onCopyPrompt: (text: string) => void | Promise<void>;
     onDownload: (video: GeneratedVideo) => void;
     onSaveAsset: (video: GeneratedVideo) => Promise<void>;
+    stopping: boolean;
+    onStop: () => void;
 }) {
     const [expanded, setExpanded] = useState(false);
     const [detailOpen, setDetailOpen] = useState(false);
@@ -2481,12 +2620,13 @@ function HistoryLogCard({
                     <Checkbox aria-label="选择生成记录" className="[&_.ant-checkbox-inner]:!border-[var(--workspace-muted)] [&:hover_.ant-checkbox-inner]:!border-[var(--workspace-ring)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!border-[var(--workspace-selected)] [&_.ant-checkbox-checked_.ant-checkbox-inner]:!bg-[var(--workspace-selected)] [&_.ant-checkbox-checked_.ant-checkbox-inner:after]:!border-[var(--workspace-ink)]" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} />
                     <Button aria-label="删除" size="small" type="primary" title="删除" className="!h-6 !w-6 !border-transparent !p-0 !shadow-none" icon={<Trash2 className="size-3.5" />} onClick={onDelete} />
                 </div>
-                {log.status !== "成功" ? <div className="absolute right-1.5 top-1.5 z-10 flex gap-1"><Tag className="m-0 text-[10px]" color={log.status === "生成中" ? "processing" : "red"}>{log.status}</Tag></div> : null}
+                {log.status !== "成功" ? <div className="absolute right-1.5 top-1.5 z-10 flex gap-1"><Tag className="m-0 text-[10px]" color={log.stoppedAt && log.status === "生成中" ? "default" : log.status === "生成中" ? "processing" : "red"}>{log.stoppedAt && log.status === "生成中" ? "已停止等待" : log.status}</Tag></div> : null}
                 {log.video ? (
                     <WorkbenchVideo video={log.video} className="size-full bg-[var(--workspace-surface)] object-contain" />
                 ) : log.status === "生成中" ? (
                     <div className="flex size-full flex-col items-center justify-center gap-2 text-[var(--workspace-muted)]">
-                        <LogoLoader size={28} /><span>生成中 {log.task?.progress || 0}%</span>
+                        {!log.stoppedAt ? <LogoLoader size={28} /> : null}
+                        <span>{log.stoppedBeforeSubmit ? "已停止等待 · 尚未提交" : log.stoppedAt ? "已停止等待 · 后台生成中" : `生成中 ${log.task?.progress || 0}%`}</span>
                         {log.taskNotice ? <span role="status" className="px-3 text-center text-xs">{log.taskNotice}</span> : null}
                     </div>
                 ) : (
@@ -2507,6 +2647,7 @@ function HistoryLogCard({
                     </Button>
                 </div>
                 <div className="flex flex-wrap gap-1">
+                    {log.stoppedAt ? <Tag className="m-0 text-[10px]">已停止等待</Tag> : null}
                     <Tag className="m-0 text-[10px]">{formatLogTime(log.createdAt)}</Tag>
                     <Tag className="m-0 text-[10px]">{log.model}</Tag>
                     <Tag className="m-0 text-[10px]">{log.size}</Tag>
@@ -2523,13 +2664,15 @@ function HistoryLogCard({
                         </Button>
                     </div>
                 ) : null}
+                {log.attempts?.length ? <details className="text-xs"><summary className="cursor-pointer text-[var(--workspace-muted)]">先前尝试（{log.attempts.length}）</summary><div className="mt-2 space-y-2">{log.attempts.map((attempt) => <div key={attempt.attemptId} className="rounded-md border border-[var(--workspace-border)] p-2"><div>{attempt.status} · {formatDuration(attempt.durationMs)}</div>{attempt.video ? <WorkbenchVideo video={attempt.video} className="mt-2 max-h-40 w-full bg-[var(--workspace-surface-muted)] object-contain" /> : null}{attempt.error ? <p className="mb-0 mt-1 text-[var(--ant-color-error)]">{attempt.error}</p> : null}</div>)}</div></details> : null}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
                 <div className="flex flex-wrap gap-1">
+                {log.status === "生成中" && !log.stoppedAt ? <Button size="small" loading={stopping} onClick={onStop}>停止等待</Button> : null}
                     <Button size="small" onClick={onPreview}>
                         载入
                     </Button>
-                    <Button size="small" disabled={log.status === "生成中"} icon={<RotateCcw className="size-3.5" />} onClick={onRetry}>
+                    <Button size="small" disabled={log.status === "生成中" && !(log.stoppedAt && log.stoppedBeforeSubmit)} icon={<RotateCcw className="size-3.5" />} onClick={onRetry}>
                         重试
                     </Button>
                 </div>
@@ -2666,6 +2809,9 @@ function createResultFromLog(log: GenerationLog, status: GenerationResult["statu
         errorDetail: log.errorDetail,
         lastPolledAt: log.lastPolledAt,
         taskNotice: log.taskNotice,
+        stoppedAt: log.stoppedAt,
+        stoppedBeforeSubmit: log.stoppedBeforeSubmit,
+        attempts: log.attempts,
     };
 }
 
@@ -2745,6 +2891,8 @@ function mergeDuplicateVideoLog(existing: GenerationLog, incoming: GenerationLog
         errorDetail: preferred.errorDetail || fallback.errorDetail,
         durationMs: Math.max(preferred.durationMs || 0, fallback.durationMs || 0),
         lastPolledAt: Math.max(preferred.lastPolledAt || 0, fallback.lastPolledAt || 0) || undefined,
+        stoppedAt: existing.task?.id === incoming.task?.id ? existing.stoppedAt ?? incoming.stoppedAt : incoming.stoppedAt,
+        stoppedBeforeSubmit: existing.task?.id === incoming.task?.id ? existing.stoppedBeforeSubmit ?? incoming.stoppedBeforeSubmit : incoming.stoppedBeforeSubmit,
     };
 }
 
@@ -2763,6 +2911,7 @@ function mergeBackendVideoTasks(localLogs: GenerationLog[], tasks: VideoResponse
     const merged = [...localLogs];
     for (const task of tasks) {
         const incoming = backendTaskToLog(task, fallbackConfig);
+        if (localLogs.some((log) => log.attempts?.some((attempt) => attempt.task?.id === task.id || attempt.task?.task_id === task.task_id))) continue;
         const existing = videoTaskIdentityKeys(task)
             .map((key) => byKey.get(key))
             .find(Boolean);
@@ -2844,6 +2993,7 @@ function backendTaskToLog(task: VideoResponse, fallbackConfig: AiConfig): Genera
 
 function mergeBackendTaskIntoLog(existing: GenerationLog | undefined, incoming: GenerationLog, task: VideoResponse): GenerationLog {
     if (!existing) return incoming;
+    if (existing.task?.id && existing.task.id !== (task.id || task.task_id)) return existing;
     const durationMs = Math.max(existing.durationMs || 0, incoming.durationMs || 0);
     const baseConfig = { ...existing.config, videoChannelId: incoming.config.videoChannelId || existing.config.videoChannelId, activeChannelId: incoming.config.activeChannelId || existing.config.activeChannelId };
     const base = { ...existing, task, config: baseConfig, durationMs, lastPolledAt: Date.now() };
@@ -3159,6 +3309,9 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         errorDetail: log.errorDetail,
         lastPolledAt: log.lastPolledAt,
         taskNotice: log.taskNotice,
+        stoppedAt: log.stoppedAt,
+        stoppedBeforeSubmit: log.stoppedBeforeSubmit,
+        attempts: log.attempts,
     };
 }
 
@@ -3177,6 +3330,7 @@ function serializeLog(log: GenerationLog): GenerationLog {
         audioReferences: log.audioReferences.map((item) => (item.storageKey ? { ...item, url: "" } : item)),
         config: { ...log.config, videoElementList: serializeKlingElementList(log.config.videoElementList) },
         video: log.video?.storageKey ? { ...log.video, url: "" } : log.video,
+        attempts: log.attempts?.map((attempt) => ({ ...attempt, video: attempt.video?.storageKey ? { ...attempt.video, url: "" } : attempt.video })),
     };
 }
 
@@ -3262,6 +3416,7 @@ function buildLog({
     error,
     errorDetail,
     lastPolledAt,
+    id,
 }: {
     prompt: string;
     model: string;
@@ -3279,6 +3434,7 @@ function buildLog({
     error?: string;
     errorDetail?: string;
     lastPolledAt?: number;
+    id?: string;
 }): GenerationLog {
     const logConfig = {
         channelMode: config.channelMode,
@@ -3300,7 +3456,7 @@ function buildLog({
         videoCharacterOrientation: normalizeCharacterOrientation(config.videoCharacterOrientation),
     };
     return {
-        id: nanoid(),
+        id: id || nanoid(),
         createdAt: Date.now(),
         title: prompt.slice(0, 12) || "未命名",
         prompt,
@@ -3324,6 +3480,32 @@ function buildLog({
         errorDetail,
         lastPolledAt,
     };
+}
+
+export function createRetryVideoTask(log: GenerationLog): VideoResponse {
+    const id = `client_video_task_${nanoid()}`;
+    return { ...(log.task || {}), id, task_id: id, status: "queued", progress: 0, created_at: Date.now() };
+}
+
+export function snapshotVideoGenerationAttempt(log: GenerationLog, task: VideoResponse): GenerationLog {
+    return startVideoLogAttempt(log, task);
+}
+
+function startVideoLogAttempt(log: GenerationLog, task: VideoResponse): GenerationLog {
+    if (log.status === "生成中") return log;
+    const previous: VideoGenerationAttempt = {
+        attemptId: log.task?.id || `attempt-${log.createdAt}`,
+        task: log.task,
+        status: log.status,
+        durationMs: log.durationMs,
+        video: log.video,
+        error: log.error,
+        errorDetail: log.errorDetail,
+        stoppedAt: log.stoppedAt,
+        stoppedBeforeSubmit: log.stoppedBeforeSubmit,
+        createdAt: log.createdAt,
+    };
+    return { ...log, attempts: [...(log.attempts || []), previous], task, status: "生成中", durationMs: 0, video: undefined, error: undefined, errorDetail: undefined, stoppedAt: undefined, stoppedBeforeSubmit: undefined, taskNotice: undefined, lastPolledAt: Date.now() };
 }
 
 function buildVideoConfig(config: AiConfig, model: string): AiConfig {

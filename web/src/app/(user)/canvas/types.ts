@@ -127,8 +127,11 @@ export type CanvasNodeMetadata = {
     durationMs?: number;
     generationDurationMs?: number;
     startedAt?: number;
+    generationStoppedAt?: number;
     progress?: number;
     imageTaskId?: string;
+    imageTaskPhase?: "preparing" | "submitting" | "accepted" | "confirming" | "unconfirmed";
+    imageTaskConfirmationStartedAt?: number;
     imageOperation?: ImageOperationSnapshot;
     imageTaskResultId?: string;
     videoTaskId?: string;

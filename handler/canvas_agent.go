@@ -15,7 +15,7 @@ import (
 
 func canvasAgentPrincipal(w http.ResponseWriter, r *http.Request) (service.CanvasAgentPrincipal, bool) {
 	if user, ok := service.UserFromContext(r.Context()); ok && user.ID != "" && (user.Role == model.UserRoleUser || user.Role == model.UserRoleAdmin) {
-		return service.CanvasAgentPrincipal{UserID: user.ID}, true
+		return service.CanvasAgentPrincipal{UserID: user.ID, UserDisplayName: user.Username}, true
 	}
 	FailWithStatus(w, http.StatusUnauthorized, "请先登录")
 	return service.CanvasAgentPrincipal{}, false

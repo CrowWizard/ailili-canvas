@@ -17,10 +17,11 @@ export function useAdminCreditLogs() {
     const [keyword, setKeyword] = useState("");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(defaultPageSize);
+    const [type, setType] = useState("");
 
     const query = useQuery({
-        queryKey: ["admin", "credit-logs", token, keyword, page, pageSize],
-        queryFn: () => fetchAdminCreditLogs(token, { keyword, page, pageSize }),
+        queryKey: ["admin", "credit-logs", token, keyword, type, page, pageSize],
+        queryFn: () => fetchAdminCreditLogs(token, { keyword, type, page, pageSize }),
         enabled: Boolean(token),
         retry: false,
     });
@@ -63,6 +64,8 @@ export function useAdminCreditLogs() {
     return {
         logs: data?.items || [],
         keyword,
+        type,
+        changeType: (value: string) => { setType(value); setPage(1); },
         page,
         pageSize,
         total: data?.total || 0,
@@ -70,7 +73,7 @@ export function useAdminCreditLogs() {
         searchLogs: (value = keyword) => updateFilters({ keyword: value }),
         changePage: (value: number) => updateFilters({ page: value }),
         changePageSize: (value: number) => updateFilters({ pageSize: value }),
-        resetFilters: () => updateFilters({ keyword: "", page: 1, pageSize: defaultPageSize }),
+        resetFilters: () => { setType(""); updateFilters({ keyword: "", page: 1, pageSize: defaultPageSize }); },
         refreshLogs: () => query.refetch(),
         saveLog: (log: Partial<AdminCreditLog>) => saveMutation.mutateAsync(log),
         deleteLog: (id: string) => deleteMutation.mutateAsync(id),

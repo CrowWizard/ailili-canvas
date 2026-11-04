@@ -17,6 +17,8 @@ var (
 	ErrBillingAwaitingPayment     = errors.New("billing charge awaits payment")
 	ErrBillingBalanceBelowFrozen  = errors.New("balance cannot be below frozen credits")
 	ErrBillingInvariant           = errors.New("invalid billing balance state")
+	ErrBillingAlreadySettled      = errors.New("settled billing cannot be refunded as a reservation")
+	ErrBillingVideoRefundUnsafe   = errors.New("video outcome does not permit refund")
 )
 
 // ReserveBillingCharge serializes reservations, finalizations and adjustments on
@@ -84,24 +86,30 @@ func ListBillingCharges(q model.Query, status string, userID string) ([]model.Bi
 	if err != nil {
 		return nil, 0, err
 	}
+	return listBillingCharges(db, q, status, userID)
+}
+
+func listBillingCharges(db *gorm.DB, q model.Query, status string, userID string) ([]model.BillingCharge, int64, error) {
 	q.Normalize()
 	tx := db.Model(&model.BillingCharge{})
 	if userID != "" {
 		tx = tx.Where("user_id = ?", userID)
 	}
-	if status != "" {
+	if status == "frozen" {
+		tx = tx.Where("status IN ?", []model.BillingStatus{model.BillingReserved, model.BillingAwaitingUsage, model.BillingAwaitingPayment})
+	} else if status != "" {
 		tx = tx.Where("status = ?", status)
 	}
 	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
 		like := "%" + keyword + "%"
-		tx = tx.Where("(id LIKE ? OR user_id LIKE ? OR model LIKE ? OR reason LIKE ?)", like, like, like, like)
+		tx = tx.Where("(id LIKE ? OR user_id LIKE ? OR model LIKE ? OR reason LIKE ? OR user_id IN (SELECT id FROM users WHERE display_name LIKE ? OR username LIKE ?))", like, like, like, like, like, like)
 	}
 	var total int64
 	if err := tx.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	items := make([]model.BillingCharge, 0)
-	err = tx.Order("created_at DESC, id DESC").Offset(q.Offset()).Limit(q.PageSize).Find(&items).Error
+	err := tx.Order("created_at DESC, id DESC").Offset(q.Offset()).Limit(q.PageSize).Find(&items).Error
 	return items, total, err
 }
 
@@ -173,24 +181,23 @@ func refundBillingCharge(db *gorm.DB, id, reason, updatedAt string) (model.Billi
 		if billingTerminal(charge.Status) {
 			return nil
 		}
-		if !validBillingReservation(*user, *charge) {
-			return ErrBillingInvariant
-		}
-		user.FrozenCredits -= charge.ReservedCredits
-		charge.Status = model.BillingRefunded
-		charge.Reason = reason
-		charge.UpdatedAt = updatedAt
-		if err := saveBillingBalance(tx, *user, updatedAt); err != nil {
-			return err
-		}
-		if err := tx.Save(charge).Error; err != nil {
-			return err
-		}
-		// The original reservation did not debit Credits, so a refund only
-		// releases frozen funds; adding Credits here would mint free balance.
-		return createBillingLog(tx, *user, *charge, model.CreditLogTypeAIRefund, 0,
-			-charge.ReservedCredits, "模型调用退款解除冻结", updatedAt)
+		return applyBillingRefund(tx, user, charge, reason, updatedAt)
 	})
+}
+
+func applyBillingRefund(tx *gorm.DB, user *model.User, charge *model.BillingCharge, reason, updatedAt string) error {
+	if !validBillingReservation(*user, *charge) {
+		return ErrBillingInvariant
+	}
+	user.FrozenCredits -= charge.ReservedCredits
+	charge.Status = model.BillingRefunded
+	charge.Reason = reason
+	charge.UpdatedAt = updatedAt
+	if err := saveBillingBalance(tx, *user, updatedAt); err != nil { return err }
+	if err := tx.Save(charge).Error; err != nil { return err }
+	// Reservations never debit Credits: release frozen funds without minting balance.
+	return createBillingLog(tx, *user, *charge, model.CreditLogTypeAIRefund, 0,
+		-charge.ReservedCredits, "模型调用退款解除冻结", updatedAt)
 }
 
 func HoldBillingCharge(id, reason, updatedAt, usageJSON string) (model.BillingCharge, error) {

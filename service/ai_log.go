@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
@@ -80,6 +81,7 @@ func SaveAICallLog(input AICallLogInput) {
 		GenerationID:    strings.TrimSpace(input.GenerationID),
 		CreatedAt:       now(),
 	}
+	item = safeAICallLogText(item)
 	if err := aiCallLogWriter(item); err != nil {
 		log.Printf("write ai call log failed err=%v", err)
 	}
@@ -347,10 +349,7 @@ func cleanPlainLogText(value string) string {
 	value = html.UnescapeString(htmlTagPattern.ReplaceAllString(value, " "))
 	value = whitespacePattern.ReplaceAllString(value, " ")
 	value = strings.TrimSpace(value)
-	if len(value) > aiLogErrorTextLimit {
-		return value[:aiLogErrorTextLimit] + "\n... [truncated]"
-	}
-	return value
+	return truncateLogText(value, aiLogErrorTextLimit)
 }
 
 func redactLargePlainLogText(value string) string {
@@ -379,7 +378,7 @@ func redactLargeLogStrings(value *any) {
 }
 
 func isLargeLogString(value string) bool {
-	if strings.HasPrefix(value, "data:image/") {
+	if strings.HasPrefix(value, "data:image/") || strings.HasPrefix(value, "data:video/") || strings.HasPrefix(value, "data:audio/") {
 		return true
 	}
 	return len(value) > 4096 && looksLikeLogBase64(value)
@@ -409,9 +408,19 @@ func looksLikeSuccessfulLogText(value string) bool {
 }
 
 func truncateLogText(value string, limit int) string {
-	value = strings.TrimSpace(value)
+	value = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(value, "�"), "\x00", `\u0000`))
 	if len(value) <= limit {
 		return value
 	}
+	for limit > 0 && !utf8.RuneStart(value[limit]) {
+		limit--
+	}
 	return value[:limit] + "\n... [truncated]"
+}
+
+func safeAICallLogText(item model.AICallLog) model.AICallLog {
+	for _, field := range []*string{&item.ID, &item.UserID, &item.UserDisplayName, &item.Endpoint, &item.Method, &item.Model, &item.ChannelID, &item.ChannelName, &item.RequestBody, &item.ResponseBody, &item.Error, &item.Metadata, &item.GenerationID, &item.CreatedAt} {
+		*field = strings.ReplaceAll(strings.ToValidUTF8(*field, "�"), "\x00", `\u0000`)
+	}
+	return item
 }

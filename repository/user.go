@@ -10,16 +10,16 @@ import (
 )
 
 // ListUsers 分页查询用户。
-func ListUsers(q model.Query) ([]model.User, int64, error) {
+func ListUsers(q model.Query) ([]model.AdminUser, int64, error) {
 	db, err := DB()
 	if err != nil {
 		return nil, 0, err
 	}
 	q.Normalize()
-	tx := db.Model(&model.User{})
+	tx := db.Model(&model.User{}).Joins("LEFT JOIN promotion_accounts ON promotion_accounts.user_id = users.id")
 	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
 		like := "%" + keyword + "%"
-		tx = tx.Where("username LIKE ? OR display_name LIKE ? OR email LIKE ?", like, like, like)
+		tx = tx.Where("users.username LIKE ? OR users.display_name LIKE ? OR users.email LIKE ? OR promotion_accounts.phone LIKE ?", like, like, like, like)
 	}
 
 	var total int64
@@ -27,8 +27,8 @@ func ListUsers(q model.Query) ([]model.User, int64, error) {
 		return nil, 0, err
 	}
 
-	var users []model.User
-	err = tx.Order("created_at desc").Offset(q.Offset()).Limit(q.PageSize).Find(&users).Error
+	var users []model.AdminUser
+	err = tx.Select("users.*, COALESCE(promotion_accounts.phone, '') AS phone").Order("users.created_at desc").Offset(q.Offset()).Limit(q.PageSize).Find(&users).Error
 	return users, total, err
 }
 
@@ -117,18 +117,27 @@ func ListCreditLogs(q model.Query) ([]model.CreditLog, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	return listCreditLogs(db, q)
+}
+
+func listCreditLogs(db *gorm.DB, q model.Query) ([]model.CreditLog, int64, error) {
 	q.Normalize()
-	tx := db.Model(&model.CreditLog{})
+	tx := db.Model(&model.CreditLog{}).Joins("LEFT JOIN users ON users.id = credit_logs.user_id")
+	if q.Type == "freeze" {
+		tx = tx.Where("credit_logs.type IN ?", []model.CreditLogType{model.CreditLogTypeAIFreeze, model.CreditLogTypeAIUnfreeze, model.CreditLogTypeAIRefund})
+	} else if q.Type != "" {
+		tx = tx.Where("credit_logs.type = ?", q.Type)
+	}
 	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
 		like := "%" + keyword + "%"
-		tx = tx.Where("user_id LIKE ? OR type LIKE ? OR remark LIKE ? OR related_id LIKE ?", like, like, like, like)
+		tx = tx.Where("(credit_logs.user_id LIKE ? OR credit_logs.type LIKE ? OR credit_logs.remark LIKE ? OR credit_logs.related_id LIKE ? OR users.display_name LIKE ? OR users.username LIKE ?)", like, like, like, like, like, like)
 	}
 	var total int64
 	if err := tx.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var logs []model.CreditLog
-	err = tx.Order("created_at desc").Offset(q.Offset()).Limit(q.PageSize).Find(&logs).Error
+	err := tx.Select("credit_logs.*, COALESCE(NULLIF(TRIM(users.display_name), ''), users.username, '') AS user_display_name").Order("credit_logs.created_at DESC, credit_logs.id DESC").Offset(q.Offset()).Limit(q.PageSize).Find(&logs).Error
 	return logs, total, err
 }
 

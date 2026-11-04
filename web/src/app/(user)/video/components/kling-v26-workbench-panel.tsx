@@ -448,8 +448,8 @@ export function KlingV26WorkbenchPanel({
                 </KlingSection>
             </div>
             <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
-                <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate} onClick={onGenerate}>
-                    {pendingCount ? TEXT.runningPrefix + pendingCount + TEXT.runningSuffix : TEXT.start}
+                <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || running} onClick={onGenerate}>
+                    {running ? TEXT.runningPrefix + pendingCount + TEXT.runningSuffix : TEXT.start}
                 </Button>
             </div>
         </div>

@@ -7,11 +7,12 @@ import { App, Button, Card, Col, Flex, Form, Input, InputNumber, Modal, Row, Sel
 import { ReloadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 
-import { fetchAdminBilling, resolveAdminBilling, type BillingCharge, type BillingStatus, type BillingUsage, type ModelPrice, type ResolveBillingInput } from "@/services/api/billing";
+import { fetchAdminBilling, resolveAdminBilling, type AdminBillingCharge, type BillingStatus, type BillingUsage, type ModelPrice, type ResolveBillingInput } from "@/services/api/billing";
 import { useUserStore } from "@/stores/use-user-store";
 import { modelTypeLabels } from "@/lib/model-pricing";
+import { BillingVideoResults, billingStatusLabels } from "./billing-display";
 
-const statuses: Record<BillingStatus, string> = { reserved: "已冻结", awaiting_usage: "待核算用量", awaiting_payment: "待补足余额", settled: "已结算", refunded: "已退还" };
+const statuses = billingStatusLabels;
 const statusColors: Record<BillingStatus, string> = { reserved: "processing", awaiting_usage: "warning", awaiting_payment: "error", settled: "success", refunded: "default" };
 type ResolutionForm = { reason: string; usage: Partial<BillingUsage> };
 
@@ -26,16 +27,16 @@ function BillingUsageSource({ snapshot }: { snapshot: string }) {
     }
 }
 
-export function BillingReconciliation() {
+export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?: string }) {
     const token = useUserStore((state) => state.token);
     const { message } = App.useApp();
     const { token: antToken } = theme.useToken();
     const queryClient = useQueryClient();
-    const [status, setStatus] = useState<BillingStatus | undefined>("awaiting_usage");
-    const [keyword, setKeyword] = useState("");
+    const [status, setStatus] = useState<BillingStatus | "frozen" | undefined>(initialKeyword ? undefined : "frozen");
+    const [keyword, setKeyword] = useState(initialKeyword);
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
-    const [selected, setSelected] = useState<{ bill: BillingCharge; action: "settle" | "refund" } | null>(null);
+    const [selected, setSelected] = useState<{ bill: AdminBillingCharge; action: "settle" | "refund" } | null>(null);
     const [editUsage, setEditUsage] = useState(false);
     const [form] = Form.useForm<ResolutionForm>();
     const query = useQuery({ queryKey: ["admin", "billing", token, status, keyword, page, pageSize], queryFn: () => fetchAdminBilling(token, { status, keyword, page, pageSize }), enabled: Boolean(token), retry: false });
@@ -48,7 +49,8 @@ export function BillingReconciliation() {
         },
         onError: (error) => message.error(getErrorMessage(error, "账单处理失败")),
     });
-    const startResolution = (bill: BillingCharge, action: "settle" | "refund") => {
+    const startResolution = (bill: AdminBillingCharge, action: "settle" | "refund") => {
+        if (action === "refund" && !bill.refundAllowed) return;
         form.resetFields();
         let usage: Partial<BillingUsage> = {};
         try {
@@ -106,15 +108,15 @@ export function BillingReconciliation() {
         <Flex vertical gap={12}>
         <Typography.Paragraph type="secondary" style={{ margin: 0 }}>冻结只占用可用余额，不改变总余额。缺少用量、超时或余额不足会保留冻结；核对供应商结果后补录真实用量结算，或确认失败后退还。重试结算沿用原价格快照。</Typography.Paragraph>
         <Flex gap={8} wrap align="center">
-            <Input.Search aria-label="搜索模型账单" style={{ width: 320, maxWidth: "100%" }} allowClear placeholder="搜索账单 ID、用户 ID 或模型" onSearch={(value) => { setKeyword(value); setPage(1); }} />
-            <Select aria-label="账单状态" style={{ width: 180 }} allowClear placeholder="全部状态" value={status} options={Object.entries(statuses).map(([value, label]) => ({ value, label }))} onChange={(value) => { setStatus(value); setPage(1); }} />
+            <Input.Search aria-label="搜索模型账单" defaultValue={initialKeyword} style={{ width: 320, maxWidth: "100%" }} allowClear placeholder="搜索账单 ID、昵称、用户名、用户 ID 或模型" onSearch={(value) => { setKeyword(value); setPage(1); }} />
+            <Select aria-label="账单状态" style={{ width: 180 }} allowClear placeholder="全部状态" value={status} options={[{ value: "frozen", label: "全部未解除冻结" }, ...Object.entries(statuses).map(([value, label]) => ({ value, label }))]} onChange={(value) => { setStatus(value); setPage(1); }} />
             <Button icon={<ReloadOutlined />} onClick={() => void query.refetch()}>刷新账单</Button>
         </Flex>
         {query.isError ? <Typography.Text type="danger">{getErrorMessage(query.error, "账单读取失败")}</Typography.Text> : null}
         </Flex>
         </Card>
         <Card variant="borderless" title={<Space><Typography.Text strong>模型账单</Typography.Text><Tag>{query.data?.total || 0} 条</Tag></Space>}>
-        <Table<BillingCharge> rowKey="id" size="small" loading={query.isLoading} dataSource={query.data?.items || []} scroll={{ x: 1100 }}
+        <Table<AdminBillingCharge> rowKey="id" size="small" loading={query.isLoading} dataSource={query.data?.items || []} scroll={{ x: 1600 }}
             pagination={{ current: page, pageSize, total: query.data?.total || 0, showSizeChanger: true, showTotal: (total) => `共 ${total} 条`, onChange: (next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size); } }}
             expandable={{ expandedRowRender: (bill) => <Flex vertical gap={8}>
                 <Typography.Text copyable>账单 ID：{bill.id}</Typography.Text>
@@ -124,23 +126,26 @@ export function BillingReconciliation() {
                 <Typography.Text type="secondary">原因：{bill.reason || "—"}</Typography.Text>
             </Flex> }}
             columns={[
-                { title: "用户 ID", dataIndex: "userId", width: 180, ellipsis: true },
+                { title: "用户", dataIndex: "userId", width: 200, render: (_, bill) => <Space direction="vertical" size={0}><Typography.Text strong>{bill.userDisplayName || "未知用户"}</Typography.Text><Typography.Text type="secondary" copyable>{bill.userId}</Typography.Text></Space> },
                 { title: "模型", dataIndex: "model", width: 180, render: (_, bill) => <Space direction="vertical" size={0}><Typography.Text>{bill.model}</Typography.Text><Typography.Text type="secondary">{modelTypeLabels[bill.type]}</Typography.Text></Space> },
                 { title: "状态", width: 130, render: (_, bill) => <Tag color={statusColors[bill.status]}>{statuses[bill.status]}</Tag> },
+                { title: "视频生成结果", width: 280, render: (_, bill) => <BillingVideoResults bill={bill} /> },
                 { title: "用量来源", width: 150, render: (_, bill) => <BillingUsageSource snapshot={bill.usage} /> },
                 { title: "预冻结", dataIndex: "reservedCredits", width: 100 },
                 { title: "实际应付", width: 100, render: (_, bill) => ["settled", "awaiting_payment"].includes(bill.status) ? bill.actualCredits : "待核算" },
                 { title: "更新时间", width: 170, render: (_, bill) => dayjs(bill.updatedAt).format("YYYY-MM-DD HH:mm:ss") },
-                { title: "核对处理", width: 220, render: (_, bill) => ["awaiting_usage", "awaiting_payment", "reserved"].includes(bill.status) ? <Space>
-                    <Button size="small" onClick={() => startResolution(bill, "settle")}>{bill.status === "awaiting_payment" ? "重试结算" : "补录用量结算"}</Button>
-                    <Button size="small" danger onClick={() => startResolution(bill, "refund")}>退还冻结</Button>
-                </Space> : <Typography.Text type="secondary">已完成</Typography.Text> },
+                { title: "核对处理", width: 300, render: (_, bill) => ["awaiting_usage", "awaiting_payment", "reserved"].includes(bill.status) ? <Space direction="vertical" size={4}>
+                    <Space wrap><Button size="small" onClick={() => startResolution(bill, "settle")}>{bill.status === "awaiting_payment" ? "重试结算" : "补录用量结算"}</Button>
+                    <Button size="small" danger disabled={!bill.refundAllowed || mutation.isPending} onClick={() => startResolution(bill, "refund")}>解除冻结</Button></Space>
+                    {!bill.refundAllowed ? <Typography.Text type="secondary">{bill.refundBlockedReason}</Typography.Text> : null}
+                </Space> : <Typography.Text type="secondary">{bill.status === "refunded" ? "已解除冻结" : "已结算，不可按冻结退款"}</Typography.Text> },
             ]} />
         </Card>
-        <Modal title={selected?.action === "refund" ? "确认退还冻结算力点" : "核对用量并结算"} open={Boolean(selected)} onCancel={() => setSelected(null)} onOk={() => void resolve()} confirmLoading={mutation.isPending} okText={selected?.action === "refund" ? "确认退还" : "确认结算"} okButtonProps={{ danger: selected?.action === "refund" }} cancelText="取消" width={680}>
+        <Modal title={selected?.action === "refund" ? "确认解除此账单的冻结" : "核对用量并结算"} open={Boolean(selected)} onCancel={() => { if (!mutation.isPending) setSelected(null); }} onOk={() => void resolve()} confirmLoading={mutation.isPending} maskClosable={!mutation.isPending} closable={!mutation.isPending} cancelButtonProps={{ disabled: mutation.isPending }} okText={selected?.action === "refund" ? "确认解除冻结" : "确认结算"} okButtonProps={{ danger: selected?.action === "refund" }} cancelText="取消" width={680}>
             <Typography.Paragraph>模型：{selected?.bill.model} · 原预冻结：{selected?.bill.reservedCredits} 点</Typography.Paragraph>
+            <Typography.Paragraph copyable>账单：{selected?.bill.id} · 用户：{selected?.bill.userDisplayName || selected?.bill.userId}</Typography.Paragraph>
             {selected ? <Typography.Paragraph>已记录用量来源：<BillingUsageSource snapshot={selected.bill.usage} /></Typography.Paragraph> : null}
-            {selected?.action === "refund" ? <Typography.Paragraph type="warning">仅在确认失败或不应收费时退还。未明确失败的已完成请求应补录用量，不应直接退款。</Typography.Paragraph> : null}
+            {selected?.action === "refund" ? <Typography.Paragraph type="warning">此操作仅解除该账单占用的冻结余额，不增加总余额，也不取消供应商任务。请确认失败或不应收费的依据，并填写原因；视频处理中、成功或结果未知时不允许直接解除。</Typography.Paragraph> : null}
             <Form form={form} layout="vertical">
                 {selected?.action === "settle" && selected.bill.status === "awaiting_payment" ? <Form.Item label="修正已记录用量" extra="关闭时直接重试已记录用量的结算；开启后请按核对的供应商真实用量补录。用户需先补足可用余额。"><Switch checked={editUsage} onChange={setEditUsage} /></Form.Item> : null}
                 {selected?.action === "settle" && editUsage ? <Row gutter={16}>

@@ -16,9 +16,7 @@ func CreateAICallLog(item model.AICallLog) error {
 	return CreateAICallLogWithDB(db, item)
 }
 
-func CreateAICallLogWithDB(db *gorm.DB, item model.AICallLog) error {
-	return db.Create(&item).Error
-}
+func CreateAICallLogWithDB(db *gorm.DB, item model.AICallLog) error { return db.Create(&item).Error }
 
 func ListAICallLogs(q model.Query) (model.AICallLogList, error) {
 	db, err := DB()
@@ -33,15 +31,8 @@ func ListAICallLogsWithDB(db *gorm.DB, q model.Query) (model.AICallLogList, erro
 	tx := db.Model(&model.AICallLog{})
 	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
 		like := "%" + keyword + "%"
-		filter := "user_id LIKE ? OR endpoint LIKE ? OR method LIKE ? OR model LIKE ? OR channel_id LIKE ? OR channel_name LIKE ? OR request_body LIKE ? OR response_body LIKE ? OR error LIKE ? OR CAST(status AS TEXT) LIKE ?"
-		return listAICallLogsBySearch(tx, filter, like, q)
-	}
-	return listAICallLogsBySearch(tx, "", "", q)
-}
-
-func listAICallLogsBySearch(tx *gorm.DB, filter string, like string, q model.Query) (model.AICallLogList, error) {
-	if filter != "" {
-		args := make([]any, 10)
+		filter := "user_id LIKE ? OR user_display_name LIKE ? OR endpoint LIKE ? OR method LIKE ? OR model LIKE ? OR channel_id LIKE ? OR channel_name LIKE ? OR request_body LIKE ? OR response_body LIKE ? OR error LIKE ? OR CAST(status AS TEXT) LIKE ?"
+		args := make([]any, 11)
 		for i := range args {
 			args[i] = like
 		}
@@ -57,6 +48,31 @@ func listAICallLogsBySearch(tx *gorm.DB, filter string, like string, q model.Que
 	}
 	if items == nil {
 		items = []model.AICallLog{}
+	}
+	userIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		if strings.TrimSpace(item.UserDisplayName) == "" && item.UserID != "" {
+			userIDs = append(userIDs, item.UserID)
+		}
+	}
+	if len(userIDs) > 0 {
+		var users []model.User
+		if err := db.Select("id, display_name, username").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+			return model.AICallLogList{}, err
+		}
+		byID := make(map[string]string, len(users))
+		for _, user := range users {
+			name := strings.TrimSpace(user.DisplayName)
+			if name == "" {
+				name = strings.TrimSpace(user.Username)
+			}
+			byID[user.ID] = name
+		}
+		for i := range items {
+			if items[i].UserDisplayName == "" {
+				items[i].UserDisplayName = byID[items[i].UserID]
+			}
+		}
 	}
 	return model.AICallLogList{Items: items, Total: int(total)}, nil
 }

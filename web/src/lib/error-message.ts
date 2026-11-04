@@ -8,8 +8,14 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 function messageOf(value: unknown, depth = 0): string {
-    if (typeof value === "string") return value.trim();
     if (depth > 3) return "";
+    if (typeof value === "string") {
+        const text = value.trim();
+        if (text.startsWith("{")) {
+            try { return messageOf(JSON.parse(text), depth + 1) || text; } catch { return text; }
+        }
+        return text;
+    }
     const item = record(value);
     if (!item) return "";
     const response = record(item.response);
@@ -26,8 +32,35 @@ function isBusinessChinese(message: string) {
     return !/[a-z]/i.test(words);
 }
 
+function commentOf(value: unknown, depth = 0): string {
+    if (depth > 6) return "";
+    if (typeof value === "string") {
+        const text = value.trim();
+        if (text.startsWith("{")) {
+            try { return commentOf(JSON.parse(text), depth + 1); } catch { return ""; }
+        }
+        const comment = /^task failed with status:\s*(?:FAIL|FAILED|ERROR),\s*message:\s*[^\r\n]*?,\s*comment:\s*([^\r\n]*)$/i.exec(text)?.[1]?.trim() || "";
+        return safeComment(comment);
+    }
+    const item = record(value);
+    if (!item) return "";
+    const response = record(item.response);
+    return commentOf(response?.data, depth + 1) || safeComment(item.comment)
+        || commentOf(item.error, depth + 1) || commentOf(item.data, depth + 1) || commentOf(item.error_detail, depth + 1) || commentOf(item.detail, depth + 1)
+        || commentOf(item.message, depth + 1) || commentOf(item.msg, depth + 1);
+}
+
+function safeComment(value: unknown): string {
+    if (typeof value !== "string") return "";
+    const text = value.trim();
+    if (/(?:\b(?:api[_ -]?key|access[_ -]?key|secret|token|authorization|password|bearer)\b|密钥|口令|密码)\s*[:=：]|\b(?:sk|rk|pk)-[a-z\d_-]+/i.test(text)) return "";
+    return isBusinessChinese(text) ? text : "";
+}
+
 /** Translate errors only at presentation boundaries; leave the original error and machine-readable fields intact. */
 export function getErrorMessage(error: unknown, fallback = DEFAULT_FALLBACK): string {
+    const comment = commentOf(error);
+    if (comment) return comment;
     const message = messageOf(error);
     const safeFallback = isBusinessChinese(fallback) ? fallback : DEFAULT_FALLBACK;
 

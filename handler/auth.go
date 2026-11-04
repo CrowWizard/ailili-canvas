@@ -149,7 +149,7 @@ func AdminAdjustUserCredits(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func AdminCreditLogs(w http.ResponseWriter, r *http.Request) {
-	logs, err := service.ListCreditLogs(parseQuery(r))
+	logs, err := service.ListAdminCreditLogs(r.Context(), parseQuery(r))
 	if err != nil {
 		FailError(w, err)
 		return

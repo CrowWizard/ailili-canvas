@@ -1,37 +1,23 @@
 [
   {
-    "activeForm": "正在确认提交范围",
-    "content": "检查暂存状态、分支与上游功能相关改动，避免把无关用户改动一并提交",
-    "status": "completed",
-    "id": "task-1793683745739-0",
-    "title": "检查暂存状态、分支与上游功能相关改动，避免把无关用户改动一并提交"
-  },
-  {
-    "activeForm": "正在修复并验证已有改动",
-    "content": "先修复 settings_test.go 编译问题并运行 targeted Go tests，再决定是否可提交",
+    "activeForm": "核查积分流水和 AI 日志实际展示",
+    "content": "核对管理页列定义、接口类型、列表返回与日志用户名数据链路",
     "status": "in_progress",
-    "id": "task-1793683745739-1",
-    "title": "先修复 settings_test.go 编译问题并运行 targeted Go tests，再决定是否可提交"
+    "id": "task-1793722717299-0",
+    "title": "核对管理页列定义、接口类型、列表返回与日志用户名数据链路"
   },
   {
-    "activeForm": "正在提交并推送所有授权改动",
-    "content": "用户授权后，将工作区全部变更加入提交并推送当前分支",
+    "activeForm": "修复名称查询和日志用户名显示",
+    "content": "确保 credit-logs 列标题/内容及 ai-logs agent 日志用户名正确展示",
     "status": "pending",
-    "id": "task-1793683745739-2",
-    "title": "用户授权后，将工作区全部变更加入提交并推送当前分支"
+    "id": "task-1793722717299-1",
+    "title": "确保 credit-logs 列标题/内容及 ai-logs agent 日志用户名正确展示"
   },
   {
-    "activeForm": "正在继续实现和测试",
-    "content": "补齐同步与 Webhook 目标回归测试并运行，修正失败",
+    "activeForm": "验证修改并审阅差异",
+    "content": "运行针对性测试、确认页面行为并检查变更",
     "status": "pending",
-    "id": "task-1793683745739-3",
-    "title": "补齐同步与 Webhook 目标回归测试并运行，修正失败"
-  },
-  {
-    "activeForm": "正在核对文档与最终差异",
-    "content": "核对设置/API/数据库/待测试文档的一致性并复核差异",
-    "status": "pending",
-    "id": "task-1793683745739-4",
-    "title": "核对设置/API/数据库/待测试文档的一致性并复核差异"
+    "id": "task-1793722717299-2",
+    "title": "运行针对性测试、确认页面行为并检查变更"
   }
 ]

@@ -1,5 +1,15 @@
 # Operations Log
 
+- 图片／视频工作台加入尝试历史与停止等待确认：替换保留历史 ID、生成独立 task ID，成功重试提供“替换 / 新建 / 取消”，并保存旧图片/视频或失败快照；停止提示明确已提交任务不会被取消且可能继续计费。保存与轮询增加任务身份检查，防止旧任务回写覆盖新尝试。图片重试仅允许重开明确尚未提交的停止占位；已提交等待停止后仍禁止重复提交。验证：图片 Node 测试 13/13、视频 helper/状态机测试 3/3 通过；image/video TSX parser 与 `git diff --check` 通过。视频页面闭包级 React handler 未做运行时测试，未运行完整类型检查、构建或浏览器验收。视频测试 harness 曾因闭包抽取失败，已替换为纯 helper 与独立 wait 状态机测试；重建测试文件时原未跟踪测试内容未从 Git 找回，现由精简新测试取代。
+
+- 首次尝试构建批次 `df67ce974393ff4abd50` 的 API 镜像失败：`repository/billing_admin.go` 引用的退款错误及公共账本退款实现不在冻结的 `repository/billing.go` 中。根因是打包快照丢失该文件的暂存改动。将 `repository/billing.go`、`service/billing.go`、`handler/billing.go` 的暂存版本补入同一冻结包，重建批次 `88ee21788c05be237550`，API 源码 SHA-256 `d519cff1b4e69b9ef39048052d070509a0608880016eb18ffb2ccfc4caf93588`。远端隔离构建成功：镜像 `infinite-canvas-api:build-check-88ee21788c05be237550`，ID `sha256:a3c5d3a47f3a3a9b17f6451d926725a215ba1eb1466dfbe3c9aec7047529087b`，linux/amd64，237432239 字节；Ansible ok=14 changed=4 unreachable=0 failed=0，日志 `.deploy-artifacts/manual-build-58a0ad7-6a5666/api-docker-build-retry.log`。未启动应用容器、未部署/重启、未修改 Compose/current 或操作业务数据库。
+
+- 按用户要求重新打包前端与 API 源码。以 `58a0ad788578accb84bd3f672a5dac04dc024234` 为基准，将冻结时工作区修改和 18 个未跟踪源码文件纳入同一快照；工作区状态摘要 `2f23fcb0c4be22987b80aedb8061cfc26ef9af9883f7f1cf5e0668fe7e765ab5`。前端 webpack 构建成功，26 个静态页面生成，TypeScript 检查由项目配置跳过。批次 `df67ce974393ff4abd50`：API 源码 617935 字节／328 文件，web 81266236 字节／708 文件，总包 81906262 字节，SHA-256 `f87e0e30b262a4bb06bf68e851a18b43597e1e745be1e916097d5f02747b39d1`。内外摘要、成员路径与总包内容一致性检查通过。本次只生成 API 源码包，未重建该批远端 Docker 镜像、未部署或连接服务器。
+
+- 按用户明确授权仅构建批次 `12fee34218b074645bf8` 的远端 API 镜像：登录 Shell 导出 CANVES_PASSWORD 并在实际子进程验证存在，未打印密码。上传源码 SHA-256 与本地 manifest 一致，在 `/opt/infinite-canvas-docker/build-checks/12fee34218b074645bf8/source` 隔离构建。Docker 24 步成功，Go 编译实际完成，镜像 `infinite-canvas-api:build-check-12fee34218b074645bf8`，ID `sha256:a4c3eafb04ffc7947f4a5a27253b7ed3c49516e9f07791c7a4cd560b80115c36`，linux/amd64，237420798 字节。Ansible ok=14、changed=4、unreachable=0、failed=0；构建日志 `.deploy-artifacts/manual-build-58a0ad7-7c7fb6/api-docker-build.log`。未启动应用容器、未修改 Compose/current、未部署、重启或操作业务数据库；原更新总包与摘要保持不变。
+
+- 按 canvas-manual-update 从 `newui` 提交 `58a0ad788578accb84bd3f672a5dac04dc024234` 冻结同批 API／前端源码，排除当前未提交修改。独立 Next.js webpack 生产构建成功，26 个静态页面导出，配置跳过类型检查。生成批次 `12fee34218b074645bf8`，总包 `.deploy-artifacts/manual-update.tar.gz` 共 81898858 字节，SHA-256 `5f7c13f48eb9cab9559f3087513ea40705e52ca948d08747cba389bc16e5755d`；两份归档、总包摘要、归档路径和总包内容一致性校验通过。旧包保存在 `.deploy-artifacts/manual-build-58a0ad7-7c7fb6/previous-manual-update`，原总包及摘要另有 previous 备份。未读取 CANVES_PASSWORD、未连接服务器、未构建远端 API Docker 镜像、未部署或升级版本；本记录为打包后补充，不在冻结源码中。
+
 - 调整重试语义：画布仍运行的图片／音频／视频任务从节点“重试”入口查询原任务，失败后图片／音频重生成改用唯一任务 ID；查询失败显式提示且不提交新任务。视频工作台两处重试统一先确认会提交新任务且可能再次计费，参数缺失、创建失败及成功路径显示反馈。待补款账单映射为“当前未提交新任务；补足余额并由管理员结算后，再重新生成”。TDD 契约先失败后实现，相关 Node 回归 9 项通过，`git diff --check` 通过。anatomy 日志原文是模型上下文中的资源/工具约束和 1/100 轮次标注，不是 worker 执行结果或错误；本次未改其配置。未运行浏览器／实际计费测试、未构建、未重打包或部署。
 
 - 添加节点菜单选项原为 h-16（64px）、44px 图标底座和双行说明，标准右键菜单为 h-8（32px）。将共用 ConnectionCreateOption 改为 32px 单行、16px 图标、12px 文字，两个创建菜单容器统一 w-52、p-1.5；说明保留为 title，业务回调不变。新增源码契约先失败后通过，未执行构建、类型或浏览器验收；未重打现有更新包、未部署。已同步 todo 与 pending-test。

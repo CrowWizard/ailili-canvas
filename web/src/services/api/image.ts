@@ -1,4 +1,5 @@
 import axios from "axios";
+import { LoginRequiredError, StaleSessionError } from "@/lib/auth-required";
 import { ApiRequestError, authenticatedFetch } from "@/services/api/request";
 import { REQUEST_TIMEOUT_MS, isRequestTimeout } from "@/lib/request-timeout";
 import { PendingGenerationTaskError, assertGenerationSession, isGenerationRequestInterrupted } from "@/services/api/generation-task";
@@ -73,10 +74,10 @@ export type CanvasImageTask = {
     created_at?: string;
     createdAt?: string;
     completed_at?: string;
-    error?: { message?: string };
+    error?: { message?: string; comment?: string };
     error_detail?: string;
 };
-export type CanvasImageTaskOptions = { nodeId?: string; source?: "canvas" | "image-workbench" | "workflow"; sourceId?: string; clientTaskId?: string };
+export type CanvasImageTaskOptions = { nodeId?: string; source?: "canvas" | "image-workbench" | "workflow"; sourceId?: string; clientTaskId?: string; signal?: AbortSignal; onSubmitting?: () => void | Promise<void> };
 
 type ParsedImageResponse = {
     images: GeneratedImage[];
@@ -93,7 +94,9 @@ export class ImageRequestError extends Error {
     }
 }
 
-type ImageRequestParams = {
+export type ImageSubmissionOptions = { onSubmitting?: () => void | Promise<void> };
+
+type ImageRequestParams = ImageSubmissionOptions & {
     n: number;
     quality: string;
     size?: string;
@@ -574,28 +577,21 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
         };
         applyAgnesImageSize(body, config, params);
 
-        return requestAndParseImages(
-            config,
-            "/images/generations",
-            body,
-            params.timeoutSeconds,
-            () =>
-                requestWithTransientRetry(() =>
-                    withTimeout(params.timeoutSeconds, (signal) =>
-                        authenticatedFetch(aiApiUrl(config, "/images/generations"), {
-                            method: "POST",
-                            headers: aiHeaders(config, "application/json"),
-                            body: JSON.stringify(body),
-                            signal,
-                        }),
-                    ),
+        return requestAndParseImages(config, "/images/generations", body, params.timeoutSeconds, () =>
+            requestWithTransientRetry(() =>
+                withTimeout(params.timeoutSeconds, (signal) =>
+                    authenticatedFetch(aiApiUrl(config, "/images/generations"), {
+                        method: "POST",
+                        headers: aiHeaders(config, "application/json"),
+                        body: JSON.stringify(body),
+                        signal,
+                    }),
                 ),
-            async (response) => {
-                const payload = (await response.json()) as ImageApiResponse;
-                const images = parseImagePayload(payload, mime);
-                return { images, responseBody: stringifyLogPayload(payload) };
-            },
-        );
+            ), async (response) => {
+            const payload = (await response.json()) as ImageApiResponse;
+            const images = parseImagePayload(payload, mime);
+            return { images, responseBody: stringifyLogPayload(payload) };
+        }, params.onSubmitting);
     }
 
     const body: Record<string, unknown> = {
@@ -608,37 +604,31 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
     const directProvider = !usesAccountProxy(config) ? directAIProviderForConfig(config) : null;
     if (directProvider) {
         const { requestDirectImages } = await import("@/services/api/direct-ai");
+        await params.onSubmitting?.();
         return parseImagePayload(await requestDirectImages(config, directProvider, "/images/generations", body, params.timeoutSeconds), mime);
     }
 
-    return requestAndParseImages(
-        config,
-        "/images/generations",
-        body,
-        params.timeoutSeconds,
-        () =>
-            requestWithTransientRetry(() =>
-                withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/images/generations"), {
-                        method: "POST",
-                        headers: aiHeaders(config, "application/json"),
-                        body: JSON.stringify(body),
-                        signal,
-                    }),
-                ),
+    return requestAndParseImages(config, "/images/generations", body, params.timeoutSeconds, () =>
+        requestWithTransientRetry(() =>
+            withTimeout(params.timeoutSeconds, (signal) =>
+                authenticatedFetch(aiApiUrl(config, "/images/generations"), {
+                    method: "POST",
+                    headers: aiHeaders(config, "application/json"),
+                    body: JSON.stringify(body),
+                    signal,
+                }),
             ),
-        async (response) => {
-            const payload = (await response.json()) as ImageApiResponse;
-            return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
-        },
-    );
+        ), async (response) => {
+        const payload = (await response.json()) as ImageApiResponse;
+        return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
+    }, params.onSubmitting);
 }
 
-async function createGrokImageEditBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams) {
+async function createGrokImageEditBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams, signal?: AbortSignal) {
     const body: Record<string, unknown> = {
         model: config.model,
         prompt: withSystemPrompt(config, prompt),
-        images: await Promise.all(references.map(async (image) => ({ url: await imageToDataUrl(image) }))),
+        images: await Promise.all(references.map(async (image) => ({ url: await imageToDataUrl(image, signal) }))),
     };
     if (params.n > 1) body.n = params.n;
     applyImageGenerationParams(body, config, params, "edit");
@@ -649,27 +639,20 @@ async function createGrokImageEditBody(config: AiConfig, prompt: string, referen
 async function requestGrokImageEditSingle(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams): Promise<GeneratedImage[]> {
     const mime = IMAGE_MIME;
     const body = await createGrokImageEditBody(config, prompt, references, params);
-    return requestAndParseImages(
-        config,
-        "/images/edits",
-        body,
-        params.timeoutSeconds,
-        () =>
-            requestWithTransientRetry(() =>
-                withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/images/edits"), {
-                        method: "POST",
-                        headers: aiHeaders(config, "application/json"),
-                        body: JSON.stringify(body),
-                        signal,
-                    }),
-                ),
+    return requestAndParseImages(config, "/images/edits", body, params.timeoutSeconds, () =>
+        requestWithTransientRetry(() =>
+            withTimeout(params.timeoutSeconds, (signal) =>
+                authenticatedFetch(aiApiUrl(config, "/images/edits"), {
+                    method: "POST",
+                    headers: aiHeaders(config, "application/json"),
+                    body: JSON.stringify(body),
+                    signal,
+                }),
             ),
-        async (response) => {
-            const payload = (await response.json()) as ImageApiResponse;
-            return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
-        },
-    );
+        ), async (response) => {
+        const payload = (await response.json()) as ImageApiResponse;
+        return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
+    }, params.onSubmitting);
 }
 
 async function requestImageEditSingle(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams): Promise<GeneratedImage[]> {
@@ -690,30 +673,24 @@ async function requestImageEditSingle(config: AiConfig, prompt: string, referenc
     const directProvider = !usesAccountProxy(config) ? directAIProviderForConfig(config) : null;
     if (directProvider) {
         const { requestDirectImages } = await import("@/services/api/direct-ai");
+        await params.onSubmitting?.();
         return parseImagePayload(await requestDirectImages(config, directProvider, "/images/edits", formData, params.timeoutSeconds), mime);
     }
 
-    return requestAndParseImages(
-        config,
-        "/images/edits",
-        summarizeFormData(formData),
-        params.timeoutSeconds,
-        () =>
-            requestWithTransientRetry(() =>
-                withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/images/edits"), {
-                        method: "POST",
-                        headers: aiHeaders(config),
-                        body: formData,
-                        signal,
-                    }),
-                ),
+    return requestAndParseImages(config, "/images/edits", summarizeFormData(formData), params.timeoutSeconds, () =>
+        requestWithTransientRetry(() =>
+            withTimeout(params.timeoutSeconds, (signal) =>
+                authenticatedFetch(aiApiUrl(config, "/images/edits"), {
+                    method: "POST",
+                    headers: aiHeaders(config),
+                    body: formData,
+                    signal,
+                }),
             ),
-        async (response) => {
-            const payload = (await response.json()) as ImageApiResponse;
-            return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
-        },
-    );
+        ), async (response) => {
+        const payload = (await response.json()) as ImageApiResponse;
+        return { images: parseImagePayload(payload, mime), responseBody: stringifyLogPayload(payload) };
+    }, params.onSubmitting);
 }
 
 function createResponsesImageTool(params: ImageRequestParams, isEdit: boolean) {
@@ -772,55 +749,42 @@ async function requestResponsesSingle(config: AiConfig, prompt: string, inputIma
         tool_choice: "required",
     };
 
-    return requestAndParseImages(
-        config,
-        "/responses",
-        body,
-        params.timeoutSeconds,
-        () =>
-            requestWithTransientRetry(() =>
-                withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/responses"), {
-                        method: "POST",
-                        headers: aiHeaders(config, "application/json"),
-                        body: JSON.stringify(body),
-                        signal,
-                    }),
-                ),
+    return requestAndParseImages(config, "/responses", body, params.timeoutSeconds, () =>
+        requestWithTransientRetry(() =>
+            withTimeout(params.timeoutSeconds, (signal) =>
+                authenticatedFetch(aiApiUrl(config, "/responses"), {
+                    method: "POST",
+                    headers: aiHeaders(config, "application/json"),
+                    body: JSON.stringify(body),
+                    signal,
+                }),
             ),
-        async (response) => {
-            const payload = (await response.json()) as ResponsesApiResponse;
-            return { images: parseResponsesPayload(payload, mime), responseBody: stringifyLogPayload(payload) };
-        },
-    );
+        ), async (response) => {
+        const payload = (await response.json()) as ResponsesApiResponse;
+        return { images: parseResponsesPayload(payload, mime), responseBody: stringifyLogPayload(payload) };
+    }, params.onSubmitting);
 }
 
 async function requestChatImagesSingle(config: AiConfig, prompt: string, inputImageDataUrls: string[], params: ImageRequestParams): Promise<GeneratedImage[]> {
     const body = createChatImageBody(config, prompt, inputImageDataUrls, params);
-    return requestAndParseImages(
-        config,
-        "/chat/completions",
-        body,
-        params.timeoutSeconds,
-        () =>
-            requestWithTransientRetry(() =>
-                withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
-                        method: "POST",
-                        headers: aiHeaders(config, "application/json"),
-                        body: JSON.stringify(body),
-                        signal,
-                    }),
-                ),
+    return requestAndParseImages(config, "/chat/completions", body, params.timeoutSeconds, () =>
+        requestWithTransientRetry(() =>
+            withTimeout(params.timeoutSeconds, (signal) =>
+                authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
+                    method: "POST",
+                    headers: aiHeaders(config, "application/json"),
+                    body: JSON.stringify(body),
+                    signal,
+                }),
             ),
-        async (response) => {
-            const payload = (await response.json()) as ChatImagesApiResponse;
-            return { images: parseChatImagesPayload(payload), responseBody: stringifyLogPayload(payload) };
-        },
-    );
+        ), async (response) => {
+        const payload = (await response.json()) as ChatImagesApiResponse;
+        return { images: parseChatImagesPayload(payload), responseBody: stringifyLogPayload(payload) };
+    }, params.onSubmitting);
 }
 
-async function requestAndParseImages(config: AiConfig, endpoint: string, requestBody: unknown, timeoutSeconds: number, fetchResponse: () => Promise<Response>, parseResponse: (response: Response) => Promise<ParsedImageResponse>) {
+async function requestAndParseImages(config: AiConfig, endpoint: string, requestBody: unknown, timeoutSeconds: number, fetchResponse: () => Promise<Response>, parseResponse: (response: Response) => Promise<ParsedImageResponse>, onSubmitting?: () => void | Promise<void>) {
+    await onSubmitting?.();
     const startedAt = Date.now();
     let logged = false;
     try {
@@ -843,13 +807,13 @@ async function requestAndParseImages(config: AiConfig, endpoint: string, request
     }
 }
 
-async function requestImages(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[]): Promise<GeneratedImage[]> {
+async function requestImages(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], options?: ImageSubmissionOptions): Promise<GeneratedImage[]> {
     assertImageReferencesSupported(config.model, references);
-    const params = createImageRequestParams(config);
+    const params = { ...createImageRequestParams(config), ...options };
     const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image))) : [];
     const useConcurrentSingleRequests = isGeminiConfig(config) || config.apiMode === "responses" || config.apiMode === "chat" || isZhipuImageModel(config.model);
     if (params.n > 1 && useConcurrentSingleRequests) {
-        const results = await Promise.allSettled(Array.from({ length: params.n }, () => requestImages({ ...config, count: "1" }, prompt, references)));
+        const results = await Promise.allSettled(Array.from({ length: params.n }, () => requestImages({ ...config, count: "1" }, prompt, references, options)));
         const images = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
         if (images.length) return images;
         const firstError = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
@@ -863,101 +827,153 @@ async function requestImages(config: AiConfig & { seedIndex?: number; seedCount?
     return references.length ? requestImageEditSingle(config, prompt, references, params) : requestImageGenerationSingle(config, prompt, params);
 }
 
-export async function requestGeneration(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string) {
+export async function requestGeneration(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, options?: ImageSubmissionOptions) {
     try {
-        const images = await requestImages(config, prompt, []);
+        const images = await requestImages(config, prompt, [], options);
         refreshRemoteUser(config);
         return images;
     } catch (error) {
         if (isGenerationRequestInterrupted(error)) throw error;
         if (error instanceof ImageRequestError) throw error;
-        throw new Error(error instanceof Error ? error.message : "请求失败");
+        if (error instanceof Error) throw error;
+        throw new Error("请求失败");
     }
 }
 
-export async function requestEdit(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[]) {
+export async function requestEdit(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], options?: ImageSubmissionOptions) {
     try {
-        const images = await requestImages(config, prompt, references);
+        const images = await requestImages(config, prompt, references, options);
         refreshRemoteUser(config);
         return images;
     } catch (error) {
         if (isGenerationRequestInterrupted(error)) throw error;
         if (error instanceof ImageRequestError) throw error;
-        throw new Error(error instanceof Error ? error.message : "请求失败");
+        if (error instanceof Error) throw error;
+        throw new Error("请求失败");
+    }
+}
+
+async function withImageTaskDeadline<T>(timeoutMs: number, parent: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    if (parent?.aborted) throw parent.reason;
+    const { promise, reject } = Promise.withResolvers<never>();
+    const abort = () => {
+        controller.abort(parent?.reason);
+        reject(controller.signal.reason);
+    };
+    parent?.addEventListener("abort", abort, { once: true });
+    const timeoutError = new DOMException("Image task request timed out", "TimeoutError");
+    const timer = setTimeout(() => {
+        controller.abort(timeoutError);
+        reject(timeoutError);
+    }, timeoutMs);
+    try {
+        return await Promise.race([run(controller.signal), promise]);
+    } finally {
+        clearTimeout(timer);
+        parent?.removeEventListener("abort", abort);
     }
 }
 
 export async function createCanvasImageTask(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], options: CanvasImageTaskOptions = {}): Promise<CanvasImageTask> {
     if (!usesAccountProxy(config)) {
-        const images = await requestImages({ ...config, count: "1" }, prompt, references);
+        const images = await requestImages({ ...config, count: "1" }, prompt, references, options);
         const [image] = images;
         if (!image) throw new Error("接口没有返回图片");
-        return {
-            id: options.clientTaskId || nanoid(),
-            source: options.source || "canvas",
-            source_id: options.sourceId || "",
-            node_id: options.nodeId || "",
-            model: config.model,
-            prompt,
-            status: "completed",
-            progress: 100,
-            image_url: image.dataUrl,
-        };
+        return { id: options.clientTaskId || nanoid(), source: options.source || "canvas", source_id: options.sourceId || "", node_id: options.nodeId || "", model: config.model, prompt, status: "completed", progress: 100, image_url: image.dataUrl };
     }
-    const session = useUserStore.getState();
+    const { token, sessionId, sessionVersion } = useUserStore.getState();
+    const session = { token, sessionId, sessionVersion };
     const params = createImageRequestParams({ ...config, count: "1" });
     const clientTaskId = options.clientTaskId || `image_task_${nanoid()}`;
-    const request = await createCanvasImageTaskRequest({ ...config, count: "1" }, prompt, references, params, { ...options, clientTaskId });
+    const request = await withImageTaskDeadline(30_000, options.signal, (signal) => createCanvasImageTaskRequest({ ...config, count: "1" }, prompt, references, params, { ...options, clientTaskId }, signal));
     assertGenerationSession(session);
-    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.submit);
+    options.signal?.throwIfAborted();
+    await options.onSubmitting?.();
+    assertGenerationSession(session);
+    options.signal?.throwIfAborted();
     try {
-        const response = await authenticatedFetch("/api/v1/canvas/image-tasks", { ...request, signal });
-        if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问图片任务", response.status, response.status, null);
-        if (!response.ok) {
-            const error = await fetchErrorDetail(response, "图片任务创建失败");
-            throw new ImageRequestError(error.message, error.detail);
-        }
-        const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
+        const task = await withImageTaskDeadline(REQUEST_TIMEOUT_MS.submit, options.signal, async (signal) => {
+            const response = await authenticatedFetch("/api/v1/canvas/image-tasks", { ...request, signal });
+            assertGenerationSession(session);
+            if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问图片任务", response.status, response.status, null);
+            if (!response.ok) {
+                const text = await response.text();
+                let detail: unknown;
+                try { detail = JSON.parse(text); } catch { throw new Error("图片任务响应无法解析"); }
+                if (!detail || typeof detail !== "object" || !("code" in detail) || typeof detail.code !== "number" || detail.code === 0) throw new Error("图片任务响应无法确认拒绝状态");
+                const payload = detail as { code: number; msg?: string; error?: { message?: string } };
+                throw new ImageRequestError(payload.msg || payload.error?.message || `图片任务创建失败：${response.status}`, detail);
+            }
+            const payload = await response.json() as { code?: number; msg?: string; data?: CanvasImageTask };
+            assertGenerationSession(session);
+            signal.throwIfAborted();
+            if (payload && typeof payload.code === "number" && payload.code !== 0) throw new ImageRequestError(payload.msg || "图片任务创建失败", payload);
+            if (payload?.code !== 0 || !payload.data?.id) throw new Error("图片任务响应无效，无法确认受理状态");
+            return payload.data;
+        });
         assertGenerationSession(session);
-        if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "图片任务创建失败", payload);
         refreshRemoteUser(config);
-        return payload.data;
+        return task;
     } catch (error) {
+        options.signal?.throwIfAborted();
         assertGenerationSession(session);
-        if (isGenerationRequestInterrupted(error, signal)) throw error;
-        if (!signal.aborted && !isRequestTimeout(error)) throw error;
+        if (error instanceof ImageRequestError || error instanceof ApiRequestError || error instanceof LoginRequiredError || error instanceof StaleSessionError) throw error;
+        if (error && typeof error === "object" && "status" in error && (error.status === 401 || error.status === 403)) throw error;
         try {
             const task = await pollCanvasImageTaskStatus(clientTaskId);
             assertGenerationSession(session);
             return task;
-        } catch (error) {
+        } catch (lookupError) {
             assertGenerationSession(session);
-            if (isGenerationRequestInterrupted(error)) throw error;
+            if (isGenerationRequestInterrupted(lookupError)) throw lookupError;
             throw new PendingGenerationTaskError(clientTaskId);
         }
     }
 }
 
+export class ImageTaskNotFoundError extends Error {
+    readonly code = "IMAGE_TASK_NOT_FOUND";
+    constructor() {
+        super("图片任务不存在");
+        this.name = "ImageTaskNotFoundError";
+    }
+}
+
+export function isImageTaskNotFound(error: unknown): boolean {
+    return error instanceof ImageTaskNotFoundError || Boolean(error && typeof error === "object" && "code" in error && error.code === "IMAGE_TASK_NOT_FOUND");
+}
+
 export async function pollCanvasImageTaskStatus(taskId: string): Promise<CanvasImageTask> {
-    const token = useUserStore.getState().requireLogin();
-    return withTimeout(REQUEST_TIMEOUT_MS.read / 1000, async (signal) => {
-        const response = await authenticatedFetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(taskId)}`, {
-            headers: { Authorization: `Bearer ${token}` },
-            signal,
-        });
+    const current = useUserStore.getState();
+    const token = current.requireLogin();
+    const session = { token, sessionId: current.sessionId, sessionVersion: current.sessionVersion };
+    return withImageTaskDeadline(REQUEST_TIMEOUT_MS.read, undefined, async (signal) => {
+        const response = await authenticatedFetch(`/api/v1/canvas/image-tasks/${encodeURIComponent(taskId)}`, { headers: { Authorization: `Bearer ${token}` }, signal });
+        assertGenerationSession(session);
         if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问图片任务", response.status, response.status, null);
+        if (response.status === 404) {
+            const payload = await response.clone().json().catch(() => null) as { data?: { code?: string } } | null;
+            assertGenerationSession(session);
+            if (payload?.data?.code === "IMAGE_TASK_NOT_FOUND") throw new ImageTaskNotFoundError();
+        }
         if (!response.ok) {
             const error = await fetchErrorDetail(response, "读取图片任务失败");
+            assertGenerationSession(session);
             throw new ImageRequestError(error.message, error.detail);
         }
-        const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask };
+        const payload = await response.json() as { code?: number; msg?: string; data?: CanvasImageTask };
+        assertGenerationSession(session);
+        signal.throwIfAborted();
         if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "读取图片任务失败", payload);
         if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
         return payload.data;
     });
 }
 
-async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], params: ImageRequestParams, options: CanvasImageTaskOptions): Promise<RequestInit> {
+
+async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], params: ImageRequestParams, options: CanvasImageTaskOptions, signal?: AbortSignal): Promise<RequestInit> {
+    signal?.throwIfAborted();
     assertImageReferencesSupported(config.model, references);
     const taskChannelId = channelIdForActiveModel(config);
     const taskChannelHeader: Record<string, string> = config.channelMode === "remote" && taskChannelId ? { "X-Model-Channel-ID": taskChannelId } : {};
@@ -965,7 +981,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
     const jsonHeaders = { ...aiHeaders(config, "application/json"), ...taskChannelHeader };
     const meta = { nodeId: options.nodeId || "", source: options.source || "canvas", sourceId: options.sourceId || "", clientTaskId: options.clientTaskId || "", prompt, channelId: taskChannelId };
     if (isGeminiConfig(config)) {
-        const body = await createGeminiImageBody(config, prompt, references, params);
+        const body = await createGeminiImageBody(config, prompt, references, params, signal);
         return {
             method: "POST",
             headers: jsonHeaders,
@@ -975,7 +991,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
     if (references.length && isAgnesImageModel(config.model)) {
         const imageUrls = await Promise.all(
             references.map(async (ref) => {
-                return resolveImageReferenceInput(ref, "url");
+                return resolveImageReferenceInput(ref, "url", { signal });
             }),
         );
         const body: Record<string, unknown> = {
@@ -991,7 +1007,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         };
     }
     if (config.apiMode === "chat" && !isZhipuImageModel(config.model)) {
-        const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image))) : [];
+        const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image, signal))) : [];
         return {
             method: "POST",
             headers: jsonHeaders,
@@ -999,7 +1015,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         };
     }
     if (config.apiMode === "responses" && !isZhipuImageModel(config.model)) {
-        const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image))) : [];
+        const inputImageDataUrls = references.length ? await Promise.all(references.map((image) => imageToDataUrl(image, signal))) : [];
         const body: Record<string, unknown> = {
             model: config.model,
             input: createResponsesInput(withSystemPrompt(config, prompt), inputImageDataUrls),
@@ -1013,7 +1029,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         };
     }
     if (references.length && isGrokImageConfig(config)) {
-        const body = await createGrokImageEditBody(config, prompt, references, params);
+        const body = await createGrokImageEditBody(config, prompt, references, params, signal);
         return {
             method: "POST",
             headers: jsonHeaders,
@@ -1035,7 +1051,7 @@ async function createCanvasImageTaskRequest(config: AiConfig & { seedIndex?: num
         if (params.quality) formData.set("quality", params.quality);
         formData.set("response_format", "url");
         if (params.size) formData.set("size", params.size);
-        const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image) })));
+        const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image, signal) })));
         files.forEach((file) => formData.append("image", file));
         return { method: "POST", headers: tokenHeaders, body: formData };
     }
@@ -1268,34 +1284,27 @@ async function requestGeminiImageSingle(config: AiConfig, prompt: string, refere
     const proxy = usesAccountProxy(config);
     const channel = publicChannelForActiveModel(config);
     const nativeBody = proxy ? body : withoutModel(body);
-    return requestAndParseImages(
-        config,
-        references.length ? "/images/edits" : "/images/generations",
-        body,
-        params.timeoutSeconds,
-        () =>
-            requestWithTransientRetry(() =>
-                withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(proxy ? `/api/v1${references.length ? "/images/edits" : "/images/generations"}` : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "generateContent"), {
-                        method: "POST",
-                        headers: proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config),
-                        body: JSON.stringify(nativeBody),
-                        signal,
-                    }),
-                ),
+    return requestAndParseImages(config, references.length ? "/images/edits" : "/images/generations", body, params.timeoutSeconds, () =>
+        requestWithTransientRetry(() =>
+            withTimeout(params.timeoutSeconds, (signal) =>
+                authenticatedFetch(proxy ? `/api/v1${references.length ? "/images/edits" : "/images/generations"}` : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "generateContent"), {
+                    method: "POST",
+                    headers: proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config),
+                    body: JSON.stringify(nativeBody),
+                    signal,
+                }),
             ),
-        async (response) => {
-            const payload = (await response.json()) as Record<string, unknown>;
-            const images = parseGeminiImages(payload);
-            return { images, responseBody: stringifyLogPayload(payload) };
-        },
-    );
+        ), async (response) => {
+        const payload = (await response.json()) as Record<string, unknown>;
+        const images = parseGeminiImages(payload);
+        return { images, responseBody: stringifyLogPayload(payload) };
+    }, params.onSubmitting);
 }
 
-async function createGeminiImageBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams) {
+async function createGeminiImageBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams, signal?: AbortSignal) {
     const image = geminiImageSettings(config.model, config.quality, config.size, params.size);
     const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-    const dataUrls = await Promise.all(references.map(imageToDataUrl));
+    const dataUrls = await Promise.all(references.map((reference) => imageToDataUrl(reference, signal)));
     parts.push(...dataUrls.map(dataUrlToGeminiInlineData));
     const systemPrompt = (config.systemPrompts.image || config.systemPrompt).trim();
     return {
@@ -1543,6 +1552,7 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
             const images = parseImagePayload(payload, mime);
             return { images, responseBody: stringifyLogPayload(payload) };
         },
+        params.onSubmitting,
     );
 }
 

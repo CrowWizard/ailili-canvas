@@ -73,6 +73,7 @@ type CanvasNodeProps = {
     onToggleBatch?: (nodeId: string) => void;
     onSetBatchPrimary?: (node: CanvasNodeData) => void;
     onRetry?: (node: CanvasNodeData) => void;
+    onStop?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onSelectReference?: (nodeId: string) => void;
     onContextMenu: (event: React.MouseEvent, nodeId: string) => void;
@@ -100,6 +101,7 @@ type NodeContentRendererProps = {
     onStopEditing: () => void;
     textSelectionEnabled?: boolean;
     onRetry?: (node: CanvasNodeData) => void;
+    onStop?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onToggleBatch?: () => void;
     onSetBatchPrimary?: () => void;
@@ -152,6 +154,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onToggleBatch,
     onSetBatchPrimary,
     onRetry,
+    onStop,
     onViewImage,
     onSelectReference,
     onContextMenu,
@@ -572,6 +575,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                             onContentChange={onContentChange}
                             onStopEditing={() => setIsEditingContent(false)}
                             onRetry={onRetry}
+                            onStop={onStop}
                             onViewImage={onViewImage}
                             onToggleBatch={() => onToggleBatch?.(data.id)}
                             onSetBatchPrimary={() => onSetBatchPrimary?.(data)}
@@ -739,7 +743,11 @@ function GroupVideoSequencePreview({ node, previewSize, batchCount, batchExpande
 function NodeContent(props: NodeContentRendererProps) {
     if (props.node.type === CanvasNodeType.Group) return null;
     if ((props.node.type === CanvasNodeType.Config || props.node.type === CanvasNodeType.Director) && props.renderNodeContent) return props.renderNodeContent(props.node);
-    if (props.node.metadata?.status === "loading" && props.node.type !== CanvasNodeType.Text) return <LoadingContent node={props.node} theme={props.theme} now={props.now} />;
+    if (props.node.metadata?.generationStoppedAt) return <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center" style={{ color: props.theme.node.text }}>
+        <strong className="text-sm">已停止等待</strong><span className="text-xs" style={{ color: props.theme.node.muted }}>已提交任务继续生成并按实际结算，可在历史中查看结果</span>
+        <button type="button" className="rounded-md px-3 py-1.5 text-sm hover:opacity-75" style={{ background: props.theme.toolbar.panel }} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); props.onRetry?.(props.node); }}>再次生成</button>
+    </div>;
+    if (props.node.metadata?.status === "loading" && props.node.type !== CanvasNodeType.Text) return <LoadingContent node={props.node} theme={props.theme} now={props.now} onStop={props.onStop} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} />;
     if (props.isBatchRoot) return props.node.type === CanvasNodeType.Panorama ? <PanoramaNodeContent {...props} /> : <ImageNodeContent {...props} />;
     const Renderer = nodeContentRenderers[props.node.type];
@@ -757,7 +765,7 @@ const nodeContentRenderers = {
     [CanvasNodeType.Director]: EmptyImageContent,
 } satisfies Partial<Record<CanvasNodeType, (props: NodeContentRendererProps) => ReactNode>>;
 
-function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "node" | "theme" | "now">) {
+function LoadingContent({ node, theme, now, onStop }: Pick<NodeContentRendererProps, "node" | "theme" | "now" | "onStop">) {
     const startTimeRef = useRef(Date.now());
     const [localNow, setLocalNow] = useState(Date.now());
     useEffect(() => {
@@ -769,6 +777,9 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
     const startedAt = typeof node.metadata?.startedAt === "number" ? node.metadata.startedAt : startTimeRef.current;
     const elapsedMs = Math.max(0, currentNow - startedAt);
     const progress = Math.max(0, Math.min(100, Math.round(node.metadata?.progress || 0)));
+    const stoppable = onStop && !node.metadata?.imageOperation && !node.metadata?.sequenceOutput && [CanvasNodeType.Image, CanvasNodeType.Panorama, CanvasNodeType.Video].includes(node.type);
+    const stopButton = stoppable ? <button type="button" className="rounded-md px-3 py-1.5 text-xs hover:opacity-75" style={{ background: theme.toolbar.panel, color: theme.node.text }} title="停止当前等待，已提交任务继续按实际生成计费，并保留历史" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onStop(node); }}>停止等待</button> : null;
+
 
     if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) {
         return (
@@ -781,6 +792,7 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
                     <span className="rounded-full px-2 py-1 text-xs" style={{ background: theme.toolbar.panel, color: theme.node.text }}>
                         {formatDuration(elapsedMs)}
                     </span>
+                    {stopButton}
                 </div>
                 <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]" style={{ color: theme.node.muted }}>
@@ -798,10 +810,11 @@ function LoadingContent({ node, theme, now }: Pick<NodeContentRendererProps, "no
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
             <LogoLoader size={40} />
-            <span className="text-[10px] tracking-[0.2em]">{progress > 0 ? `生成中 ${progress}%` : "生成中"}</span>
+            <span className="text-[10px] tracking-[0.2em]">{node.metadata?.imageTaskPhase === "preparing" ? "正在准备参考图" : node.metadata?.imageTaskPhase === "submitting" ? "正在提交任务" : node.metadata?.imageTaskPhase === "confirming" ? "正在确认受理状态" : progress > 0 ? `生成中 ${progress}%` : "生成中"}</span>
             <span className="rounded-full border px-2 py-1 text-xs tracking-normal" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
                 {formatDuration(elapsedMs)}
             </span>
+            {stopButton}
             {progress > 0 ? (
                 <div className="h-1.5 w-28 overflow-hidden rounded-full" style={{ background: theme.node.stroke }}>
                     <div className="h-full rounded-full transition-all" style={{ width: `${progress}%`, background: theme.node.activeStroke }} />
@@ -816,7 +829,7 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
         <div className="flex max-w-[280px] flex-col items-center gap-3 px-5 text-center">
             {node.metadata?.errorDetails ? (
                 <p className="m-0 text-xs leading-5" style={{ color: theme.node.text }}>
-                    {getErrorMessage(node.metadata.errorDetails, "生成失败")}
+                    {node.metadata?.imageTaskPhase === "unconfirmed" ? node.metadata.errorDetails : getErrorMessage(node.metadata.errorDetails, "生成失败")}
                 </p>
             ) : null}
             {node.metadata?.errorDetails ? <details className="max-w-full text-left text-xs" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}><summary className="cursor-pointer" style={{ color: theme.node.muted }}>查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{getErrorMessage(node.metadata.errorDetails, "生成失败")}</pre></details> : null}
@@ -831,7 +844,7 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
                 onMouseDown={(event) => event.stopPropagation()}
             >
                 <RefreshCw className="size-3.5" />
-                重试
+                {node.metadata?.imageTaskPhase === "unconfirmed" ? "查询原任务" : "重试"}
             </button>
         </div>
     );

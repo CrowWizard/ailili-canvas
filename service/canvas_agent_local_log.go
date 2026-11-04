@@ -177,7 +177,7 @@ func writeCanvasAgentFailure(exec *AgentExecution, ch model.ModelChannel, cfg *c
 		Comparison:        "estimatedInputTokens >= sdkAdmissionLimitExclusive (max(0, inputLimitExclusive))",
 	}
 	if exec != nil {
-		d.UserID, d.UserDisplayName = exec.User.ID, exec.User.DisplayName
+		d.UserID, d.UserDisplayName = exec.User.ID, firstNonEmpty(exec.User.DisplayName, exec.User.Username)
 	}
 	if d.ErrorCode == "" {
 		d.ErrorCode = "RuntimeFailure"

@@ -1084,7 +1084,7 @@ export function CreativeWorkflowWorkspace({
             const failures = logs.flatMap((log) => log.status === "失败" ? log.errors : []);
             if (!createdCount && !pendingCount) throw new Error(failures.join("；"));
             if (uncertainty) message.warning(uncertainty);
-            if (failures.length) message.warning(`${createdCount ? `已创建 ${createdCount} 个工作流图片任务；` : ""}部分任务失败：${failures.join("；")}`);
+            if (failures.length) message.warning(`${createdCount ? `已创建 ${createdCount} 个工作流图片任务；` : ""}部分任务失败：${logs.filter((log) => log.status === "失败").map((log) => getErrorMessage({ message: log.errors.join("；"), error: log.task }, "工作流图片生成失败")).join("；")}`);
             else if (createdCount) message.success(`已创建 ${createdCount} 个工作流图片任务`);
         } catch (error) {
             if (!isWorkflowSessionCurrent()) return;
@@ -1669,6 +1669,7 @@ export function CreativeWorkflowWorkspace({
                                                     <SeriesPromptDraftCard
                                                         key={draft.id}
                                                         draft={draft}
+                                                        task={workflowTasks.find((task) => task.seriesDraftId === draft.id)?.taskLogs?.find((log) => log.status === "失败")?.task}
                                                         index={index}
                                                         isFirst={index === 0}
                                                         isLast={index === seriesDrafts.length - 1}
@@ -1788,7 +1789,7 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
                     </div>
                 ) : null}
                 {task.taskNotice ? <div role="status" className="rounded-md bg-[var(--workspace-surface-muted)] px-2.5 py-2 text-xs text-[var(--workspace-muted)]">{task.taskNotice}</div> : null}
-                {task.error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-2 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage(task.error, "工作流执行失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{task.error}</pre></details></div> : null}
+                {task.error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-2 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage({ message: task.error, error: task.taskLogs?.find((log) => log.status === "失败")?.task }, "工作流执行失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{task.error}</pre></details></div> : null}
                 {task.images.length ? (
                     <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                         {task.images.map((image, index) => (
@@ -1813,6 +1814,7 @@ function WorkflowTaskCard({ task, now, onCopyPrompt, onDownload }: { task: Workf
 
 function SeriesPromptDraftCard({
     draft,
+    task,
     index,
     isFirst,
     isLast,
@@ -1824,6 +1826,7 @@ function SeriesPromptDraftCard({
     onDelete,
 }: {
     draft: SeriesPromptDraft;
+    task?: CanvasImageTask;
     index: number;
     isFirst: boolean;
     isLast: boolean;
@@ -1858,7 +1861,7 @@ function SeriesPromptDraftCard({
                 </div>
             </div>
             <Input.TextArea value={draft.prompt} autoSize={{ minRows: 3, maxRows: 7 }} onChange={(event) => onChange({ prompt: event.target.value, status: draft.status === "success" ? "draft" : draft.status })} />
-            {draft.error ? <div className="mt-2 rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-1.5 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage(draft.error, "生成失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{draft.error}</pre></details></div> : null}
+            {draft.error ? <div className="mt-2 rounded-md bg-[var(--ant-color-error-bg)] px-2.5 py-1.5 text-xs text-[var(--ant-color-error)]  ">{getErrorMessage({ message: draft.error, error: task }, "生成失败")}<details className="mt-1"><summary className="cursor-pointer">查看错误详情</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{draft.error}</pre></details></div> : null}
         </article>
     );
 }

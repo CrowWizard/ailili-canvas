@@ -1,7 +1,7 @@
 import { apiDelete, apiGet, apiPost, compactApiParams } from "@/services/api/request";
 import { stableStorageMedia } from "@/lib/storage-media";
 import type { Prompt, PromptListResponse } from "@/services/api/prompts";
-import type { ModelPrice } from "@/services/api/billing";
+import type { AdminBillingCharge, ModelPrice } from "@/services/api/billing";
 
 export type AdminPromptCategory = {
     category: string;
@@ -16,6 +16,7 @@ export type AdminUser = {
     id: string;
     username: string;
     email: string;
+    phone: string;
     displayName: string;
     avatarUrl: string;
     role: "user" | "admin";
@@ -49,6 +50,7 @@ export type AdminCreditLog = {
     remark: string;
     extra: string;
     createdAt: string;
+    billing?: Pick<AdminBillingCharge, "id" | "type" | "status" | "videoTasks">;
 };
 
 export type AdminCreditLogListResponse = {
@@ -78,7 +80,7 @@ export async function deleteAdminUser(token: string, id: string) {
     return apiDelete<boolean>(`/api/admin/users/${encodeURIComponent(id)}`, token);
 }
 
-export async function fetchAdminCreditLogs(token: string, query: AdminUserQuery = {}) {
+export async function fetchAdminCreditLogs(token: string, query: AdminUserQuery & { type?: string } = {}) {
     return apiGet<AdminCreditLogListResponse>("/api/admin/credit-logs", compactApiParams(query), token);
 }
 

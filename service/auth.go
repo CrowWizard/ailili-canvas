@@ -155,9 +155,9 @@ func ListUsers(q model.Query) (model.UserList, error) {
 		return model.UserList{}, err
 	}
 	for i := range users {
-		users[i].Password = ""
+		users[i].User.Password = ""
 
-		normalizeUserDefaults(&users[i])
+		normalizeUserDefaults(&users[i].User)
 	}
 	return model.UserList{Items: users, Total: int(total)}, nil
 }

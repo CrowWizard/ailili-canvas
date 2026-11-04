@@ -84,7 +84,11 @@ func GetCanvasImageTask(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if !found {
-		Fail(w, "图片任务不存在")
+		writeJSONWithStatus(w, http.StatusNotFound, response{
+			Code: 1,
+			Data: map[string]string{"code": "IMAGE_TASK_NOT_FOUND"},
+			Msg:  "图片任务不存在",
+		})
 		return
 	}
 	OK(w, service.CanvasImageTaskResponse(task))
@@ -330,6 +334,7 @@ func executeCanvasAIRequest(user model.AuthUser, endpoint string, body []byte, c
 	modelName := readAIModelFromBody(body, contentType)
 	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
+		service.SaveAICallLog(service.AICallLogInput{UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), Endpoint: endpoint, Method: http.MethodPost, Model: modelName, RequestBody: summarizeAIRequest(body, contentType), Error: err.Error(), Metadata: `{"phase":"channel_select","upstreamRequestSent":false}`})
 		return nil, 0, "", err
 	}
 	ctx, cancel := context.WithTimeout(service.WithUser(context.Background(), user), 15*time.Minute)

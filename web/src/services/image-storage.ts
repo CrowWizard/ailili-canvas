@@ -256,24 +256,31 @@ export async function setImageBlob(storageKey: string, blob: Blob) {
     return url;
 }
 
-export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }) {
+export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const url = await resolveImageUrl(image.storageKey, image.url || image.dataUrl || "");
+    signal?.throwIfAborted();
     if (!url || url.startsWith("data:")) return url;
-    const response = await fetchStorageMedia(getProxyUrl(url));
+    const response = await fetchStorageMedia(getProxyUrl(url), { signal });
     if (!response.ok) throw new Error(`读取参考图失败：${response.status}`);
-    return blobToDataUrl(await response.blob());
+    const blob = await response.blob();
+    signal?.throwIfAborted();
+    return blobToDataUrl(blob, signal);
 }
 
-export async function resolveImageReferenceInput(reference: { url?: string; dataUrl?: string; storageKey?: string }, mode: "url" | "data_url", options?: { forceDataUrl?: boolean }) {
-    if (options?.forceDataUrl || mode === "data_url") return imageToDataUrl(reference);
+export async function resolveImageReferenceInput(reference: { url?: string; dataUrl?: string; storageKey?: string }, mode: "url" | "data_url", options?: { forceDataUrl?: boolean; signal?: AbortSignal }) {
+    options?.signal?.throwIfAborted();
+    if (options?.forceDataUrl || mode === "data_url") return imageToDataUrl(reference, options?.signal);
     const source = reference.url || reference.dataUrl || "";
     if (storageMediaId(reference.storageKey, source)) return resolveStorageMediaUrl(reference.storageKey, source, { purpose: "upstream" });
     const resolvedUrl = reference.storageKey ? await resolveImageUrl(reference.storageKey, "") : "";
+    options?.signal?.throwIfAborted();
     for (const url of [resolvedUrl, reference.url, reference.dataUrl]) {
         if (isPublicImageUrl(url)) return url;
     }
-    return imageToDataUrl({ ...reference, url: resolvedUrl || reference.url });
+    return imageToDataUrl({ ...reference, url: resolvedUrl || reference.url }, options?.signal);
 }
+
 
 export async function deleteStoredImages(keys: Iterable<string>) {
     const { useAssetStore } = await import("@/stores/use-asset-store");
@@ -447,11 +454,16 @@ async function deleteServerImage(storageKey: string) {
     if (!response.ok || payload?.code !== 0) throw new Error(payload?.msg || "删除服务端图片失败");
 }
 
-function blobToDataUrl(blob: Blob) {
+function blobToDataUrl(blob: Blob, signal?: AbortSignal) {
     return new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("读取图片失败"));
+        const cleanup = () => signal?.removeEventListener("abort", abort);
+        const abort = () => { reader.abort(); cleanup(); reject(signal?.reason); };
+        reader.onload = () => { cleanup(); resolve(String(reader.result || "")); };
+        reader.onerror = () => { cleanup(); reject(new Error("读取图片失败")); };
+        reader.onabort = () => { cleanup(); reject(signal?.reason || new DOMException("Aborted", "AbortError")); };
+        if (signal?.aborted) { abort(); return; }
+        signal?.addEventListener("abort", abort, { once: true });
         reader.readAsDataURL(blob);
     });
 }

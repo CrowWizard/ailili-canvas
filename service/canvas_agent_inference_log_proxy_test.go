@@ -160,7 +160,7 @@ func TestCanvasAgentInferenceLogProxySummary(t *testing.T) {
 			}
 			assertCanvasAgentLogContains(t, log.ResponseBody, `"contentType":"text/event-stream"`, `"upstreamStatus":200`, fmt.Sprintf(`"bytesRead":%d`, len(stream)), `"usage"`)
 			if test.incomplete {
-				if status != http.StatusBadGateway || log.Status != http.StatusBadGateway {
+				if status != http.StatusBadGateway || log.Status != http.StatusOK || !strings.Contains(log.Metadata, `"localHttpStatus":502`) {
 					t.Fatalf("incomplete upstream 200 should fail locally: downstream=%d log=%+v body=%s", status, log, body)
 				}
 				assertCanvasAgentLogContains(t, log.ResponseBody, "response.incomplete", "max_output_tokens", `"reasoning_tokens":2048`)
@@ -276,8 +276,8 @@ func TestCanvasAgentInferenceLogProxyFallbackAndCorrection(t *testing.T) {
 				}
 			}
 			if test.correction {
-				if logs[0].Status != http.StatusBadGateway {
-					t.Fatalf("invalid action JSON did not retain local failure status: %+v", logs[0])
+				if logs[0].Status != http.StatusOK || !strings.Contains(logs[0].Metadata, `"localHttpStatus":502`) {
+					t.Fatalf("invalid action JSON lost upstream/local status distinction: %+v", logs[0])
 				}
 				assertCanvasAgentLogContains(t, logs[0].ResponseBody, "invalid-correction-source", `"upstreamStatus":200`)
 				assertCanvasAgentLogContains(t, logs[1].RequestBody, "invalid-correction-source", "上一轮 action JSON 无效")

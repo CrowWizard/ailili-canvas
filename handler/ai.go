@@ -3,7 +3,6 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -131,6 +130,14 @@ func AITTSVoices(w http.ResponseWriter, r *http.Request) {
 func proxyAIGetRequest(w http.ResponseWriter, r *http.Request, path string) {
 	startedAt := time.Now()
 	user, ok := service.UserFromContext(r.Context())
+	logContext := aiLogContext{StartedAt: startedAt, Endpoint: path, Method: http.MethodGet, Model: r.URL.Query().Get("model"), UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), RequestBody: summarizeQueryParams(r.URL.Query())}
+	handedOff := false
+	localError := "AI 请求未提交：必须指定模型"
+	defer func() {
+		if ok && !handedOff {
+			saveAIProxyLog(logContext, 0, "", localError)
+		}
+	}()
 	if !ok {
 		Fail(w, "未登录或权限不足")
 		return
@@ -142,31 +149,45 @@ func proxyAIGetRequest(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
+		localError = "模型渠道选择失败：" + err.Error()
 		log.Printf("AI proxy select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
 	upstreamPath := resolveAIProxyPath(channel, modelName, path)
+	logContext.Channel = channel
 	request, err := http.NewRequest(http.MethodGet, resolveAIProxyURL(channel, modelName, upstreamPath), nil)
 	if err != nil {
+		localError = "AI 请求地址无效"
 		Fail(w, "AI 接口请求失败")
 		return
 	}
 	service.SetModelChannelAuthHeader(request, channel)
-	copyAIResponse(w, request, channel, aiLogContext{StartedAt: startedAt, Endpoint: path, Method: http.MethodGet, Model: modelName, Channel: channel, UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), RequestBody: summarizeQueryParams(r.URL.Query())}, nil)
+	handedOff = true
+	copyAIResponse(w, request, channel, logContext, nil)
 }
 
 func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	startedAt := time.Now()
+	user, authorized := service.UserFromContext(r.Context())
+	logContext := aiLogContext{StartedAt: startedAt, Endpoint: path, Method: http.MethodPost, UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username)}
+	handedOff := false
+	localError := "AI 请求未提交"
+	defer func() {
+		if authorized && !handedOff {
+			saveAIProxyLog(logContext, 0, "", localError)
+		}
+	}()
 	body, contentType, modelName, err := readAIRequest(r)
 	if err != nil {
+		localError = err.Error()
 		log.Printf("AI proxy request read failed: %v", err)
 		FailError(w, err)
 		return
 	}
 	billingBody, billingContentType := body, contentType
-	user, ok := service.UserFromContext(r.Context())
-	if !ok {
+	logContext.Model, logContext.RequestBody = modelName, summarizeAIRequest(body, contentType)
+	if !authorized {
 		Fail(w, "未登录或权限不足")
 		return
 	}
@@ -176,23 +197,33 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		channel, err = service.SelectModelChannel(aiModel.ModelID)
 	}
 	if err != nil {
+		localError = "模型渠道选择失败：" + err.Error()
 		log.Printf("AI proxy select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
+	logContext.Channel = channel
 	if expected := aiModelTypeForPath(path); expected != model.AIModelTypeText && aiModel.ModelType != expected {
+		localError = "所选模型类型不支持此接口"
 		Fail(w, "所选模型类型不支持此接口")
 		return
 	}
 	textStream := isStreamingTextAIRequest(aiModel.ModelType, path, body, contentType)
 	clientStream := aiStreamRequested(body)
-	release, ok := acquireSharedAIRequest(w, user.ID, aiModelTypeForPath(path))
-	if !ok {
+	release, err := service.AcquireSharedAIRequest(user.ID, aiModelTypeForPath(path))
+	if err != nil {
+		localError = err.Error()
+		status := http.StatusServiceUnavailable
+		if localError == "请求过于频繁，请稍后再试" {
+			status = http.StatusTooManyRequests
+		}
+		FailWithStatus(w, status, localError)
 		return
 	}
 	defer release()
 	body, contentType, err = service.PrepareUpstreamMediaRequest(r.Context(), body, contentType)
 	if err != nil {
+		localError = err.Error()
 		FailError(w, err)
 		return
 	}
@@ -203,6 +234,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		body, err = service.StripGeminiModelField(body, contentType)
 		if err != nil {
+			localError = "Gemini 请求转换失败：" + err.Error()
 			log.Printf("AI proxy normalize Gemini request failed: model=%s err=%v", modelName, err)
 			Fail(w, "AI 接口请求失败")
 			return
@@ -211,6 +243,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	if service.IsMiMoTTSModelName(modelName) && path == "/audio/speech" {
 		body, contentType, err = normalizeMiMoTTSBody(body, contentType, modelName)
 		if err != nil {
+			localError = err.Error()
 			log.Printf("AI proxy normalize MiMo TTS request failed: model=%s err=%v", modelName, err)
 			Fail(w, err.Error())
 			return
@@ -218,6 +251,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	} else if isAPIMartChannel(channel, modelName) && upstreamPath == "/videos/generations" {
 		body, contentType, err = normalizeAPIMartVideoBody(body, contentType, modelName, channel)
 		if err != nil {
+			localError = "APIMart 视频请求转换失败：" + err.Error()
 			log.Printf("AI proxy normalize APIMart video request failed: model=%s err=%v", modelName, err)
 			Fail(w, "AI 接口请求失败")
 			return
@@ -225,6 +259,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	} else if isAPIMartChannel(channel, modelName) && (upstreamPath == "/images/generations" || upstreamPath == "/images/edits") {
 		body, contentType, err = normalizeAPIMartImageBody(body, contentType, modelName, channel)
 		if err != nil {
+			localError = "APIMart 图片请求转换失败：" + err.Error()
 			log.Printf("AI proxy normalize APIMart image request failed: model=%s err=%v", modelName, err)
 			Fail(w, "AI 接口请求失败")
 			return
@@ -232,6 +267,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, service.BuildModelChannelURL(channel, upstreamPath), bytes.NewReader(body))
 	if err != nil {
+		localError = "AI 请求地址无效"
 		log.Printf("AI proxy build request failed: url=%s err=%v", service.BuildModelChannelURL(channel, upstreamPath), err)
 		Fail(w, "AI 接口请求失败")
 		return
@@ -242,6 +278,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	if textStream {
 		if err := service.PrepareStreamingTextRequest(request, channel, upstreamPath); err != nil {
+			localError = "文本流请求准备失败：" + err.Error()
 			log.Printf("AI proxy prepare text stream failed: model=%s err=%v", modelName, err)
 			Fail(w, "AI 接口请求失败")
 			return
@@ -250,9 +287,11 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	log.Printf("AI proxy request started: endpoint=%s model=%s channel=%s url=%s", path, modelName, channel.Name, request.URL.String())
 	billing, err := service.BeginModelBilling(user.ID, modelName, path, billingBody, billingContentType)
 	if err != nil {
+		localError = err.Error()
 		FailError(w, err)
 		return
 	}
+	handedOff = true
 	copyAIResponse(w, request, channel, aiLogContext{
 		StartedAt:       startedAt,
 		Endpoint:        path,
@@ -359,6 +398,7 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 				if onFailure != nil {
 					onFailure()
 				}
+				saveAIProxyLog(logContext, response.StatusCode, string(payload[:min(len(payload), 64*1024)]), "模型响应读取失败，预冻结算力点已保留")
 				Fail(w, "模型响应读取失败，预冻结算力点已保留")
 				return
 			}
@@ -416,6 +456,9 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 	if copyErr != nil && onFailure != nil {
 		onFailure()
 	}
+	if copyErr != nil && billingErr == nil {
+		billingErr = copyErr
+	}
 	saveAIProxyLog(logContext, response.StatusCode, responseBody, billingErrorText(billingErr))
 }
 
@@ -452,6 +495,12 @@ func copyAIResponseBody(w http.ResponseWriter, body io.Reader) (string, error) {
 }
 
 func saveAIProxyLog(context aiLogContext, status int, responseBody string, errorMessage string) {
+	if context.Method == http.MethodGet && strings.HasPrefix(context.Endpoint, "/videos/") && !strings.HasSuffix(context.Endpoint, "/content") && errorMessage == "" && status >= 200 && status < 400 {
+		parsed := service.MediaParseVideoTaskPayload([]byte(responseBody), context.Model)
+		if !service.ShouldLogVideoPoll(parsed.Status, status) {
+			return
+		}
+	}
 	if context.Billing != nil {
 		context.Credits = context.Billing.Credits()
 	}
@@ -487,17 +536,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 func summarizeAIRequest(body []byte, contentType string) string {
-	if strings.HasPrefix(contentType, "multipart/form-data") {
-		return summarizeMultipartAIRequest(body, contentType)
-	}
-	var payload any
-	if err := json.Unmarshal(body, &payload); err == nil {
-		redactLargeImages(&payload)
-		if encoded, err := json.MarshalIndent(payload, "", "  "); err == nil {
-			return string(encoded)
-		}
-	}
-	return string(body)
+	return service.SummarizeAIMediaRequest(body, contentType)
 }
 
 func summarizeQueryParams(values map[string][]string) string {
@@ -508,49 +547,8 @@ func summarizeQueryParams(values map[string][]string) string {
 	return string(encoded)
 }
 
-func summarizeMultipartAIRequest(body []byte, contentType string) string {
-	_, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return "multipart/form-data"
-	}
-	form, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).ReadForm(32 << 20)
-	if err != nil {
-		return "multipart/form-data"
-	}
-	defer form.RemoveAll()
-	summary := map[string]any{"fields": form.Value}
-	files := []map[string]any{}
-	for field, headers := range form.File {
-		for _, header := range headers {
-			files = append(files, map[string]any{"field": field, "filename": header.Filename, "size": header.Size, "contentType": header.Header.Get("Content-Type")})
-		}
-	}
-	summary["files"] = files
-	encoded, _ := json.MarshalIndent(summary, "", "  ")
-	return string(encoded)
-}
-
 func readUpstreamAIErrorMessage(body []byte, statusCode int) string {
 	return service.MediaReadUpstreamAIErrorMessage(body, statusCode)
-}
-
-func redactLargeImages(value *any) {
-	switch typed := (*value).(type) {
-	case map[string]any:
-		for key, item := range typed {
-			if text, ok := item.(string); ok && (strings.HasPrefix(text, "data:image/") || strings.HasPrefix(text, "data:video/") || strings.HasPrefix(text, "data:audio/") || len(text) > 2048 && looksLikeBase64(text)) {
-				typed[key] = fmt.Sprintf("[redacted media/string len=%d]", len(text))
-				continue
-			}
-			redactLargeImages(&item)
-			typed[key] = item
-		}
-	case []any:
-		for index, item := range typed {
-			redactLargeImages(&item)
-			typed[index] = item
-		}
-	}
 }
 
 func looksLikeBase64(value string) bool {

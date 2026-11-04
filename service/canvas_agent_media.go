@@ -121,12 +121,12 @@ func SubmitAgentMedia(ctx context.Context, exec *AgentExecution, action AgentAct
 		job := agentMediaJob{exec: exec, kind: kind, nodeID: id, rootID: rootID, taskID: taskID, config: config, channel: channel, byok: byok, sources: sharedSources}
 		summary := fmt.Sprintf(`{"model":%q,"source":"canvas","nodeId":%q}`, modelName, id)
 		if kind == "image" {
-			job.imageTask, err = CreateCanvasImageTask(CanvasImageTaskCreateInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Source: "canvas", SourceID: agentMediaString(project["id"]), NodeID: id, ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Prompt: agentMediaString(m["prompt"]), GenerationType: map[bool]string{true: "edit", false: "generation"}[action.Name == "edit_image"], RequestBody: summary})
+			job.imageTask, err = CreateCanvasImageTask(CanvasImageTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Source: "canvas", SourceID: agentMediaString(project["id"]), NodeID: id, ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Prompt: agentMediaString(m["prompt"]), GenerationType: map[bool]string{true: "edit", false: "generation"}[action.Name == "edit_image"], RequestBody: summary})
 		} else if kind == "audio" {
-			job.audioTask, err = CreateCanvasAudioTask(CanvasAudioTaskCreateInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, SourceID: agentMediaString(project["id"]), NodeID: id, ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Prompt: agentMediaString(m["prompt"]), RequestBody: summary})
+			job.audioTask, err = CreateCanvasAudioTask(CanvasAudioTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), SourceID: agentMediaString(project["id"]), NodeID: id, ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Prompt: agentMediaString(m["prompt"]), RequestBody: summary})
 		} else {
 			agentManagedMediaTasks.Store(taskID, true)
-			job.videoTask, err = CreateVideoTask(VideoTaskCreateInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Source: "canvas", SourceID: agentMediaString(project["id"]), ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Status: "queued", RequestBody: summary})
+			job.videoTask, err = CreateVideoTask(VideoTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Source: "canvas", SourceID: agentMediaString(project["id"]), ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Status: "queued", RequestBody: summary})
 			if err != nil {
 				agentManagedMediaTasks.Delete(taskID)
 			}
@@ -240,16 +240,21 @@ func (job agentMediaJob) run() {
 	ctx, cancel := context.WithTimeout(WithUser(context.Background(), job.exec.User), 30*time.Minute)
 	defer cancel()
 	defer agentManagedMediaTasks.Delete(job.taskID)
+	started := time.Now()
+	failPrepare := func(err error) {
+		SaveAICallLog(AICallLogInput{UserID: job.exec.User.ID, UserDisplayName: firstNonEmpty(job.exec.User.DisplayName, job.exec.User.Username), Endpoint: "canvas-agent/media-prepare", Method: "LOCAL", Model: firstNonEmpty(job.imageTask.Model, job.audioTask.Model, job.videoTask.Model), ChannelID: job.channel.ID, ChannelName: job.channel.Name, DurationMs: time.Since(started).Milliseconds(), Error: redactMediaError(err.Error(), job.channel.APIKey), Metadata: `{"phase":"media_prepare","upstreamRequestSent":false}`})
+		job.finishFailure(ctx, err)
+	}
 	job.exec.Mu.Lock()
 	node := agentMediaClone(agentMediaFindNode(job.exec.Project, job.nodeID))
 	job.exec.Mu.Unlock()
 	if node == nil {
-		job.finishFailure(ctx, errors.New("媒体节点已删除，任务未提交"))
+		failPrepare(errors.New("媒体节点已删除，任务未提交"))
 		return
 	}
 	request, err := job.buildRequest(ctx, node)
 	if err != nil {
-		job.finishFailure(ctx, err)
+		failPrepare(err)
 		return
 	}
 	if job.kind == "image" {
@@ -261,7 +266,7 @@ func (job agentMediaJob) run() {
 		job.audioTask.ContentType = request.ContentType
 	}
 	if err = job.markStarted(); err != nil {
-		job.finishFailure(ctx, err)
+		failPrepare(err)
 		return
 	}
 	payload, _, responseType, billing, err := ExecuteCanvasMediaRequest(ctx, request)
@@ -625,16 +630,27 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
 			return
 		}
 		SetModelChannelAuthHeader(request, job.channel)
+		started := time.Now()
+		logPoll := func(status int, body []byte, message string) {
+			SaveAICallLog(AICallLogInput{UserID: job.exec.User.ID, UserDisplayName: firstNonEmpty(job.exec.User.DisplayName, job.exec.User.Username), Endpoint: "/videos/" + id, Method: http.MethodGet, Model: job.videoTask.Model, ChannelID: job.channel.ID, ChannelName: job.channel.Name, Status: status, DurationMs: time.Since(started).Milliseconds(), ResponseBody: string(body), Error: redactMediaError(message, job.channel.APIKey), Metadata: `{"phase":"video_poll"}`})
+		}
 		response, err := MediaHTTPClientForChannel(job.channel).Do(request)
 		if err != nil {
+			logPoll(0, nil, "视频任务轮询请求失败")
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 		response.Body.Close()
-		if readErr != nil || response.StatusCode == 429 || response.StatusCode >= 500 {
+		if readErr != nil {
+			logPoll(response.StatusCode, body, "视频任务轮询响应读取失败")
+			continue
+		}
+		if response.StatusCode == 429 || response.StatusCode >= 500 {
+			logPoll(response.StatusCode, body, MediaReadUpstreamAIErrorMessage(body, response.StatusCode))
 			continue
 		}
 		if response.StatusCode >= 400 {
+			logPoll(response.StatusCode, body, MediaReadUpstreamAIErrorMessage(body, response.StatusCode))
 			continue
 		}
 		transformed := MediaTransformVideoStatusPayload(body, request, job.channel, job.videoTask.Model)
@@ -643,6 +659,9 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
 		if message := MediaReadVideoStatusErrorMessage(body, transformed, job.channel, job.videoTask.Model); message != "" {
 			parsed.Status = "failed"
 			parsed.Error = message
+		}
+		if ShouldLogVideoPoll(parsed.Status, response.StatusCode) && !(IsCompletedVideoTaskStatus(job.videoTask.ProviderStatus) && IsCompletedVideoTaskStatus(parsed.Status)) {
+			logPoll(response.StatusCode, payload, parsed.Error)
 		}
 	}
 }

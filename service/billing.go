@@ -317,7 +317,8 @@ func ResolveBillingCharge(ctx context.Context, id string, usage *model.BillingUs
 		if charge.Status == model.BillingSettled {
 			return charge, safeMessageError{message: "账单已结算，不能按未完成调用退款"}
 		}
-		err = billing.Refund(reason)
+		billing.Charge, err = repository.RefundAdminBillingCharge(charge.ID, reason, now())
+		err = billingServiceError(err)
 		if err == nil && billing.Charge.Status != model.BillingRefunded {
 			err = safeMessageError{message: "账单已被其他请求结算，未重复退款"}
 		}
@@ -365,7 +366,7 @@ func billingActor(ctx context.Context, requireAdmin bool) (model.User, error) {
 
 func validBillingStatusFilter(status string) bool {
 	switch model.BillingStatus(status) {
-	case "", model.BillingReserved, model.BillingAwaitingUsage, model.BillingAwaitingPayment,
+	case "", "frozen", model.BillingReserved, model.BillingAwaitingUsage, model.BillingAwaitingPayment,
 		model.BillingSettled, model.BillingRefunded:
 		return true
 	default:
@@ -375,6 +376,10 @@ func validBillingStatusFilter(status string) bool {
 
 func billingServiceError(err error) error {
 	switch {
+	case errors.Is(err, repository.ErrBillingAlreadySettled):
+		return safeMessageError{message: "账单已结算，不能按冻结退款"}
+	case errors.Is(err, repository.ErrBillingVideoRefundUnsafe):
+		return safeMessageError{message: "视频仍在处理、已成功或结果未确认，不能解除冻结；仅关联视频均明确失败且无结果时可解除"}
 	case errors.Is(err, repository.ErrBillingUserNotFound):
 		return safeMessageError{message: "用户不存在"}
 	case errors.Is(err, repository.ErrBillingNotFound):

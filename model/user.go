@@ -40,10 +40,15 @@ type User struct {
 	UpdatedAt   string     `json:"updatedAt"`
 }
 
+type AdminUser struct {
+	User
+	Phone string `json:"phone" gorm:"column:phone"`
+}
+
 // UserList 用户分页结果。
 type UserList struct {
-	Items []User `json:"items"`
-	Total int    `json:"total"`
+	Items []AdminUser `json:"items"`
+	Total int         `json:"total"`
 }
 
 // AuthUser 用户公开信息。
@@ -84,8 +89,8 @@ func PublicUser(user User) AuthUser {
 type CreditLogType string
 
 const (
-	CreditLogTypeShowcasePurchase CreditLogType = "showcase_purchase"
-	CreditLogTypeShowcaseIncome CreditLogType = "showcase_income"
+	CreditLogTypeShowcasePurchase        CreditLogType = "showcase_purchase"
+	CreditLogTypeShowcaseIncome          CreditLogType = "showcase_income"
 	CreditLogTypeAdminAdjust             CreditLogType = "admin_adjust"
 	CreditLogTypeAIConsume               CreditLogType = "ai_consume"
 	CreditLogTypeAIRefund                CreditLogType = "ai_refund"
@@ -97,17 +102,18 @@ const (
 
 // CreditLog 用户算力点变更流水。
 type CreditLog struct {
-	ID            string        `json:"id" gorm:"primaryKey"`
-	UserID        string        `json:"userId" gorm:"index"`
-	Type          CreditLogType `json:"type"`
-	Amount        int           `json:"amount"`
-	Balance       int           `json:"balance"`
-	FrozenChange  int           `json:"frozenChange" gorm:"not null;default:0"`
-	FrozenBalance int           `json:"frozenBalance" gorm:"not null;default:0"`
-	RelatedID     string        `json:"relatedId"`
-	Remark        string        `json:"remark"`
-	Extra         string        `json:"extra" gorm:"type:text"`
-	CreatedAt     string        `json:"createdAt"`
+	ID              string        `json:"id" gorm:"primaryKey"`
+	UserID          string        `json:"userId" gorm:"index"`
+	Type            CreditLogType `json:"type"`
+	Amount          int           `json:"amount"`
+	Balance         int           `json:"balance"`
+	FrozenChange    int           `json:"frozenChange" gorm:"not null;default:0"`
+	FrozenBalance   int           `json:"frozenBalance" gorm:"not null;default:0"`
+	RelatedID       string        `json:"relatedId"`
+	Remark          string        `json:"remark"`
+	Extra           string        `json:"extra" gorm:"type:text"`
+	CreatedAt       string        `json:"createdAt"`
+	UserDisplayName string        `json:"userDisplayName" gorm:"column:user_display_name;->"`
 }
 
 type CreditLogList struct {

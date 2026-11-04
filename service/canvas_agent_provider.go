@@ -158,19 +158,26 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			http.Error(w, "unsupported inference endpoint", http.StatusNotFound)
 			return
 		}
+		modelName := agentString(exec.Config["textModel"])
+		started := time.Now()
+		inferenceLog := newCanvasAgentInferenceLog(exec, ch)
+		reject := func(status int, message string) {
+			metadata, _ := json.Marshal(map[string]any{"phase": "local_prepare", "localHttpStatus": status, "upstreamRequestSent": false})
+			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Endpoint: "canvas-agent" + strings.TrimPrefix(path, "/v1"), Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, Status: 0, DurationMs: time.Since(started).Milliseconds(), Error: message, Metadata: string(metadata)})
+			http.Error(w, message, status)
+		}
 		body, e := io.ReadAll(io.LimitReader(r.Body, 24*1024*1024+1))
 		if e != nil || len(body) > 24*1024*1024 {
-			http.Error(w, "invalid inference input", http.StatusBadRequest)
+			reject(http.StatusBadRequest, "invalid inference input")
 			return
 		}
-		modelName := agentString(exec.Config["textModel"])
 		var input map[string]any
 		if json.Unmarshal(body, &input) != nil {
-			http.Error(w, "invalid inference input", http.StatusBadRequest)
+			reject(http.StatusBadRequest, "invalid inference input")
 			return
 		}
 		if named := agentString(input["model"]); named != "" && named != modelName {
-			http.Error(w, "model not authorized", http.StatusForbidden)
+			reject(http.StatusForbidden, "model not authorized")
 			return
 		}
 		if shared {
@@ -180,7 +187,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				if err.Error() == "请求过于频繁，请稍后再试" {
 					status = http.StatusTooManyRequests
 				}
-				http.Error(w, err.Error(), status)
+				reject(status, err.Error())
 				return
 			}
 			defer release()
@@ -189,7 +196,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		if IsGeminiChannel(ch) {
 			body, e = json.Marshal(input)
 			if e != nil {
-				http.Error(w, "invalid inference input", http.StatusBadRequest)
+				reject(http.StatusBadRequest, "invalid inference input")
 				return
 			}
 		}
@@ -210,7 +217,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			}
 			body, endpoint, conversion, e = prepareAgentProtocolRequest(input, ch, effective)
 			if e != nil {
-				http.Error(w, "invalid inference protocol", http.StatusBadRequest)
+				reject(http.StatusBadRequest, "invalid inference protocol")
 				return
 			}
 		}
@@ -231,25 +238,28 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 		defer stop()
 		body, _, e = PrepareUpstreamMediaRequest(WithUser(requestCtx, exec.User), body, "application/json")
 		if e != nil {
-			http.Error(w, "无权读取模型参考素材", http.StatusForbidden)
+			reject(http.StatusForbidden, "无权读取模型参考素材")
 			return
 		}
 		upstream, e := http.NewRequestWithContext(requestCtx, http.MethodPost, upstreamURL, bytes.NewReader(body))
 		if e != nil {
-			http.Error(w, "invalid configured provider endpoint", http.StatusBadGateway)
+			reject(http.StatusBadGateway, "invalid configured provider endpoint")
 			return
 		}
 		SetModelChannelAuthHeader(upstream, ch)
 		upstream.Header.Set("Content-Type", "application/json")
 		if e = PrepareStreamingTextRequest(upstream, ch, endpoint); e != nil {
-			http.Error(w, "invalid streaming inference request", http.StatusBadGateway)
+			reject(http.StatusBadGateway, "invalid streaming inference request")
 			return
 		}
-		inferenceLog := newCanvasAgentInferenceLog(exec, ch)
-		started := time.Now()
 		var billing *ModelBilling
 		logResult := func(status int, errorText string) {
-			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: exec.User.DisplayName, Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: status, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), Error: errorText})
+			upstreamStatus := 0
+			if inferenceLog.response != nil {
+				upstreamStatus = inferenceLog.response.status
+			}
+			metadata, _ := json.Marshal(map[string]any{"localHttpStatus": status, "statusMeaning": "status is upstream HTTP only; localHttpStatus is adapter outcome"})
+			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), Error: errorText, Metadata: string(metadata)})
 		}
 		fail := func(status int, message string, err error) {
 			if err != nil {

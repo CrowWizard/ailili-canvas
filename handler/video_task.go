@@ -75,14 +75,25 @@ func RecoverUserVideo(w http.ResponseWriter, r *http.Request) {
 }
 
 func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
+	startedAt := time.Now()
+	user, authorized := service.UserFromContext(r.Context())
+	logContext := aiLogContext{StartedAt: startedAt, Endpoint: "/videos", Method: http.MethodPost, UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username)}
+	handedOff := false
+	localError := "视频请求未提交"
+	defer func() {
+		if authorized && !handedOff {
+			saveAIProxyLog(logContext, 0, "", localError)
+		}
+	}()
 	body, contentType, modelName, err := readAIRequest(r)
 	if err != nil {
+		localError = err.Error()
 		log.Printf("AI video request read failed: %v", err)
 		FailError(w, err)
 		return
 	}
-	user, ok := service.UserFromContext(r.Context())
-	if !ok {
+	logContext.Model, logContext.RequestBody = modelName, summarizeAIRequest(body, contentType)
+	if !authorized {
 		Fail(w, "未登录或权限不足")
 		return
 	}
@@ -90,21 +101,25 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 	if clientTaskID != "" {
 		existing, found, findErr := service.GetUserVideoTask(user.ID, clientTaskID)
 		if findErr != nil {
+			localError = findErr.Error()
 			log.Printf("read existing video task failed: user=%s task=%s err=%v", user.ID, clientTaskID, findErr)
 			Fail(w, "AI 接口请求失败")
 			return
 		}
 		if found {
+			handedOff = true // An idempotent read is not another model invocation.
 			OK(w, service.VideoTaskResponse(existing))
 			return
 		}
 	}
 	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
+		localError = "模型渠道选择失败：" + err.Error()
 		log.Printf("AI video select channel failed: model=%s err=%v", modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
+	handedOff = true
 	payload, status, _, billing, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType})
 	if err != nil {
 		if billing != nil && billing.Charge.Status == model.BillingAwaitingUsage {
@@ -325,7 +340,7 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 			storageKey = key
 		}
 	}
-	if service.ShouldLogVideoPoll(parsed.Status, status) {
+	if service.ShouldLogVideoPoll(parsed.Status, status) && !(service.IsCompletedVideoTaskStatus(task.ProviderStatus) && service.IsCompletedVideoTaskStatus(parsed.Status)) && !(service.IsFailedVideoTaskStatus(task.ProviderStatus) && service.IsFailedVideoTaskStatus(parsed.Status)) {
 		saveAIProxyLog(logContext, status, string(transformed), firstNonEmpty(parsed.Error, ""))
 	}
 	return service.VideoTaskPollUpdate{

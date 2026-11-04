@@ -53,14 +53,14 @@ func syncWorkbenchTaskHistory(userID, resource, taskID string, patch func(map[st
 }
 
 func syncWorkbenchImageTask(task model.CanvasImageTask) error {
-	if task.Source != "image-workbench" && task.Source != "workflow" { return nil }
+	if task.Source != "image-workbench" && task.Source != "workflow" && task.Source != "canvas" { return nil }
 	return syncWorkbenchTaskHistory(task.UserID, "image-history", task.ID, func(payload map[string]any) {
 		patchWorkbenchImageTask(payload, task)
 	})
 }
 
 func syncWorkbenchVideoTask(task model.VideoTask) error {
-	if task.Source != "video-workbench" { return nil }
+	if task.Source != "video-workbench" && task.Source != "canvas" { return nil }
 	return syncWorkbenchTaskHistory(task.UserID, "video-history", task.ID, func(payload map[string]any) {
 		patchWorkbenchVideoTask(payload, task)
 	})

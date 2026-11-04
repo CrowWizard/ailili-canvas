@@ -25,6 +25,7 @@ import {
     Plus,
     RotateCcw,
     Sparkles,
+    Square,
     SlidersHorizontal,
     Trash2,
     Upload,
@@ -57,6 +58,7 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { readClipboardBlobs } from "@/lib/clipboard";
 import type { ReferenceImage } from "@/types/image";
+import { beginImageGenerationSubmission, ImageWaitStoppedError, stopImageGenerationWaits, type ImageGenerationWait } from "./image-generation-wait";
 
 type GeneratedImage = {
     id: string;
@@ -91,6 +93,7 @@ type GenerationResult = {
     progress?: number;
     lastPolledAt?: number;
     taskNotice?: string;
+    stoppedAt?: number;
 };
 
 type GenerationLog = {
@@ -121,12 +124,17 @@ type GenerationLog = {
     task?: CanvasImageTask;
     lastPolledAt?: number;
     taskNotice?: string;
+    stoppedAt?: number;
+    stoppedBeforeSubmit?: boolean;
+    attempts?: ImageGenerationAttempt[];
 };
+type ImageGenerationAttempt = Pick<GenerationLog, "task" | "status" | "durationMs" | "successCount" | "failCount" | "imageCount" | "images" | "thumbnails" | "errors" | "errorDetails" | "stoppedAt" | "stoppedBeforeSubmit"> & { attemptId: string; createdAt: number };
 
 type GenerationLogConfig = Pick<AiConfig, "channelMode" | "model" | "imageModel" | "activeChannelId" | "imageChannelId" | "quality" | "size" | "count" | "apiMode">;
 type RequestSnapshot = { text: string; requestConfig: AiConfig; displayConfig: GenerationLogConfig; references: ReferenceImage[] };
 type GenerationCategory = { id: string; name: string; createdAt: number };
 type ResultViewMode = "all" | "category";
+type ImageWait = ImageGenerationWait & { id: string; batchId: string; log: GenerationLog; finished?: boolean };
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 type WorkbenchLayout = "side" | "bottom";
@@ -172,6 +180,8 @@ export default function ImagePage() {
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [historyRefreshing, setHistoryRefreshing] = useState(false);
     const [now, setNow] = useState(Date.now());
+    const [generationWaits, setGenerationWaits] = useState<ImageWait[]>([]);
+    const generationWaitsRef = useRef(new Map<string, ImageWait>());
     const [workflowButtonPosition, setWorkflowButtonPosition] = useState({ x: 0, y: 0 });
     const workflowButtonRef = useRef<HTMLButtonElement>(null);
     const workflowButtonDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
@@ -191,19 +201,25 @@ export default function ImagePage() {
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
     const generationCount = Math.max(1, Math.min(10, Number(config.count) || 1));
-    const pendingCount = results.filter((item) => item.status === "pending").length;
-    const pendingLogCount = logs.filter((log) => log.status === "生成中" && log.task && !log.images.length).length;
+    const pendingResultIds = new Set(results.filter((item) => item.status === "pending" && !item.stoppedAt && !logs.some((log) => log.stoppedAt && imageResultMatchesLog(item, log))).map((item) => item.id));
+    generationWaits.filter((wait) => !wait.finished && !wait.stoppedAt).forEach((wait) => pendingResultIds.add(wait.id));
+    const pendingCount = pendingResultIds.size;
+    const currentBatchId = generationWaits.find((wait) => !wait.finished && !wait.stoppedAt)?.batchId;
+    const currentBatchWaits = generationWaits.filter((wait) => wait.batchId === currentBatchId && !wait.finished && !wait.stoppedAt);
+    const stoppingIds = [...generationWaitsRef.current.values()].filter((wait) => wait.stopRequested).map((wait) => wait.id);
+    const stopping = stoppingIds.length > 0;
+    const pendingLogCount = logs.filter((log) => log.status === "生成中" && !log.stoppedBeforeSubmit && log.task && !log.images.length).length;
     const usesBackendImageTasks = (value: AiConfig) => value.channelMode === "remote";
     const imageTaskConfig = () => effectiveConfigRef.current;
 
     const restorePendingLogResults = (sourceLogs: GenerationLog[]) => {
-        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.images.length);
+        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && !log.stoppedAt && log.task && !log.images.length);
         if (!pendingLogs.length) return;
         setResults((value) => mergePendingLogResults(value, pendingLogs));
     };
 
     const pollPendingLogsOnce = (sourceLogs: GenerationLog[]) => {
-        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && log.task && !log.images.length && !pollingLogIdsRef.current.has(log.id));
+        const pendingLogs = sourceLogs.filter((log) => log.status === "生成中" && !log.stoppedBeforeSubmit && log.task && !log.images.length && !pollingLogIdsRef.current.has(log.id));
         if (!pendingLogs.length) return;
         void pollImageTaskLogsOnce(pendingLogs);
     };
@@ -254,6 +270,8 @@ export default function ImagePage() {
         historyDraftsRef.current = {};
         saveLogChainRef.current = Promise.resolve();
         pollingLogIdsRef.current = new Set<string>();
+        generationWaitsRef.current = new Map();
+        setGenerationWaits([]);
         openedQueryIdRef.current = "";
         setHistoryRefreshing(false);
         setDeleteConfirmOpen(false);
@@ -462,6 +480,7 @@ export default function ImagePage() {
     };
 
     const retryLog = async (log: GenerationLog) => {
+        if (log.status === "生成中" && !(log.stoppedAt && log.stoppedBeforeSubmit)) return;
         const retryChannelId = imageTaskChannelId(log.task);
         const snapshot = buildRequestSnapshot({
             promptText: log.prompt,
@@ -470,17 +489,62 @@ export default function ImagePage() {
             configOverride: { ...log.config, ...(retryChannelId ? { imageChannelId: retryChannelId, activeChannelId: retryChannelId } : {}) },
         });
         if (!snapshot) return;
-        await submitGenerationBatch(snapshot);
+        await submitGenerationBatch(snapshot, startImageLogAttempt(log, createRetryImageTask(log)));
     };
 
-    const submitPersistentGenerationBatch = async (snapshot: RequestSnapshot) => {
+    const registerGenerationWaits = (pendingLogs: GenerationLog[], batchId: string) => {
+        const waits: ImageWait[] = pendingLogs.map((log) => ({ id: log.id, batchId, log, submitted: false, stopRequested: false }));
+        waits.forEach((wait) => generationWaitsRef.current.set(wait.id, wait));
+        setGenerationWaits((value) => [...waits, ...value]);
+        return waits;
+    };
+
+    const isForegroundWait = (wait: ImageWait) => isCurrentUserSession(token, userId) && !wait.stoppedAt && !wait.stopRequested;
+
+    const stopGeneration = async (ids: string[]) => {
+        if (!isCurrentUserSession(token, userId)) return;
+        const waits = ids.flatMap((id) => {
+            const existing = generationWaitsRef.current.get(id);
+            if (existing) return existing.finished || existing.stoppedAt || existing.stopRequested ? [] : [existing];
+            const log = logsRef.current.find((item) => item.id === id && item.status === "生成中" && !item.stoppedAt);
+            if (!log) return [];
+            const wait: ImageWait = { id, batchId: id, log, submitted: true, stopRequested: false };
+            generationWaitsRef.current.set(id, wait);
+            return [wait];
+        });
+        if (!waits.length) return;
+        const saving = stopImageGenerationWaits(waits, (stoppedAt) => serializeHistoryMutation(async () => {
+            const stoppedLogs = waits.map((wait) => ({
+                ...(logsRef.current.find((log) => log.id === wait.id) || wait.log),
+                stoppedAt,
+                stoppedBeforeSubmit: !wait.submitted,
+            }));
+            await persistImageLogs(stoppedLogs);
+        }));
+        setGenerationWaits((value) => [...value]);
+        try {
+            await saving;
+            assertHistorySession();
+            setResults((value) => value.filter((item) => !waits.some((wait) => item.id === wait.id || item.taskLogId === wait.id)));
+            waits.forEach((wait) => {
+                if (![...generationWaitsRef.current.values()].some((item) => item.batchId === wait.batchId && !item.finished && !item.stoppedAt)) onHistoryDraftChange(wait.batchId, false);
+            });
+            message.success("已停止等待；已提交任务继续生成并按实际生成计费，可在历史查看结果");
+        } catch (error) {
+            if (isCurrentUserSession(token, userId)) message.error(`停止记录保存失败，仍保留当前等待：${getErrorMessage(error, "请重试")}`);
+        } finally {
+            if (isCurrentUserSession(token, userId)) setGenerationWaits((value) => [...value]);
+        }
+    };
+
+    const submitPersistentGenerationBatch = async (snapshot: RequestSnapshot, batchId: string, retry?: GenerationLog) => {
         setPreviewLog(null);
-        const taskCount = Math.max(1, Number(snapshot.displayConfig.count) || 1);
+        const taskCount = retry ? 1 : Math.max(1, Number(snapshot.displayConfig.count) || 1);
         const pendingLogs = Array.from({ length: taskCount }, (_, index) => {
-            const id = nanoid();
-            const clientTaskId = `client_image_task_${id}`;
+            const id = retry?.id || nanoid();
+            const clientTaskId = `client_image_task_${nanoid()}`;
             const task: CanvasImageTask = { id: clientTaskId, status: "queued", progress: 0, createdAt: Date.now().toString(), created_at: Date.now().toString() };
-            return buildLog({
+            const next = buildLog({
                 id,
                 prompt: snapshot.text,
                 model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
@@ -497,41 +561,48 @@ export default function ImagePage() {
                 task,
                 lastPolledAt: Date.now(),
             });
+            return retry ? { ...retry, task, status: "生成中" as const, durationMs: 0, successCount: 0, failCount: 0, imageCount: 0, images: [], thumbnails: [], errors: [], errorDetails: [], stoppedAt: undefined, stoppedBeforeSubmit: undefined, taskNotice: undefined, lastPolledAt: Date.now() } : next;
         });
+        const waits = registerGenerationWaits(pendingLogs, batchId);
         await serializeHistoryMutation(() => persistImageLogs(pendingLogs));
         assertHistorySession();
-        setResults((value) => mergePendingLogResults(value, pendingLogs));
+        setResults((value) => mergePendingLogResults(value, pendingLogs.filter((_, index) => !waits[index].stoppedAt)));
         setNow(Date.now());
 
-        const settled = await Promise.allSettled(pendingLogs.map((log, index) => createPersistentImageTask(log, snapshot, index, taskCount)));
+        const settled = await Promise.allSettled(pendingLogs.map((log, index) => createPersistentImageTask(log, snapshot, index, taskCount, waits[index])));
         if (!isCurrentUserSession(token, userId)) return;
-        const createdCount = settled.filter((item) => item.status === "fulfilled" && item.value && item.value.status !== "失败").length;
-        const uncertain = settled.filter((item) => item.status === "rejected" && item.reason instanceof PendingGenerationTaskError);
-        const failedCount = settled.filter((item) => item.status === "rejected" ? !(item.reason instanceof PendingGenerationTaskError) : item.value?.status === "失败").length;
+        const foreground = settled.filter((_, index) => isForegroundWait(waits[index]));
+        const createdCount = foreground.filter((item) => item.status === "fulfilled" && item.value && item.value.status !== "失败").length;
+        const uncertain = foreground.filter((item) => item.status === "rejected" && item.reason instanceof PendingGenerationTaskError);
+        const failedCount = foreground.filter((item) => item.status === "rejected" ? !(item.reason instanceof PendingGenerationTaskError) : item.value?.status === "失败").length;
         if (createdCount) message.success(`已创建 ${createdCount} 个图片任务`);
         if (uncertain.length) message.warning(uncertain.map((item) => item.status === "rejected" ? item.reason.message : "").join("；"));
         if (failedCount) message.warning(`${failedCount} 个图片任务创建失败`);
     };
 
-    const createPersistentImageTask = async (pendingLog: GenerationLog, snapshot: RequestSnapshot, index: number, taskCount: number) => {
+    const createPersistentImageTask = async (pendingLog: GenerationLog, snapshot: RequestSnapshot, index: number, taskCount: number, wait: ImageWait) => {
         let task: CanvasImageTask;
         try {
             task = await createCanvasImageTask({ ...snapshot.requestConfig, seedIndex: index, seedCount: taskCount, count: "1" } as AiConfig & { seedIndex?: number; seedCount?: number }, snapshot.text, snapshot.references, {
                 source: "image-workbench",
                 sourceId: pendingLog.id,
                 clientTaskId: imageLogTaskId(pendingLog),
+                onSubmitting: () => beginImageGenerationSubmission(wait, assertHistorySession),
             });
         } catch (error) {
+            if (wait.stopRequested) await wait.stopPromise?.catch(() => undefined);
+            if (wait.stoppedAt && !wait.submitted) return null;
+            if (error instanceof ImageWaitStoppedError) return null;
+            if (!isCurrentUserSession(token, userId)) return null;
             if (error instanceof PendingGenerationTaskError) {
                 const nextLog = { ...pendingLog, task: { ...pendingLog.task!, id: error.taskId }, taskNotice: error.message, lastPolledAt: Date.now() };
                 assertHistorySession();
-                setResults((value) => updateResultByLogId(value, pendingLog.id, { task: nextLog.task, taskNotice: error.message }));
+                // Submission uncertainty is not a provider failure; commit history first.
                 try {
                     await saveLog(nextLog);
+                    if (isForegroundWait(wait)) setResults((value) => updateResultByLogId(value, pendingLog.id, { task: nextLog.task, taskNotice: error.message }));
                 } catch (saveError) {
-                    if (isCurrentUserSession(token, userId)) {
-                        logsRef.current = dedupeGenerationLogs([nextLog, ...logsRef.current.filter((log) => log.id !== nextLog.id)]);
-                        setLogs(logsRef.current);
+                    if (isForegroundWait(wait)) {
                         setResults((value) => updateResultByLogId(value, pendingLog.id, { unsavedLog: nextLog }));
                         message.error(`待确认任务记录保存失败：${getErrorMessage(saveError, "请刷新历史确认，不要重复生成")}`);
                     }
@@ -541,9 +612,9 @@ export default function ImagePage() {
             const nextLog = { ...pendingLog, status: "失败" as const, durationMs: Date.now() - pendingLog.createdAt, failCount: 1, errors: [errorMessage(error)], errorDetails: [errorDetail(error)], lastPolledAt: Date.now() };
             try {
                 await saveLog(nextLog);
-                setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
+                if (isForegroundWait(wait)) setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], durationMs: nextLog.durationMs, lastPolledAt: nextLog.lastPolledAt }));
             } catch (saveError) {
-                if (isCurrentUserSession(token, userId)) {
+                if (isForegroundWait(wait)) {
                     setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: getErrorMessage(saveError, "生成记录保存失败，请刷新历史后重试保存"), unsavedLog: nextLog }));
                     message.error(getErrorMessage(saveError, "生成记录保存失败"));
                 }
@@ -554,60 +625,71 @@ export default function ImagePage() {
         try {
             await saveLog(nextLog);
         } catch (error) {
-            if (isCurrentUserSession(token, userId)) {
+            if (isForegroundWait(wait)) {
                 setResults((value) => updateResultByLogId(value, pendingLog.id, { status: "failed", error: `图片任务已提交，记录保存失败：${getErrorMessage(error, "请刷新历史后重试保存，不要重复生成")}`, unsavedLog: nextLog }));
                 message.error(`图片任务已提交，记录保存失败：${getErrorMessage(error, "请刷新历史后重试保存，不要重复生成")}`);
             }
             return null;
         }
-        setResults((value) => updateResultByLogId(value, pendingLog.id, { status: nextLog.status === "失败" ? "failed" : "pending", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], taskLogId: nextLog.id, task, progress: task.progress, lastPolledAt: nextLog.lastPolledAt }));
+        if (isForegroundWait(wait)) setResults((value) => updateResultByLogId(value, pendingLog.id, { status: nextLog.status === "失败" ? "failed" : "pending", error: nextLog.errors[0], errorDetail: nextLog.errorDetails?.[0], taskLogId: nextLog.id, task, progress: task.progress, lastPolledAt: nextLog.lastPolledAt }));
         return nextLog;
     };
-    const submitGenerationBatch = async (snapshot: RequestSnapshot) => {
+    const submitGenerationBatch = async (snapshot: RequestSnapshot, retry?: GenerationLog) => {
         assertHistorySession();
         const draftId = `generation:${nanoid()}`;
         onHistoryDraftChange(draftId, true);
         try {
-            await runGenerationBatch(snapshot);
+            await runGenerationBatch(snapshot, draftId, retry);
         } catch (error) {
             if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "生成记录保存失败，尚未提交生成请求"));
         } finally {
-            if (isCurrentUserSession(token, userId)) onHistoryDraftChange(draftId, false);
+            if (isCurrentUserSession(token, userId)) {
+                generationWaitsRef.current.forEach((wait) => { if (wait.batchId === draftId && !wait.submitted && !wait.stoppedAt) wait.finished = true; });
+                setGenerationWaits((value) => [...value]);
+                onHistoryDraftChange(draftId, false);
+            }
         }
     };
 
-    const runGenerationBatch = async (snapshot: RequestSnapshot) => {
+    const runGenerationBatch = async (snapshot: RequestSnapshot, batchId: string, retry?: GenerationLog) => {
         if (usesBackendImageTasks(snapshot.requestConfig)) {
-            await submitPersistentGenerationBatch(snapshot);
+            await submitPersistentGenerationBatch(snapshot, batchId, retry);
             return;
         }
         setPreviewLog(null);
-        const taskCount = Math.max(1, Number(snapshot.displayConfig.count) || 1);
-        const taskIds = Array.from({ length: taskCount }, () => nanoid());
-        const pendingLogs = taskIds.map((id) => buildLog({
+        const taskCount = retry ? 1 : Math.max(1, Number(snapshot.displayConfig.count) || 1);
+        const taskIds = Array.from({ length: taskCount }, (_, index) => retry && index === 0 ? retry.id : nanoid());
+        const pendingLogs = taskIds.map((id) => retry ? { ...retry, task: createRetryImageTask(retry), status: "生成中" as const, durationMs: 0, successCount: 0, failCount: 0, imageCount: 0, images: [], thumbnails: [], errors: [], errorDetails: [], stoppedAt: undefined, stoppedBeforeSubmit: undefined, taskNotice: undefined } : buildLog({
             id, prompt: snapshot.text, model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
             config: { ...snapshot.displayConfig, count: "1" }, references: snapshot.references,
             durationMs: 0, successCount: 0, failCount: 0, status: "生成中", images: [], errors: [],
             categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
         }));
+        const waits = registerGenerationWaits(pendingLogs, batchId);
         await serializeHistoryMutation(() => persistImageLogs(pendingLogs));
         assertHistorySession();
-        const pendingTasks = taskIds.map((id) => createPendingResult(id, snapshot));
+        const pendingTasks = taskIds.filter((_, index) => !waits[index].stoppedAt).map((id) => createPendingResult(id, snapshot));
         setResults((value) => [...pendingTasks, ...value]);
         setNow(Date.now());
 
         const tasks = taskIds.map(async (id, index) => {
+            const wait = waits[index];
             const taskStartedAt = performance.now();
             let image: GeneratedImage | undefined;
             let generationError: unknown;
             let generatedLog: GenerationLog | undefined;
             try {
                 const requestConfig = { ...snapshot.requestConfig, seedIndex: index, seedCount: taskCount };
-                const generated = snapshot.references.length ? await requestEdit(requestConfig, snapshot.text, snapshot.references) : await requestGeneration(requestConfig, snapshot.text);
+                const options = { onSubmitting: () => beginImageGenerationSubmission(wait, assertHistorySession) };
+                const generated = snapshot.references.length ? await requestEdit(requestConfig, snapshot.text, snapshot.references, options) : await requestGeneration(requestConfig, snapshot.text, options);
                 assertHistorySession();
                 if (!generated[0]) throw new Error("接口没有返回图片");
                 image = { ...generated[0], durationMs: performance.now() - taskStartedAt, width: 0, height: 0, bytes: 0 };
             } catch (error) {
+                if (wait.stopRequested) await wait.stopPromise?.catch(() => undefined);
+                if (wait.stoppedAt && !wait.submitted) return;
+                if (error instanceof ImageWaitStoppedError) return;
+                if (!isCurrentUserSession(token, userId)) return;
                 generationError = error;
             }
             try {
@@ -617,6 +699,7 @@ export default function ImagePage() {
                     image = { ...image, dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
                 }
                 generatedLog = buildLog({
+                    id,
                     id,
                     prompt: snapshot.text,
                     model: snapshot.displayConfig.imageModel || snapshot.displayConfig.model,
@@ -629,14 +712,17 @@ export default function ImagePage() {
                     images: image ? [image] : [],
                     errors: image ? [] : [errorMessage(generationError)],
                     errorDetails: image ? [] : [errorDetail(generationError)],
-                    categoryIds: activeResultCategoryId ? [activeResultCategoryId] : [],
+                    categoryIds: retry?.categoryIds || (activeResultCategoryId ? [activeResultCategoryId] : []),
+                    attempts: retry?.attempts,
                 });
                 await saveLog(generatedLog);
-                if (isCurrentUserSession(token, userId)) setResults((value) => value.filter((item) => item.id !== id));
-                if (image) message.success("图片已生成");
-                else message.error(getErrorMessage(generationError, "生成失败"));
+                if (isForegroundWait(wait)) {
+                    setResults((value) => value.filter((item) => item.id !== id));
+                    if (image) message.success("图片已生成");
+                    else message.error(getErrorMessage(generationError, "生成失败"));
+                }
             } catch (error) {
-                if (isCurrentUserSession(token, userId)) {
+                if (isForegroundWait(wait)) {
                     const detail = `生成记录保存失败：${getErrorMessage(error, "请刷新历史后重试保存，不要重复生成")}`;
                     setResults((value) => updateResult(value, id, { status: "failed", image, error: detail, errorDetail: errorDetail(error), unsavedLog: generatedLog }));
                     message.error(detail);
@@ -848,10 +934,16 @@ export default function ImagePage() {
         const saved = await saveImageGenerationLogs(token, items.map(serializeLog));
         assertHistorySession();
         if (items.some((log) => !saved.data.some((item) => item.id === log.id))) throw new Error("服务端未返回已保存的生成记录，请刷新历史确认");
+        if (items.some((log) => log.stoppedAt && !saved.data.some((item) => item.id === log.id && item.stoppedAt === log.stoppedAt))) throw new Error("服务端未确认停止标记，请重试保存");
         const committed = await Promise.all(saved.data.map(normalizeLog));
         assertHistorySession();
         const savedIds = new Set(committed.map((log) => log.id));
         await commitImageHistory(dedupeGenerationLogs([...committed, ...logsRef.current.filter((log) => !savedIds.has(log.id))]), categoriesRef.current);
+        committed.forEach((log) => {
+            const wait = generationWaitsRef.current.get(log.id);
+            if (wait && log.status !== "生成中") wait.finished = true;
+        });
+        setGenerationWaits((value) => [...value]);
     };
 
     const deleteHistoryLogs = (ids: string[]) => serializeHistoryMutation(async () => {
@@ -879,7 +971,10 @@ export default function ImagePage() {
     const saveLog = (log: GenerationLog, existingOnly = false, parentId = log.id) => serializeHistoryMutation(async () => {
         const current = logsRef.current.find((item) => item.id === log.id);
         if (existingOnly && !logsRef.current.some((item) => item.id === parentId)) throw new Error("生成记录已删除");
-        const nextLog = { ...log, categoryIds: current?.categoryIds || log.categoryIds };
+        if (current?.task?.id && log.task?.id && current.task.id !== log.task.id) throw new Error("当前任务已更换，忽略旧任务回写");
+        const nextLog = current && current.task?.id !== log.task?.id
+            ? { ...current, ...log, categoryIds: current.categoryIds || log.categoryIds, attempts: log.attempts || current.attempts }
+            : { ...log, categoryIds: current?.categoryIds || log.categoryIds, stoppedAt: current?.stoppedAt || log.stoppedAt, stoppedBeforeSubmit: current?.stoppedBeforeSubmit ?? log.stoppedBeforeSubmit };
         await persistImageLogs([nextLog]);
     });
 
@@ -895,7 +990,7 @@ export default function ImagePage() {
                 assertHistorySession();
                 const previousLogs = logsRef.current;
                 await commitImageHistory(nextLogs, remoteHistory.data?.categories || []);
-                setResults((items) => items.filter((item) => item.unsavedLog || !previousLogs.some((log) => imageResultMatchesLog(item, log)) || nextLogs.some((log) => log.status === "生成中" && imageResultMatchesLog(item, log))));
+                setResults((items) => items.filter((item) => !nextLogs.some((log) => log.stoppedAt && imageResultMatchesLog(item, log)) && (item.unsavedLog || !previousLogs.some((log) => imageResultMatchesLog(item, log)) || nextLogs.some((log) => log.status === "生成中" && imageResultMatchesLog(item, log)))));
                 return nextLogs;
             });
         } catch (error) {
@@ -964,6 +1059,8 @@ export default function ImagePage() {
                         return;
                     }
 
+                    const currentLog = logsRef.current.find((item) => item.id === log.id) || log;
+                    if (currentLog.task?.id !== log.task?.id) return;
                     const nextLog = imageLogFromTask(log, task);
                     await saveLog(nextLog);
                     if (nextLog.status === "生成中") {
@@ -1144,7 +1241,8 @@ export default function ImagePage() {
             });
             return;
         }
-        const retryChannelId = imageTaskChannelId(result.task);
+        const sourceLog = result.taskLogId ? logsRef.current.find((log) => log.id === result.taskLogId) : logsRef.current.find((log) => imageResultMatchesLog(result, log));
+        const retryChannelId = imageTaskChannelId(sourceLog?.task || result.task);
         const snapshot = buildRequestSnapshot({
             promptText: result.prompt,
             referenceItems: result.references,
@@ -1152,8 +1250,12 @@ export default function ImagePage() {
             configOverride: { ...result.config, ...(retryChannelId ? { imageChannelId: retryChannelId, activeChannelId: retryChannelId } : {}) },
         });
         if (!snapshot) return;
-        setResults((value) => value.filter((item) => item.id !== result.id));
-        void submitGenerationBatch(snapshot);
+        if (sourceLog?.status === "生成中") { message.info("原任务仍在运行，请等待结果后再试"); return; }
+        if (sourceLog?.status === "成功") {
+            Modal.confirm({ title: "重新生成图片？", content: "新任务可能再次计费。请选择替换原记录、新建记录，或取消。", footer: <div className="flex justify-end gap-2"><Button onClick={() => Modal.destroyAll()}>取消</Button><Button onClick={() => { Modal.destroyAll(); void submitGenerationBatch(snapshot); }}>新建生成记录</Button><Button type="primary" onClick={() => { Modal.destroyAll(); void submitGenerationBatch(snapshot, startImageLogAttempt(sourceLog, createRetryImageTask(sourceLog))); }}>替换结果</Button></div> });
+            return;
+        }
+        void submitGenerationBatch(snapshot, sourceLog ? startImageLogAttempt(sourceLog, createRetryImageTask(sourceLog)) : undefined).then(() => setResults((value) => value.filter((item) => item.id !== result.id)));
     };
 
     const handleWorkflowTaskStarted = (task: WorkflowExternalTaskStart) => {
@@ -1231,8 +1333,11 @@ export default function ImagePage() {
                             references={references}
                             config={effectiveConfig}
                             model={model}
-                            canGenerate={canGenerate}
+                            canGenerate={canGenerate && !stopping}
                             pendingCount={pendingCount}
+                            stopBatchCount={currentBatchWaits.length}
+                            stopping={stopping}
+                            onStopBatch={() => void stopGeneration(currentBatchWaits.map((wait) => wait.id))}
                             updateConfig={updateConfig}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
@@ -1271,6 +1376,8 @@ export default function ImagePage() {
                             onDeleteLog={deleteLog}
                             onPreviewLog={(log) => void previewGenerationLog(log)}
                             onRetryLog={(log) => void retryLog(log)}
+                            onStop={(id) => void stopGeneration([id])}
+                            stoppingIds={stoppingIds}
                             onCopyPrompt={copyPrompt}
                             onEdit={addResultToReferences}
                             onMention={addLogImagesToReferences}
@@ -1307,6 +1414,8 @@ export default function ImagePage() {
                             onDeleteLog={deleteLog}
                             onPreviewLog={(log) => void previewGenerationLog(log)}
                             onRetryLog={(log) => void retryLog(log)}
+                            onStop={(id) => void stopGeneration([id])}
+                            stoppingIds={stoppingIds}
                             onCopyPrompt={copyPrompt}
                             onEdit={addResultToReferences}
                             onMention={addLogImagesToReferences}
@@ -1321,8 +1430,11 @@ export default function ImagePage() {
                             references={references}
                             config={effectiveConfig}
                             model={model}
-                            canGenerate={canGenerate}
+                            canGenerate={canGenerate && !stopping}
                             pendingCount={pendingCount}
+                            stopBatchCount={currentBatchWaits.length}
+                            stopping={stopping}
+                            onStopBatch={() => void stopGeneration(currentBatchWaits.map((wait) => wait.id))}
                             updateConfig={updateConfig}
                             onLayoutChange={setWorkbenchLayout}
                             onPromptChange={setPrompt}
@@ -1408,6 +1520,9 @@ function WorkbenchPanel({
     model,
     canGenerate,
     pendingCount,
+    stopBatchCount,
+    stopping,
+    onStopBatch,
     updateConfig,
     onLayoutChange,
     onPromptChange,
@@ -1429,6 +1544,9 @@ function WorkbenchPanel({
     model: string;
     canGenerate: boolean;
     pendingCount: number;
+    stopBatchCount: number;
+    stopping: boolean;
+    onStopBatch: () => void;
     updateConfig: UpdateAiConfig;
     onLayoutChange: (layout: WorkbenchLayout) => void;
     onPromptChange: (value: string) => void;
@@ -1475,7 +1593,7 @@ function WorkbenchPanel({
                                 />
                                 <Button aria-label="切换到侧边工作台" title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
                                 <Button type="primary" className="h-9 rounded-xl lg:!hidden font-medium px-4" icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
-                                    {pendingCount ? `${pendingCount} 生成中` : "开始创作"}
+                                    {pendingCount ? `继续生成（${pendingCount} 等待中）` : "开始创作"}
                                 </Button>
                             </div>
                         </div>
@@ -1517,9 +1635,10 @@ function WorkbenchPanel({
                             <QuickNumber label="数量" value={config.count || "1"} min={1} max={10} onChange={(value) => updateConfig("count", value)} />
                             <ReferenceQuickActions references={references} onUploadReferences={onUploadReferences} />
                             <Button type="primary" className="h-11 min-w-28 rounded-xl hidden lg:inline-flex" icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
-                                {pendingCount ? `${pendingCount} 生成中` : "开始创作"}
+                                {pendingCount ? `继续生成（${pendingCount} 等待中）` : "开始创作"}
                             </Button>
                         </div>
+                        {stopBatchCount ? <div className="flex flex-wrap items-center justify-end gap-2"><span className="text-xs text-[var(--workspace-muted)]">停止仅结束等待，已提交任务仍按实际生成计费</span><StopImageWaitButton loading={stopping} onClick={onStopBatch} label={`停止本批等待（${stopBatchCount}）`} /></div> : null}
                         {references.length || uploadingCount > 0 ? <ReferenceStrip className="mt-3" references={references} compact onRemoveReference={onRemoveReference} uploadingCount={uploadingCount} /> : null}
                     </div>
                 </div>
@@ -1583,8 +1702,9 @@ function WorkbenchPanel({
             </div>
             <div className="shrink-0 border-t border-[var(--workspace-border)] p-4 ">
                 <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} disabled={!canGenerate} onClick={onGenerate}>
-                    {pendingCount ? `继续提交（${pendingCount} 个生成中）` : "开始生成"}
+                    {pendingCount ? `继续生成（${pendingCount} 等待中）` : "开始生成"}
                 </Button>
+                {stopBatchCount ? <div className="mt-2 flex flex-wrap items-center justify-end gap-2"><span className="text-xs text-[var(--workspace-muted)]">已提交任务继续生成并按实际生成计费</span><StopImageWaitButton loading={stopping} onClick={onStopBatch} label={`停止本批等待（${stopBatchCount}）`} /></div> : null}
             </div>
         </div>
     );
@@ -1713,6 +1833,8 @@ function ResultsPanel({
     onDeleteLog,
     onPreviewLog,
     onRetryLog,
+    onStop,
+    stoppingIds,
     onCopyPrompt,
     onEdit,
     onMention,
@@ -1744,6 +1866,8 @@ function ResultsPanel({
     onDeleteLog: (log: GenerationLog) => void;
     onPreviewLog: (log: GenerationLog) => void;
     onRetryLog: (log: GenerationLog) => void;
+    onStop: (id: string) => void;
+    stoppingIds: string[];
     onCopyPrompt: (text: string) => void | Promise<void>;
     onEdit: (image: GeneratedImage, index: number) => void;
     onMention: (log: GenerationLog, image: GeneratedImage, index: number) => void;
@@ -1758,7 +1882,7 @@ function ResultsPanel({
         onHistoryDraftChange("new-category", creatingCategory || Boolean(categoryName));
         return () => onHistoryDraftChange("new-category", false);
     }, [creatingCategory, categoryName, onHistoryDraftChange]);
-    const visibleResults = results.filter((result) => result.unsavedLog || !logs.some((log) => imageResultMatchesLog(result, log)));
+    const visibleResults = results.filter((result) => !result.stoppedAt && !logs.some((log) => log.stoppedAt && imageResultMatchesLog(result, log)) && (result.unsavedLog || !logs.some((log) => imageResultMatchesLog(result, log))));
     const liveImageIds = new Set(visibleResults.map((result) => result.image?.id).filter((id): id is string => Boolean(id)));
     const liveLogIds = new Set(visibleResults.flatMap(imageResultIdentityKeys));
     const baseVisibleLogs = logs.filter((log) => !imageLogIdentityKeys(log).some((key) => liveLogIds.has(key)) && !log.images.some((image) => liveImageIds.has(image.id)));
@@ -1843,7 +1967,7 @@ function ResultsPanel({
                         ) : result.status === "failed" ? (
                             <FailedImageCard key={result.id} result={result} error={result.error || "生成失败"} onCopyPrompt={onCopyPrompt} onRetry={() => onRetry(result)} />
                         ) : (
-                            <PendingImageCard key={result.id} result={result} now={now} onCopyPrompt={onCopyPrompt} />
+                            <PendingImageCard key={result.id} result={result} now={now} onCopyPrompt={onCopyPrompt} onStop={result.workflowTaskId ? undefined : () => onStop(result.taskLogId || result.id)} stopping={stoppingIds.includes(result.taskLogId || result.id)} />
                         ),
                     )}
                     {resultViewMode === "category" ? (
@@ -1871,6 +1995,8 @@ function ResultsPanel({
                             onCreateCategory={onCreateCategory}
                             onPreview={() => onPreviewLog(log)}
                             onRetry={() => onRetryLog(log)}
+                            onStop={() => onStop(log.id)}
+                            stopping={stoppingIds.includes(log.id)}
                             onCopyPrompt={onCopyPrompt}
                             onEdit={onEdit}
                             onMention={onMention}
@@ -2072,7 +2198,12 @@ function ResultImageCard({
     );
 }
 
-function PendingImageCard({ result, now, onCopyPrompt }: { result: GenerationResult; now: number; onCopyPrompt: (text: string) => void | Promise<void> }) {
+function StopImageWaitButton({ loading = false, onClick, label = "停止等待" }: { loading?: boolean; onClick: () => void; label?: string }) {
+    const { modal } = App.useApp();
+    return <Tooltip title="只停止前台等待，不取消已提交任务；费用仍按实际生成扣除，结果保留在历史中"><Button size="small" icon={<Square className="size-3.5" />} loading={loading} onClick={() => modal.confirm({ title: "停止等待？", content: "停止后，已提交的任务仍会继续生成且可能继续计费，结果会保留在历史中。", okText: "停止等待", cancelText: "继续等待", onOk: onClick })}>{label}</Button></Tooltip>;
+}
+
+function PendingImageCard({ result, now, onCopyPrompt, onStop, stopping }: { result: GenerationResult; now: number; onCopyPrompt: (text: string) => void | Promise<void>; onStop?: () => void; stopping: boolean }) {
     return (
         <div className="overflow-hidden rounded-lg border border-dashed border-[var(--workspace-border)] bg-[var(--workspace-surface-muted)]  ">
             <div className="relative aspect-[4/3]">
@@ -2088,6 +2219,7 @@ function PendingImageCard({ result, now, onCopyPrompt }: { result: GenerationRes
                     <span>生成中</span>
                     <span className="rounded-full bg-[var(--workspace-surface)] px-2 py-1 text-xs text-[var(--workspace-muted)] shadow-sm  ">{formatDuration(Math.max(0, now - result.createdAt))}</span>
                     {result.taskNotice ? <span role="status" className="max-w-full px-4 text-center text-xs">{result.taskNotice}</span> : null}
+                    {onStop ? <StopImageWaitButton loading={stopping} onClick={onStop} /> : null}
                 </div>
             </div>
             <TaskInfo result={{ ...result, durationMs: Math.max(0, now - result.createdAt) }} onCopyPrompt={onCopyPrompt} />
@@ -2104,7 +2236,7 @@ function FailedImageCard({ result, error, onCopyPrompt, onRetry }: { result: Gen
                 <AlertCircle className="size-7 text-[var(--ant-color-error)]" />
                 <div className="text-sm font-medium text-[var(--ant-color-error)] ">{result.unsavedLog ? "生成记录尚未保存" : "生成失败"}</div>
                 <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--ant-color-error)] ">
-                    {getErrorMessage(error, "生成失败")}
+                    {getErrorMessage({ message: error, detail: result.errorDetail, error: result.task }, "生成失败")}
                 </Typography.Paragraph>
             </div>
             <TaskInfo result={result} error={error} onCopyPrompt={onCopyPrompt} />
@@ -2152,7 +2284,7 @@ function TaskInfo({ result, error, onCopyPrompt }: { result: GenerationResult; e
                 <Tag className="m-0">{result.config.quality || "auto"}</Tag>
                 {result.durationMs ? <Tag className="m-0">{formatDuration(result.durationMs)}</Tag> : null}
             </div>
-            {error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1.5 text-[var(--ant-color-error)]  ">{getErrorMessage(error, "生成失败")}</div> : null}
+            {error ? <div className="rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1.5 text-[var(--ant-color-error)]  ">{getErrorMessage({ message: error, detail: result.errorDetail, error: result.task }, "生成失败")}</div> : null}
         </div>
     );
 }
@@ -2171,6 +2303,8 @@ function HistoryLogCard({
     onHistoryDraftChange,
     onPreview,
     onRetry,
+    onStop,
+    stopping,
     onCopyPrompt,
     onEdit,
     onMention,
@@ -2190,6 +2324,8 @@ function HistoryLogCard({
     onHistoryDraftChange: (id: string, active: boolean) => void;
     onPreview: () => void;
     onRetry: () => void;
+    onStop: () => void;
+    stopping: boolean;
     onCopyPrompt: (text: string) => void | Promise<void>;
     onEdit: (image: GeneratedImage, index: number) => void;
     onMention: (log: GenerationLog, image: GeneratedImage, index: number) => void;
@@ -2243,7 +2379,8 @@ function HistoryLogCard({
                             临时URL
                         </Tag>
                     ) : null}
-                    {log.status !== "成功" ? <Tag className="m-0 text-[10px]" color={log.status === "生成中" ? "processing" : "red"}>{log.status}</Tag> : null}
+                    {log.stoppedAt ? <Tag className="m-0 text-[10px]">已停止等待</Tag> : null}
+                    {!log.stoppedBeforeSubmit && log.status !== "成功" ? <Tag className="m-0 text-[10px]" color={log.status === "生成中" ? "processing" : "red"}>{log.stoppedAt && log.status === "生成中" ? "实际生成中" : log.status}</Tag> : null}
                     <Tag className="m-0 text-[10px]">{log.imageCount} 张</Tag>
                 </div>
                 {firstImage ? (
@@ -2258,13 +2395,15 @@ function HistoryLogCard({
                     </>
                 ) : log.status === "生成中" ? (
                     <div className="flex size-full flex-col items-center justify-center gap-2 text-[var(--workspace-muted)]">
-                        <LogoLoader size={28} /><span>生成中 {log.task?.progress || 0}%</span>
+                        {log.stoppedAt ? <Square className="size-7" /> : <LogoLoader size={28} />}
+                        <span>{log.stoppedAt ? "已停止等待" : `生成中 ${log.task?.progress || 0}%`}</span>
+                        {log.stoppedAt ? <span className="px-3 text-center text-xs">{log.stoppedBeforeSubmit ? "尚未提交生成请求" : "已提交请求继续处理，结果将保留在历史中"}</span> : null}
                         {log.taskNotice ? <span role="status" className="px-3 text-center text-xs">{log.taskNotice}</span> : null}
                     </div>
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center text-sm text-[var(--ant-color-error)]">
                         <AlertCircle className="size-7" />
-                        <span>{log.errors[0] ? getErrorMessage(log.errors[0], "生成失败") : "没有可显示的图片"}</span>
+                        <span>{log.errors[0] ? getErrorMessage({ message: log.errors[0], detail: log.errorDetails?.[0], error: log.task }, "生成失败") : "没有可显示的图片"}</span>
                     </div>
                 )}
                 {displayImages.length > 1 ? (
@@ -2307,22 +2446,25 @@ function HistoryLogCard({
                     <Tag className="m-0 text-[10px]">{log.config.quality || "auto"}</Tag>
                     <Tag className="m-0 text-[10px]">{formatDuration(log.durationMs)}</Tag>
                 </div>
+                {log.stoppedAt ? <p className="mb-0 text-[var(--workspace-muted)]">{log.stoppedBeforeSubmit ? "已停止，尚未提交生成请求" : "仅停止前台等待，费用仍按实际生成扣除"}</p> : null}
                 {log.errors[0] ? (
                     <div className="flex items-start justify-between gap-2 rounded-md bg-[var(--ant-color-error-bg)] px-2 py-1 text-[var(--ant-color-error)]  ">
-                        <span className="line-clamp-2 min-w-0">{getErrorMessage(log.errors[0], "生成失败")}</span>
+                        <span className="line-clamp-2 min-w-0">{getErrorMessage({ message: log.errors[0], detail: log.errorDetails?.[0], error: log.task }, "生成失败")}</span>
                         <Button size="small" type="text" className="!h-auto !p-0 text-xs" onClick={() => setDetailOpen(true)}>
                             详情
                         </Button>
                     </div>
                 ) : null}
+                {log.attempts?.length ? <details className="text-xs"><summary className="cursor-pointer text-[var(--workspace-muted)]">先前尝试（{log.attempts.length}）</summary><div className="mt-2 space-y-2">{log.attempts.map((attempt) => <div key={attempt.attemptId} className="rounded-md border border-[var(--workspace-border)] p-2"><div className="flex items-center justify-between"><span>{attempt.status}</span><span>{formatDuration(attempt.durationMs)}</span></div>{attempt.images?.length ? <div className="mt-2 flex flex-wrap gap-1">{attempt.images.map((image) => <ControlledPreviewImage key={image.id} thumbnail={160} storageKey={image.storageKey} src={image.dataUrl} alt="先前生成图片" className="size-14 rounded object-cover" />)}</div> : null}{attempt.errors?.[0] ? <p className="mb-0 mt-1 text-[var(--ant-color-error)]">{attempt.errors[0]}</p> : null}</div>)}</div></details> : null}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t border-[var(--workspace-border)] px-2.5 py-2 ">
                 <div ref={categoryMenuRef} className="relative flex flex-wrap gap-1">
                     <Button size="small" onClick={() => closeThen(onPreview)}>
                         载入
                     </Button>
-                    <Button size="small" disabled={log.status === "生成中"} icon={<RotateCcw className="size-3.5" />} onClick={() => closeThen(onRetry)}>
-                        重试
+                    {log.status === "生成中" && !log.stoppedAt ? <StopImageWaitButton loading={stopping} onClick={onStop} /> : null}
+                    <Button size="small" disabled={(log.status === "生成中" && !log.stoppedAt) || stopping} icon={<RotateCcw className="size-3.5" />} onClick={() => closeThen(onRetry)}>
+                        {log.stoppedAt ? "再次生成" : "重试"}
                     </Button>
                     <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => setCategoryOpen((value) => !value)}>
                         分类
@@ -2430,13 +2572,13 @@ function updateResultByLogId(results: GenerationResult[], logId: string, next: P
 }
 
 function mergePendingLogResults(results: GenerationResult[], logs: GenerationLog[]) {
-    const updatedResults = results.map((result) => {
+    const updatedResults = results.filter((result) => !result.stoppedAt && !logs.some((log) => log.stoppedAt && imageResultMatchesLog(result, log))).map((result) => {
         const resultKeys = new Set(imageResultIdentityKeys(result));
         const log = logs.find((item) => imageLogIdentityKeys(item).some((key) => resultKeys.has(key)));
         return log ? { ...result, id: log.id, taskLogId: log.id, task: log.task, taskNotice: log.taskNotice, progress: log.task?.progress ?? result.progress, durationMs: log.durationMs || result.durationMs, lastPolledAt: log.lastPolledAt || result.lastPolledAt } : result;
     });
     const existingIds = new Set(updatedResults.flatMap(imageResultIdentityKeys));
-    const pendingResults = logs.filter((log) => !imageLogIdentityKeys(log).some((key) => existingIds.has(key))).map((log) => createResultFromImageLog(log, "pending"));
+    const pendingResults = logs.filter((log) => log.status === "生成中" && !log.stoppedAt && !imageLogIdentityKeys(log).some((key) => existingIds.has(key))).map((log) => createResultFromImageLog(log, "pending"));
     return dedupeGenerationResults([...pendingResults, ...updatedResults]).sort((a, b) => b.createdAt - a.createdAt);
 }
 
@@ -2499,6 +2641,8 @@ function preferGenerationLog(next: GenerationLog, current: GenerationLog) {
 function mergeLogIdentityData(primary: GenerationLog, duplicate: GenerationLog) {
     return {
         ...primary,
+        stoppedAt: primary.stoppedAt || duplicate.stoppedAt,
+        stoppedBeforeSubmit: primary.stoppedBeforeSubmit ?? duplicate.stoppedBeforeSubmit,
         task: primary.task || duplicate.task,
         lastPolledAt: primary.lastPolledAt || duplicate.lastPolledAt,
         images: primary.images.length ? primary.images : duplicate.images,
@@ -2575,11 +2719,38 @@ function createResultFromImageLog(log: GenerationLog, status: GenerationResult["
         progress: log.task?.progress,
         lastPolledAt: log.lastPolledAt,
         taskNotice: log.taskNotice,
+        stoppedAt: log.stoppedAt,
     };
 }
 
 function imageLogTaskId(log: GenerationLog) {
     return log.task?.id || "";
+}
+
+function createRetryImageTask(log: GenerationLog): CanvasImageTask {
+    const id = `client_image_task_${nanoid()}`;
+    return { ...(log.task || {}), id, status: "queued", progress: 0, createdAt: Date.now().toString(), created_at: Date.now().toString() };
+}
+
+function startImageLogAttempt(log: GenerationLog, task: CanvasImageTask): GenerationLog {
+    if (log.status === "生成中" && !(log.stoppedAt && log.stoppedBeforeSubmit)) return log;
+    const previous = {
+        attemptId: log.task?.id || `attempt-${log.createdAt}`,
+        task: log.task,
+        status: log.status,
+        durationMs: log.durationMs,
+        successCount: log.successCount,
+        failCount: log.failCount,
+        imageCount: log.imageCount,
+        images: log.images,
+        thumbnails: log.thumbnails,
+        errors: log.errors,
+        errorDetails: log.errorDetails,
+        stoppedAt: log.stoppedAt,
+        stoppedBeforeSubmit: log.stoppedBeforeSubmit,
+        createdAt: log.createdAt,
+    } satisfies ImageGenerationAttempt;
+    return { ...log, attempts: [...(log.attempts || []), previous], task, status: "生成中", durationMs: 0, successCount: 0, failCount: 0, imageCount: 0, images: [], thumbnails: [], errors: [], errorDetails: [], stoppedAt: undefined, stoppedBeforeSubmit: undefined, taskNotice: undefined, lastPolledAt: Date.now() };
 }
 
 function isRecoverableImageTask(task: CanvasImageTask) {
@@ -2605,6 +2776,7 @@ function mergeBackendImageTasks(logs: GenerationLog[], tasks: CanvasImageTask[],
         if (existing) {
             const index = nextLogs.findIndex((log) => log.id === existing.id);
             if (index >= 0) {
+                if (existing.task?.id && existing.task.id !== task.id && existing.attempts?.some((attempt) => attempt.task?.id === task.id)) return;
                 const nextLog = { ...existing, task, lastPolledAt: existing.lastPolledAt || Date.now() };
                 nextLogs[index] = nextLog;
                 imageLogIdentityKeys(nextLog).forEach((key) => byKey.set(key, nextLog));
@@ -2763,6 +2935,12 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         task: log.task,
         lastPolledAt: log.lastPolledAt,
         taskNotice: log.taskNotice,
+        stoppedAt: typeof log.stoppedAt === "number" ? log.stoppedAt : undefined,
+        stoppedBeforeSubmit: typeof log.stoppedBeforeSubmit === "boolean" ? log.stoppedBeforeSubmit : undefined,
+        attempts: await Promise.all((log.attempts || []).map(async (attempt) => {
+            const images = await Promise.all((attempt.images || []).map(async (image) => ({ ...image, dataUrl: await resolveImageSource(image.storageKey, image.dataUrl) })));
+            return { ...attempt, images, thumbnails: images.map((image) => image.dataUrl) };
+        })),
     };
 }
 
@@ -2772,6 +2950,7 @@ function serializeLog(log: GenerationLog): GenerationLog {
         references: log.references.map((item) => ({ ...item, dataUrl: persistableImageUrl(item.dataUrl, item.storageKey) })),
         images: log.images.map((image) => ({ ...image, dataUrl: persistableImageUrl(image.dataUrl, image.storageKey) })),
         thumbnails: log.images.map((image) => persistableImageUrl(image.dataUrl, image.storageKey)),
+        attempts: log.attempts?.map((attempt) => ({ ...attempt, images: (attempt.images || []).map((image) => ({ ...image, dataUrl: persistableImageUrl(image.dataUrl, image.storageKey) })), thumbnails: (attempt.images || []).map((image) => persistableImageUrl(image.dataUrl, image.storageKey)) })),
     };
 }
 

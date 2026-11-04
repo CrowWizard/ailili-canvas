@@ -2,13 +2,14 @@
 
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { ProTable, type ProColumns } from "@ant-design/pro-components";
-import { Button, Card, Col, Form, Input, InputNumber, Modal, Row, Space, Tabs, Tag, Tooltip, Typography } from "antd";
+import { Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Tabs, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 
 import type { AdminCreditLog } from "@/services/api/admin";
 import { useAdminCreditLogs } from "./use-admin-credit-logs";
 import { BillingReconciliation } from "./billing-reconciliation";
+import { BillingVideoResults, billingStatusLabels } from "./billing-display";
 
 type CreditLogFormValues = Partial<AdminCreditLog>;
 
@@ -30,12 +31,13 @@ const creditLogTypeLabels: Record<string, string> = {
 };
 
 export default function AdminCreditLogsPage() {
-    const { logs, keyword, page, pageSize, total, isLoading, searchLogs, changePage, changePageSize, resetFilters, refreshLogs, saveLog: saveAdminLog, deleteLog } = useAdminCreditLogs();
+    const { logs, keyword, type, changeType, page, pageSize, total, isLoading, searchLogs, changePage, changePageSize, resetFilters, refreshLogs, saveLog: saveAdminLog, deleteLog } = useAdminCreditLogs();
     const [form] = Form.useForm<CreditLogFormValues>();
     const [keywordText, setKeywordText] = useState(keyword);
     const [editingLog, setEditingLog] = useState<Partial<AdminCreditLog> | null>(null);
     const [deletingLog, setDeletingLog] = useState<AdminCreditLog | null>(null);
     const [activeTab, setActiveTab] = useState("logs");
+    const [billingId, setBillingId] = useState("");
 
     useEffect(() => setKeywordText(keyword), [keyword]);
 
@@ -51,10 +53,10 @@ export default function AdminCreditLogsPage() {
 
     const columns: ProColumns<AdminCreditLog>[] = [
         {
-            title: "用户 ID",
+            title: "用户",
             dataIndex: "userId",
-            width: 220,
-            render: (_, item) => <Typography.Text copyable>{item.userId}</Typography.Text>,
+            width: 200,
+            render: (_, item) => <Typography.Text>{item.userDisplayName || item.userId || "-"}</Typography.Text>,
         },
         {
             title: "类型",
@@ -84,6 +86,16 @@ export default function AdminCreditLogsPage() {
             dataIndex: "frozenBalance",
             width: 110,
             render: (_, item) => item.frozenBalance ?? 0,
+        },
+        {
+            title: "关联账单 / 当前状态",
+            width: 240,
+            render: (_, item) => item.billing ? <Space direction="vertical" size={4}><Typography.Text copyable>{item.billing.id}</Typography.Text><Tag>{billingStatusLabels[item.billing.status]}</Tag><Button size="small" onClick={() => { setBillingId(item.billing!.id); setActiveTab("billing"); }}>核对账单 / 解除冻结</Button></Space> : <Typography.Text type="secondary">无关联账单{item.relatedId ? `（关联 ID：${item.relatedId}）` : ""}</Typography.Text>,
+        },
+        {
+            title: "视频生成结果",
+            width: 270,
+            render: (_, item) => item.billing ? <BillingVideoResults bill={item.billing} /> : <Typography.Text type="secondary">无关联视频任务，结果未知</Typography.Text>,
         },
         {
             title: "备注",
@@ -118,15 +130,18 @@ export default function AdminCreditLogsPage() {
     return (
         <section className="admin-page">
             <Tabs activeKey={activeTab} onChange={setActiveTab} items={[{ key: "logs", label: "算力点流水" }, { key: "billing", label: "模型账单核对" }]} />
-            {activeTab === "billing" ? <BillingReconciliation /> : (
+            {activeTab === "billing" ? <BillingReconciliation initialKeyword={billingId} /> : (
             <Space direction="vertical" size={16} style={{ width: "100%" }}>
                 <Card variant="borderless" className="admin-query">
                     <Form layout="vertical">
                         <Row gutter={16} align="bottom">
                             <Col xs={24} md={12} xl={8}>
                                 <Form.Item label="关键词">
-                                    <Input.Search value={keywordText} placeholder="搜索用户 ID、类型、备注或关联 ID" allowClear enterButton={<SearchOutlined aria-label="搜索算力点日志" />} onSearch={() => searchLogs(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
+                                    <Input.Search value={keywordText} placeholder="搜索昵称、用户名、用户 ID、备注或账单 ID" allowClear enterButton={<SearchOutlined aria-label="搜索算力点日志" />} onSearch={() => searchLogs(keywordText)} onChange={(event) => setKeywordText(event.target.value)} />
                                 </Form.Item>
+                            </Col>
+                            <Col xs={24} md={12} xl={6}>
+                                <Form.Item label="流水类型"><Select value={type} onChange={changeType} options={[{ value: "", label: "全部流水" }, { value: "freeze", label: "全部冻结相关流水" }, { value: "ai_freeze", label: "预冻结" }, { value: "ai_unfreeze", label: "结算解除冻结" }, { value: "ai_refund", label: "退款解除冻结" }]} /></Form.Item>
                             </Col>
                             <Col>
                                 <Form.Item>
@@ -156,7 +171,7 @@ export default function AdminCreditLogsPage() {
                     search={false}
                     defaultSize="small"
                     tableLayout="fixed"
-                    scroll={{ x: 1300 }}
+                    scroll={{ x: 1850 }}
                     cardProps={{ variant: "borderless" }}
                     headerTitle={
                         <Space>
@@ -187,7 +202,7 @@ export default function AdminCreditLogsPage() {
                 <Form form={form} layout="vertical" requiredMark={false}>
                     <Row gutter={14}>
                         <Col xs={24} sm={12}>
-                            <Form.Item name="userId" label="用户 ID" rules={[{ required: true, message: "请输入用户 ID" }]}>
+                            <Form.Item name="userId" label="用户" extra="填写用户 ID" rules={[{ required: true, message: "请输入用户 ID" }]}>
                                 <Input />
                             </Form.Item>
                         </Col>

@@ -9,7 +9,7 @@ import (
 )
 
 func AdminBillingCharges(w http.ResponseWriter, r *http.Request) {
-	result, err := service.ListBillingCharges(r.Context(), parseQuery(r), r.URL.Query().Get("status"), true)
+	result, err := service.ListAdminBillingCharges(r.Context(), parseQuery(r), r.URL.Query().Get("status"))
 	if err != nil {
 		FailError(w, err)
 		return

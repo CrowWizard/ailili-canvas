@@ -55,7 +55,7 @@ type ApiVideoResponse = VideoResponse | ApiVideoEnvelope;
 export type VideoGenerationResult = { id: string; url: string; durationMs: number; width: number; height: number; bytes: number; mimeType: string; task: VideoResponse };
 export type CreatedVideoGenerationTask = { task: VideoResponse; pollId: string; startedAt: number; requestBody: unknown };
 export type VideoProgressHandler = (progress: number, task: VideoResponse) => void;
-export type VideoTaskCreateOptions = { clientTaskId?: string; source?: "video-workbench" | "canvas"; sourceId?: string };
+export type VideoTaskCreateOptions = { clientTaskId?: string; source?: "video-workbench" | "canvas"; sourceId?: string; onSubmitting?: () => void | Promise<void> };
 export type CanvasComposeClip = { storageKey: string; sourceNodeId: string };
 
 export async function concatCanvasVideos(clips: CanvasComposeClip[]) {
@@ -156,6 +156,8 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
     const startedAt = Date.now();
     const suppliedOptions = normalizeVideoTaskCreateOptions(options);
     const createOptions = { ...suppliedOptions, clientTaskId: suppliedOptions.clientTaskId || `client_video_task_${nanoid()}` };
+    await createOptions.onSubmitting?.();
+    assertGenerationSession(session);
     try {
         const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.submit);
         const accountProxy = usesAccountProxy(config);

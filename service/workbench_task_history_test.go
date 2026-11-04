@@ -47,3 +47,21 @@ func TestWorkbenchImageHistoryDoesNotRegressFinishedPayload(t *testing.T) {
         t.Fatal("late processing snapshot regressed completed history")
     }
 }
+
+func TestWorkbenchTaskUpdatesRetainStopHistoryMarkers(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		patch func(map[string]any)
+	}{
+		{"image", func(payload map[string]any) { patchWorkbenchImageTask(payload, model.CanvasImageTask{ID:"image-task", Status:"completed", ImageURL:"/image"}) }},
+		{"video", func(payload map[string]any) { patchWorkbenchVideoTask(payload, model.VideoTask{ID:"video-task", Status:"completed", VideoURL:"/video"}) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			payload := map[string]any{"status":"生成中", "stoppedAt":float64(1234), "stoppedBeforeSubmit":false, "taskNotice":"已停止等待"}
+			test.patch(payload)
+			if payload["status"] != "成功" || payload["stoppedAt"] != float64(1234) || payload["taskNotice"] != "已停止等待" || payload["stoppedBeforeSubmit"] != false {
+				t.Fatalf("task update lost stop history or real result: %#v", payload)
+			}
+		})
+	}
+}

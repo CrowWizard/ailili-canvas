@@ -124,7 +124,12 @@ func imageOperationRequest(ctx context.Context, op model.ImageOperation, channel
 func runImageOperationTask(user model.AuthUser, op model.ImageOperation, task model.CanvasImageTask) {
 	ctx, cancel := context.WithTimeout(WithUser(context.Background(), user), 15*time.Minute)
 	defer cancel()
+	started := time.Now()
+	providerStarted := false
 	fail := func(err error) {
+		if !providerStarted {
+			SaveAICallLog(AICallLogInput{UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), Endpoint: "/images/edits", Method: "POST", Model: op.Spec.Model, ChannelID: op.Spec.ChannelID, DurationMs: time.Since(started).Milliseconds(), RequestBody: fmt.Sprintf(`{"imageOperationId":%q}`, op.ID), Error: err.Error(), Metadata: `{"phase":"image_operation_prepare","upstreamRequestSent":false}`})
+		}
 		task.Status = "failed"
 		task.CompletedAt = now()
 		task.Error = err.Error()
@@ -178,6 +183,7 @@ func runImageOperationTask(user model.AuthUser, op model.ImageOperation, task mo
 		resultAsset.StorageKey = uploaded.StorageKey
 		return nil
 	}
+	providerStarted = true
 	_, _, _, _, err = ExecuteCanvasMediaRequest(ctx, CanvasMediaRequest{User: user, Channel: channel, Model: op.Spec.Model, Endpoint: endpoint, Body: body, ContentType: contentType, ValidateImageOutput: validate})
 	if err != nil {
 		fail(err)

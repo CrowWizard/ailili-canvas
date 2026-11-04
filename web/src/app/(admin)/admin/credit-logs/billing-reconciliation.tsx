@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { getErrorMessage } from "@/lib/error-message";
 import { useState } from "react";
@@ -10,7 +11,7 @@ import dayjs from "dayjs";
 import { fetchAdminBilling, resolveAdminBilling, type AdminBillingCharge, type BillingStatus, type BillingUsage, type ModelPrice, type ResolveBillingInput } from "@/services/api/billing";
 import { useUserStore } from "@/stores/use-user-store";
 import { modelTypeLabels } from "@/lib/model-pricing";
-import { BillingVideoResults, billingStatusLabels } from "./billing-display";
+import { BillingAIResults, billingStatusLabels } from "./billing-display";
 
 const statuses = billingStatusLabels;
 const statusColors: Record<BillingStatus, string> = { reserved: "processing", awaiting_usage: "warning", awaiting_payment: "error", settled: "success", refunded: "default" };
@@ -120,6 +121,7 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
             pagination={{ current: page, pageSize, total: query.data?.total || 0, showSizeChanger: true, showTotal: (total) => `共 ${total} 条`, onChange: (next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size); } }}
             expandable={{ expandedRowRender: (bill) => <Flex vertical gap={8}>
                 <Typography.Text copyable>账单 ID：{bill.id}</Typography.Text>
+                <Link href={`/admin/ai-logs?billingId=${encodeURIComponent(bill.id)}`}>查看关联请求日志</Link>
                 <Typography.Text>接口：{bill.endpoint}</Typography.Text>
                 <div><Typography.Text>用量来源：</Typography.Text><BillingUsageSource snapshot={bill.usage} /></div>
                 {([{ label: "价格快照", value: bill.pricing }, { label: "请求规格", value: bill.request }, { label: "已知用量", value: bill.usage }] as const).map(({ label, value }) => <div key={label}><Typography.Text strong>{label}</Typography.Text><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflow: "auto", margin: "4px 0", padding: 12, borderRadius: 6, border: `1px solid ${antToken.colorBorderSecondary}`, background: antToken.colorFillQuaternary, color: antToken.colorText, fontSize: 13, lineHeight: 1.6 }}>{value || "未报告"}</pre></div>)}
@@ -129,7 +131,7 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
                 { title: "用户", dataIndex: "userId", width: 200, render: (_, bill) => <Space direction="vertical" size={0}><Typography.Text strong>{bill.userDisplayName || "未知用户"}</Typography.Text><Typography.Text type="secondary" copyable>{bill.userId}</Typography.Text></Space> },
                 { title: "模型", dataIndex: "model", width: 180, render: (_, bill) => <Space direction="vertical" size={0}><Typography.Text>{bill.model}</Typography.Text><Typography.Text type="secondary">{modelTypeLabels[bill.type]}</Typography.Text></Space> },
                 { title: "状态", width: 130, render: (_, bill) => <Tag color={statusColors[bill.status]}>{statuses[bill.status]}</Tag> },
-                { title: "视频生成结果", width: 280, render: (_, bill) => <BillingVideoResults bill={bill} /> },
+                { title: "AI生成结果", width: 360, render: (_, bill) => <BillingAIResults bill={bill} /> },
                 { title: "用量来源", width: 150, render: (_, bill) => <BillingUsageSource snapshot={bill.usage} /> },
                 { title: "预冻结", dataIndex: "reservedCredits", width: 100 },
                 { title: "实际应付", width: 100, render: (_, bill) => ["settled", "awaiting_payment"].includes(bill.status) ? bill.actualCredits : "待核算" },

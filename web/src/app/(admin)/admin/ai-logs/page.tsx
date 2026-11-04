@@ -12,6 +12,7 @@ export default function AdminAICallLogsPage() {
     const token = useUserStore((state) => state.token);
     const { message } = App.useApp();
     const [keyword, setKeyword] = useState("");
+    const [billingId, setBillingId] = useState("");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [total, setTotal] = useState(0);
@@ -22,12 +23,15 @@ export default function AdminAICallLogsPage() {
     const [detail, setDetail] = useState<{ title: string; value: string } | null>(null);
     const [localDirectReportEnabled, setLocalDirectReportEnabled] = useState(false);
     const [savingLocalDirectReport, setSavingLocalDirectReport] = useState(false);
+    useEffect(() => {
+        setBillingId(new URLSearchParams(window.location.search).get("billingId") || "");
+    }, []);
 
     const loadLogs = async () => {
         if (!token) return;
         setLoading(true);
         try {
-            const result = await fetchAdminAICallLogs(token, { keyword, page, pageSize });
+            const result = await fetchAdminAICallLogs(token, { keyword, billingId, page, pageSize });
             setLogs(result.items);
             setTotal(result.total);
         } catch (error) {
@@ -39,7 +43,7 @@ export default function AdminAICallLogsPage() {
 
     useEffect(() => {
         void loadLogs();
-    }, [token, page, pageSize]);
+    }, [token, page, pageSize, billingId]);
 
     useEffect(() => {
         if (!token) return;
@@ -88,6 +92,7 @@ export default function AdminAICallLogsPage() {
         () => [
             { title: "时间", dataIndex: "createdAt", width: 170, render: (value: string) => formatTime(value) },
             { title: "用户", dataIndex: "userDisplayName", width: 150, render: (_: string, item: AdminAICallLog) => item.userDisplayName || item.userId || "-" },
+            { title: "账单 ID", dataIndex: "billingId", width: 220, render: (value: string) => value ? <Typography.Text copyable>{value}</Typography.Text> : <Typography.Text type="secondary">-</Typography.Text> },
             { title: "接口", dataIndex: "endpoint", width: 170 },
             { title: "模型", dataIndex: "model", width: 180, ellipsis: true },
             { title: "渠道", dataIndex: "channelName", width: 150, ellipsis: true, render: (_: string, item: AdminAICallLog) => item.channelName || item.channelId || "-" },
@@ -127,10 +132,11 @@ export default function AdminAICallLogsPage() {
                     >
                         <div className="flex flex-wrap items-center gap-3">
                             <Input aria-label="搜索 AI 调用日志" className="min-w-0 basis-full md:basis-72 md:flex-1 lg:max-w-[460px]" value={keyword} placeholder="搜索用户、模型、渠道、接口或错误；Anatomy 可输入 /anatomy/generate" onChange={(event) => setKeyword(event.target.value)} />
+                            <Input aria-label="账单 ID 筛选" className="min-w-0 basis-full md:basis-72 lg:max-w-[360px]" value={billingId} placeholder="精确筛选账单 ID" onChange={(event) => { setBillingId(event.target.value); setPage(1); }} />
                             <Button htmlType="submit" type="primary" icon={<SearchOutlined />}>
                                 查询
                             </Button>
-                            <Button icon={<ReloadOutlined />} onClick={() => { setKeyword(""); setPage(1); void loadLogs(); }}>
+                            <Button icon={<ReloadOutlined />} onClick={() => { setKeyword(""); setBillingId(""); setPage(1); void loadLogs(); }}>
                                 重置
                             </Button>
                             <div className="flex h-8 items-center gap-2 rounded-md px-3" style={{ border: "1px solid var(--ant-color-border-secondary)" }}>

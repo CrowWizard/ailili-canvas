@@ -4,6 +4,7 @@ type AICallLog struct {
 	ID              string `json:"id" gorm:"primaryKey"`
 	UserID          string `json:"userId" gorm:"index"`
 	UserDisplayName string `json:"userDisplayName"`
+	BillingID       string `json:"billingId,omitempty" gorm:"index"`
 	Endpoint        string `json:"endpoint" gorm:"index"`
 	Method          string `json:"method"`
 	Model           string `json:"model" gorm:"index"`

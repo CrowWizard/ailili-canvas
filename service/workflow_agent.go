@@ -81,6 +81,7 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 			errorText = callErr.Error()
 		}
 		SaveAICallLog(AICallLogInput{
+			BillingID:       billing.ID(),
 			UserID:          user.ID,
 			UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
 			Endpoint:        "/workflows/agent-draft",

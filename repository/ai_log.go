@@ -26,9 +26,29 @@ func ListAICallLogs(q model.Query) (model.AICallLogList, error) {
 	return ListAICallLogsWithDB(db, q)
 }
 
+func ListAICallLogsByBillingIDs(ids []string) ([]model.AICallLog, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	return listAICallLogsByBillingIDs(db, ids)
+}
+
+func listAICallLogsByBillingIDs(db *gorm.DB, ids []string) ([]model.AICallLog, error) {
+	logs := make([]model.AICallLog, 0)
+	if len(ids) == 0 {
+		return logs, nil
+	}
+	err := db.Where("billing_id IN ?", ids).Order("created_at ASC, id ASC").Find(&logs).Error
+	return logs, err
+}
+
 func ListAICallLogsWithDB(db *gorm.DB, q model.Query) (model.AICallLogList, error) {
 	q.Normalize()
 	tx := db.Model(&model.AICallLog{})
+	if billingID := strings.TrimSpace(q.BillingID); billingID != "" {
+		tx = tx.Where("billing_id = ?", billingID)
+	}
 	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
 		like := "%" + keyword + "%"
 		filter := "user_id LIKE ? OR user_display_name LIKE ? OR endpoint LIKE ? OR method LIKE ? OR model LIKE ? OR channel_id LIKE ? OR channel_name LIKE ? OR request_body LIKE ? OR response_body LIKE ? OR error LIKE ? OR CAST(status AS TEXT) LIKE ?"

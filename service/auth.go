@@ -242,17 +242,6 @@ func ListUserCreditLogs(userID string, q model.Query) (model.CreditLogList, erro
 	return model.CreditLogList{Items: logs, Total: int(total)}, nil
 }
 
-func SaveCreditLog(log model.CreditLog) (model.CreditLog, error) {
-	if log.ID == "" {
-		log.ID = newID("credit")
-		log.CreatedAt = now()
-	}
-	return repository.SaveCreditLog(log)
-}
-
-func DeleteCreditLog(id string) error {
-	return repository.DeleteCreditLog(id)
-}
 
 func DeleteUser(id string) error {
 	return repository.DeleteUser(id)

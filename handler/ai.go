@@ -516,6 +516,7 @@ func saveAIProxyLog(context aiLogContext, status int, responseBody string, error
 	}
 	service.SaveAICallLog(service.AICallLogInput{
 		UserID:          context.UserID,
+		BillingID:       context.Billing.ID(),
 		UserDisplayName: context.UserDisplayName,
 		Endpoint:        context.Endpoint,
 		Method:          context.Method,

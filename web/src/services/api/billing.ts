@@ -43,8 +43,8 @@ export type BillingCharge = {
     createdAt: string;
     updatedAt: string;
 };
-export type AdminVideoResult = { id: string; status: string; providerStatus: string; result: "not_accepted" | "processing" | "success" | "failed" | "unknown"; progress: number; hasVideo: boolean; updatedAt: string };
-export type AdminBillingCharge = BillingCharge & { userDisplayName: string; videoTasks: AdminVideoResult[]; refundAllowed: boolean; refundBlockedReason?: string };
+export type AdminAIResult = { id: string; kind: "request" | "video"; endpoint?: string; model?: string; status?: number; result: "success" | "failed" | "unknown" | "processing" | "not_accepted"; response?: string; error?: string; providerStatus?: string; progress?: number; hasVideo?: boolean; updatedAt: string };
+export type AdminBillingCharge = BillingCharge & { userDisplayName: string; aiResults: AdminAIResult[]; refundAllowed: boolean; refundBlockedReason?: string };
 export type BillingListResponse = { items: BillingCharge[]; total: number };
 export type BillingQuery = { keyword?: string; status?: BillingStatus | "frozen"; page?: number; pageSize?: number };
 export type ResolveBillingInput = { action: "settle" | "refund"; usage?: BillingUsage; reason: string };

@@ -849,8 +849,7 @@ POST        /api/admin/users/:id/credits
 DELETE      /api/admin/users/:id
 GET/POST    /api/admin/models
 DELETE      /api/admin/models/:id
-GET/POST    /api/admin/credit-logs
-DELETE      /api/admin/credit-logs/:id
+GET         /api/admin/credit-logs
 GET/DELETE  /api/admin/ai-logs
 
 GET/POST    /api/admin/settings

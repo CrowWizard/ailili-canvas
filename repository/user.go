@@ -103,14 +103,6 @@ func saveUser(db *gorm.DB, user model.User) (model.User, error) {
 	return user, err
 }
 
-// SaveCreditLog 保存算力点变更流水。
-func SaveCreditLog(log model.CreditLog) (model.CreditLog, error) {
-	db, err := DB()
-	if err != nil {
-		return log, err
-	}
-	return log, db.Save(&log).Error
-}
 
 func ListCreditLogs(q model.Query) ([]model.CreditLog, int64, error) {
 	db, err := DB()
@@ -161,13 +153,6 @@ func listUserCreditLogs(db *gorm.DB, userID string, q model.Query) ([]model.Cred
 	return logs, total, err
 }
 
-func DeleteCreditLog(id string) error {
-	db, err := DB()
-	if err != nil {
-		return err
-	}
-	return db.Delete(&model.CreditLog{}, "id = ?", id).Error
-}
 
 // DeleteUser 删除指定用户。
 func DeleteUser(id string) error {

@@ -280,7 +280,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 调用方未开启流式时，服务端汇总为原协议的完整 JSON，保留正文、推理、工具调用和 usage；开启流式时及时转发片段。非流调用遇到上游错误或截断沿用 `{ code, data, msg }` 失败结构；流式响应已经开始时用 SSE `data: {"error":{"message":"..."}}` 通知失败，并保留供应商 `error.message` 的有界安全文本，不能再统一折叠为无原因的“操作失败”。共享文本成功终态在费用结算完成后才放行，不能先发成功终态再补发计费错误。供应商明确失败解除冻结；传输中断、取消且结果未知或无效用量保留冻结待核对，已开始的响应不重试。仅完整成功且完全未提供 usage 的文本允许按本地 Token 估算结算，不向上游响应伪造 usage。
 
-AI 调用日志在调用结束后写入；运行中不预先产生终态记录，列表通过查询／刷新读取。本地准备／限流／计费拒绝的日志 `status=0`，阶段见 `metadata`，不冒充上游 HTTP 状态；正常视频处理中轮询与重复终态不重复记录。浏览器本地直连仍由既有上报开关控制。姓名优先昵称、为空回退用户名，列表已有空姓名只读关联当前用户填充响应，不修改原日志或恢复旧文件。multipart 仅记录字段和文件元数据，二进制媒体仅记录类型／大小，日志保证有效 UTF-8、转义 NUL 并按字符边界截断。
+AI 调用日志在调用结束后写入；运行中不预先产生终态记录，列表通过查询／刷新读取。本地准备／限流／计费拒绝的日志 `status=0`，阶段见 `metadata`，不冒充上游 HTTP 状态；普通共享模型请求在有预冻结账单时写入 `billingId`，管理端 AI 日志支持按账单 ID 精确筛选，账单详情可跳转查看对应请求。正常视频处理中轮询与重复终态不重复记录，视频轮询不继承创建账单的 `billingId`。浏览器本地直连仍由既有上报开关控制，通常没有账单关联。姓名优先昵称、为空回退用户名，列表已有空姓名只读关联当前用户填充响应，不修改原日志或恢复旧文件。multipart 仅记录字段和文件元数据摘要，避免二进制进入文本字段。
 
 ## 模型账单与余额
 
@@ -298,7 +298,7 @@ AI 调用日志在调用结束后写入；运行中不预先产生终态记录�
 
 列表沿用 `keyword`、`page`、`pageSize`，额外支持 `status=reserved/awaiting_usage/awaiting_payment/settled/refunded`；返回 `{ items, total }`。订单含 `reservedCredits`、`actualCredits`、原始价格 `pricing`、请求计价规格 `request`、已知用量 `usage` 和核对原因 `reason`；三个快照字段是 JSON 字符串，不包含渠道密钥、提示词或媒体内容。文本 `request.estimatedInputTokens` 固定本次输入估算，`usage.reported: true` 表示供应商／人工确认用量，`usage.estimated: true` 表示本地估算，两者互斥；本地估算不声明缓存用量。
 
-管理端账单增加 `status=frozen`，包含三种未结状态；条目增加 `userDisplayName`、`videoTasks`、`refundAllowed`、`refundBlockedReason`。视频仅按 `VideoTask.BillingID` 关联，结果为 `not_accepted/processing/success/failed/unknown`；生成成功与账单结算分开，无关联明确未知。管理端 `/api/admin/credit-logs` 支持 `type=freeze` 或 `ai_freeze/ai_unfreeze/ai_refund` 单类型筛选，保留分页及昵称／用户名／用户 ID／账单 ID 搜索，并返回精简关联 `billing` 状态与视频结果。
+管理端账单增加 `status=frozen`，包含三种未结状态；条目增加 `userDisplayName`、`aiResults`、`refundAllowed`、`refundBlockedReason`。`aiResults` 同时关联账单的 AILog 请求和视频任务，统一返回 `success/failed/processing/not_accepted/unknown` 结果；请求结果包含接口、模型、上游状态、响应或错误，视频结果保留任务进度和是否已有视频。视频任务仍仅用于视频账单的安全解冻判断。管理端 `/api/admin/credit-logs` 支持 `type=freeze` 或 `ai_freeze/ai_unfreeze/ai_refund` 单类型筛选，保留分页及昵称／用户名／用户 ID／账单 ID 搜索，并返回精简关联 `billing` 状态与 AI 结果。
 
 核对入参为 `{ action: "settle" | "refund", reason: string, usage?: object }`。`reason` 必填；首次人工结算需要确认的真实 `usage`，待补款重试可省略以复用已保存用量及其来源。用量结构包含 `reported`、`estimated`、`inputTokens`、`outputTokens`、`cachedInputTokens`、`totalTokens`、`images`、`durationMillis`、`size`、`quality`、`audio`。视频 Token 输入必须同时设置对应的 `outputTokensReported` 或 `totalTokensReported`，以区分明确零值与未报告。文本 `inputTokens` 包含缓存部分；人工补录真实用量使用 `reported: true`，不能同时声明本地估算。
 

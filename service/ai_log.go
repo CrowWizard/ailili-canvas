@@ -34,12 +34,13 @@ var (
 	aiLogCleanupOnce sync.Once
 	aiLogCleanupMu   sync.Mutex
 	aiCallLogTestMu  sync.Mutex
-	aiCallLogWriter = repository.CreateAICallLog
+	aiCallLogWriter  = repository.CreateAICallLog
 )
 
 type AICallLogInput struct {
 	UserID          string `json:"userId"`
 	UserDisplayName string `json:"userDisplayName"`
+	BillingID       string `json:"billingId,omitempty"`
 	Endpoint        string `json:"endpoint"`
 	Method          string `json:"method"`
 	Model           string `json:"model"`
@@ -66,6 +67,7 @@ func SaveAICallLog(input AICallLogInput) {
 		ID:              uuid.NewString(),
 		UserID:          strings.TrimSpace(input.UserID),
 		UserDisplayName: strings.TrimSpace(input.UserDisplayName),
+		BillingID:       strings.TrimSpace(input.BillingID),
 		Endpoint:        strings.TrimSpace(input.Endpoint),
 		Method:          strings.TrimSpace(input.Method),
 		Model:           strings.TrimSpace(input.Model),

@@ -76,6 +76,7 @@ func ClientAICallLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.UserID = user.ID
+	request.BillingID = ""
 	request.UserDisplayName = firstNonEmpty(user.DisplayName, user.Username)
 	service.SaveAICallLog(request)
 	OK(w, true)

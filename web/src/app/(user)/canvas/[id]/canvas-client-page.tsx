@@ -380,7 +380,7 @@ function ConnectionCreateMenu({ pending, onCreate, onClose }: { pending: Pending
         <div
             className="absolute z-[120] w-52 rounded-lg border p-1.5 shadow-[var(--canvas-shadow)]"
             data-connection-create-menu
-            style={{ left: pending.position.x, top: pending.position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
+            style={{ left: pending.position.x, top: pending.position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text, transform: "scale(var(--canvas-inverse-scale, 1))", transformOrigin: "top left" }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
@@ -410,12 +410,10 @@ function ConnectionCreateOption({ theme, icon, title, description, onClick }: { 
     return (
         <button
             type="button"
-            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs transition-colors"
+            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-[var(--canvas-hover)]"
             title={description}
             style={{ color: theme.node.text }}
             onClick={onClick}
-            onMouseEnter={(event) => (event.currentTarget.style.background = theme.node.fill)}
-            onMouseLeave={(event) => (event.currentTarget.style.background = "transparent")}
         >
             <span className="grid size-4 shrink-0 place-items-center [&>svg]:size-4" style={{ color: theme.node.muted }}>
                 {icon}
@@ -454,36 +452,24 @@ function NodeCreateMenu({
     return (
         <div
             ref={menuRef}
-            className="absolute z-[120] w-52 rounded-lg border p-1.5 shadow-[var(--canvas-shadow)]"
+            className="canvas-node-context-menu absolute z-[121] w-52 rounded-lg border p-1.5 shadow-[var(--canvas-shadow)]"
             data-canvas-no-zoom
-            style={{ left: position.x, top: position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}
+            style={{ left: position.x, top: position.y, background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text, transform: "scale(var(--canvas-inverse-scale, 1))", transformOrigin: "top left" }}
             onPointerDown={(event) => event.stopPropagation()}
         >
-            <div className="mb-2 flex items-center justify-between px-1">
-                <span className="text-sm font-medium" style={{ color: theme.node.muted }}>
-                    添加节点
-                </span>
-                <button type="button" className="grid size-7 place-items-center rounded-lg opacity-55 transition hover:opacity-100" onClick={onClose} aria-label="关闭">
-                    ×
-                </button>
-            </div>
             <div className="grid gap-1">
-                <ConnectionCreateOption theme={theme} icon={<List className="size-5" />} title="文本生成" description="脚本、广告词、品牌文案" onClick={() => onCreate(CanvasNodeType.Text)} />
-                <ConnectionCreateOption theme={theme} icon={<ImageIcon className="size-5" />} title="图片生成" onClick={() => onCreate(CanvasNodeType.Image)} />
-                <ConnectionCreateOption theme={theme} icon={<Images className="size-5" />} title="图片组" description="组合多张图片并生成全景" onClick={onCreateImageGroup} />
-                <ConnectionCreateOption theme={theme} icon={<Video className="size-5" />} title="视频生成" onClick={() => onCreate(CanvasNodeType.Video)} />
-                <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-5" />} title="视频合成" description="连接视频后按顺序合成" onClick={() => onCreate(CanvasNodeType.VideoCompose)} />
-                <ConnectionCreateOption theme={theme} icon={<Music2 className="size-5" />} title="音频参考" onClick={() => onCreate(CanvasNodeType.Audio)} />
-                <ConnectionCreateOption theme={theme} icon={<Globe2 className="size-5" />} title="全景图" description="文生全景、图生全景" onClick={() => onCreate(CanvasNodeType.Panorama)} />
-                <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-5" />} title="3D 导演台" description="3D场景、角色、机位" onClick={() => onCreate(CanvasNodeType.Director)} />
-                <ConnectionCreateOption theme={theme} icon={<Settings2 className="size-5" />} title="配置节点" description="模型、尺寸、数量和输入顺序" onClick={() => onCreate(CanvasNodeType.Config)} />
-                <div className="mb-2 mt-3 flex items-center justify-between px-1">
-                    <span className="text-sm font-medium" style={{ color: theme.node.muted }}>
-                        添加资源
-                    </span>
-                </div>
-                <ConnectionCreateOption theme={theme} icon={<Upload className="size-5" />} title="上传" description="图片、视频或音频" onClick={onUpload} />
-                <ConnectionCreateOption theme={theme} icon={<Images className="size-5" />} title="从素材库选择" description="文本、图片或视频" onClick={onOpenAssetLibrary} />
+                <ConnectionCreateOption theme={theme} icon={<List className="size-4" />} title="文本生成" onClick={() => onCreate(CanvasNodeType.Text)} />
+                <ConnectionCreateOption theme={theme} icon={<ImageIcon className="size-4" />} title="图片生成" onClick={() => onCreate(CanvasNodeType.Image)} />
+                <ConnectionCreateOption theme={theme} icon={<Images className="size-4" />} title="图片组" onClick={onCreateImageGroup} />
+                <ConnectionCreateOption theme={theme} icon={<Video className="size-4" />} title="视频生成" onClick={() => onCreate(CanvasNodeType.Video)} />
+                <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-4" />} title="视频合成" onClick={() => onCreate(CanvasNodeType.VideoCompose)} />
+                <ConnectionCreateOption theme={theme} icon={<Music2 className="size-4" />} title="音频参考" onClick={() => onCreate(CanvasNodeType.Audio)} />
+                <ConnectionCreateOption theme={theme} icon={<Globe2 className="size-4" />} title="全景图" onClick={() => onCreate(CanvasNodeType.Panorama)} />
+                <ConnectionCreateOption theme={theme} icon={<Layers3 className="size-4" />} title="3D 导演台" onClick={() => onCreate(CanvasNodeType.Director)} />
+                <ConnectionCreateOption theme={theme} icon={<Settings2 className="size-4" />} title="配置节点" onClick={() => onCreate(CanvasNodeType.Config)} />
+                <div className="my-1.5 h-px" style={{ background: theme.node.stroke }} />
+                <ConnectionCreateOption theme={theme} icon={<Upload className="size-4" />} title="上传" onClick={onUpload} />
+                <ConnectionCreateOption theme={theme} icon={<Images className="size-4" />} title="从素材库选择" onClick={onOpenAssetLibrary} />
             </div>
         </div>
     );

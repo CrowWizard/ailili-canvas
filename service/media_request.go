@@ -71,7 +71,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		if strings.HasPrefix(responseType, "audio/") || strings.HasPrefix(responseType, "image/") || strings.HasPrefix(responseType, "video/") {
 			responseBody = fmt.Sprintf("[binary media contentType=%s bytes=%d]", responseType, len(payload))
 		}
-		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: string(requestBody), ResponseBody: responseBody, Error: message, Metadata: string(metadata)})
+		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), BillingID: billing.ID(), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: string(requestBody), ResponseBody: responseBody, Error: message, Metadata: string(metadata)})
 	}()
 	preparedBody, preparedType, prepareErr := PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
 	if prepareErr != nil {

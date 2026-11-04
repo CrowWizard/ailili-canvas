@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, CirclePlus, History, Minus, PanelRight, PanelsTopLeft, Pencil, Sparkles, Trash2, X } from "lucide-react";
 import { App, Button, Input, Modal, Tooltip, theme as antdTheme } from "antd";
 import { motion, useDragControls, useMotionValue, useReducedMotion } from "motion/react";
@@ -141,6 +142,11 @@ export function CanvasAssistantPanel({
         catch { return false; }
     });
     const [resizing, setResizing] = useState(false);
+    const [floatingHeight, setFloatingHeight] = useState(() => {
+        if (typeof window === "undefined") return 800;
+        const safetySpace = window.innerWidth >= 1024 ? 120 : 172;
+        return Math.min(800, Math.max(360, window.innerHeight - safetySpace));
+    });
     const [composerReferenceIds, setComposerReferenceIds] = useState<string[]>(project.assistantDraft?.referenceIds || []);
     const [removedReferenceIds, setRemovedReferenceIds] = useState<Set<string>>(new Set());
     const [pendingDelete, setPendingDelete] = useState<PendingDeleteConfirmation | null>(null);
@@ -576,6 +582,36 @@ export function CanvasAssistantPanel({
         document.addEventListener("mousemove", move);
         document.addEventListener("mouseup", stop);
     };
+    const startHeightResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (docked || event.button !== 0) return;
+        const panel = panelRef.current;
+        const bounds = dragBoundsRef.current;
+        if (!panel || !bounds) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const startY = event.clientY;
+        const startHeight = panel.getBoundingClientRect().height;
+        const bottom = panel.getBoundingClientRect().bottom;
+        const move = (moveEvent: PointerEvent) => {
+            const boundsRect = bounds.getBoundingClientRect();
+            const maxHeight = Math.max(360, bottom - boundsRect.top - 12);
+            setFloatingHeight(Math.min(maxHeight, Math.max(360, startHeight + startY - moveEvent.clientY)));
+        };
+        const stop = () => {
+            setResizing(false);
+            document.body.style.cursor = "";
+            document.body.style.userSelect = "";
+            document.removeEventListener("pointermove", move);
+            document.removeEventListener("pointerup", stop);
+            document.removeEventListener("pointercancel", stop);
+        };
+        setResizing(true);
+        document.body.style.cursor = "ns-resize";
+        document.body.style.userSelect = "none";
+        document.addEventListener("pointermove", move);
+        document.addEventListener("pointerup", stop);
+        document.addEventListener("pointercancel", stop);
+    };
 
     const collapse = () => {
         setClosing(true);
@@ -594,7 +630,7 @@ export function CanvasAssistantPanel({
 
     return (
         <motion.div
-            className={docked ? "flex max-w-full shrink-0 p-3" : "absolute bottom-40 right-0 z-[60] flex h-[800px] max-h-[calc(100%_-_172px)] max-w-full p-3 lg:bottom-24 lg:max-h-[calc(100%_-_108px)]"}
+            className={docked ? "flex max-w-full shrink-0 p-3" : "absolute bottom-40 right-0 z-[60] flex max-w-full p-3 lg:bottom-24"}
             drag={!docked}
             dragControls={dragControls}
             dragListener={false}
@@ -604,8 +640,9 @@ export function CanvasAssistantPanel({
             initial={{ width: 0, opacity: reducedMotion ? 1 : 0 }}
             animate={{ width: closing ? 0 : width + 24, opacity: closing ? 0 : 1 }}
             transition={{ duration: resizing || reducedMotion ? 0 : PANEL_MOTION_SECONDS, ease: [0.22, 1, 0.36, 1] }}
-            style={{ x: floatingX, y: floatingY, overflow: "clip", pointerEvents: closing ? "none" : undefined }}
+            style={{ x: floatingX, y: floatingY, height: docked ? undefined : floatingHeight, overflow: "clip", pointerEvents: closing ? "none" : undefined }}
         >
+            {!docked ? <div role="separator" aria-orientation="horizontal" aria-label="向上拉伸助手面板" className="absolute inset-x-3 top-0 z-50 h-3 cursor-ns-resize touch-none" onPointerDown={startHeightResize} /> : null}
             <motion.aside
                 ref={setPanelRef}
                 aria-label="画布助手"

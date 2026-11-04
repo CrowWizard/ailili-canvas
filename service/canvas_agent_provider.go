@@ -259,7 +259,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 				upstreamStatus = inferenceLog.response.status
 			}
 			metadata, _ := json.Marshal(map[string]any{"localHttpStatus": status, "statusMeaning": "status is upstream HTTP only; localHttpStatus is adapter outcome"})
-			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), Error: errorText, Metadata: string(metadata)})
+			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), BillingID: billing.ID(), Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), Error: errorText, Metadata: string(metadata)})
 		}
 		fail := func(status int, message string, err error) {
 			if err != nil {

@@ -135,6 +135,7 @@ func anatomyModelTurn(ctx context.Context, request WorkflowAgentDraftRequest) (A
 			})
 		}
 		SaveAICallLog(AICallLogInput{
+			BillingID:       billing.ID(),
 			UserID:          user.ID,
 			UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
 			Endpoint:        "/anatomy/generate",

@@ -54,6 +54,41 @@ func TestAICallLogSearchIncludesUsername(t *testing.T) {
 	}
 }
 
+func TestAICallLogListFiltersByBillingID(t *testing.T) {
+	db := aiLogMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		if strings.Contains(query, "count(*)") {
+			if !strings.Contains(query, "billing_id =") || len(args) != 1 || args[0].Value != "bill-1" {
+				return nil, fmt.Errorf("unexpected billing count query %q args=%+v", query, args)
+			}
+			return &aiLogRows{columns: []string{"count"}, values: [][]driver.Value{{int64(1)}}}, nil
+		}
+		if !strings.Contains(query, "billing_id =") || len(args) != 2 || args[0].Value != "bill-1" {
+			return nil, fmt.Errorf("unexpected billing list query %q args=%+v", query, args)
+		}
+		return &aiLogRows{columns: []string{"id"}, values: [][]driver.Value{{"log-1"}}}, nil
+	}, nil)
+	result, err := ListAICallLogsWithDB(db, model.Query{BillingID: "bill-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Total != 1 || len(result.Items) != 1 || result.Items[0].ID != "log-1" {
+		t.Fatalf("billing filter result = %+v", result)
+	}
+}
+
+func TestAICallLogsByBillingIDs(t *testing.T) {
+	db := aiLogMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		if !strings.Contains(query, "billing_id IN") || len(args) != 1 || args[0].Value != "bill-1" {
+			return nil, fmt.Errorf("unexpected billing log query %q args=%+v", query, args)
+		}
+		return &aiLogRows{columns: []string{"id", "billing_id"}, values: [][]driver.Value{{"log-1", "bill-1"}}}, nil
+	}, nil)
+	logs, err := listAICallLogsByBillingIDs(db, []string{"bill-1"})
+	if err != nil || len(logs) != 1 || logs[0].ID != "log-1" || logs[0].BillingID != "bill-1" {
+		t.Fatalf("logs=%+v err=%v", logs, err)
+	}
+}
+
 func TestAICallLogDeleteOlderThanDeletesRowsByTimestamp(t *testing.T) {
 	db := aiLogMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		if !strings.Contains(query, "DELETE FROM") || !strings.Contains(query, "created_at <") || len(args) != 1 {

@@ -4,12 +4,13 @@ const MaxPageSize = 500
 
 // Query 列表筛选和分页参数。
 type Query struct {
-	Keyword  string
-	Tags     []string
-	Category string
-	Type     string
-	Page     int
-	PageSize int
+	Keyword   string
+	BillingID string
+	Tags      []string
+	Category  string
+	Type      string
+	Page      int
+	PageSize  int
 }
 
 func (q *Query) Normalize() {

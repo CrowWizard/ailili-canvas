@@ -11,6 +11,7 @@ import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { cloneShowcase, deleteShowcase, showcaseCloneDestination } from "@/services/api/showcase";
 import type { ShowcaseWork } from "@/services/api/showcase";
 import { useUserStore } from "@/stores/use-user-store";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 
 export function useShowcaseActions() {
     const { message, modal } = App.useApp();
@@ -45,8 +46,8 @@ export function useShowcaseActions() {
             if (work.price > 0 && work.ownerUserId !== userId) {
                 const confirmed = await new Promise<boolean>((resolve) => modal.confirm({
                     title: `克隆「${work.title}」`,
-                    content: `将扣除 ${work.price} 点券并转给作者，成功后可直接打开已克隆作品，不重复扣款。`,
-                    okText: `支付 ${work.price} 点券并克隆`, cancelText: "取消",
+                    content: `将扣除 ${work.price} 算力点并转给作者，成功后可直接打开已克隆作品，不重复扣款。`,
+                    okText: `支付 ${work.price} 算力点并克隆`, cancelText: "取消",
                     onOk: () => resolve(true), onCancel: () => resolve(false), afterClose: () => resolve(false),
                 }));
                 if (!confirmed || !mounted.current || !isCurrentUserSession(token, userId) || useUserStore.getState().sessionVersion !== sessionVersion) return;
@@ -56,7 +57,7 @@ export function useShowcaseActions() {
             if (work.type === "canvas") useCanvasStore.getState().addCloudProject(project as CanvasProject);
             void queryClient.invalidateQueries({ queryKey: ["showcase"] });
             void queryClient.invalidateQueries({ queryKey: ["showcase-detail", work.id] });
-            void useUserStore.getState().hydrateUser();
+            if (work.price > 0 && work.ownerUserId !== userId) void refreshUserCredits();
             router.push(showcaseCloneDestination(work.type, project.id));
         } catch (error) {
             if (mounted.current && isCurrentUserSession(token, userId) && useUserStore.getState().sessionVersion === sessionVersion) message.error(getErrorMessage(error, "克隆失败，请稍后重试"));

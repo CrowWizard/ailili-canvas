@@ -16,6 +16,7 @@ import { exportAssets, readAssetPackage } from "./asset-transfer";
 import { AssetFormModal } from "@/components/assets/asset-form-modal";
 import { downloadRemoteMedia, resolveMediaUrl } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
+import { downloadAudioSubtitle } from "@/services/api/audio";
 import { getErrorMessage } from "@/lib/error-message";
 import { useUserStore } from "@/stores/use-user-store";
 import { isBusinessConflict } from "@/services/api/request";
@@ -122,8 +123,11 @@ export default function AssetsPage() {
     const downloadAsset = async (asset: Asset) => {
         if (asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio") return;
         try {
-            const url = asset.kind === "image" ? await resolveImageUrl(asset.data.storageKey, asset.data.dataUrl) : await resolveMediaUrl(asset.data.storageKey, asset.data.url);
-            saveAs(await downloadRemoteMedia(url), `${asset.title || "asset"}.${asset.data.mimeType.split("/")[1] || "png"}`);
+            const original = asset.kind === "audio" && Boolean(asset.data.downloadStorageKey || asset.data.downloadUrl);
+            const url = asset.kind === "image" ? await resolveImageUrl(asset.data.storageKey, asset.data.dataUrl) : await resolveMediaUrl(original && asset.kind === "audio" ? asset.data.downloadStorageKey : asset.data.storageKey, original && asset.kind === "audio" ? asset.data.downloadUrl || "" : asset.data.url);
+            const mime = original && asset.kind === "audio" ? asset.data.downloadMimeType || "audio/pcm" : asset.data.mimeType;
+            const extension = mime.includes("pcm") ? "pcm" : mime.includes("mpeg") ? "mp3" : mime.includes("ogg") ? "ogg" : mime.split("/")[1] || "bin";
+            saveAs(await downloadRemoteMedia(url), `${asset.title || "asset"}.${extension}`);
         } catch (error) {
             message.error(getErrorMessage(error, "素材下载失败"));
         }
@@ -272,6 +276,7 @@ function AssetCard({ asset, onOpen, onEdit, onCopy, onDownload, onDelete }: { as
 }
 
 function AssetDrawer({ asset, onClose, onCopy, onDownload }: { asset: Asset | null; onClose: () => void; onCopy: (asset: Asset) => void; onDownload: (asset: Asset) => void }) {
+    const { message } = App.useApp();
     const cover = asset ? asset.coverUrl || (asset.kind === "image" ? asset.data.dataUrl : "") : "";
     return (
         <Drawer title="素材详情" open={Boolean(asset)} size="large" getContainer={getWorkspacePopupContainer} closeIcon={<X className="size-4" aria-hidden />} closable={{ "aria-label": "关闭素材详情" }} drawerRender={(panel) => <FocusScope asChild loop onMountAutoFocus={(event) => event.preventDefault()} onUnmountAutoFocus={(event) => event.preventDefault()}>{panel}</FocusScope>} onClose={onClose}>
@@ -324,6 +329,10 @@ function AssetDrawer({ asset, onClose, onCopy, onDownload }: { asset: Asset | nu
                                 {asset.kind === "video" ? "下载视频" : asset.kind === "audio" ? "下载音频" : "下载图片"}
                             </Button>
                         ) : null}
+                        {asset.kind === "audio" && (asset.data.subtitleStorageKey || asset.data.subtitleUrl) ? <Button icon={<Download className="size-4" />} onClick={async () => {
+                            try { saveAs(await downloadAudioSubtitle(asset.data.subtitleStorageKey, asset.data.subtitleUrl), `${asset.title || "audio"}-subtitles.json`); }
+                            catch (error) { message.error(getErrorMessage(error, "字幕下载失败")); }
+                        }}>下载字幕 JSON</Button> : null}
                     </Space>
                 </div>
             ) : null}

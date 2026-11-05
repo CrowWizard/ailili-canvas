@@ -166,7 +166,9 @@ func RebuildStorageObjectRefs() error {
 		return err
 	}
 	for _, task := range audioTasks {
-		add(task.UserID, model.StorageRefCanvasAudioTask, task.ID, serverStorageObjectID(task.StorageKey))
+		for _, id := range canvasAudioTaskStorageIDs(task) {
+			add(task.UserID, model.StorageRefCanvasAudioTask, task.ID, id)
+		}
 	}
 	showcaseFiles, err := repository.ListShowcaseFilesForStorageRefs()
 	if err != nil {
@@ -341,6 +343,10 @@ func syncTaskStorageRef(userID, refType, taskID, storageKey string) error {
 func canvasImageTaskStorageIDs(task model.CanvasImageTask) []string {
 	raw, _ := json.Marshal(append([]string{task.StorageKey, task.ImageURL}, task.ImageURLs...))
 	return collectServerStorageObjectIDs(raw)
+}
+
+func canvasAudioTaskStorageIDs(task model.CanvasAudioTask) []string {
+	return uniqueTrimmedStorageIDs([]string{serverStorageObjectID(task.StorageKey), serverStorageObjectID(task.SubtitleStorageKey), serverStorageObjectID(task.DownloadStorageKey)})
 }
 
 func releaseUnreferencedStorageObjects(ctx context.Context, userID string, objectIDs []string) error {

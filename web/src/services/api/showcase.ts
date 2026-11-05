@@ -46,7 +46,7 @@ export function getShowcase(id: string, token?: string) {
 export function showcaseCloneLabel(work: ShowcaseWork, userId?: string) {
     if (work.clonedProjectId) return "打开已克隆画布";
     if (work.clonedLogId) return work.type === "image" ? "打开已克隆图片" : "打开已克隆视频";
-    return `克隆 · ${work.price === 0 || work.ownerUserId === userId ? "免费" : `${work.price} 点券`}`;
+    return `克隆 · ${work.price === 0 || work.ownerUserId === userId ? "免费" : `${work.price} 算力点`}`;
 }
 
 export function publishShowcase(input: PublishShowcaseInput, token: string) {

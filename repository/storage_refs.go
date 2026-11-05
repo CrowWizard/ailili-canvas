@@ -268,7 +268,7 @@ func ListCanvasAudioTasksForStorageRefs() ([]model.CanvasAudioTask, error) {
 		return nil, err
 	}
 	var tasks []model.CanvasAudioTask
-	err = db.Select("id", "user_id", "source_id", "storage_key").Where("storage_key <> ''").Find(&tasks).Error
+	err = db.Select("id", "user_id", "source_id", "storage_key", "subtitle_storage_key", "download_storage_key").Where("storage_key <> '' OR subtitle_storage_key <> '' OR download_storage_key <> ''").Find(&tasks).Error
 	return tasks, err
 }
 
@@ -292,7 +292,7 @@ func ListUserCanvasAudioTasksBySource(userID, sourceID string, nodeIDs []string)
 		return nil, err
 	}
 	var tasks []model.CanvasAudioTask
-	query := db.Select("id", "user_id", "source_id", "storage_key").Where("user_id = ? AND source = ? AND source_id = ?", userID, "canvas", sourceID)
+	query := db.Select("id", "user_id", "source_id", "storage_key", "subtitle_storage_key", "download_storage_key").Where("user_id = ? AND source = ? AND source_id = ?", userID, "canvas", sourceID)
 	if len(nodeIDs) > 0 {
 		query = query.Where("node_id IN ?", nodeIDs)
 	}

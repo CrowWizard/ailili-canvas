@@ -155,6 +155,7 @@ func New() *gin.Engine {
 	v1.POST("/audio/speech", gin.WrapF(handler.AIAudioSpeech))
 	v1.GET("/tts/voices", gin.WrapF(handler.AITTSVoices))
 	v1.GET("/billing", gin.WrapF(handler.UserBillingCharges))
+	v1.GET("/credits", gin.WrapF(handler.UserCredits))
 	v1.GET("/credit-logs", gin.WrapF(handler.UserCreditLogs))
 	v1.GET("/promotion", gin.WrapF(handler.UserPromotion))
 	v1.POST("/promotion/check-in", gin.WrapF(handler.UserPromotionCheckIn))
@@ -298,6 +299,13 @@ func New() *gin.Engine {
 	})
 	admin.GET("/credit-logs", gin.WrapF(handler.AdminCreditLogs))
 	admin.GET("/billing", gin.WrapF(handler.AdminBillingCharges))
+	admin.POST("/billing/phone/send", gin.WrapF(handler.AdminSendPhoneVerification))
+	admin.POST("/billing/phone/verify", gin.WrapF(handler.AdminVerifyPhone))
+	admin.GET("/users/:id/frozen-cleanup", func(c *gin.Context) { handler.AdminUserFrozenPreview(c.Writer, c.Request, c.Param("id")) })
+	admin.POST("/users/:id/frozen-cleanup", func(c *gin.Context) { handler.AdminUserFrozenCleanup(c.Writer, c.Request, c.Param("id")) })
+	admin.POST("/billing/:id/unfreeze", func(c *gin.Context) {
+		handler.AdminManualUnfreezeBillingCharge(c.Writer, c.Request, c.Param("id"))
+	})
 	admin.POST("/billing/:id/resolve", func(c *gin.Context) {
 		handler.AdminResolveBillingCharge(c.Writer, c.Request, c.Param("id"))
 	})

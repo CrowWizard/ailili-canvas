@@ -5,6 +5,15 @@ description: 业务接口统一响应结构与前端处理约定
 
 # 接口响应约定
 
+## 算力点查询与刷新
+
+- `GET /api/v1/credits` 独立经过业务鉴权，只查询当前账号，不接受其他用户 ID。成功返回 `{ code: 0, data: { credits, frozenCredits, availableCredits }, msg: "ok" }`，分别为总额、冻结和可用算力点，可用值按总额减冻结计算。响应为 `Cache-Control: no-store`，不返回身份字段，不续写认证 cookie。鉴权中间件已读取最新数据库用户，查询服务复用该上下文，不额外查一次用户。
+- 前端普通业务不先请求 `/api/auth/me`；该接口继续用于启动恢复、身份重试和认证 cookie 校正。生成成功、异步任务成功受理及签到／奖励／兑换／转积分／付费克隆／管理端账单处理成功后，改用独立算力点查询。
+- 图片、音频和视频任务查询只在成功／失败等终态刷新，`queued`／`processing` 不刷新；批量图片查询遵循同一规则。Agent 运行受理成功刷新一次，后续仅终态快照、状态事件或查询触发，`running`／`waiting`、事件重连和任意连接结束不刷新。视频沿用现有成功／失败别名判断。
+- 同一浏览器页面内 100ms 窗口合并刷新，查询进行中出现新事件时补查；按账号、会话和任务类型／ID 去重重复终态，内存记录最多保留最近 1000 个已确认任务。查询失败或响应无效时保留旧余额，后续同任务终态允许再查；切账号丢弃旧响应，不把余额响应中的其他字段写入身份。
+- 尚未提交、明确业务拒绝不触发刷新。生成提交超时、传输结果未知或响应明确标记 `X-Billing-State: awaiting_usage` 的相关生成路径可额外刷新，查询失败不自动重提生成；任务轮询网络错误本身不触发刷新。
+- 图片／音频受理响应可能早于后台冻结，首次受理刷新也可能早于冻结入账；按终态刷新策略，排队／处理中不会补查该变化，显示可能等到终态才更新。这只调整显示查询，不改变冻结、结算、请求限流、任务执行或工作区保存。
+
 ## 作品定价与克隆
 
 - 发布作品接受 `price`，默认 0，只允许 0 到 2147483647 的整数点券。公开列表和详情返回价格；有效登录身份可额外返回本人 `clonedProjectId`，匿名仍可浏览。响应保持 `no-store`，前端查询缓存按账号和会话隔离。
@@ -12,6 +21,8 @@ description: 业务接口统一响应结构与前端处理约定
 - 付费作品（`price > 0`）公开详情在服务端移除提示词、反向提示词、分镜／全景提示词、创作内容、音频指令和文字／配置节点正文；免费作品保持原内容。过滤只作用于公开响应，不修改克隆使用的原始快照；媒体结果仍可公开浏览，不提供媒体 DRM。已购买账号在展示详情中也不返回这些提示词，可进入已克隆画布查看副本。
 
 画布图片任务完成时，`image_urls` 返回本次上游全部已存储图片 URL，`image_url`／`url` 保留首张入口；`storageKey`、尺寸、字节和 MIME 字段描述首张，不应套用为其余图片的文件元数据。前端必须保留并展示完整结果数组，不以首图覆盖其余输出。
+
+画布 Seed-Audio 任务仍返回统一音频任务结构。成功时 `url`／`audio_url`、`storageKey`、`mimeType`、`bytes` 和 `durationMs` 描述可播放的服务端产物；`originalDurationMs` 保存供应商原始生成时长。开启字幕后，`subtitleStorageKey`／`subtitleUrl` 指向服务端保存的 JSON 字幕；请求 PCM 时，`downloadStorageKey`／`downloadUrl`／`downloadMimeType` 指向原始 PCM 下载产物，播放入口仍使用已封装的可播放音频。供应商临时 URL 和 Base64 不作为画布长期结果。明确失败或结果未知不返回伪成功音频。
 
 后端业务接口统一返回 JSON：
 
@@ -256,7 +267,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 | POST 路径 | 请求及返回的 data |
 | --- | --- |
-| `/api/admin/settings/public/models` | `{ availableModels, defaultModel, defaultImageModel, defaultVideoModel, defaultTextModel }` |
+| `/api/admin/settings/public/models` | `{ availableModels, defaultModel, defaultImageModel, defaultVideoModel, defaultTextModel, defaultAudioModel }` |
 | `/api/admin/settings/public/pricing` | 模型价格数组，清空时显式提交 `[]` |
 | `/api/admin/settings/public/prompts` | `{ image, video, text, workflow, workflowAgent }` |
 | `/api/admin/settings/public/access` | `{ allowRegister, allowCustomChannel }`，两个开关都需明确填写 |
@@ -266,7 +277,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 各接口只更新对应组的字段或子表，不用客户端整份快照覆盖其他组；价格与档位在同一事务内提交，失败保持原价格。独立保存成功仅返回本组规范化结果，前端只回填本组，保留其他组未保存的草稿。公开保存不解析私有 JSON，也不校验无关组价格；私有渠道、日志开关与容量统计保存不再写公开配置。公开读取不包含渠道密钥，已冻结账单的价格快照不受改价影响。
 
-新账号或未保存个人配置时，`GET /api/v1/user-config` 正常返回 HTTP `200` 与 `code: 0`，可以不包含 `modelConfig`；初始 ETag 为 `"0"`。不存在个人配置不是读取失败，不因读取而创建个人配置或写入系统默认模型。前端从公开系统设置和已启用模型目录计算有效默认值；有效个人选择优先，系统默认值只作为未指定或不可用时的回退。
+新账号或未保存个人配置时，`GET /api/v1/user-config` 正常返回 HTTP `200` 与 `code: 0`，可以不包含 `modelConfig`；初始 ETag 为 `"0"`。不存在个人配置不是读取失败，不因读取而创建个人配置或写入系统默认模型。`GET /api/settings` 返回公共默认音频模型；user-config 响应的 `generationOverrides.audioModel` 标识是否保存了个人音频模型选择。用户个人音频模型优先于公共值；视频参数仍由个人配置或节点 metadata 决定。
 
 ## 本地账号注册
 

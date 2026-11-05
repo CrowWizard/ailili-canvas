@@ -289,7 +289,7 @@ model/setting.go
 支持的 AI 渠道协议包括：
 
 ```text
-OpenAI、Gemini、H32API、APIMart、MiMo
+OpenAI、Gemini、H32API、APIMart、MiMo、Volcengine Speech
 ```
 
 所有已登录账号（包括新注册用户和管理员）均可直接查询及使用全局已启用模型，无需逐用户授权或预先创建 `user_ai_models` 记录。后端校验模型全局启用状态后，按模型 ID 从后台私有渠道选择匹配渠道；同一模型存在多个可用渠道时，按渠道权重选择。`user_ai_models` 仅保存文本、图片、视频、音频四类个人默认模型偏好，不参与权限或渠道选路；保存默认模型时只允许选择全局启用且类型匹配的模型。用户级 NewAPI 登录凭据和 Token 不参与选路，计费、限流及账号登录和禁用规则保持不变。

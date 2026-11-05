@@ -572,9 +572,18 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `channel_id` | string | 模型渠道 ID |
 | `status` | string | 状态：`queued`、`processing`、`completed`、`failed` |
 | `progress` | number | 生成进度 |
-| `prompt` | text | 提示词 |
-| `audio_url` | text | 完成后音频 URL |
-| `storage_key` | string | 存储对象 key |
+| `prompt` | text | 提交时的音频描述与演绎提示词 |
+| `audio_url` | text | 完成后可播放音频 URL；Seed-Audio 完成后为服务端存储地址 |
+| `storage_key` | string | 播放音频存储对象 key |
+| `mime_type` | string | 播放音频 MIME |
+| `bytes` | number | 播放音频字节数 |
+| `duration_ms` | number | 实际播放音频时长（毫秒） |
+| `original_duration_ms` | number | Seed-Audio 返回的原始生成时长（毫秒），与变速后的播放时长分开保存 |
+| `subtitle_storage_key` | string | 可选字幕 JSON 存储对象 key |
+| `subtitle_url` | text | 可选字幕 JSON 服务端 URL |
+| `download_storage_key` | string | 可选原始下载产物存储对象 key，例如 PCM |
+| `download_url` | text | 可选原始下载产物服务端 URL |
+| `download_mime_type` | string | 可选原始下载产物 MIME |
 | `error` | text | 失败摘要 |
 | `error_detail` | text | 失败详情 |
 | `created_at` | string | 创建时间 |
@@ -587,12 +596,12 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 
 ### public_configs
 
-公开基础配置表，唯一配置行的 `id = 1`，不使用 JSON 列。
+公开基础配置表，唯一配置行的 `id = 1`；各类默认模型存为字符串列。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | number | 主键，约束为 1 |
-| `default_model` / `default_image_model` / `default_video_model` / `default_text_model` | string | 各类默认模型 |
+| `default_model` / `default_image_model` / `default_video_model` / `default_text_model` / `default_audio_model` | string | 各类默认模型 |
 | `system_prompt` | text | 通用提示词投影 |
 | `image_system_prompt` / `video_system_prompt` / `text_system_prompt` | text | 图片、视频、文本系统提示词 |
 | `workflow_system_prompt` / `workflow_agent_prompt` | text | 工作流运行与创建提示词 |
@@ -663,7 +672,7 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo；不恢复 KIE、Grok2API 或旧 MiniMax 专用协议 |
+| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo、Volcengine Speech；不恢复 KIE、Grok2API 或旧 MiniMax 专用协议 |
 | `name` | string | 渠道名称 |
 | `baseUrl` | string | 渠道接口地址 |
 | `apiKey` | string | 渠道密钥 |

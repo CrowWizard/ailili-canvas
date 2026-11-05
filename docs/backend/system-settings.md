@@ -5,15 +5,15 @@ description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 
 # 系统配置数据结构
 
-公开配置按明确字段存入 `public_configs`，模型列表存入 `public_model_options`，价格和档位分别存入 `model_prices`、`image_price_tiers`、`video_price_tiers`，均不使用 JSON 列。`settings` 表只读写 `private` JSON 配置。详细字段见 [数据库结构](./backend-database.md#public_configs)。
+公开配置按明确字段存入 `public_configs`；默认模型存为字符串列。模型列表存入 `public_model_options`，价格和档位分别存入 `model_prices`、`image_price_tiers`、`video_price_tiers`。`settings` 表只读写 `private` JSON 配置。详细字段见 [数据库结构](./backend-database.md#public_configs)。
 
-后台公开配置分为「模型与默认值」「模型算力点」「系统提示词」「访问控制」，每组有独立保存按钮，只提交本组内容；没有公开配置总保存按钮或整体 JSON 编辑。其他组未保存的草稿不会被提交或回填覆盖。私有配置保留原编辑方式，但只保存私有配置。
+后台公开配置分为「模型与默认值」「模型算力点」「系统提示词」「访问控制」，每组有独立保存按钮，只提交本组内容；没有公开配置总保存按钮或整体 JSON 编辑。公共音频配置仅选择默认音频模型，不设置音频生成参数。私有配置保留原编辑方式，但只保存私有配置。
 
 私有配置中的 `usageReport` 用于 new-api 上游消耗同步和日报 Webhook。同步任务复用每个渠道的 API Key，请求渠道根地址下的 `/api/log/token`，只查询 `type=2` 消费记录。`dailyCron` 默认每天 09:00，按 `Asia/Shanghai` 统计前一天；`syncCron` 默认每 10 分钟。`dailyEnabled` 和 `thresholdAlertsEnabled` 分别控制日报与告警（未设置时默认开启），`overlapMinutes` 是默认重叠窗口（1–1440 分钟，默认 10）。渠道的 `upstreamUsage.dailyThreshold` 只比较 new-api 原始 `quota`，不换算货币单位；渠道可覆盖重叠分钟数。`pageSize` 达到返回上限时会记录同步错误、保留游标以便重试，避免静默漏算。管理员可手动同步并查看各渠道最近状态及错误。
 
-`GET /api/settings` 和管理员 `GET /api/admin/settings` 的读取对象不变，HTTP 响应仍为 `{ code, data, msg }`。写入使用 `POST /api/admin/settings/public/models|pricing|prompts|access` 及 `/api/admin/settings/private`，请求和响应只包含本组；旧整体写入入口已移除。字段见 [接口约定](./api-response.md#系统配置)。
+`GET /api/settings` 和管理员 `GET /api/admin/settings` 的读取对象不变，HTTP 响应仍为 `{ code, data, msg }`。写入使用 `POST /api/admin/settings/public/models|pricing|prompts|access` 及 `/api/admin/settings/private`，请求和响应只包含本组。models 组额外保存系统默认音频模型。字段见 [接口约定](./api-response.md#系统配置)。
 
-读取配置以一条 PostgreSQL 聚合查询获取私有配置、公开字段、模型及价格档位，使用同一语句快照，减少串行数据库往返；不增加进程缓存，其他实例成功保存的设置在下一次读取可见。保存计价时批量读取模型类型，避免逐模型查询。普通用户响应仍不包含渠道密钥。
+`defaultAudioModel` 是没有个人音频模型选择时的公共回退模型 ID，不设置音色、格式、语速或指令。视频仅配置公共默认模型；视频生成参数仍由用户个人配置或画布节点 metadata 决定。
 
 **切换提醒：不兼容或自动导入旧 `settings.public` JSON，需重新填写并保存公开配置及价格；未定价模型保持拒绝调用，不会默认免费。**
 
@@ -22,27 +22,11 @@ description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 ```json
 {
   "modelChannel": {
-    "availableModels": ["gpt-5.5", "gpt-image-2", "video-example"],
-    "modelCosts": [
-      { "model": "gpt-5.5", "type": "text", "reserveCredits": 0, "text": { "inputCredits": 1000, "outputCredits": 4000, "cachedInputCredits": 100 } },
-      { "model": "gpt-image-2", "type": "image", "reserveCredits": 0, "image": { "rules": [{ "size": "1024x1024", "quality": "high", "credits": 10 }] } },
-      { "model": "video-example", "type": "video", "reserveCredits": 0, "video": { "unit": "second", "rules": [{ "size": "720p", "audio": "any", "credits": 2 }] } }
-    ],
-    "defaultModel": "gpt-image-2",
-    "defaultImageModel": "gpt-image-2",
-    "defaultTextModel": "gpt-5.5",
-    "systemPrompt": "",
-    "allowCustomChannel": true
-  },
-  "auth": {
-    "allowRegister": true
+    "defaultAudioModel": "seed-audio-1.0"
   }
 }
 ```
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `modelChannel` | object | 模型渠道公开配置组 |
+公共音频默认值只保存模型 ID；音频生成参数仍由个人配置和画布节点设置负责。
 | `auth` | object | 认证相关公开配置 |
 
 `modelChannel` 字段：
@@ -55,6 +39,7 @@ description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 | `defaultImageModel` | string | 默认图片模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedream`、`image`、`gpt-image` 模型 |
 | `defaultVideoModel` | string | 默认视频模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedance`、`video` 模型 |
 | `defaultTextModel` | string | 默认文本模型，从 `availableModels` 中选择；为空或失效时优先选择非图片/视频模型 |
+| `defaultAudioModel` | string | 公共默认音频模型 ID；不配置音色、格式、语速或音频指令 |
 | `systemPrompt` | string | 系统提示词 |
 | `allowCustomChannel` | boolean | 保留的本地渠道偏好开关；不能绕过登录账号的全局模型启用校验和后台私有渠道 |
 
@@ -151,7 +136,7 @@ description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo |
+| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo、Volcengine Speech |
 | `name` | string | 渠道名称 |
 | `baseUrl` | string | 渠道接口地址 |
 | `apiKey` | string | 渠道密钥 |

@@ -38,6 +38,7 @@
 - [待测试](progress/pending-test.md)
 - [TODO](progress/todo.md)
 - [视频拆解到画布：研究与实施计划](progress/video-to-canvas-plan.md)
+- [音频节点修改计划：Seed-Audio 1.0](progress/audio-node-seed-audio-plan.md)
 - [图片节点高级功能实施计划](../.autohand/plans/finished/image-node-advanced-features-plan.md)
 - [画布 Agent 与媒体任务可靠性改进计划](../.autohand/plans/canvas-agent-media-reliability-plan.md)
 

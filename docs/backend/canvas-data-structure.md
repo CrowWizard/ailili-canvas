@@ -109,23 +109,37 @@ type CanvasNodeMetadata = {
   status?: "idle" | "success" | "loading" | "error";
   errorDetails?: string;
   fontSize?: number;
-  generationMode?: "text" | "image" | "video";
+  generationMode?: "text" | "image" | "video" | "audio";
   model?: string;
+  seedAudio?: {
+    referenceMode: "free" | "voice" | "audio" | "image";
+    speaker: string;
+    format: "mp3" | "wav" | "pcm" | "ogg_opus";
+    sampleRate: number;
+    speechRate: number;
+    loudnessRate: number;
+    pitchRate: number;
+    enableSubtitle: boolean;
+    aigcWatermark: boolean;
+    metadataWatermark: boolean;
+  };
+  seedAudioReferenceNodeIds?: string[];
+  seedAudioReferenceDrafts?: { audio: string[]; image: string[] };
   size?: string;
   count?: number;
   naturalWidth?: number;
   naturalHeight?: number;
   freeResize?: boolean;
-  isBatchRoot?: boolean;
-  batchRootId?: string;
-  batchChildIds?: string[];
-  primaryImageId?: string;
-  imageBatchExpanded?: boolean;
-  inputOrder?: string[];
   storageKey?: string;
   mimeType?: string;
   bytes?: number;
-};
+  durationMs?: number;
+  originalDurationMs?: number;
+  subtitleStorageKey?: string;
+  subtitleUrl?: string;
+  downloadStorageKey?: string;
+  downloadUrl?: string;
+  downloadMimeType?: string;
 ```
 
 

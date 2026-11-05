@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/google/uuid"
@@ -414,4 +415,48 @@ func TestUsageReportDeliveryFailureCanBeReclaimed(t *testing.T) {
 	if err != nil || !claimed {
 		t.Fatalf("retry claim = %v, %v", claimed, err)
 	}
+}
+
+func TestManualUnfreezeRequiresOneHourAndPreservesTotalBalance(t *testing.T) {
+	db := billingTestDB(t)
+	user := billingTestUser(t, db, 100)
+	old := time.Now().Add(-61 * time.Minute).UTC().Format(time.RFC3339Nano)
+	charge := billingTestCharge(user.ID, 20)
+	charge, err := reserveBillingCharge(db, charge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.BillingCharge{}).Where("id = ?", charge.ID).Update("created_at", old).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manualUnfreezeBillingCharge(db, charge.ID, time.Now().UTC().Format(time.RFC3339Nano), "核对确认失败"); err != nil {
+		t.Fatal(err)
+	}
+	billingAssertBalance(t, db, user.ID, 100, 0)
+	var log model.CreditLog
+	if err := db.Where("related_id = ? AND type = ?", charge.ID, model.CreditLogTypeManualUnfreeze).First(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	if log.Amount != 0 || log.FrozenChange != -20 || log.Balance != 100 {
+		t.Fatalf("unexpected manual unfreeze log: %+v", log)
+	}
+	if _, err := manualUnfreezeBillingCharge(db, charge.ID, time.Now().UTC().Format(time.RFC3339Nano), "重复操作"); !errors.Is(err, ErrBillingAlreadySettled) {
+		t.Fatalf("repeat unfreeze error = %v", err)
+	}
+}
+
+func TestManualUnfreezeRejectsYoungCharge(t *testing.T) {
+	db := billingTestDB(t)
+	user := billingTestUser(t, db, 100)
+	charge, err := reserveBillingCharge(db, billingTestCharge(user.ID, 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.BillingCharge{}).Where("id = ?", charge.ID).Update("created_at", time.Now().UTC().Format(time.RFC3339Nano)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manualUnfreezeBillingCharge(db, charge.ID, time.Now().UTC().Format(time.RFC3339Nano), "test"); !errors.Is(err, ErrBillingTooYoung) {
+		t.Fatalf("young charge error = %v", err)
+	}
+	billingAssertBalance(t, db, user.ID, 100, 20)
 }

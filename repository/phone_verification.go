@@ -84,6 +84,7 @@ func ReservePhoneVerification(ctx context.Context, userID, phone, codeHash strin
 		}
 		return tx.Save(&verification).Error
 	})
+	return err
 }
 
 // FinishPhoneVerificationSend activates only this exact successful reservation.
@@ -257,4 +258,55 @@ func phoneVerificationTooSoon(sentAt string, current time.Time) bool {
 	}
 	sent, err := time.Parse(time.RFC3339Nano, sentAt)
 	return err != nil || current.Sub(sent) < time.Minute
+}
+
+// ConsumeAdminPhoneCode validates and consumes a successful SMS challenge for the authenticated admin.
+func ConsumeAdminPhoneCode(ctx context.Context, adminID, phone, code string, matches func(string) bool) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return consumeAdminPhoneCode(db.WithContext(ctx), adminID, phone, code, matches)
+}
+
+func ConsumeAdminPhoneCodeFromDB(db *gorm.DB, adminID, phone, code string, matches func(string) bool) error {
+	return consumeAdminPhoneCode(db, adminID, phone, code, matches)
+}
+
+func consumeAdminPhoneCode(db *gorm.DB, adminID, phone, code string, matches func(string) bool) error {
+	var result error
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var admin model.User
+		if err := tx.First(&admin, "id = ? AND role = ?", adminID, model.UserRoleAdmin).Error; err != nil {
+			return ErrPhoneVerificationInvalid
+		}
+		var account model.PromotionAccount
+		if err := tx.Where("user_id = ?", adminID).First(&account).Error; err != nil || account.Phone == nil || strings.TrimSpace(*account.Phone) == "" || *account.Phone != phone {
+			return ErrPhoneVerificationInvalid
+		}
+		var verification model.PhoneVerification
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&verification, "user_id = ?", adminID).Error; err != nil {
+			return ErrPhoneVerificationInvalid
+		}
+		if verification.Phone != *account.Phone || verification.CodeHash == "" || strings.HasPrefix(verification.CodeHash, phoneVerificationPendingPrefix) || verification.Attempts >= 5 {
+			return ErrPhoneVerificationInvalid
+		}
+		expires, err := time.Parse(time.RFC3339Nano, verification.ExpiresAt)
+		if err != nil || !time.Now().Before(expires) {
+			return ErrPhoneVerificationExpired
+		}
+		if !matches(verification.CodeHash) {
+			verification.Attempts++
+			if err := tx.Save(&verification).Error; err != nil {
+				return err
+			}
+			result = ErrPhoneVerificationInvalid
+			return nil
+		}
+		return tx.Delete(&verification).Error
+	})
+	if err != nil {
+		return err
+	}
+	return result
 }

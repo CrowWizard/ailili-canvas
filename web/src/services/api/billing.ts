@@ -53,6 +53,10 @@ export function fetchAdminBilling(token: string, query: BillingQuery = {}) {
     return apiGet<{ items: AdminBillingCharge[]; total: number }>("/api/admin/billing", compactApiParams(query), token);
 }
 
+export function manuallyUnfreezeAdminBilling(token: string, id: string, reason: string) {
+    return apiPost<BillingCharge>(`/api/admin/billing/${encodeURIComponent(id)}/unfreeze`, { reason }, token);
+}
+
 export function resolveAdminBilling(token: string, id: string, input: ResolveBillingInput) {
     return apiPost<BillingCharge>(`/api/admin/billing/${encodeURIComponent(id)}/resolve`, input, token);
 }
@@ -60,3 +64,20 @@ export function resolveAdminBilling(token: string, id: string, input: ResolveBil
 export function fetchUserBilling(token: string, query: BillingQuery = {}) {
     return apiGet<BillingListResponse>("/api/v1/billing", compactApiParams(query), token);
 }
+
+export type UserCredits = { credits: number; frozenCredits: number; availableCredits: number };
+
+export function fetchUserCredits(token?: string) {
+    return apiGet<UserCredits>("/api/v1/credits", undefined, token);
+}
+
+export type UserFrozenCleanup = {
+    total: number;
+    eligible: number;
+    credits: number;
+    charges: { id: string; status: BillingStatus; credits: number; eligible: boolean; reason?: string }[];
+};
+
+export const sendAdminBillingVerification = (token: string) => apiPost<boolean>("/api/admin/billing/phone/send", {}, token);
+export const previewUserFrozenCleanup = (token: string, userId: string) => apiGet<UserFrozenCleanup>(`/api/admin/users/${encodeURIComponent(userId)}/frozen-cleanup`, {}, token);
+export const cleanupUserFrozenCredits = (token: string, userId: string, code: string) => apiPost<UserFrozenCleanup>(`/api/admin/users/${encodeURIComponent(userId)}/frozen-cleanup`, { code }, token);

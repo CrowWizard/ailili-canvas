@@ -28,7 +28,7 @@ func ListUsers(q model.Query) ([]model.AdminUser, int64, error) {
 	}
 
 	var users []model.AdminUser
-	err = tx.Select("users.*, COALESCE(promotion_accounts.phone, '') AS phone").Order("users.created_at desc").Offset(q.Offset()).Limit(q.PageSize).Find(&users).Error
+	err = tx.Select("users.*, COALESCE(promotion_accounts.phone, '') AS phone, COALESCE(NULLIF(TRIM(inviter.username), ''), '') AS inviter_username").Joins("LEFT JOIN users AS inviter ON inviter.id = users.inviter_id").Order("users.created_at desc").Offset(q.Offset()).Limit(q.PageSize).Find(&users).Error
 	return users, total, err
 }
 
@@ -103,7 +103,6 @@ func saveUser(db *gorm.DB, user model.User) (model.User, error) {
 	return user, err
 }
 
-
 func ListCreditLogs(q model.Query) ([]model.CreditLog, int64, error) {
 	db, err := DB()
 	if err != nil {
@@ -116,7 +115,7 @@ func listCreditLogs(db *gorm.DB, q model.Query) ([]model.CreditLog, int64, error
 	q.Normalize()
 	tx := db.Model(&model.CreditLog{}).Joins("LEFT JOIN users ON users.id = credit_logs.user_id")
 	if q.Type == "freeze" {
-		tx = tx.Where("credit_logs.type IN ?", []model.CreditLogType{model.CreditLogTypeAIFreeze, model.CreditLogTypeAIUnfreeze, model.CreditLogTypeAIRefund})
+		tx = tx.Where("credit_logs.type IN ?", []model.CreditLogType{model.CreditLogTypeAIFreeze, model.CreditLogTypeAIUnfreeze, model.CreditLogTypeAIRefund, model.CreditLogTypeManualUnfreeze})
 	} else if q.Type != "" {
 		tx = tx.Where("credit_logs.type = ?", q.Type)
 	}
@@ -152,7 +151,6 @@ func listUserCreditLogs(db *gorm.DB, userID string, q model.Query) ([]model.Cred
 	err := tx.Order("created_at desc").Order("id desc").Offset(q.Offset()).Limit(q.PageSize).Find(&logs).Error
 	return logs, total, err
 }
-
 
 // DeleteUser 删除指定用户。
 func DeleteUser(id string) error {

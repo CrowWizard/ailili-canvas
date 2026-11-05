@@ -2,7 +2,9 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/google/uuid"
@@ -15,6 +17,7 @@ var (
 	ErrBillingNotFound            = errors.New("billing charge not found")
 	ErrBillingInsufficientCredits = errors.New("insufficient available credits")
 	ErrBillingAwaitingPayment     = errors.New("billing charge awaits payment")
+	ErrBillingTooYoung            = errors.New("billing charge must be at least one hour old")
 	ErrBillingBalanceBelowFrozen  = errors.New("balance cannot be below frozen credits")
 	ErrBillingInvariant           = errors.New("invalid billing balance state")
 	ErrBillingAlreadySettled      = errors.New("settled billing cannot be refunded as a reservation")
@@ -185,6 +188,61 @@ func refundBillingCharge(db *gorm.DB, id, reason, updatedAt string) (model.Billi
 	})
 }
 
+func ManualUnfreezeBillingCharge(id, updatedAt, reason string) (model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return model.BillingCharge{}, err
+	}
+	return manualUnfreezeBillingCharge(db, id, updatedAt, reason)
+}
+
+func manualUnfreezeBillingCharge(db *gorm.DB, id, updatedAt, reason string) (model.BillingCharge, error) {
+	return updateBillingCharge(db, id, func(tx *gorm.DB, user *model.User, charge *model.BillingCharge) error {
+		if charge.Status != model.BillingReserved && charge.Status != model.BillingAwaitingUsage {
+			return ErrBillingAlreadySettled
+		}
+		createdAt, err := parseBillingTimestamp(charge.CreatedAt)
+		if err != nil || time.Since(createdAt) < time.Hour {
+			return ErrBillingTooYoung
+		}
+		if strings.TrimSpace(reason) == "" {
+			return errors.New("manual unfreeze reason is required")
+		}
+		if charge.Type == model.AIModelTypeVideo {
+			var tasks []model.VideoTask
+			if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("billing_id = ?", charge.ID).Find(&tasks).Error; err != nil {
+				return err
+			}
+			if !AdminVideoRefundAllowed(*charge, tasks) {
+				return ErrBillingVideoRefundUnsafe
+			}
+		}
+		if !validBillingReservation(*user, *charge) {
+			return ErrBillingInvariant
+		}
+		user.FrozenCredits -= charge.ReservedCredits
+		charge.Status = model.BillingRefunded
+		charge.Reason = fmt.Sprintf("管理员手动解除冻结：%s", strings.TrimSpace(reason))
+		charge.UpdatedAt = updatedAt
+		if err := saveBillingBalance(tx, *user, updatedAt); err != nil {
+			return err
+		}
+		if err := tx.Save(charge).Error; err != nil {
+			return err
+		}
+		return createBillingLog(tx, *user, *charge, model.CreditLogTypeManualUnfreeze, 0, -charge.ReservedCredits, "手动解除："+strings.TrimSpace(reason), updatedAt)
+	})
+}
+
+func parseBillingTimestamp(value string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05"} {
+		if timestamp, err := time.Parse(layout, value); err == nil {
+			return timestamp, nil
+		}
+	}
+	return time.Time{}, errors.New("invalid billing timestamp")
+}
+
 func applyBillingRefund(tx *gorm.DB, user *model.User, charge *model.BillingCharge, reason, updatedAt string) error {
 	if !validBillingReservation(*user, *charge) {
 		return ErrBillingInvariant
@@ -193,8 +251,12 @@ func applyBillingRefund(tx *gorm.DB, user *model.User, charge *model.BillingChar
 	charge.Status = model.BillingRefunded
 	charge.Reason = reason
 	charge.UpdatedAt = updatedAt
-	if err := saveBillingBalance(tx, *user, updatedAt); err != nil { return err }
-	if err := tx.Save(charge).Error; err != nil { return err }
+	if err := saveBillingBalance(tx, *user, updatedAt); err != nil {
+		return err
+	}
+	if err := tx.Save(charge).Error; err != nil {
+		return err
+	}
 	// Reservations never debit Credits: release frozen funds without minting balance.
 	return createBillingLog(tx, *user, *charge, model.CreditLogTypeAIRefund, 0,
 		-charge.ReservedCredits, "模型调用退款解除冻结", updatedAt)
@@ -330,4 +392,14 @@ func validBillingReservation(user model.User, charge model.BillingCharge) bool {
 
 func billingTerminal(status model.BillingStatus) bool {
 	return status == model.BillingSettled || status == model.BillingRefunded
+}
+
+func ListUserFrozenBillingCharges(userID string) ([]model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	var charges []model.BillingCharge
+	err = db.Where("user_id = ? AND status IN ?", userID, []model.BillingStatus{model.BillingReserved, model.BillingAwaitingUsage, model.BillingAwaitingPayment}).Order("created_at ASC").Find(&charges).Error
+	return charges, err
 }

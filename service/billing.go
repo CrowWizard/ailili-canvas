@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
@@ -346,6 +347,104 @@ func ResolveBillingCharge(ctx context.Context, id string, usage *model.BillingUs
 	return billing.Charge, err
 }
 
+type UserFrozenCleanupPreview struct {
+	Total    int                     `json:"total"`
+	Eligible int                     `json:"eligible"`
+	Credits  int                     `json:"credits"`
+	Charges  []UserFrozenCleanupItem `json:"charges"`
+}
+type UserFrozenCleanupItem struct {
+	ID       string              `json:"id"`
+	Status   model.BillingStatus `json:"status"`
+	Credits  int                 `json:"credits"`
+	Eligible bool                `json:"eligible"`
+	Reason   string              `json:"reason,omitempty"`
+}
+
+func PreviewUserFrozenCleanup(ctx context.Context, userID string) (UserFrozenCleanupPreview, error) {
+	if _, exists, err := repository.GetUserByID(userID); err != nil {
+		return UserFrozenCleanupPreview{}, err
+	} else if !exists {
+		return UserFrozenCleanupPreview{}, errors.New("用户不存在")
+	}
+	if _, err := billingActor(ctx, true); err != nil {
+		return UserFrozenCleanupPreview{}, err
+	}
+	charges, err := repository.ListUserFrozenBillingCharges(userID)
+	if err != nil {
+		return UserFrozenCleanupPreview{}, err
+	}
+	preview := UserFrozenCleanupPreview{Total: len(charges)}
+	for _, charge := range charges {
+		item := UserFrozenCleanupItem{ID: charge.ID, Status: charge.Status, Credits: charge.ReservedCredits}
+		switch {
+		case charge.Status == model.BillingAwaitingPayment:
+			item.Reason = "待补足余额，需先人工核对"
+		case charge.Status != model.BillingReserved && charge.Status != model.BillingAwaitingUsage:
+			item.Reason = "账单状态不允许释放"
+		case charge.Type == model.AIModelTypeVideo:
+			item.Reason = "视频账单需单独核对任务状态"
+		case func() bool {
+			t, err := time.Parse(time.RFC3339Nano, charge.CreatedAt)
+			return err != nil || time.Since(t) < time.Hour
+		}():
+			item.Reason = "未满一小时"
+		default:
+			item.Eligible = true
+			preview.Eligible++
+			preview.Credits += charge.ReservedCredits
+		}
+		preview.Charges = append(preview.Charges, item)
+	}
+	return preview, nil
+}
+
+func CleanupUserFrozenCredits(ctx context.Context, userID, code string) (UserFrozenCleanupPreview, error) {
+	admin, err := billingActor(ctx, true)
+	if err != nil {
+		return UserFrozenCleanupPreview{}, err
+	}
+	if err := VerifyAdminPhoneCode(ctx, admin.ID, code); err != nil {
+		return UserFrozenCleanupPreview{}, err
+	}
+	if _, exists, err := repository.GetUserByID(userID); err != nil {
+		return UserFrozenCleanupPreview{}, err
+	} else if !exists {
+		return UserFrozenCleanupPreview{}, errors.New("用户不存在")
+	}
+	preview, err := PreviewUserFrozenCleanup(ctx, userID)
+	if err != nil {
+		return preview, err
+	}
+	for i := range preview.Charges {
+		item := &preview.Charges[i]
+		if !item.Eligible {
+			continue
+		}
+		if _, err := repository.ManualUnfreezeBillingCharge(item.ID, now(), "管理员短信验证后批量清理当前用户冻结"); err != nil {
+			item.Eligible = false
+			item.Reason = "处理失败：" + err.Error()
+			preview.Eligible--
+			preview.Credits -= item.Credits
+		} else {
+			item.Eligible = false
+			item.Reason = "已解除冻结"
+		}
+	}
+	return preview, nil
+}
+
+func ManualUnfreezeBilling(ctx context.Context, id, reason string) (model.BillingCharge, error) {
+	if _, err := billingActor(ctx, true); err != nil {
+		return model.BillingCharge{}, err
+	}
+	charge, err := repository.ManualUnfreezeBillingCharge(strings.TrimSpace(id), now(), reason)
+	if err != nil {
+		return charge, billingServiceError(err)
+	}
+	return charge, nil
+}
+
 func billingActor(ctx context.Context, requireAdmin bool) (model.User, error) {
 	auth, ok := UserFromContext(ctx)
 	if !ok || strings.TrimSpace(auth.ID) == "" {
@@ -386,6 +485,8 @@ func billingServiceError(err error) error {
 		return safeMessageError{message: "账单不存在"}
 	case errors.Is(err, repository.ErrBillingInsufficientCredits):
 		return safeMessageError{message: "可用算力点不足，无法预授权，请先补足余额"}
+	case errors.Is(err, repository.ErrBillingTooYoung):
+		return safeMessageError{message: "账单创建未满一小时，暂不能手动解除冻结"}
 	case errors.Is(err, repository.ErrBillingAwaitingPayment):
 		return safeMessageError{message: "存在待补款账单，预授权仍保留，请补足余额后联系管理员结算"}
 	case errors.Is(err, repository.ErrBillingBalanceBelowFrozen):

@@ -42,7 +42,8 @@ type User struct {
 
 type AdminUser struct {
 	User
-	Phone string `json:"phone" gorm:"column:phone"`
+	Phone           string `json:"phone" gorm:"column:phone"`
+	InviterUsername string `json:"inviterUsername" gorm:"column:inviter_username"`
 }
 
 // UserList 用户分页结果。
@@ -96,6 +97,7 @@ const (
 	CreditLogTypeAIRefund                CreditLogType = "ai_refund"
 	CreditLogTypeAIFreeze                CreditLogType = "ai_freeze"
 	CreditLogTypeAIUnfreeze              CreditLogType = "ai_unfreeze"
+	CreditLogTypeManualUnfreeze          CreditLogType = "manual_unfreeze"
 	CreditLogTypeRegistrationReward      CreditLogType = "registration_reward"
 	CreditLogTypePhoneVerificationReward CreditLogType = "phone_verification_reward"
 )

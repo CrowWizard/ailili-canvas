@@ -8,14 +8,20 @@ import { App, Button, Card, Col, Flex, Form, Input, InputNumber, Modal, Row, Sel
 import { ReloadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 
-import { fetchAdminBilling, resolveAdminBilling, type AdminBillingCharge, type BillingStatus, type BillingUsage, type ModelPrice, type ResolveBillingInput } from "@/services/api/billing";
+import { fetchAdminBilling, resolveAdminBilling, manuallyUnfreezeAdminBilling, type AdminBillingCharge, type BillingStatus, type BillingUsage, type ModelPrice, type ResolveBillingInput } from "@/services/api/billing";
 import { useUserStore } from "@/stores/use-user-store";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 import { modelTypeLabels } from "@/lib/model-pricing";
 import { BillingAIResults, billingStatusLabels } from "./billing-display";
 
 const statuses = billingStatusLabels;
 const statusColors: Record<BillingStatus, string> = { reserved: "processing", awaiting_usage: "warning", awaiting_payment: "error", settled: "success", refunded: "default" };
 type ResolutionForm = { reason: string; usage: Partial<BillingUsage> };
+
+function canManuallyUnfreeze(bill: AdminBillingCharge) {
+    const created = Date.parse(bill.createdAt);
+    return Number.isFinite(created) && Date.now() - created >= 60 * 60 * 1000 && (bill.status === "reserved" || bill.status === "awaiting_usage");
+}
 
 function BillingUsageSource({ snapshot }: { snapshot: string }) {
     try {
@@ -39,16 +45,26 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
     const [pageSize, setPageSize] = useState(10);
     const [selected, setSelected] = useState<{ bill: AdminBillingCharge; action: "settle" | "refund" } | null>(null);
     const [editUsage, setEditUsage] = useState(false);
+    const [manualTarget, setManualTarget] = useState<AdminBillingCharge | null>(null);
+    const [manualReason, setManualReason] = useState("");
     const [form] = Form.useForm<ResolutionForm>();
     const query = useQuery({ queryKey: ["admin", "billing", token, status, keyword, page, pageSize], queryFn: () => fetchAdminBilling(token, { status, keyword, page, pageSize }), enabled: Boolean(token), retry: false });
     const mutation = useMutation({
         mutationFn: ({ id, input }: { id: string; input: ResolveBillingInput }) => resolveAdminBilling(token, id, input),
         onSuccess: async () => {
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ["admin", "billing"] }), queryClient.invalidateQueries({ queryKey: ["admin", "credit-logs"] }), queryClient.invalidateQueries({ queryKey: ["admin", "users"] }), useUserStore.getState().hydrateUser()]);
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ["admin", "billing"] }), queryClient.invalidateQueries({ queryKey: ["admin", "credit-logs"] }), queryClient.invalidateQueries({ queryKey: ["admin", "users"] }), refreshUserCredits()]);
             message.success("账单已核对处理");
             setSelected(null);
         },
         onError: (error) => message.error(getErrorMessage(error, "账单处理失败")),
+    });
+    const manualUnfreeze = useMutation({
+        mutationFn: (input: { bill: AdminBillingCharge; reason: string }) => manuallyUnfreezeAdminBilling(token, input.bill.id, input.reason),
+        onSuccess: async () => {
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ["admin", "billing"] }), queryClient.invalidateQueries({ queryKey: ["admin", "credit-logs"] }), queryClient.invalidateQueries({ queryKey: ["admin", "users"] }), refreshUserCredits()]);
+            message.success("已手动解除冻结"); setManualTarget(null); setManualReason("");
+        },
+        onError: (error) => message.error(getErrorMessage(error, "手动解除失败")),
     });
     const startResolution = (bill: AdminBillingCharge, action: "settle" | "refund") => {
         if (action === "refund" && !bill.refundAllowed) return;
@@ -140,6 +156,7 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
                     <Space wrap><Button size="small" onClick={() => startResolution(bill, "settle")}>{bill.status === "awaiting_payment" ? "重试结算" : "补录用量结算"}</Button>
                     <Button size="small" danger disabled={!bill.refundAllowed || mutation.isPending} onClick={() => startResolution(bill, "refund")}>解除冻结</Button></Space>
                     {!bill.refundAllowed ? <Typography.Text type="secondary">{bill.refundBlockedReason}</Typography.Text> : null}
+                    <Button size="small" disabled={manualUnfreeze.isPending || !canManuallyUnfreeze(bill)} onClick={() => { setManualTarget(bill); setManualReason(""); }}>手动解除（满一小时）</Button>
                 </Space> : <Typography.Text type="secondary">{bill.status === "refunded" ? "已解除冻结" : "已结算，不可按冻结退款"}</Typography.Text> },
             ]} />
         </Card>
@@ -159,6 +176,11 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
                 </Row> : null}
                 <Form.Item name="reason" label="核对原因（留存审计）" rules={[{ required: true, whitespace: true, message: "请填写核对依据和处理原因" }]}><Input.TextArea rows={3} placeholder="供应商确认的结果、用量来源及处理原因" /></Form.Item>
             </Form>
+        </Modal>
+        <Modal title="确认手动解除冻结" open={Boolean(manualTarget)} confirmLoading={manualUnfreeze.isPending} onCancel={() => setManualTarget(null)} onOk={() => manualTarget && manualUnfreeze.mutate({ bill: manualTarget, reason: manualReason.trim() })} okText="确认解除" cancelText="取消" okButtonProps={{ danger: true, disabled: !manualReason.trim() }}>
+            <Typography.Paragraph type="warning">仅解除该账单冻结，不增加总余额。服务端会再次校验账单已满一小时。</Typography.Paragraph>
+            <Typography.Paragraph>账单：{manualTarget?.id} · 冻结：{manualTarget?.reservedCredits} 算力点</Typography.Paragraph>
+            <Input.TextArea value={manualReason} onChange={(event) => setManualReason(event.target.value)} rows={3} maxLength={1000} placeholder="填写核对依据和手动解除原因（必填）" />
         </Modal>
     </Flex>;
 }

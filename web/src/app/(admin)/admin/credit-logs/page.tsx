@@ -20,6 +20,7 @@ const creditLogTypeLabels: Record<string, string> = {
     ai_refund: "失败返还",
     ai_freeze: "模型预冻结",
     ai_unfreeze: "解除冻结",
+    manual_unfreeze: "手动解除",
 	registration_reward: "注册奖励",
 	phone_verification_reward: "手机验证奖励",
 	check_in: "每日签到",
@@ -113,7 +114,7 @@ export default function AdminCreditLogsPage() {
                                 </Form.Item>
                             </Col>
                             <Col xs={24} md={12} xl={6}>
-                                <Form.Item label="流水类型"><Select value={type} onChange={changeType} options={[{ value: "", label: "全部流水" }, { value: "freeze", label: "全部冻结相关流水" }, { value: "ai_freeze", label: "预冻结" }, { value: "ai_unfreeze", label: "结算解除冻结" }, { value: "ai_refund", label: "退款解除冻结" }]} /></Form.Item>
+                                <Form.Item label="流水类型"><Select value={type} onChange={changeType} options={[{ value: "", label: "全部流水" }, { value: "freeze", label: "全部冻结相关流水" }, { value: "ai_freeze", label: "预冻结" }, { value: "ai_unfreeze", label: "结算解除冻结" }, { value: "ai_refund", label: "退款解除冻结" }, { value: "manual_unfreeze", label: "手动解除" }]} /></Form.Item>
                             </Col>
                             <Col>
                                 <Form.Item>

@@ -215,6 +215,43 @@ func phoneSMSConfigurationError(settings model.PromotionSettings) error {
 	return nil
 }
 
+func VerifyAdminPhoneCode(ctx context.Context, adminID, code string) error {
+	admin, exists, err := repository.GetUserByID(adminID)
+	if err != nil || !exists || admin.Role != model.UserRoleAdmin || admin.Status == model.UserStatusBan {
+		return safeMessageError{message: "管理员账户不可用"}
+	}
+	code = strings.TrimSpace(code)
+	if len(code) != 6 {
+		return safeMessageError{message: "验证码格式无效"}
+	}
+	for _, digit := range code {
+		if digit < '0' || digit > '9' {
+			return safeMessageError{message: "验证码格式无效"}
+		}
+	}
+	secret := config.Cfg.JWTSecret
+	if strings.TrimSpace(secret) == "" {
+		return safeMessageError{message: "手机验证安全密钥未配置"}
+	}
+	account, err := repository.GetPromotionAccount(adminID)
+	if err != nil || account.Phone == nil {
+		return safeMessageError{message: "管理员手机号不可用"}
+	}
+	err = repository.ConsumeAdminPhoneCode(ctx, adminID, *account.Phone, code, func(stored string) bool {
+		if len(code) != 6 {
+			return false
+		}
+		for _, digit := range code {
+			if digit < '0' || digit > '9' {
+				return false
+			}
+		}
+		nonce, digest, ok := strings.Cut(stored, ":")
+		return ok && len(nonce) == 32 && len(digest) == sha256.Size*2 && hmac.Equal([]byte(digest), []byte(phoneVerificationDigest(secret, adminID, *account.Phone, code, nonce)))
+	})
+	return phoneVerificationError(err)
+}
+
 func phoneVerificationError(err error) error {
 	switch {
 	case err == nil:
@@ -233,6 +270,8 @@ func phoneVerificationError(err error) error {
 		return safeMessageError{message: "验证码错误次数已达 5 次，请重新发送验证码"}
 	case errors.Is(err, repository.ErrPromotionCredits):
 		return safeMessageError{message: "邀请奖励暂时无法入账，请联系管理员"}
+	case errors.Is(err, repository.ErrPhoneVerificationAttempts):
+		return safeMessageError{message: "验证码错误次数已达上限，请重新发送"}
 	case errors.Is(err, repository.ErrPhoneVerificationExpired):
 		return safeMessageError{message: "验证码已过期，请重新发送"}
 	case errors.Is(err, repository.ErrPhoneVerificationInvalid):
@@ -240,4 +279,16 @@ func phoneVerificationError(err error) error {
 	default:
 		return safeMessageError{message: "手机验证服务暂时不可用，请稍后重试"}
 	}
+}
+
+func SendAdminPhoneVerification(ctx context.Context, adminID string) error {
+	admin, ok, err := repository.GetUserByID(adminID)
+	if err != nil || !ok || admin.Role != model.UserRoleAdmin {
+		return safeMessageError{message: "管理员账户不可用"}
+	}
+	account, err := repository.GetPromotionAccount(adminID)
+	if err != nil || account.Phone == nil || strings.TrimSpace(*account.Phone) == "" {
+		return safeMessageError{message: "请先为管理员账户绑定手机号"}
+	}
+	return SendPhoneVerification(ctx, adminID, *account.Phone)
 }

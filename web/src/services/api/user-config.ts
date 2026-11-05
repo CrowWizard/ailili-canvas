@@ -22,6 +22,7 @@ export type UserConfigPayload = {
         workflows?: boolean;
         assets?: boolean;
     };
+	generationOverrides?: { audioModel: boolean };
 };
 
 export type StorageCapacityResult = {

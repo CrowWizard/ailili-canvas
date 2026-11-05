@@ -53,6 +53,7 @@ type PublicModelChannelSetting struct {
 	DefaultModel           string                   `json:"defaultModel"`
 	DefaultImageModel      string                   `json:"defaultImageModel"`
 	DefaultVideoModel      string                   `json:"defaultVideoModel"`
+	DefaultAudioModel      string                   `json:"defaultAudioModel"`
 	DefaultTextModel       string                   `json:"defaultTextModel"`
 	SystemPrompt           string                   `json:"systemPrompt"`
 	SystemPrompts          SystemPromptSetting      `json:"systemPrompts"`

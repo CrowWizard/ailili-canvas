@@ -6,11 +6,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
 import { ModelPicker } from "@/components/model-picker";
+import { SeedAudioSettings } from "@/components/seed-audio-settings";
+import { workspaceSettingsTheme } from "@/components/image-settings-panel";
 import { audioFormatOptions, audioVoiceOptions, glmTtsFormatOptions, glmTtsVoiceOptions, isGlmTtsModel, normalizeAudioSpeedValue, normalizeGlmTtsFormat, normalizeGlmTtsSpeed, normalizeGlmTtsVoice } from "@/lib/audio-generation";
 import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normalizeGrokTtsFormat, normalizeGrokTtsLanguage, normalizeGrokTtsSpeed } from "@/lib/grok-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions } from "@/lib/mimo-tts";
+import { isSeedAudioModel } from "@/lib/seed-audio";
 import { useConfigStore, useEffectiveConfig, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
@@ -30,6 +33,7 @@ type ModelGroup = {
     optionsLabel: string;
 };
 
+
 const modelGroups: ModelGroup[] = [
     { capability: "image", modelKey: "imageModel", channelKey: "imageChannelId", modelsKey: "imageModels", defaultLabel: "默认生图模型", optionsLabel: "生图模型可选项" },
     { capability: "video", modelKey: "videoModel", channelKey: "videoChannelId", modelsKey: "videoModels", defaultLabel: "默认视频模型", optionsLabel: "视频模型可选项" },
@@ -41,7 +45,6 @@ export function UserModelSettings() {
     const { message, modal } = App.useApp();
     const [savingConfig, setSavingConfig] = useState(false);
     const [loadingConfig, setLoadingConfig] = useState(false);
-    const persistedConfig = useConfigStore((state) => state.config);
     const applyAccountConfig = useConfigStore((state) => state.applyAccountConfig);
     const [draft, setDraft] = useState<Partial<AiConfig> | null>(null);
     const revisionRef = useRef<number | undefined>(undefined);
@@ -59,8 +62,9 @@ export function UserModelSettings() {
     const sessionVersion = useUserStore((state) => state.sessionVersion);
     const modelCosts = useConfigStore((state) => state.publicSettings?.modelChannel.modelCosts);
     const effectiveConfig = useEffectiveConfig();
-    const modelConfig = { ...effectiveConfig, ...draft };
-    const config = { ...persistedConfig, ...draft };
+	const personalGenerationOverrides = useConfigStore((state) => state.personalGenerationOverrides);
+	const modelConfig = { ...effectiveConfig, ...draft };
+	const config = modelConfig;
     const updateDraft = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => {
         dirtyRef.current = true;
         setDraft((current) => ({ ...current, [key]: value }));
@@ -68,6 +72,7 @@ export function UserModelSettings() {
     const glmTts = isGlmTtsModel(modelConfig.audioModel);
     const grokTts = isGrokTtsConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
     const geminiTts = isGeminiTtsModel(modelConfig.audioModel) && isGeminiConfig({ ...modelConfig, model: modelConfig.audioModel, audioModel: modelConfig.audioModel }, modelConfig.audioModel);
+    const seedAudio = isSeedAudioModel(modelConfig.audioModel);
 
     const loadConfig = useCallback(async (discardDraft = false) => {
         if (!token) return;
@@ -89,7 +94,7 @@ export function UserModelSettings() {
             setRemoteChanged(false);
             setModelDirectory(directory);
             setDraft(null);
-            applyAccountConfig(modelConfig, snapshot.revision);
+			applyAccountConfig(modelConfig, snapshot.revision, snapshot.data.generationOverrides);
         } catch (error) {
             if (useUserStore.getState().sessionVersion === version) message.error(getErrorMessage(error, "读取配置失败"));
         } finally {
@@ -127,16 +132,21 @@ export function UserModelSettings() {
             const currentToken = useUserStore.getState().requireLogin();
             const sessionVersion = useUserStore.getState().sessionVersion;
             if (draftSessionRef.current !== sessionVersion) throw new Error("配置尚未加载或登录状态已变化，请刷新配置后重试");
-            const {
-                baseUrl: _baseUrl, apiKey: _apiKey, publicChannels: _publicChannels,
-                models: _models, textModels: _textModels, imageModels: _imageModels, videoModels: _videoModels, audioModels: _audioModels,
-                ...cloudConfig
-            } = { ...modelConfig, channelMode: "remote" as const };
-            const saved = await syncUserModelConfig(currentToken, cloudConfig, revisionRef.current);
+			const {
+				baseUrl: _baseUrl, apiKey: _apiKey, publicChannels: _publicChannels,
+				models: _models, textModels: _textModels, imageModels: _imageModels, videoModels: _videoModels, audioModels: _audioModels,
+				...cloudConfig
+			} = { ...modelConfig, channelMode: "remote" as const };
+			const saveConfig = { ...cloudConfig } as Partial<AiConfig>;
+			if (!personalGenerationOverrides.audioModel && !Object.hasOwn(draft || {}, "audioModel") && !Object.hasOwn(draft || {}, "audioChannelId")) {
+				delete saveConfig.audioModel;
+				delete saveConfig.audioChannelId;
+			}
+			const saved = await syncUserModelConfig(currentToken, saveConfig, revisionRef.current);
             if (sessionVersion !== useUserStore.getState().sessionVersion) throw new Error("登录状态已变更，请重新保存配置");
             revisionRef.current = saved.revision;
             dirtyRef.current = false;
-            applyAccountConfig(saved.data.modelConfig || cloudConfig, saved.revision);
+			applyAccountConfig(saved.data.modelConfig || saveConfig, saved.revision, saved.data.generationOverrides || { audioModel: true });
             closeSettings();
             if (modelIncomplete) message.warning("部分模型尚未配置完整，配置已保存");
             else message.success(shouldPromptContinue ? "配置已保存，请继续刚才的请求" : "配置已保存");
@@ -197,7 +207,7 @@ export function UserModelSettings() {
                                     onBlur={(event) => updateDraft("canvasImageCount", normalizeImageCount(event.target.value))}
                                 />
                             </Form.Item>
-                            {geminiTts ? (
+                            {seedAudio ? null : geminiTts ? (
                                 <Form.Item label="默认 Gemini 音色" className="mb-4">
                                     <Select showSearch optionFilterProp="label" value={normalizeGeminiTtsVoice(config.geminiTtsVoice)} options={geminiTtsVoiceOptions} onChange={(value) => updateDraft("geminiTtsVoice", value)} />
                                 </Form.Item>
@@ -227,7 +237,7 @@ export function UserModelSettings() {
                                     <Select value={normalizeGrokTtsLanguage(config.grokTtsLanguage)} options={grokTtsLanguageOptions} showSearch optionFilterProp="label" onChange={(value) => updateDraft("grokTtsLanguage", value)} />
                                 </Form.Item>
                             ) : null}
-                            {!geminiTts ? (
+                            {!seedAudio && !geminiTts ? (
                                 <Form.Item label="默认音频格式" className="mb-4">
                                     <Select
                                         value={isMimoTtsModel(modelConfig.audioModel) ? config.mimoTtsFormat : glmTts ? normalizeGlmTtsFormat(config.glmTtsFormat) : grokTts ? normalizeGrokTtsFormat(config.grokTtsFormat) : config.audioFormat}
@@ -236,7 +246,7 @@ export function UserModelSettings() {
                                     />
                                 </Form.Item>
                             ) : null}
-                            {!geminiTts && !isMimoTtsModel(modelConfig.audioModel) ? (
+                            {!seedAudio && !geminiTts && !isMimoTtsModel(modelConfig.audioModel) ? (
                                 <Form.Item label="默认音频语速" className="mb-4">
                                     <Input
                                         type="number"
@@ -253,7 +263,22 @@ export function UserModelSettings() {
                                 </Form.Item>
                             ) : null}
                         </div>
-                        {(!isMimoTtsModel(modelConfig.audioModel) || isMimoPresetTtsModel(modelConfig.audioModel) || isMimoVoiceCloneModel(modelConfig.audioModel)) && !glmTts && !grokTts ? (
+                        {seedAudio ? (
+                            <fieldset disabled={loadingConfig || savingConfig} className="mb-4 min-w-0 border-0 p-0">
+                                <legend className="mb-3 text-sm font-medium">默认 Seed-Audio 设置</legend>
+                                <SeedAudioSettings
+                                    config={modelConfig}
+                                    theme={workspaceSettingsTheme}
+                                    globalDefaults
+                                    onChange={(patch) => {
+                                        dirtyRef.current = true;
+                                        setDraft((current) => ({ ...current, seedAudio: { ...modelConfig.seedAudio, ...current?.seedAudio, ...patch } }));
+                                    }}
+                                    onInstructionsChange={(value) => updateDraft("audioInstructions", value)}
+                                />
+                            </fieldset>
+                        ) : null}
+                        {!seedAudio && (!isMimoTtsModel(modelConfig.audioModel) || isMimoPresetTtsModel(modelConfig.audioModel) || isMimoVoiceCloneModel(modelConfig.audioModel)) && !glmTts && !grokTts ? (
                             <Form.Item label="默认音频指令" className="mb-4">
                                 <Input.TextArea rows={2} value={config.audioInstructions} placeholder="例如：自然、温暖、适合旁白。" onChange={(event) => updateDraft("audioInstructions", event.target.value)} />
                             </Form.Item>
@@ -273,3 +298,5 @@ export function UserModelSettings() {
 function normalizeImageCount(value: string) {
     return String(Math.max(1, Math.min(15, Math.floor(Math.abs(Number(value)) || 3))));
 }
+
+

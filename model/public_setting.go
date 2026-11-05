@@ -1,12 +1,12 @@
 package model
 
-// PublicConfig is the single public configuration row; lists and prices live in child tables.
 type PublicConfig struct {
 	ID                      int `gorm:"primaryKey;check:public_config_singleton,id = 1"`
 	DefaultModel            string
 	DefaultImageModel       string
 	DefaultVideoModel       string
 	DefaultTextModel        string
+	DefaultAudioModel       string
 	SystemPrompt            string
 	ImageSystemPrompt       string
 	VideoSystemPrompt       string

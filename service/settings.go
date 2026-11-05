@@ -186,6 +186,7 @@ func normalizePublicSettingWithChannels(setting model.PublicSetting, channels []
 	setting.ModelChannel.DefaultTextModel = repairDefaultModel(setting.ModelChannel.DefaultTextModel, setting.ModelChannel.AvailableModels, isTextModelName)
 	setting.ModelChannel.DefaultImageModel = repairDefaultModel(setting.ModelChannel.DefaultImageModel, setting.ModelChannel.AvailableModels, isImageModelName)
 	setting.ModelChannel.DefaultVideoModel = repairDefaultModel(setting.ModelChannel.DefaultVideoModel, setting.ModelChannel.AvailableModels, isVideoModelName)
+	setting.ModelChannel.DefaultAudioModel = repairDefaultModel(setting.ModelChannel.DefaultAudioModel, setting.ModelChannel.AvailableModels, isAudioModelName)
 	setting.ModelChannel.DefaultModel = repairDefaultModel(setting.ModelChannel.DefaultModel, setting.ModelChannel.AvailableModels, isTextModelName)
 	return setting
 }
@@ -320,10 +321,20 @@ func HTTPClientForChannel(channel model.ModelChannel) *http.Client {
 }
 
 func BuildModelChannelURL(channel model.ModelChannel, path string) string {
+	baseURL := normalizeModelChannelBaseURL(channel.BaseURL)
+	if IsVolcengineSpeechChannel(channel) {
+		lowerBaseURL := strings.ToLower(baseURL)
+		for _, suffix := range []string{"/api/v3", "/v1"} {
+			if strings.HasSuffix(lowerBaseURL, suffix) {
+				baseURL = strings.TrimRight(baseURL[:len(baseURL)-len(suffix)], "/")
+				break
+			}
+		}
+		return baseURL + path
+	}
 	if IsGeminiChannel(channel) {
 		return BuildGeminiChannelURL(channel, path)
 	}
-	baseURL := normalizeModelChannelBaseURL(channel.BaseURL)
 	if IsMiniMaxChannel(channel) {
 		return baseURL + path
 	}
@@ -423,6 +434,16 @@ func repairDefaultModel(current string, models []string, preferred func(string) 
 	return ""
 }
 
+func isAudioModelName(modelName string) bool {
+	name := strings.ToLower(strings.TrimSpace(modelName))
+	for _, marker := range []string{"audio", "tts", "speech", "voice", "music", "sound", "elevenlabs", "suno", "lyrics", "vocal", "midi", "wav"} {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func isVideoModelName(modelName string) bool {
 	name := strings.ToLower(strings.TrimSpace(modelName))
 	return name == "minimax-h3" || strings.Contains(name, "seedance") || strings.Contains(name, "video")
@@ -430,11 +451,11 @@ func isVideoModelName(modelName string) bool {
 
 func isImageModelName(modelName string) bool {
 	name := strings.ToLower(strings.TrimSpace(modelName))
-	return strings.Contains(name, "seedream") || strings.Contains(name, "gpt-image") || strings.Contains(name, "image")
+	return !isVideoModelName(modelName) && !isAudioModelName(modelName) && (strings.Contains(name, "seedream") || strings.Contains(name, "gpt-image") || strings.Contains(name, "image"))
 }
 
 func isTextModelName(modelName string) bool {
-	return !isImageModelName(modelName) && !isVideoModelName(modelName)
+	return !isImageModelName(modelName) && !isVideoModelName(modelName) && !isAudioModelName(modelName)
 }
 
 func normalizeModelChannel(channel model.ModelChannel) model.ModelChannel {

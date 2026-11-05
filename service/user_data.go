@@ -12,9 +12,10 @@ import (
 )
 
 type UserConfigPayload struct {
-	ModelConfig      json.RawMessage       `json:"modelConfig,omitempty"`
-	StorageProvider  *UserStorageProviders `json:"storageProvider,omitempty"`
-	SyncCapabilities map[string]bool       `json:"syncCapabilities,omitempty"`
+	ModelConfig         json.RawMessage       `json:"modelConfig,omitempty"`
+	StorageProvider     *UserStorageProviders `json:"storageProvider,omitempty"`
+	SyncCapabilities    map[string]bool       `json:"syncCapabilities,omitempty"`
+	GenerationOverrides map[string]bool       `json:"generationOverrides,omitempty"`
 }
 
 type StorageObjectProviderInput struct {
@@ -139,11 +140,8 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 		return UserConfigPayload{}, err
 	}
 	result := UserConfigPayload{
-		SyncCapabilities: map[string]bool{
-			"userData":  true,
-			"workflows": true,
-			"assets":    true,
-		},
+		GenerationOverrides: map[string]bool{"audioModel": false},
+		SyncCapabilities:    map[string]bool{"userData": true, "workflows": true, "assets": true},
 	}
 	if !ok {
 		return result, nil
@@ -156,6 +154,7 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 	}
 	result.ModelConfig = mergeUserChannelIDs(result.ModelConfig, config)
 	result.ModelConfig = mergeUserDefaultModels(ctx, user.ID, result.ModelConfig)
+	result.GenerationOverrides = userGenerationOverrides(string(result.ModelConfig), config.GenerationOptions)
 	if strings.TrimSpace(config.StorageProvider) != "" {
 		providers := readUserStorageProviders(config.StorageProvider)
 		var syncFlags struct {
@@ -174,6 +173,20 @@ func CurrentUserConfig(ctx context.Context) (UserConfigPayload, error) {
 		}
 	}
 	return result, nil
+}
+
+func userGenerationOverrides(modelConfig string, options []byte) map[string]bool {
+	result := map[string]bool{"audioModel": false}
+	for _, raw := range [][]byte{[]byte(modelConfig), options} {
+		var values map[string]json.RawMessage
+		if json.Unmarshal(raw, &values) != nil {
+			continue
+		}
+		if _, exists := values["audioModel"]; exists {
+			result["audioModel"] = true
+		}
+	}
+	return result
 }
 
 func sanitizeUserModelConfig(raw json.RawMessage) json.RawMessage {

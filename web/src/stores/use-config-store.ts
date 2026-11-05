@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { localForageStorage } from "@/lib/localforage-storage";
+import { defaultSeedAudioConfig, type SeedAudioConfig } from "@/lib/seed-audio";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { apiGet } from "@/services/api/request";
 import type { AdminPublicSettings } from "@/services/api/admin";
@@ -13,7 +14,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 export type ModelChannel = {
     id: string;
-    protocol: "openai" | "gemini" | "h32api" | "apimart" | "mimo";
+    protocol: "openai" | "gemini" | "h32api" | "apimart" | "mimo" | "volcengine-speech";
     name: string;
     baseUrl: string;
     apiKey: string;
@@ -38,6 +39,7 @@ export type AiConfig = {
     audioFormat: string;
     audioSpeed: string;
     audioInstructions: string;
+    seedAudio?: Partial<SeedAudioConfig>;
     grokTtsVoice: string;
     grokTtsLanguage: string;
     grokTtsFormat: string;
@@ -107,6 +109,7 @@ export const defaultConfig: AiConfig = {
     audioFormat: "mp3",
     audioSpeed: "1",
     audioInstructions: "",
+    seedAudio: defaultSeedAudioConfig,
     grokTtsVoice: "eve",
     grokTtsLanguage: "auto",
     grokTtsFormat: "mp3",
@@ -165,47 +168,41 @@ type ConfigStore = {
     publicSettings: AdminPublicSettings | null;
     isPublicSettingsLoading: boolean;
     isModelDirectoryReady: boolean;
+	personalGenerationOverrides: { audioModel: boolean };
     setModelDirectory: (directory: ModelDirectory) => void;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
-    applyAccountConfig: (config: Partial<AiConfig>, revision: number) => void;
+	applyAccountConfig: (config: Partial<AiConfig>, revision: number, overrides?: { audioModel: boolean }) => void;
     loadPublicSettings: () => Promise<void>;
     isAiConfigReady: (config: AiConfig, model: string, capability?: ModelCapability) => boolean;
     resetAccountConfig: () => void;
     hydrateAccountConfig: (token: string, userId: string) => Promise<void>;
 };
 
-function resolveEffectiveConfig(config: AiConfig, modelChannel: AdminPublicSettings["modelChannel"] | null, directoryReady: boolean) {
-    const channelMode = "remote" as const;
-    if (!modelChannel && !directoryReady) {
-        return { ...config, channelMode, publicChannels: [] };
-    }
-    const mergeModels = (configured: string[], remote: string[]) => Array.from(new Set([...configured, ...remote]));
-    const models = directoryReady ? config.models : mergeModels(config.models, modelChannel?.availableModels || []);
-    const textModels = directoryReady ? config.textModels : mergeModels(config.textModels, filterChannelModelsByCapability(modelChannel?.channels || [], "text", modelChannel?.availableModels || []));
-    const imageModels = directoryReady ? config.imageModels : mergeModels(config.imageModels, filterChannelModelsByCapability(modelChannel?.channels || [], "image", modelChannel?.availableModels || []));
-    const videoModels = directoryReady ? config.videoModels : mergeModels(config.videoModels, filterChannelModelsByCapability(modelChannel?.channels || [], "video", modelChannel?.availableModels || []));
-    const audioModels = directoryReady ? config.audioModels : mergeModels(config.audioModels, filterChannelModelsByCapability(modelChannel?.channels || [], "audio", modelChannel?.availableModels || []));
-    const fallbackTextModel = validDefault(modelChannel?.defaultTextModel || "", textModels) || preferredModel(textModels, isTextModelName) || textModels[0] || "";
-    const fallbackModel = validDefault(modelChannel?.defaultModel || "", textModels) || fallbackTextModel;
-    const fallbackImageModel = validDefault(modelChannel?.defaultImageModel || "", imageModels) || preferredModel(imageModels, isImageModelName) || imageModels[0] || "";
-    const fallbackVideoModel = validDefault(modelChannel?.defaultVideoModel || "", videoModels) || preferredModel(videoModels, isVideoModelName) || videoModels[0] || "";
-    const fallbackAudioModel = preferredModel(audioModels, isAudioModelName) || audioModels[0] || "";
-    return {
-        ...config,
-        channelMode,
-        models,
-        imageModels,
-        videoModels,
-        textModels,
-        audioModels,
-        model: textModels.includes(config.model) ? config.model : fallbackModel,
-        imageModel: imageModels.includes(config.imageModel) ? config.imageModel : fallbackImageModel,
-        videoModel: videoModels.includes(config.videoModel) ? config.videoModel : fallbackVideoModel,
-        textModel: textModels.includes(config.textModel) ? config.textModel : fallbackTextModel || fallbackModel,
-        audioModel: audioModels.includes(config.audioModel) ? config.audioModel : fallbackAudioModel,
-        systemPrompt: modelChannel?.systemPrompt ?? config.systemPrompt,
-        publicChannels: modelChannel?.channels || [],
-    };
+function resolveEffectiveConfig(sourceConfig: AiConfig, modelChannel: AdminPublicSettings["modelChannel"] | null, directoryReady: boolean) {
+	const config = sourceConfig;
+	const channelMode = "remote" as const;
+	if (!modelChannel && !directoryReady) return { ...config, channelMode, publicChannels: [] };
+	const mergeModels = (configured: string[], remote: string[]) => Array.from(new Set([...configured, ...remote]));
+	const models = directoryReady ? config.models : mergeModels(config.models, modelChannel?.availableModels || []);
+	const channels = modelChannel?.channels || [];
+	const allowed = modelChannel?.availableModels || [];
+	const textModels = directoryReady ? config.textModels : mergeModels(config.textModels, filterChannelModelsByCapability(channels, "text", allowed));
+	const imageModels = directoryReady ? config.imageModels : mergeModels(config.imageModels, filterChannelModelsByCapability(channels, "image", allowed));
+	const videoModels = directoryReady ? config.videoModels : mergeModels(config.videoModels, filterChannelModelsByCapability(channels, "video", allowed));
+	const audioModels = directoryReady ? config.audioModels : mergeModels(config.audioModels, filterChannelModelsByCapability(channels, "audio", allowed));
+	const fallbackTextModel = validDefault(modelChannel?.defaultTextModel || "", textModels) || preferredModel(textModels, isTextModelName) || textModels[0] || "";
+	const fallbackModel = validDefault(modelChannel?.defaultModel || "", textModels) || fallbackTextModel;
+	const fallbackImageModel = validDefault(modelChannel?.defaultImageModel || "", imageModels) || preferredModel(imageModels, isImageModelName) || imageModels[0] || "";
+	const fallbackVideoModel = validDefault(modelChannel?.defaultVideoModel || "", videoModels) || preferredModel(videoModels, isVideoModelName) || videoModels[0] || "";
+	const fallbackAudioModel = validDefault(modelChannel?.defaultAudioModel || "", audioModels) || preferredModel(audioModels, isAudioModelName) || audioModels[0] || "";
+	return { ...config, channelMode, models, imageModels, videoModels, textModels, audioModels,
+		model: textModels.includes(config.model) ? config.model : fallbackModel,
+		imageModel: imageModels.includes(config.imageModel) ? config.imageModel : fallbackImageModel,
+		videoModel: videoModels.includes(config.videoModel) ? config.videoModel : fallbackVideoModel,
+		textModel: textModels.includes(config.textModel) ? config.textModel : fallbackTextModel || fallbackModel,
+		audioModel: audioModels.includes(config.audioModel) ? config.audioModel : fallbackAudioModel,
+		systemPrompt: modelChannel?.systemPrompt ?? config.systemPrompt,
+		publicChannels: channels };
 }
 
 function validDefault(model: string, models: string[]) {
@@ -323,6 +320,7 @@ function isTextModelName(model: string) {
 }
 
 export function modelMatchesCapability(model: string, capability?: ModelCapability, protocol = "") {
+    if (protocol === "volcengine-speech") return model.trim() === "seed-audio-1.0" && (!capability || capability === "audio");
     if (!capability) return true;
     if (protocol === "gemini") {
         const value = model.toLowerCase();
@@ -378,7 +376,8 @@ export const useConfigStore = create<ConfigStore>()(
             serverRevision: undefined,
             publicSettings: null,
             isPublicSettingsLoading: false,
-            isModelDirectoryReady: false,
+			isModelDirectoryReady: false,
+			personalGenerationOverrides: { audioModel: false },
             setModelDirectory: (directory) => set((state) => {
                 const textModels = directory.text.map((item) => item.modelId);
                 const imageModels = directory.image.map((item) => item.modelId);
@@ -394,10 +393,11 @@ export const useConfigStore = create<ConfigStore>()(
                         [key]: value,
                     },
                 })),
-            applyAccountConfig: (config, revision) => set((state) => ({
-                config: { ...state.config, model: "", imageModel: "", videoModel: "", textModel: "", audioModel: "", ...config },
-                serverRevision: revision,
-            })),
+			applyAccountConfig: (config, revision, overrides = { audioModel: false }) => set((state) => ({
+				config: { ...state.config, model: "", imageModel: "", videoModel: "", textModel: "", audioModel: "", ...config },
+				serverRevision: revision,
+				personalGenerationOverrides: overrides,
+			})),
             loadPublicSettings: async () => {
                 const { token, user, sessionVersion } = useUserStore.getState();
                 if (!token || !user?.id || user.role === "guest") return;
@@ -413,7 +413,7 @@ export const useConfigStore = create<ConfigStore>()(
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
             resetAccountConfig: () => {
                 skipNextConfigPersist = true;
-                set({ config: defaultConfig, serverRevision: undefined, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false });
+				set({ config: defaultConfig, serverRevision: undefined, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false, personalGenerationOverrides: { audioModel: false } });
             },
             hydrateAccountConfig: async (token, userId) => {
                 if (!isCurrentUserSession(token, userId)) return;
@@ -449,6 +449,7 @@ export const useConfigStore = create<ConfigStore>()(
                 const audioModels = current.isModelDirectoryReady ? current.config.audioModels : publicChannels.length ? filterChannelModelsByCapability(publicChannels, "audio") : normalizeModelList(config.audioModels);
                 return {
                     ...current,
+                    personalGenerationOverrides: current.personalGenerationOverrides,
                     config: {
                         ...config,
                         models,
@@ -512,8 +513,8 @@ function normalizeModelList(models: unknown) {
 export function useEffectiveConfig() {
     const config = useConfigStore((state) => state.config);
     const modelChannel = useConfigStore((state) => state.publicSettings?.modelChannel || null);
-    const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
-    return useMemo(() => resolveEffectiveConfig(config, modelChannel, directoryReady), [config, modelChannel, directoryReady]);
+	const directoryReady = useConfigStore((state) => state.isModelDirectoryReady);
+	return useMemo(() => resolveEffectiveConfig(config, modelChannel, directoryReady), [config, modelChannel, directoryReady]);
 }
 
 export function buildApiUrl(baseUrl: string, path: string) {

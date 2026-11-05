@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(readFileSync(new URL("./use-config-store.ts"
 }).outputText;
 
 async function setup() {
-    let settings = { modelChannel: { availableModels: [], channels: [], defaultModel: "text-system", defaultTextModel: "text-system", defaultImageModel: "image-system", defaultVideoModel: "video-system" } };
+	let settings = { modelChannel: { availableModels: [], channels: [], defaultModel: "text-system", defaultTextModel: "text-system", defaultImageModel: "image-system", defaultVideoModel: "video-system", defaultAudioModel: "audio-first" } };
     const user = { token: "account-a", user: { id: "account-a", role: "user" }, sessionVersion: 1 };
     const dependencies = {
         react: { useMemo: (compute) => compute() },
@@ -20,6 +20,7 @@ async function setup() {
         } },
         "zustand/middleware": { persist },
         "@/lib/localforage-storage": { localForageStorage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} } },
+		"@/lib/seed-audio": { defaultSeedAudioConfig: { referenceMode: "free", speaker: "", format: "mp3", sampleRate: 0, speechRate: 0, loudnessRate: 0, pitchRate: 0, enableSubtitle: false, aigcWatermark: false, metadataWatermark: false } },
         "@/lib/user-scoped-storage": { isCurrentUserSession: (token, id) => token === user.token && id === user.user.id },
         "@/services/api/request": { apiGet: async () => settings },
         "@/stores/use-user-store": { useUserStore: { getState: () => user } },
@@ -45,8 +46,9 @@ for (const order of ["directory-first", "settings-first"]) test(`new account inh
     if (order === "directory-first") store.setModelDirectory(app.directory);
     await store.loadPublicSettings();
     if (order === "settings-first") store.setModelDirectory(app.directory);
-    const effective = app.useEffectiveConfig();
-    assert.deepEqual([effective.model, effective.textModel, effective.imageModel, effective.videoModel], ["text-system", "text-system", "image-system", "video-system"]);
+	const effective = app.useEffectiveConfig();
+	assert.deepEqual([effective.model, effective.textModel, effective.imageModel, effective.videoModel, effective.audioModel], ["text-system", "text-system", "image-system", "video-system", "audio-first"]);
+	assert.deepEqual([effective.audioVoice, effective.audioFormat, effective.audioSpeed, effective.videoSeconds, effective.videoSize, effective.vquality, effective.videoGenerateAudio], ["alloy", "mp3", "1", "6", "1280x720", "720", "false"]);
 });
 
 test("saved personal selection wins while absent categories inherit system defaults", async () => {
@@ -58,16 +60,30 @@ test("saved personal selection wins while absent categories inherit system defau
     const effective = app.useEffectiveConfig();
     assert.deepEqual([effective.imageModel, effective.textModel, effective.videoModel], ["image-personal", "text-system", "video-system"]);
 });
+	test("personal audio model and video preferences survive public model fallback until reset", async () => {
+		const app = await setup();
+		const store = app.useConfigStore.getState();
+		store.setModelDirectory(app.directory);
+		await store.loadPublicSettings();
+		store.applyAccountConfig({ audioModel: "gpt-4o-mini-tts", videoSeconds: "8" }, 1, { audioModel: true });
+		let effective = app.useEffectiveConfig();
+		assert.deepEqual([effective.audioModel, effective.videoSeconds], ["gpt-4o-mini-tts", "8"]);
+		store.resetAccountConfig();
+		store.setModelDirectory(app.directory);
+		await store.loadPublicSettings();
+		effective = app.useEffectiveConfig();
+		assert.deepEqual([effective.audioModel, effective.videoSeconds], ["audio-first", "6"]);
+	});
 
 test("unsaved defaults follow later system changes rather than becoming personal choices", async () => {
     const app = await setup();
     const store = app.useConfigStore.getState();
     store.setModelDirectory(app.directory);
     await store.loadPublicSettings();
-    app.settings({ modelChannel: { defaultModel: "text-personal", defaultTextModel: "text-personal", defaultImageModel: "image-personal", defaultVideoModel: "video-personal" } });
-    await store.loadPublicSettings();
+	app.settings({ modelChannel: { defaultModel: "text-personal", defaultTextModel: "text-personal", defaultImageModel: "image-personal", defaultVideoModel: "video-personal", defaultAudioModel: "gpt-4o-mini-tts" } });
+	await store.loadPublicSettings();
     const effective = app.useEffectiveConfig();
-    assert.deepEqual([effective.textModel, effective.imageModel, effective.videoModel], ["text-personal", "image-personal", "video-personal"]);
+	assert.deepEqual([effective.textModel, effective.imageModel, effective.videoModel, effective.audioModel], ["text-personal", "image-personal", "video-personal", "gpt-4o-mini-tts"]);
 });
 
 test("disabled personal models fall back to enabled system defaults and account switches clear preferences", async () => {

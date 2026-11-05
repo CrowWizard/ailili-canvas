@@ -48,6 +48,7 @@ SELECT json_build_object(
             'defaultImageModel', config.default_image_model,
             'defaultVideoModel', config.default_video_model,
             'defaultTextModel', config.default_text_model,
+            'defaultAudioModel', config.default_audio_model,
             'systemPrompt', config.system_prompt,
             'allowCustomChannel', config.allow_custom_channel,
             'allowUserRemoteChannel', config.allow_user_remote_channel,

@@ -23,12 +23,10 @@ func settingsTestDB(t *testing.T) *gorm.DB {
 }
 
 func settingsTestValue(rate int, enabled bool) model.Settings {
-	return model.Settings{
-		Public: model.PublicSetting{Auth: model.PublicAuthSetting{AllowRegister: &enabled}, ModelChannel: model.PublicModelChannelSetting{
-			AllowCustomChannel: &enabled, AvailableModels: []string{"wan3.0-video"}, SystemPrompts: model.SystemPromptSetting{Video: fmt.Sprint(rate)},
-			ModelCosts: []model.ModelCost{{Model: "wan3.0-video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "second", Rules: []model.VideoPriceRule{{Size: "720p", Audio: "any", Credits: rate}}}}},
-		}}, Private: model.PrivateSetting{Channels: []model.ModelChannel{{Name: "private", APIKey: "private-key"}}},
-	}
+	return model.Settings{Public: model.PublicSetting{Auth: model.PublicAuthSetting{AllowRegister: &enabled}, ModelChannel: model.PublicModelChannelSetting{
+		AllowCustomChannel: &enabled, AvailableModels: []string{"wan3.0-video", "seed-audio-1.0", "gpt-5.5"}, DefaultTextModel: "gpt-5.5", DefaultAudioModel: "seed-audio-1.0", SystemPrompts: model.SystemPromptSetting{Video: fmt.Sprint(rate)},
+		ModelCosts: []model.ModelCost{{Model: "wan3.0-video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "second", Rules: []model.VideoPriceRule{{Size: "720p", Audio: "any", Credits: rate}}}}},
+	}}, Private: model.PrivateSetting{Channels: []model.ModelChannel{{Name: "private", APIKey: "private-key"}}}}
 }
 
 func seedSettings(t *testing.T, db *gorm.DB) {
@@ -41,6 +39,19 @@ func seedSettings(t *testing.T, db *gorm.DB) {
 		if err := savePublicSettingsGroup(db, group, value.Public, "seed"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestPublicTextAndAudioDefaultsRoundTrip(t *testing.T) {
+	db := settingsTestDB(t)
+	seedSettings(t, db)
+	got, err := getSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel := got.Public.ModelChannel
+	if channel.DefaultTextModel != "gpt-5.5" || channel.DefaultAudioModel != "seed-audio-1.0" {
+		t.Fatalf("default models = text %q, audio %q", channel.DefaultTextModel, channel.DefaultAudioModel)
 	}
 }
 

@@ -1,5 +1,6 @@
 import { apiDelete, apiGet, apiPost, compactApiParams } from "@/services/api/request";
 import { stableStorageMedia } from "@/lib/storage-media";
+import type { ModelChannelProtocol } from "@/lib/model-channel";
 import type { Prompt, PromptListResponse } from "@/services/api/prompts";
 import type { AdminBillingCharge, ModelPrice } from "@/services/api/billing";
 
@@ -25,6 +26,7 @@ export type AdminUser = {
     affCode: string;
     affCount: number;
     inviterId: string;
+    inviterUsername: string;
 
     status: "active" | "ban";
     lastLoginAt: string;
@@ -163,7 +165,7 @@ export async function deleteAdminAsset(token: string, id: string) {
 
 export type AdminModelChannel = {
     id: string;
-    protocol: "openai" | "gemini" | "h32api" | "apimart" | "mimo";
+    protocol: ModelChannelProtocol;
     name: string;
     baseUrl: string;
     apiKey: string;
@@ -176,25 +178,23 @@ export type AdminModelChannel = {
     upstreamUsage?: { enabled: boolean; dailyThreshold: number; pageSize: number; overlapMinutes?: number };
 };
 
+
+
 export type AdminPublicModelChannelSettings = {
-    availableModels: string[];
-    modelCosts: AdminModelCost[];
-    channels: AdminPublicModelChannelInfo[];
-    defaultModel: string;
-    defaultImageModel: string;
-    defaultVideoModel: string;
-    defaultTextModel: string;
-    systemPrompt: string;
-    systemPrompts: {
-        image: string;
-        video: string;
-        text: string;
-        workflow: string;
-        workflowAgent: string;
-    };
-    allowCustomChannel: boolean;
-    allowUserRemoteChannel: boolean;
+	availableModels: string[];
+	modelCosts: AdminModelCost[];
+	channels: AdminPublicModelChannelInfo[];
+	defaultModel: string;
+	defaultImageModel: string;
+	defaultVideoModel: string;
+	defaultTextModel: string;
+	defaultAudioModel: string;
+	systemPrompt: string;
+	systemPrompts: { image: string; video: string; text: string; workflow: string; workflowAgent: string };
+	allowCustomChannel: boolean;
+	allowUserRemoteChannel: boolean;
 };
+
 
 export type AdminModelCost = ModelPrice;
 
@@ -314,12 +314,11 @@ export async function fetchAdminSettings(token: string) {
 }
 
 export type AdminPublicSettingsParts = {
-    models: Pick<AdminPublicModelChannelSettings, "availableModels" | "defaultModel" | "defaultImageModel" | "defaultVideoModel" | "defaultTextModel">;
+	models: Pick<AdminPublicModelChannelSettings, "availableModels" | "defaultModel" | "defaultImageModel" | "defaultVideoModel" | "defaultTextModel" | "defaultAudioModel">;
     pricing: AdminModelCost[];
     prompts: AdminPublicModelChannelSettings["systemPrompts"];
     access: { allowRegister: boolean; allowCustomChannel: boolean };
 };
-
 export async function saveAdminPublicSettings<K extends keyof AdminPublicSettingsParts>(token: string, group: K, settings: AdminPublicSettingsParts[K]) {
     return apiPost<AdminPublicSettingsParts[K]>(`/api/admin/settings/public/${group}`, stableStorageMedia(settings), token);
 }

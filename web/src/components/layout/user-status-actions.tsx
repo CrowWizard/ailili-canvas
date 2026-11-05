@@ -20,6 +20,7 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { checkInPromotion, fetchPromotionOverview } from "@/services/api/promotion";
 import { getErrorMessage } from "@/lib/error-message";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 
 type UserStatusActionsProps = {
     className?: string;
@@ -100,7 +101,7 @@ export function UserStatusActions({ className = "", showConfig = true, variant =
                                 if (checkInRequest.current !== requestId || !session.token || !session.user?.id || !isCurrentUserSession(session.token, session.user.id)) return;
                                 queryClient.setQueryData<typeof promotion.data>(promotionKey, (current) => current ? { ...current, checkedIn: true } : current);
                                 message.success(`签到成功，获得 ${result.reward.toLocaleString()} 点`);
-                                await Promise.all([queryClient.invalidateQueries({ queryKey: promotionKey }), session.hydrateUser()]);
+                                await Promise.all([queryClient.invalidateQueries({ queryKey: promotionKey }), refreshUserCredits()]);
                             }).catch((error) => {
                                 if (checkInRequest.current === requestId && session.token && session.user?.id && isCurrentUserSession(session.token, session.user.id)) message.error(getErrorMessage(error, "签到失败"));
                             }).finally(() => {

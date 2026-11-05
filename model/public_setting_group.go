@@ -15,6 +15,7 @@ type PublicModelDefaults struct {
 	DefaultImageModel string   `json:"defaultImageModel"`
 	DefaultVideoModel string   `json:"defaultVideoModel"`
 	DefaultTextModel  string   `json:"defaultTextModel"`
+	DefaultAudioModel string   `json:"defaultAudioModel"`
 }
 
 type PublicAccessSettings struct {

@@ -8,6 +8,7 @@ import { getErrorMessage } from "@/lib/error-message";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { useUserStore } from "@/stores/use-user-store";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 import { applyAgent, checkInPromotion, fetchPromotionCommissions, fetchPromotionCustomers, fetchPromotionOverview, redeemRechargeCard, sendPhoneVerification, transferPromotionCredits, verifyPhone, type PromotionCommission, type PromotionCustomer, type PromotionOverview } from "@/services/api/promotion";
 import { drawPromotionInvitation, fetchPromotionInvitations, type PromotionInvitation } from "@/services/api/promotion";
 
@@ -23,7 +24,6 @@ export function UserPromotionSettings({ active = true }: { active?: boolean }) {
     const availableCredits = useUserStore((state) => state.user?.availableCredits ?? 0);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id || "");
-    const hydrateUser = useUserStore((state) => state.hydrateUser);
     const [loading, setLoading] = useState(false);
     const [overview, setOverview] = useState<PromotionOverview | null>(null);
 	const [phone, setPhone] = useState("");
@@ -93,9 +93,7 @@ export function UserPromotionSettings({ active = true }: { active?: boolean }) {
             setInvitations((current) => ({ ...current, items: current.items.map((row) =>
                 row.id === item.id ? { ...row, lotteryCredits: result.credits } : row) }));
             message.success(`获得 ${result.credits} 算力点，已入账`);
-            await Promise.all([loadInvitations(), hydrateUser().catch(() => {
-                if (isCurrentUserSession(token, userId)) message.warning("奖励已入账，余额刷新失败，请稍后刷新");
-            })]);
+            await Promise.all([loadInvitations(), refreshUserCredits()]);
             if (isCurrentUserSession(token, userId)) {
                 void queryClient.invalidateQueries({ queryKey: ["promotion-overview", userId] });
             }
@@ -148,18 +146,18 @@ export function UserPromotionSettings({ active = true }: { active?: boolean }) {
 			if (!isCurrentUserSession(token, userId)) return;
             message.success(`手机验证成功，获得 ${overview?.settings.phoneVerificationReward ?? 0} 点`);
             await loadOverview();
-            if (isCurrentUserSession(token, userId)) await hydrateUser();
+            if (isCurrentUserSession(token, userId)) await refreshUserCredits();
             if (isCurrentUserSession(token, userId)) void queryClient.invalidateQueries({ queryKey: ["promotion-overview", userId] });
             setCode(""); setSmsCountdown(0);
 		} catch (error) {
 			if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "手机验证失败"));
 		} finally { if (isCurrentUserSession(token, userId)) setPhoneBusy(false); }
 	};
-    const checkIn = async () => { if (!verified) { message.warning("请先验证手机后签到"); return; } setLoading(true); try { const result = await checkInPromotion(); if (!isCurrentUserSession(token, userId)) return; message.success(`签到成功，获得 ${result.reward} 点`); queryClient.setQueryData(["promotion-overview", userId], (current: PromotionOverview | undefined) => current ? { ...current, checkedIn: true } : current); await loadOverview(); if (isCurrentUserSession(token, userId)) await hydrateUser(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "签到失败")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
+    const checkIn = async () => { if (!verified) { message.warning("请先验证手机后签到"); return; } setLoading(true); try { const result = await checkInPromotion(); if (!isCurrentUserSession(token, userId)) return; message.success(`签到成功，获得 ${result.reward} 点`); queryClient.setQueryData(["promotion-overview", userId], (current: PromotionOverview | undefined) => current ? { ...current, checkedIn: true } : current); await loadOverview(); if (isCurrentUserSession(token, userId)) await refreshUserCredits(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "签到失败")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
     const submitApplication = async () => { if (!verified) { message.warning("请先验证手机后申请代理"); return; } if (!application.trim()) { message.warning("请填写申请说明"); return; } setLoading(true); try { await applyAgent(application.trim()); if (!isCurrentUserSession(token, userId)) return; message.success("申请已提交，请等待管理员审核"); setApplication(""); await loadOverview(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "提交申请失败")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
     const openTransfer = (customer: PromotionCustomer) => { transferRequestId.current = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`; setTransferCustomer(customer); setTransferCredits(null); setTransferOpen(true); };
-    const transfer = async () => { if (!transferCustomer || !transferCredits || !Number.isInteger(transferCredits) || transferCredits <= 0 || transferCredits > Math.min(availableCredits, 1_000_000_000)) { message.warning("请输入不超过可用余额的正整数积分"); return; } setLoading(true); try { await transferPromotionCredits(transferCustomer.id, transferRequestId.current, transferCredits); if (!isCurrentUserSession(token, userId)) return; message.success("积分转出成功"); setTransferOpen(false); await loadCustomers(); if (isCurrentUserSession(token, userId)) await hydrateUser(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "转积分失败，请重试")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
-    const redeem = async () => { if (!redeemCode.trim()) { message.warning("请输入卡密"); return; } setLoading(true); try { const result = await redeemRechargeCard(redeemCode.trim()); if (!isCurrentUserSession(token, userId)) return; message.success(`兑换成功，已确认 ${result.credits} 点充值`); setRedeemCode(""); await hydrateUser(); if (isCurrentUserSession(token, userId)) await loadOverview(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "卡密兑换失败")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
+    const transfer = async () => { if (!transferCustomer || !transferCredits || !Number.isInteger(transferCredits) || transferCredits <= 0 || transferCredits > Math.min(availableCredits, 1_000_000_000)) { message.warning("请输入不超过可用余额的正整数积分"); return; } setLoading(true); try { await transferPromotionCredits(transferCustomer.id, transferRequestId.current, transferCredits); if (!isCurrentUserSession(token, userId)) return; message.success("积分转出成功"); setTransferOpen(false); await loadCustomers(); if (isCurrentUserSession(token, userId)) await refreshUserCredits(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "转积分失败，请重试")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
+    const redeem = async () => { if (!redeemCode.trim()) { message.warning("请输入卡密"); return; } setLoading(true); try { const result = await redeemRechargeCard(redeemCode.trim()); if (!isCurrentUserSession(token, userId)) return; message.success(`兑换成功，已确认 ${result.credits} 点充值`); setRedeemCode(""); await refreshUserCredits(); if (isCurrentUserSession(token, userId)) await loadOverview(); } catch (error) { if (isCurrentUserSession(token, userId)) message.error(getErrorMessage(error, "卡密兑换失败")); } finally { if (isCurrentUserSession(token, userId)) setLoading(false); } };
 
     if (!token || !userId) return <div className="p-6 text-muted-foreground">请登录后查看推广中心。</div>;
     if (loading && !overview) return <div className="flex h-full items-center justify-center"><Spin /></div>;

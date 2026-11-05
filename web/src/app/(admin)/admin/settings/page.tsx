@@ -44,6 +44,7 @@ const emptySettings: AdminSettings = {
             systemPrompts: { image: "", video: "", text: "", workflow: "", workflowAgent: "" },
             allowCustomChannel: true,
             allowUserRemoteChannel: true,
+			defaultAudioModel: "",
         },
 
         auth: { allowRegister: true },
@@ -83,7 +84,7 @@ const emptyWebDAVStorageProvider: AdminStorageProvider = { ...emptyS3StorageProv
 type SettingsTabKey = "public" | "private";
 type EditorMode = "visual" | "json";
 type PublicGroup = keyof AdminPublicSettingsParts;
-const publicGroupLabels: Record<PublicGroup, string> = { models: "模型与默认值", pricing: "模型算力点", prompts: "系统提示词", access: "访问控制" };
+	const publicGroupLabels: Record<PublicGroup, string> = { models: "模型与默认值", pricing: "模型算力点", prompts: "系统提示词", access: "访问控制" };
 
 export default function AdminSettingsPage() {
     const token = useUserStore((state) => state.token);
@@ -113,8 +114,10 @@ export default function AdminSettingsPage() {
     const [modelCosts, setModelCosts] = useState<AdminModelCost[]>([]);
     const [knownModels, setKnownModels] = useState<string[]>([]);
     const publicModels = Form.useWatch(["public", "modelChannel", "availableModels"], form) || [];
+	const publicAudioModels = publicModels.filter((model) => /audio|tts|speech|voice|music|sound|suno|wav/i.test(model));
     const storageProviders = Form.useWatch(["private", "storage", "providers"], form) || [];
     const channelProtocol = Form.useWatch("protocol", channelForm);
+    const seedAudioChannel = channelProtocol === "volcengine-speech";
     const channelApiKeyUrl = channelProtocol ? modelChannelApiKeyUrls[channelProtocol] : undefined;
     const channelModels = useMemo(() => collectChannelModels(channels), [channels]);
     const channelTableData = useMemo(() => channels.map((channel, index) => ({ ...channel, _index: index, _rowKey: `${index}-${channel.name}-${channel.baseUrl}` })), [channels]);
@@ -187,10 +190,10 @@ export default function AdminSettingsPage() {
         try {
             switch (group) {
                 case "models": {
-                    const saved = await saveAdminPublicSettings(token, group, { availableModels: channel.availableModels, defaultModel: channel.defaultModel, defaultImageModel: channel.defaultImageModel, defaultVideoModel: channel.defaultVideoModel, defaultTextModel: channel.defaultTextModel });
+					const saved = await saveAdminPublicSettings(token, group, { availableModels: channel.availableModels, defaultModel: channel.defaultModel, defaultImageModel: channel.defaultImageModel, defaultVideoModel: channel.defaultVideoModel, defaultTextModel: channel.defaultTextModel, defaultAudioModel: channel.defaultAudioModel });
                     form.setFieldsValue({ public: { modelChannel: saved } });
                     break;
-                }
+				}
                 case "pricing": {
                     const saved = await saveAdminPublicSettings(token, group, modelCosts);
                     form.setFieldValue(["public", "modelChannel", "modelCosts"], saved);
@@ -446,21 +449,12 @@ export default function AdminSettingsPage() {
                     {activeTab === "public" ? (
                         <Form form={form} layout="vertical" initialValues={emptySettings} requiredMark={false} disabled={Boolean(savingPublic[activePublicGroup])}>
                             <Tabs className="admin-settings-tabs" activeKey={activePublicGroup} onChange={(key) => setActivePublicGroup(key as PublicGroup)} tabBarExtraContent={<Button type="primary" icon={<SaveOutlined />} loading={savingPublic[activePublicGroup]} disabled={isLoading} onClick={() => void savePublicGroup(activePublicGroup)}>保存{publicGroupLabels[activePublicGroup]}</Button>} items={[
-                                { key: "models", label: "模型与默认值", children: <Row gutter={16}>
-                                    <Col span={24}>
-                                        <Form.Item name={["public", "modelChannel", "availableModels"]} label="公开模型列表" extra="选项来自已启用的私有渠道；实际调用还需在模型管理中启用模型。">
-                                            <Select mode="multiple" placeholder="请选择模型" options={channelModels.map((item) => ({ label: item, value: item }))} />
-                                        </Form.Item>
-                                    </Col>
-                                    <Col span={24}>
-                                        <Typography.Paragraph type="secondary">下方模型作为系统默认值，新账号或未保存个人配置的账号直接使用，无需先保存个人配置；已有个人选择不被覆盖。</Typography.Paragraph>
-                                    </Col>
-                                    {([{ key: "defaultModel", label: "默认模型" }, { key: "defaultImageModel", label: "默认图片模型" }, { key: "defaultVideoModel", label: "默认视频模型" }, { key: "defaultTextModel", label: "默认文本模型" }] as const).map(({ key, label }) => <Col key={key} xs={24} md={12}>
-                                        <Form.Item name={["public", "modelChannel", key]} label={label} extra="在此选择模型并保存，即设为对应的系统默认模型。">
-                                            <Select showSearch allowClear options={publicModels.map((item) => ({ label: item, value: item }))} />
-                                        </Form.Item>
-                                    </Col>)}
-                                </Row> },
+								{ key: "models", label: "模型与默认值", children: <Row gutter={16}>
+									<Col span={24}><Form.Item name={["public", "modelChannel", "availableModels"]} label="公开模型列表" extra="选项来自已启用的私有渠道；实际调用还需在模型管理中启用模型。"><Select mode="multiple" placeholder="请选择模型" options={channelModels.map((item) => ({ label: item, value: item }))} /></Form.Item></Col>
+									<Col span={24}><Typography.Paragraph type="secondary">下方模型作为系统默认值；已有个人选择不被覆盖。</Typography.Paragraph></Col>
+									{([{ key: "defaultModel", label: "默认模型" }, { key: "defaultImageModel", label: "默认图片模型" }, { key: "defaultVideoModel", label: "默认视频模型" }, { key: "defaultTextModel", label: "默认文本模型" }] as const).map(({ key, label }) => <Col key={key} xs={24} md={12}><Form.Item name={["public", "modelChannel", key]} label={label}><Select showSearch allowClear options={publicModels.map((item) => ({ label: item, value: item }))} /></Form.Item></Col>)}
+									<Col xs={24} md={12}><Form.Item name={["public", "modelChannel", "defaultAudioModel"]} label="默认音频模型" extra="只指定公共回退模型；音色、格式和语速仍由用户或节点设置。"><Select showSearch allowClear options={publicAudioModels.map((item) => ({ label: item, value: item }))} /></Form.Item></Col>
+								</Row> },
                                 { key: "pricing", label: "模型算力点", children: <ModelPricingEditor models={publicModels} value={modelCosts} onChange={(next) => {
                                     form.setFieldValue(["public", "modelChannel", "modelCosts"], next);
                                     setModelCosts(next);
@@ -681,6 +675,7 @@ export default function AdminSettingsPage() {
                                             { label: "H32API", value: "h32api" },
                                             { label: "APIMart", value: "apimart" },
                                             { label: "MiMo", value: "mimo" },
+                                            { label: "火山引擎豆包语音", value: "volcengine-speech" },
                                         ]}
                                         onChange={(protocol: AdminModelChannel["protocol"]) => {
                                             channelForm.setFieldValue("baseUrl", modelChannelDefaultBaseUrls[protocol]);
@@ -691,6 +686,7 @@ export default function AdminSettingsPage() {
                             <Col xs={24} sm={12}>
                                 <Form.Item name="textApiMode" label="文本模型接口">
                                     <Select
+                                        disabled={seedAudioChannel}
                                         options={[
                                             { label: "Chat Completions", value: "chat-completions" },
                                             { label: "Responses", value: "responses" },
@@ -739,12 +735,12 @@ export default function AdminSettingsPage() {
                                 </Form.Item>
                             </Col>
                             <Col span={24}>
-                                <Form.Item label="渠道可用模型">
+                                <Form.Item label="渠道可用模型" extra={seedAudioChannel ? "仅支持音频模型 seed-audio-1.0。" : undefined}>
                                     <Space.Compact style={{ width: "100%" }}>
-                                        <Form.Item name="models" noStyle>
-                                            <Select mode="tags" maxTagCount="responsive" tokenSeparators={[",", "\n"]} options={knownModels.map((model) => ({ label: model, value: model }))} />
+                                        <Form.Item name="models" noStyle rules={seedAudioChannel ? [{ validator: (_, models: string[] = []) => models.every((model) => model === "seed-audio-1.0") ? Promise.resolve() : Promise.reject(new Error("火山引擎豆包语音仅支持 seed-audio-1.0，请移除其他模型")) }] : []}>
+                                            <Select mode={seedAudioChannel ? "multiple" : "tags"} maxTagCount="responsive" tokenSeparators={[",", "\n"]} options={(seedAudioChannel ? ["seed-audio-1.0"] : knownModels).map((model) => ({ label: model, value: model }))} />
                                         </Form.Item>
-                                        <Button onClick={() => openChannelModelSelector()}>选择模型</Button>
+                                        {!seedAudioChannel ? <Button onClick={() => openChannelModelSelector()}>选择模型</Button> : null}
                                     </Space.Compact>
                                 </Form.Item>
                             </Col>

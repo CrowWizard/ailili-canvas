@@ -86,6 +86,19 @@ func TestBuildModelChannelURLNormalizesArkPlanTaskPath(t *testing.T) {
 	}
 }
 
+func TestBuildModelChannelURLVolcengineSpeechUsesNativePath(t *testing.T) {
+	for _, baseURL := range []string{"https://openspeech.bytedance.com", "https://speech.example/api/v3", "https://speech.example/v1"} {
+		got := BuildModelChannelURL(model.ModelChannel{Protocol: ModelChannelProtocolVolcengineSpeech, BaseURL: baseURL}, "/api/v3/tts/create")
+		want := "https://openspeech.bytedance.com/api/v3/tts/create"
+		if baseURL != "https://openspeech.bytedance.com" {
+			want = "https://speech.example/api/v3/tts/create"
+		}
+		if got != want {
+			t.Fatalf("BuildModelChannelURL(%q) = %q, want %q", baseURL, got, want)
+		}
+	}
+}
+
 func TestBuildModelChannelURLZhipuV4(t *testing.T) {
 	tests := []struct {
 		baseURL string

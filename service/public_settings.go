@@ -12,11 +12,11 @@ func SavePublicModels(input model.PublicModelDefaults) (model.PublicModelDefault
 	}
 	public := normalizePublicSettingWithChannels(model.PublicSetting{ModelChannel: model.PublicModelChannelSetting{
 		AvailableModels: input.AvailableModels, DefaultModel: input.DefaultModel, DefaultImageModel: input.DefaultImageModel,
-		DefaultVideoModel: input.DefaultVideoModel, DefaultTextModel: input.DefaultTextModel,
+		DefaultVideoModel: input.DefaultVideoModel, DefaultTextModel: input.DefaultTextModel, DefaultAudioModel: input.DefaultAudioModel,
 	}}, normalizePrivateSetting(saved.Private).Channels)
 	channel := public.ModelChannel
 	result := model.PublicModelDefaults{AvailableModels: channel.AvailableModels, DefaultModel: channel.DefaultModel,
-		DefaultImageModel: channel.DefaultImageModel, DefaultVideoModel: channel.DefaultVideoModel, DefaultTextModel: channel.DefaultTextModel}
+		DefaultImageModel: channel.DefaultImageModel, DefaultVideoModel: channel.DefaultVideoModel, DefaultTextModel: channel.DefaultTextModel, DefaultAudioModel: channel.DefaultAudioModel}
 	return result, repository.SavePublicSettingsGroup(model.PublicSettingsModels, public, now())
 }
 

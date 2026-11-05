@@ -33,6 +33,7 @@ func savePublicSettingsGroup(db *gorm.DB, group model.PublicSettingsGroup, setti
 	case model.PublicSettingsModels:
 		fields["default_model"], fields["default_image_model"] = channel.DefaultModel, channel.DefaultImageModel
 		fields["default_video_model"], fields["default_text_model"] = channel.DefaultVideoModel, channel.DefaultTextModel
+		fields["default_audio_model"] = channel.DefaultAudioModel
 	case model.PublicSettingsPricing:
 	case model.PublicSettingsPrompts:
 		fields["system_prompt"], fields["image_system_prompt"] = channel.SystemPrompt, channel.SystemPrompts.Image

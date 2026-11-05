@@ -75,7 +75,7 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
                 const syncS3 = payload.modelConfig?.syncStorageConfig === true;
                 const syncWebDAV = payload.modelConfig?.syncWebDAVStorageConfig === true;
                 if (useUserSettingsStore.getState().activeTab !== "models") {
-                    applyAccountConfig({ ...userModelConfigSnapshot(payload.modelConfig), syncStorageConfig: syncS3, syncWebDAVStorageConfig: syncWebDAV }, snapshot.revision);
+					applyAccountConfig({ ...userModelConfigSnapshot(payload.modelConfig), syncStorageConfig: syncS3, syncWebDAVStorageConfig: syncWebDAV }, snapshot.revision, payload.generationOverrides);
                 }
                 if (syncS3 && payload.storageProvider?.s3) {
                     saveUserStorageProvider({

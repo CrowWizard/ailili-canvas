@@ -19,6 +19,7 @@ import { fetchStorageMedia } from "@/services/media-access";
 import { stableStorageMedia } from "@/lib/storage-media";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, publicChannelForActiveModel, type AiConfig, type VideoElementReference } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { shouldFetchProtectedVideoContent } from "./video-status";
@@ -128,7 +129,7 @@ function aiHeaders(_config: AiConfig) {
 }
 
 function refreshRemoteUser(config: AiConfig) {
-    if (usesAccountProxy(config)) void useUserStore.getState().hydrateUser();
+    if (usesAccountProxy(config)) void refreshUserCredits();
 }
 
 export type VideoReferenceInput = {
@@ -183,7 +184,10 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
             assertGenerationSession(session);
             if (isGenerationRequestInterrupted(error, signal)) throw error;
             if (error instanceof PendingGenerationTaskError) throw error;
+            if (axios.isAxiosError(error) && (!error.response ||
+                error.response.headers?.["x-billing-state"] === "awaiting_usage")) refreshRemoteUser(config);
             if (!signal.aborted && !isRequestTimeout(error)) throw error;
+            refreshRemoteUser(config);
             try {
                 created = await pollVideoGenerationTaskStatus(config, { id: createOptions.clientTaskId, model });
             } catch (error) {
@@ -194,6 +198,7 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         }
         assertGenerationSession(session);
         if (!created.id && !created.video_id) throw new Error("视频接口没有返回任务 ID");
+        refreshRemoteUser(config);
         if (typeof created.progress === "number") onProgress?.(created.progress, created);
         return { task: created, pollId: videoPollId(model, created), startedAt, requestBody: body };
     } catch (error) {
@@ -202,8 +207,6 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         const { message, detail } = readAxiosError(error, "视频生成失败");
         void writeVideoAICallLog(config, model, "/videos", "POST", startedAt, axios.isAxiosError(error) ? error.response?.status || 0 : 0, stringifyLogPayload(summarizeVideoRequestBody(body)), stringifyLogPayload(detail), message);
         throw new VideoRequestError(message, detail);
-    } finally {
-        refreshRemoteUser(config);
     }
 }
 
@@ -216,6 +219,7 @@ export async function pollCreatedVideoGenerationTask(
     task: VideoResponse,
     { startedAt = Date.now(), requestBody, initialDelayMs = 0, onProgress, onPoll }: { startedAt?: number; requestBody?: unknown; initialDelayMs?: number; onProgress?: VideoProgressHandler; onPoll?: (task: VideoResponse) => void } = {},
 ) {
+    const session = useUserStore.getState();
     const model = config.videoModel || config.model;
     const pollId = videoPollId(model, task);
     if (!pollId) throw new VideoRequestError("视频接口没有返回任务 ID", task);
@@ -233,6 +237,11 @@ export async function pollCreatedVideoGenerationTask(
         }
         let video = task;
         for (;;) {
+            assertGenerationSession(session);
+            if (usesAccountProxy(config)) void refreshUserCredits({
+                id: `video:${pollId}`, status: isFailedVideoStatus(video.status) ? "failed" :
+                    isCompletedVideoStatus(video.status) ? "completed" : "processing",
+            });
             onPoll?.(video);
             if (isFailedVideoStatus(video.status)) throw new VideoRequestError(video.error?.message || "视频生成失败", video);
             if (typeof video.progress === "number") onProgress?.(video.progress, video);
@@ -243,6 +252,7 @@ export async function pollCreatedVideoGenerationTask(
             const { promise, resolve } = Promise.withResolvers<void>();
             setTimeout(resolve, VIDEO_POLL_INTERVAL_MS);
             await promise;
+            assertGenerationSession(session);
             try {
                 video = await cacheProtectedGeminiVideo(config, model, await cacheProtectedGrokVideo(config, model, await pollOnce()));
             } catch (error) {
@@ -255,7 +265,6 @@ export async function pollCreatedVideoGenerationTask(
         if (!videoUrl) throw new VideoRequestError("视频生成完成但没有返回视频地址", completed);
         const result = buildVideoGenerationResult(completed, videoUrl, Date.now() - startedAt);
         void writeVideoAICallLog(config, model, "/videos", "POST", startedAt, 200, stringifyLogPayload(requestBody ? summarizeVideoRequestBody(requestBody) : { taskId: pollId }), stringifyLogPayload({ task: completed, video: result }), "");
-        refreshRemoteUser(config);
         return result;
     } catch (error) {
         if (isGenerationRequestInterrupted(error)) throw error;
@@ -276,6 +285,7 @@ export async function pollCreatedVideoGenerationTask(
 }
 
 export async function pollVideoGenerationTaskStatus(config: AiConfig, task: VideoResponse) {
+    const session = useUserStore.getState();
     const model = config.videoModel || config.model;
     const pollId = videoPollId(model, task);
     if (!pollId) throw new VideoRequestError("视频接口没有返回任务 ID", task);
@@ -283,7 +293,10 @@ export async function pollVideoGenerationTaskStatus(config: AiConfig, task: Vide
     const result = directProvider
         ? await pollDirectVideoTask(config, directProvider, pollId)
         : unwrapVideoResponseForConfig(config, model, (await axios.get<ApiVideoResponse>(aiVideoPollUrl(config, model, pollId), { headers: aiHeaders(config), params: usesAccountProxy(config) ? { model } : undefined, timeout: REQUEST_TIMEOUT_MS.read })).data);
-    if (result.status === "completed" || result.status === "failed") refreshRemoteUser(config);
+    assertGenerationSession(session);
+    if (usesAccountProxy(config)) void refreshUserCredits({ id: `video:${pollId}`,
+        status: isFailedVideoStatus(result.status) ? "failed" :
+            isCompletedVideoStatus(result.status) ? "completed" : "processing" });
     return cacheProtectedGeminiVideo(config, model, await cacheProtectedGrokVideo(config, model, result));
 }
 
@@ -314,7 +327,7 @@ export function formatVideoTaskError(task: VideoResponse) {
     const detail = typeof (task as Record<string, unknown>).error_detail === "string" ? String((task as Record<string, unknown>).error_detail) : "";
     const raw = task.error?.message || "";
     const combined = `${task.error?.code || ""}\n${raw}\n${detail}`;
-    if (/FaceDetectionSuspect/i.test(combined)) return "疑似包含真人面部，模型分控生成失败";
+    if (/FaceDetectionSuspect/i.test(combined)) return "疑似包含真人面部，模型风控生成失败";
     if (/[\u4e00-\u9fff]/.test(raw) && !raw.trim().startsWith("{")) return raw.trim();
     const code = task.error?.code || (/DataInspectionFailed|Green net check|inappropriate content/i.test(combined) ? "DataInspectionFailed" : "");
     const hint = videoTaskErrorHint(code, combined, raw);
@@ -1182,9 +1195,14 @@ export type { VideoGenerationResult as VideoGenerationTask };
 
 export async function pollVideoGenerationTask(taskId: string): Promise<VideoResponse> {
     const config = { channelMode: "remote" as const, model: "", videoModel: "" } as AiConfig;
-    const token = useUserStore.getState().requireLogin();
+    const session = useUserStore.getState();
+    const token = session.requireLogin();
     const response = await axios.get<ApiVideoEnvelope>(aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}?model=`), { headers: { Authorization: `Bearer ${token}` }, timeout: REQUEST_TIMEOUT_MS.read });
-    return unwrapVideoResponse(response.data);
+    assertGenerationSession(session);
+    const task = unwrapVideoResponse(response.data);
+    void refreshUserCredits({ id: `video:${taskId}`, status: isFailedVideoStatus(task.status) ? "failed" :
+        isCompletedVideoStatus(task.status) ? "completed" : "processing" });
+    return task;
 }
 
 export function storeGeneratedVideo(result: VideoGenerationResult) {

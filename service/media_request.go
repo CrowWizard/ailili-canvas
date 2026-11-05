@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"strings"
@@ -29,6 +30,7 @@ type CanvasMediaRequest struct {
 	ContentType         string
 	ValidateImageOutput func([]string) error
 	GenerationID        string
+	AudioResult         *CanvasAudioResult
 }
 
 func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
@@ -50,10 +52,14 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	requestID := uuid.NewString()
 	ctx = WithUser(ctx, input.User)
 	body, contentType := input.Body, input.ContentType
+	seed := IsSeedAudioModel(input.Model)
+	var seedConfig seedAudioConfig
 	var billingErr error
 	var responseHeaders http.Header
 	upstreamStatus := 0
 	upstreamRequestSent := false
+	upstreamResponseSummary := ""
+	transportError := ""
 	defer func() {
 		message := ""
 		if err != nil {
@@ -68,16 +74,32 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		metadata, _ := json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": phase, "upstreamRequestSent": upstreamRequestSent, "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders})
 		requestBody, _ := json.Marshal(map[string]any{"model": input.Model, "endpoint": input.Endpoint, "source": "canvas", "requestId": requestID, "body": SummarizeAIMediaRequest(body, contentType)})
 		responseBody := string(payload)
+		if seed {
+			responseBody = "[Seed-Audio response omitted]"
+			if err != nil {
+				responseBody = upstreamResponseSummary
+			}
+		}
+		if err != nil && strings.HasPrefix(input.Endpoint, "/audio/") {
+			log.Printf("audio media request failed: request_id=%q generation_id=%q user=%q model=%q channel=%q endpoint=%q phase=%q status=%d duration_ms=%d err=%q transport_error=%q response=%q", requestID, input.GenerationID, input.User.ID, input.Model, input.Channel.ID, input.Endpoint, phase, upstreamStatus, time.Since(started).Milliseconds(), mediaErrorLogSummary(message, "text/plain", input.Channel.APIKey), mediaErrorLogSummary(transportError, "text/plain", input.Channel.APIKey), upstreamResponseSummary)
+		}
 		if strings.HasPrefix(responseType, "audio/") || strings.HasPrefix(responseType, "image/") || strings.HasPrefix(responseType, "video/") {
 			responseBody = fmt.Sprintf("[binary media contentType=%s bytes=%d]", responseType, len(payload))
 		}
 		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), BillingID: billing.ID(), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: string(requestBody), ResponseBody: responseBody, Error: message, Metadata: string(metadata)})
 	}()
-	preparedBody, preparedType, prepareErr := PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
-	if prepareErr != nil {
-		return nil, http.StatusForbidden, "", nil, prepareErr
+	if IsVolcengineSpeechChannel(input.Channel) != seed || seed && input.Endpoint != "/audio/speech" {
+		return nil, http.StatusBadRequest, "", nil, errors.New("Seed-Audio 须使用火山语音渠道和音频生成接口")
 	}
-	body, contentType = preparedBody, preparedType
+	if seed {
+		body, seedConfig, err = prepareSeedAudioRequest(ctx, input.Body)
+		contentType = "application/json"
+	} else {
+		body, contentType, err = PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
+	}
+	if err != nil {
+		return nil, http.StatusBadRequest, "", nil, err
+	}
 	if !input.BYOK {
 		modelType := model.AIModelTypeImage
 		if input.Endpoint == "/videos" {
@@ -119,6 +141,9 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		err = errors.Join(err, billingErr)
 	}()
 	path := MediaResolveAIProxyPath(input.Channel, input.Model, input.Endpoint)
+	if seed {
+		path = "/api/v3/tts/create"
+	}
 	if IsGeminiChannel(input.Channel) {
 		if input.Endpoint == "/chat/completions" {
 			path = GeminiModelActionPath(input.Model, "generateContent")
@@ -145,10 +170,14 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	SetModelChannelAuthHeader(request, input.Channel)
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("X-Request-ID", requestID)
+	if seed {
+		request.Header.Set("X-Api-Request-Id", requestID)
+	}
 	definiteFailure = false
 	upstreamRequestSent = true
 	response, requestErr := MediaHTTPClientForChannel(input.Channel).Do(request)
 	if requestErr != nil {
+		transportError = requestErr.Error()
 		err = errors.New("媒体接口请求失败；提交结果可能未知，请查询任务，勿重复提交")
 		return
 	}
@@ -157,13 +186,30 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	status, responseType = response.StatusCode, response.Header.Get("Content-Type")
 	upstreamStatus = response.StatusCode
 	payload, err = io.ReadAll(io.LimitReader(response.Body, 80<<20))
+	if strings.HasPrefix(input.Endpoint, "/audio/") {
+		upstreamResponseSummary = mediaErrorLogSummary(string(payload), responseType, input.Channel.APIKey)
+	}
 	if err != nil {
+		transportError = err.Error()
 		err = errors.New("媒体接口响应读取失败；提交结果可能未知")
 		return
 	}
 	if status >= http.StatusBadRequest {
 		definiteFailure = status < 500 && status != http.StatusRequestTimeout
 		err = errors.New(redactMediaError(MediaReadUpstreamAIErrorMessage(payload, status), input.Channel.APIKey))
+		return
+	}
+	if seed {
+		result := input.AudioResult
+		if result == nil {
+			result = &CanvasAudioResult{}
+		}
+		payload, responseType, err = finishSeedAudioResponse(ctx, payload, seedConfig, result)
+		var rejected *seedAudioRejection
+		definiteFailure = errors.As(err, &rejected)
+		if err == nil {
+			billingErr = billing.SettleResponse(payload, responseType)
+		}
 		return
 	}
 	var imageUsage model.BillingUsage

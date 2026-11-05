@@ -51,6 +51,10 @@ func redactAIMediaLogStrings(value *any) {
 	switch typed := (*value).(type) {
 	case map[string]any:
 		for key, item := range typed {
+			if text, ok := item.(string); ok && (key == "audio_data" || key == "image_data" || key == "audio") {
+				typed[key] = fmt.Sprintf("[redacted media len=%d]", len(text))
+				continue
+			}
 			if text, ok := item.(string); ok && (strings.HasPrefix(text, "data:image/") || strings.HasPrefix(text, "data:video/") || strings.HasPrefix(text, "data:audio/") || len(text) > 2048 && MediaLooksLikeBase64(text)) {
 				typed[key] = fmt.Sprintf("[redacted media/string len=%d]", len(text))
 				continue
@@ -64,4 +68,14 @@ func redactAIMediaLogStrings(value *any) {
 			typed[index] = item
 		}
 	}
+}
+
+// Keep provider diagnostics useful without logging credentials or audio bytes.
+func mediaErrorLogSummary(value, contentType, key string) string {
+	value = SummarizeAIMediaRequest([]byte(redactMediaError(value, key)), contentType)
+	runes := []rune(value)
+	if len(runes) > 4096 {
+		return string(runes[:4096]) + " [truncated]"
+	}
+	return value
 }

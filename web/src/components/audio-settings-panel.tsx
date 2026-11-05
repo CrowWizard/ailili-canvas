@@ -4,6 +4,7 @@ import { Select } from "antd";
 import { type ReactNode } from "react";
 
 import { GrokTtsVoiceSelect } from "@/components/grok-tts-voice-select";
+import { SeedAudioSettings } from "@/components/seed-audio-settings";
 import { ImageSettingsTheme, type SettingsPanelTheme } from "@/components/image-settings-panel";
 import {
     audioFormatOptions,
@@ -23,6 +24,7 @@ import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normaliz
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, mimoTtsFormatOptions, mimoTtsVoiceOptions, normalizeMimoTtsFormat, normalizeMimoTtsVoice } from "@/lib/mimo-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiTtsVoiceOptions, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
+import { isSeedAudioModel, type SeedAudioConfig } from "@/lib/seed-audio";
 import type { AiConfig } from "@/stores/use-config-store";
 
 const speedOptions = ["0.75", "1", "1.25", "1.5"];
@@ -42,17 +44,20 @@ export type AudioSettingKey =
     | "mimoTtsVoice"
     | "mimoTtsFormat"
     | "mimoVoiceDesignPrompt"
-    | "geminiTtsVoice";
+    | "geminiTtsVoice"
+    | "seedAudio";
 
+export type AudioSettingValue = string | Partial<SeedAudioConfig>;
 type AudioSettingsPanelProps = {
     config: AiConfig;
-    onConfigChange: (key: AudioSettingKey, value: string) => void;
+    onConfigChange: (key: AudioSettingKey, value: AudioSettingValue) => void;
     theme: SettingsPanelTheme;
     showTitle?: boolean;
     className?: string;
+    seedAudioReferenceSelector?: ReactNode;
 };
 
-export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: AudioSettingsPanelProps) {
+export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", seedAudioReferenceSelector }: AudioSettingsPanelProps) {
     const model = config.model || config.audioModel || "";
     const grok = isGrokTtsConfig(config, model);
     const gemini = isGeminiTtsModel(model) && isGeminiConfig(config, model);
@@ -61,7 +66,9 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
-                {gemini ? (
+                {isSeedAudioModel(model) ? (
+                    <SeedAudioSettings config={config} onChange={(patch) => onConfigChange("seedAudio", patch)} onInstructionsChange={(value) => onConfigChange("audioInstructions", value)} theme={theme} referenceSelector={seedAudioReferenceSelector} />
+                ) : gemini ? (
                     <GeminiAudioSettings config={config} onConfigChange={onConfigChange} theme={theme} />
                 ) : isMimoTtsModel(model) ? (
                     <MiMoAudioSettings config={config} model={model} onConfigChange={onConfigChange} theme={theme} />

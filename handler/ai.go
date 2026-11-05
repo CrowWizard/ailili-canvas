@@ -208,6 +208,22 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		Fail(w, "所选模型类型不支持此接口")
 		return
 	}
+	if service.IsSeedAudioModel(modelName) && path == "/audio/speech" {
+		handedOff = true
+		payload, status, responseType, _, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: path, Body: body, ContentType: contentType})
+		if err != nil {
+			if status < 400 {
+				status = http.StatusBadGateway
+			}
+			FailWithStatus(w, status, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", responseType)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+		return
+	}
 	textStream := isStreamingTextAIRequest(aiModel.ModelType, path, body, contentType)
 	clientStream := aiStreamRequested(body)
 	release, err := service.AcquireSharedAIRequest(user.ID, aiModelTypeForPath(path))

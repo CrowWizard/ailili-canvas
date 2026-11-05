@@ -6,6 +6,7 @@ import { Button, Segmented } from "antd";
 
 import { ModelPicker } from "@/components/model-picker";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { isSeedAudioModel, remapSeedAudioReferenceMarkers, resolveSeedAudioConfig, type SeedAudioConfig } from "@/lib/seed-audio";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { CreditSymbol } from "@/constant/credits";
 import { describeModelPrice } from "@/lib/model-pricing";
@@ -151,9 +152,14 @@ export function CanvasConfigNodePanel({ node: storedNode, isRunning, inputSummar
                         resourceOptions={videoResourceOptions}
                         metadata={node.metadata}
                         onMetadataChange={(patch) => onConfigChange(node.id, patch)}
+                        onSeedAudioReferenceOrderChange={(previous, next) => onConfigChange(node.id, {
+                            prompt: remapSeedAudioReferenceMarkers(node.metadata?.prompt || "", previous, next),
+                            composerContent: remapSeedAudioReferenceMarkers(node.metadata?.composerContent || "", previous, next),
+                            audioInstructions: remapSeedAudioReferenceMarkers(config.audioInstructions, previous, next),
+                        })}
                         placement="topRight"
                         buttonClassName="canvas-compact-control !h-10 !w-full !justify-start !rounded-lg !px-2"
-                        onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
+                        onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value, config))}
                     />
                 ) : null}
                 {mode === "image" || mode === "video" ? (
@@ -162,6 +168,7 @@ export function CanvasConfigNodePanel({ node: storedNode, isRunning, inputSummar
             </div>
 
             {configError ? <p role="alert" className="mb-2 text-xs" style={{ color: theme.node.muted }}>{configError}</p> : null}
+            {mode === "audio" && isSeedAudioModel(config.model) ? <p className="mb-2 text-xs leading-5" style={{ color: theme.node.muted }}>描述场景、对白与音效；正文放在引号内。描述与声音指令合计最多 3000 字符。</p> : null}
             <Button type="primary" title={describeModelPrice(price)} className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" loading={submitting} disabled={isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={async () => { if (submitting) return; setSubmitting(true); try { if (await flushConfig()) onGenerate(node.id); } finally { setSubmitting(false); } }}>
                 <span className="inline-flex items-center gap-1.5">
                     <span className="inline-flex items-center gap-1">
@@ -217,7 +224,8 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
         audioVoice: node.metadata?.audioVoice || globalConfig.audioVoice || defaultConfig.audioVoice,
         audioFormat: node.metadata?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node.metadata?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
-        audioInstructions: node.metadata?.audioInstructions || globalConfig.audioInstructions || defaultConfig.audioInstructions,
+        audioInstructions: node.metadata?.audioInstructions ?? globalConfig.audioInstructions ?? defaultConfig.audioInstructions,
+        seedAudio: resolveSeedAudioConfig({ ...globalConfig.seedAudio, ...node.metadata?.seedAudio }),
         grokTtsVoice: node.metadata?.grokTtsVoice || globalConfig.grokTtsVoice || defaultConfig.grokTtsVoice,
         grokTtsLanguage: node.metadata?.grokTtsLanguage || globalConfig.grokTtsLanguage || defaultConfig.grokTtsLanguage,
         grokTtsFormat: node.metadata?.grokTtsFormat || globalConfig.grokTtsFormat || defaultConfig.grokTtsFormat,
@@ -259,6 +267,6 @@ function videoConfigPatch(key: keyof AiConfig, value: string) {
     return { [key]: value };
 }
 
-function audioConfigPatch(key: CanvasAudioSettingKey, value: string): Partial<CanvasNodeMetadata> {
-    return { [key]: value } as Partial<CanvasNodeMetadata>;
+function audioConfigPatch(key: CanvasAudioSettingKey, value: string | Partial<SeedAudioConfig>, config: AiConfig): Partial<CanvasNodeMetadata> {
+    return key === "seedAudio" && typeof value !== "string" ? { seedAudio: { ...config.seedAudio, ...value } } : { [key]: value } as Partial<CanvasNodeMetadata>;
 }

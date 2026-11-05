@@ -46,7 +46,68 @@ func agentMediaEffectiveConfig(global, metadata map[string]any, kind string) map
 			config["vquality"] = value
 		}
 	}
+	if kind == "audio" && IsSeedAudioModel(agentMediaString(config["model"])) {
+		config["seedAudio"] = agentSeedAudioConfig(global, metadata)
+	}
 	return config
+}
+
+func agentSeedAudioConfig(layers ...map[string]any) map[string]any {
+	config := map[string]any{"referenceMode": "free", "speaker": "", "format": "mp3", "sampleRate": 0, "speechRate": 0, "loudnessRate": 0, "pitchRate": 0, "enableSubtitle": false, "aigcWatermark": false, "metadataWatermark": false}
+	for _, layer := range layers {
+		values, _ := layer["seedAudio"].(map[string]any)
+		for key := range config {
+			if value, ok := values[key]; ok {
+				config[key] = value
+			}
+		}
+	}
+	return config
+}
+
+func agentSeedAudioSources(config, metadata map[string]any, sources []map[string]any) ([]map[string]any, error) {
+	seed := agentSeedAudioConfig(config)
+	mode := agentMediaString(seed["referenceMode"])
+	if mode == "free" {
+		return nil, nil
+	}
+	if mode == "voice" {
+		if agentMediaString(seed["speaker"]) == "" {
+			return nil, errors.New("Seed-Audio 音色参考需要真实 speaker ID")
+		}
+		return nil, nil
+	}
+	if mode != "audio" && mode != "image" {
+		return nil, errors.New("Seed-Audio 参考方式必须为 free、voice、audio 或 image")
+	}
+	ids := stringArgs(metadata, "seedAudioReferenceNodeIds")
+	if len(ids) == 0 || mode == "audio" && len(ids) > 3 || mode == "image" && len(ids) != 1 {
+		return nil, errors.New("Seed-Audio 需要显式选择 1–3 条参考音频或 1 张参考图片，图片不能与音频或音色混用")
+	}
+	selected := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		var found map[string]any
+		for _, source := range sources {
+			if agentMediaString(source["id"]) == id {
+				found = source
+				break
+			}
+		}
+		if found == nil {
+			return nil, fmt.Errorf("Seed-Audio 参考节点 %s 必须包含在 sourceNodeIds 中", id)
+		}
+		kind := agentMediaString(found["type"])
+		if kind == "panorama" {
+			kind = "image"
+		}
+		meta := nodeMetadata(found)
+		status := agentMediaString(meta["status"])
+		if kind != mode || status != "success" && status != "completed" || agentMediaString(meta["content"]) == "" && agentMediaString(meta["storageKey"]) == "" {
+			return nil, fmt.Errorf("Seed-Audio 参考节点 %s 类型不匹配或尚未完成，请重新选择", id)
+		}
+		selected = append(selected, found)
+	}
+	return selected, nil
 }
 
 func agentMediaChannel(user model.AuthUser, config map[string]any, kind string) (model.ModelChannel, bool, error) {
@@ -77,7 +138,7 @@ func agentMediaChannel(user model.AuthUser, config map[string]any, kind string) 
 	}
 	protocol := MediaFirstNonEmpty(agentMediaString(channelConfig["protocol"]), "openai")
 	switch protocol {
-	case "openai", "gemini", "h32api", "apimart", "mimo":
+	case "openai", "gemini", "h32api", "apimart", "mimo", "volcengine-speech":
 	default:
 		return model.ModelChannel{}, true, errors.New("模型渠道协议不支持")
 	}
@@ -88,12 +149,20 @@ type agentMediaReference struct{ id, kind, value, mimeType string }
 
 func (job agentMediaJob) buildRequest(ctx context.Context, node map[string]any) (CanvasMediaRequest, error) {
 	metadata := agentMediaMetadata(node)
-	prompt := agentMediaString(metadata["prompt"])
-	if prompt == "" {
+	prompt, _ := metadata["prompt"].(string)
+	if strings.TrimSpace(prompt) == "" {
 		return CanvasMediaRequest{}, errors.New("媒体生成提示词为空")
 	}
-	references := make([]agentMediaReference, 0, len(job.sources))
-	for _, source := range job.sources {
+	sources := job.sources
+	if job.kind == "audio" && IsSeedAudioModel(agentMediaString(job.config["model"])) {
+		var err error
+		sources, err = agentSeedAudioSources(job.config, metadata, sources)
+		if err != nil {
+			return CanvasMediaRequest{}, err
+		}
+	}
+	references := make([]agentMediaReference, 0, len(sources))
+	for _, source := range sources {
 		kind := agentMediaString(source["type"])
 		if kind == "panorama" {
 			kind = "image"
@@ -178,7 +247,9 @@ func (job agentMediaJob) referenceValue(ctx context.Context, metadata map[string
 	}
 	var accessErr error
 	content, accessErr = ResolveUpstreamMediaURL(WithUser(ctx, job.exec.User), content)
-	if accessErr != nil { return "", accessErr }
+	if accessErr != nil {
+		return "", accessErr
+	}
 	parsed, err := url.Parse(content)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
 		return "", errors.New("参考素材地址不可由服务端读取")
@@ -395,6 +466,37 @@ func (job agentMediaJob) audioRequest(ctx context.Context, prompt string, metada
 	config := job.config
 	modelName := agentMediaString(config["model"])
 	name := strings.ToLower(modelName)
+	if IsSeedAudioModel(modelName) {
+		seed := agentSeedAudioConfig(config)
+		audioConfig := map[string]any{"format": seed["format"], "speech_rate": seed["speechRate"], "loudness_rate": seed["loudnessRate"], "pitch_rate": seed["pitchRate"], "enable_subtitle": seed["enableSubtitle"]}
+		if agentMediaNumber(seed["sampleRate"], 0) != 0 {
+			audioConfig["sample_rate"] = seed["sampleRate"]
+		}
+		payload := map[string]any{"model": modelName, "text_prompt": BuildSeedAudioPrompt(prompt, agentMediaString(config["audioInstructions"])), "audio_config": audioConfig, "watermark": map[string]any{"aigc_watermark": seed["aigcWatermark"], "aigc_metadata": map[string]any{"enable": seed["metadataWatermark"]}}}
+		if len([]rune(payload["text_prompt"].(string))) > 3000 {
+			return nil, errors.New("Seed-Audio 提示词与声音说明合计不能超过 3000 个字符")
+		}
+		mode := agentMediaString(seed["referenceMode"])
+		if mode == "voice" {
+			payload["references"] = []any{map[string]any{"speaker": seed["speaker"]}}
+		} else if mode == "audio" || mode == "image" {
+			items := make([]any, 0, len(references))
+			for _, reference := range references {
+				field := mode + "_url"
+				value := reference.value
+				if strings.HasPrefix(value, "data:") {
+					_, encoded, ok := strings.Cut(value, ",")
+					if !ok || !strings.Contains(strings.SplitN(value, ",", 2)[0], ";base64") {
+						return nil, errors.New("Seed-Audio 参考素材 data URL 无效")
+					}
+					field, value = mode+"_data", encoded
+				}
+				items = append(items, map[string]any{field: value})
+			}
+			payload["references"] = items
+		}
+		return payload, nil
+	}
 	if IsGeminiChannel(job.channel) {
 		for _, reference := range references {
 			if reference.kind == "audio" {

@@ -11,6 +11,7 @@ import { describeModelPrice, modelTypeLabels } from "@/lib/model-pricing";
 import type { ModelPrice } from "@/services/api/billing";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useResolvedTheme } from "@/components/layout/force-dark-theme";
+import { isSeedAudioModel } from "@/lib/seed-audio";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -102,7 +103,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
                 onPointerDown={(event) => event.stopPropagation()}
                 title={`${current || placeholder} · ${config.channelMode === "remote" ? describeModelPrice(modelCosts?.find((price) => price.model === current)) : "自有渠道，不扣平台算力点"}`}
             >
-                <span className="canvas-model-picker-text min-w-0 flex-1 truncate text-left">{current || placeholder}</span>
+                <span className="canvas-model-picker-text min-w-0 flex-1 truncate text-left">{isSeedAudioModel(current) ? "Seed-Audio 1.0 · 音频创作" : current || placeholder}</span>
             </SelectTrigger>
             <SelectContent
                 data-canvas-no-zoom
@@ -129,7 +130,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, cl
                             styles={{ root: { zIndex: 1400, maxWidth: "min(320px, calc(100vw - 24px))" }, container: { background: theme.node.panel, color: theme.node.text, border: `1px solid ${theme.node.stroke}`, borderRadius: 12, padding: "12px 14px", maxHeight: "min(420px, calc(100vh - 24px))", overflowY: "auto" } }}
                         >
                             <SelectItem value={option.key} textValue={`${option.model} ${option.channelName}`} className="my-0.5 min-h-10 cursor-pointer rounded-lg py-2 pl-3 pr-8 font-medium data-[state=checked]:bg-accent data-[highlighted]:bg-accent">
-                                <span className="min-w-0 truncate">{option.model}</span>
+                                <span className="min-w-0 truncate">{isSeedAudioModel(option.model) ? "Seed-Audio 1.0 · 音频创作" : option.model}</span>
                                 {config.channelMode !== "remote" ? <span className="ml-auto truncate text-xs text-muted-foreground">{option.channelName}</span> : null}
                             </SelectItem>
                         </Tooltip>

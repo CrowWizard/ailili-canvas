@@ -529,7 +529,7 @@ func videoTaskErrorCodeFromPayload(payload map[string]any) string {
 
 func videoTaskUserMessage(code, message, detail string) string {
 	if code == "FaceDetectionSuspect" {
-		return "疑似包含真人面部，模型分控生成失败"
+		return "疑似包含真人面部，模型风控生成失败"
 	}
 	hint := videoTaskErrorHint(code, message+"\n"+detail)
 	if strings.TrimSpace(code) != "" {

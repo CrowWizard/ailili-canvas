@@ -34,6 +34,10 @@ func BuildGeminiChannelURL(channel model.ModelChannel, path string) string {
 }
 
 func SetModelChannelAuthHeader(request *http.Request, channel model.ModelChannel) {
+	if IsVolcengineSpeechChannel(channel) {
+		request.Header.Set("X-Api-Key", channel.APIKey)
+		return
+	}
 	if IsGeminiChannel(channel) {
 		request.Header.Set("x-goog-api-key", channel.APIKey)
 		return

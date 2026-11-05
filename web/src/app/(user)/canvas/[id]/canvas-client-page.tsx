@@ -17,7 +17,7 @@ import { saveImageGenerationLogs, saveVideoGenerationLogs } from "@/services/api
 import { CanvasGenerationStoppedError, canvasGenerationCurrent, stoppedCanvasGenerationLog } from "../utils/canvas-generation-stop";
 import { PendingGenerationTaskError } from "@/services/api/generation-task";
 import { createCanvasImageTask, isImageTaskNotFound, pollCanvasImageTaskStatus, requestImageQuestion, requestStructuredText, type CanvasImageTask } from "@/services/api/image";
-import { createCanvasAudioTask, pollCanvasAudioTaskStatus, type CanvasAudioTask } from "@/services/api/audio";
+import { createCanvasAudioTask, downloadAudioSubtitle, pollCanvasAudioTaskStatus, type CanvasAudioTask } from "@/services/api/audio";
 import { concatCanvasVideos, createVideoGenerationTask, formatVideoTaskError, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, type VideoResponse } from "@/services/api/video";
 import { completeLocalImageOperation, createImageOperation, deleteImageOperation, getImageOperation, listImageOperationModels, listImageOperations, retryImageOperation, type ImageOperationResult } from "@/services/api/image-operations";
 import { detachImageOperation, projectImageOperations, type ImageOperation, type ImageOperationInput, type ImageOperationModel, type ImageOperationParameters } from "../image-operation";
@@ -66,6 +66,7 @@ import { isMimoVoiceCloneModel } from "@/lib/mimo-tts";
 import { isGlmTtsModel } from "@/lib/audio-generation";
 import { isGrokTtsConfig } from "@/lib/grok-tts";
 import { isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
+import { buildSeedAudioNativeRequest, isSeedAudioModel, resolveSeedAudioConfig } from "@/lib/seed-audio";
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "../constants";
 import { ActiveConnectionPath, ConnectionPath } from "../components/canvas-connections";
 import { CanvasConfigComposer } from "../components/canvas-config-composer";
@@ -78,7 +79,7 @@ import type { ImageCamera, ImageElementEdit, ImageLighting } from "../image-oper
 import { CanvasNodeCropDialog, type CanvasImageCropRect } from "../components/canvas-node-crop-dialog";
 import type { CanvasImageSplitParams, CanvasImageSplitOptions } from "../components/canvas-node-split-dialog";
 import { CanvasNodeUpscaleDialog, type CanvasImageUpscaleParams } from "../components/canvas-node-upscale-dialog";
-import { buildNodeChatMessages, buildNodeGenerationContext, buildNodeGenerationInputs, hydrateNodeGenerationContext, type NodeGenerationContext, type NodeGenerationInput } from "../components/canvas-node-generation";
+import { buildNodeChatMessages, buildNodeGenerationContext, buildNodeGenerationInputs, hydrateNodeGenerationContext, selectSeedAudioReferences, type NodeGenerationContext, type NodeGenerationInput } from "../components/canvas-node-generation";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "../components/canvas-node-hover-toolbar";
 import { CanvasNodeContentHistory } from "../components/canvas-node-content-history";
 import { CanvasAudioTrimModal } from "../components/canvas-audio-trim-modal";
@@ -276,6 +277,7 @@ function restoreOriginSettings(settings?: Record<string, unknown>): Partial<Canv
         "audioFormat",
         "audioSpeed",
         "audioInstructions",
+        "seedAudio", "seedAudioReferenceNodeIds", "seedAudioReferenceDrafts", "originalDurationMs", "subtitleStorageKey", "subtitleUrl", "downloadStorageKey", "downloadUrl", "downloadMimeType",
         "generationMode",
         "generationType",
         "panoramaSourcePrompt",
@@ -1850,6 +1852,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         ...(node.metadata.composeOutputNodeId ? { composeOutputNodeId: remap(node.metadata.composeOutputNodeId) } : {}),
                         ...(node.metadata.composeSourceIds ? { composeSourceIds: node.metadata.composeSourceIds.map(remap) } : {}),
                         ...(node.metadata.composeSourceOrder ? { composeSourceOrder: node.metadata.composeSourceOrder.map(remap) } : {}),
+                        ...(node.metadata.seedAudioReferenceNodeIds ? { seedAudioReferenceNodeIds: node.metadata.seedAudioReferenceNodeIds.map(remap) } : {}),
+                        ...(node.metadata.seedAudio ? { seedAudio: { ...node.metadata.seedAudio } } : {}),
+                        ...(node.metadata.seedAudioReferenceDrafts ? { seedAudioReferenceDrafts: { audio: node.metadata.seedAudioReferenceDrafts.audio.map(remap), image: node.metadata.seedAudioReferenceDrafts.image.map(remap) } } : {}),
                         ...(node.metadata.sceneBaseNodeId ? { sceneBaseNodeId: remap(node.metadata.sceneBaseNodeId) } : {}),
                         ...(node.metadata.sceneTopviewNodeId ? { sceneTopviewNodeId: idMap.get(node.metadata.sceneTopviewNodeId) } : {}),
                         scenePairStatus: undefined,
@@ -2901,9 +2906,10 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
     const downloadNodeImage = useCallback(async (node: CanvasNodeData) => {
         if ((!isCanvasImageNodeType(node.type) && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.VideoCompose && node.type !== CanvasNodeType.Audio) || !node.metadata?.content) return;
         try {
-            const url = await resolveMediaUrl(node.metadata.storageKey, node.metadata.content);
+            const useOriginal = node.type === CanvasNodeType.Audio && Boolean(node.metadata.downloadStorageKey || node.metadata.downloadUrl);
+            const url = await resolveMediaUrl(useOriginal ? node.metadata.downloadStorageKey : node.metadata.storageKey, useOriginal ? node.metadata.downloadUrl || "" : node.metadata.content);
             const isVideo = node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose;
-            const filename = `canvas-${node.type}-${node.id}.${isVideo ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(node.metadata.mimeType) : imageExtension(node.metadata.content)}`;
+            const filename = `canvas-${node.type}-${node.id}.${isVideo ? "mp4" : node.type === CanvasNodeType.Audio ? audioExtension(useOriginal ? node.metadata.downloadMimeType : node.metadata.mimeType) : imageExtension(node.metadata.content)}`;
             if (isVideo) {
                 const link = document.createElement("a");
                 link.href = url;
@@ -2918,6 +2924,12 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         } catch (error) {
             message.error(getErrorMessage(error, "媒体下载失败"));
         }
+    }, [message]);
+
+    const downloadNodeSubtitle = useCallback(async (node: CanvasNodeData) => {
+        try {
+            saveAs(await downloadAudioSubtitle(node.metadata?.subtitleStorageKey, node.metadata?.subtitleUrl), `canvas-audio-${node.id}-subtitles.json`);
+        } catch (error) { message.error(getErrorMessage(error, "字幕下载失败")); }
     }, [message]);
 
     const disconnectNodeReference = useCallback((fromNodeId: string, toNodeId: string) => {
@@ -3228,9 +3240,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     tags: [],
                     source: "Canvas",
                     data: isAudio
-                        ? { url: node.metadata.content, storageKey: node.metadata.storageKey, bytes: node.metadata.bytes || 0, mimeType: node.metadata.mimeType || "audio/mpeg", durationMs: node.metadata.durationMs }
+                        ? { url: node.metadata.content, storageKey: node.metadata.storageKey, bytes: node.metadata.bytes || 0, mimeType: node.metadata.mimeType || "audio/mpeg", durationMs: node.metadata.durationMs, originalDurationMs: node.metadata.originalDurationMs, subtitleStorageKey: node.metadata.subtitleStorageKey, subtitleUrl: node.metadata.subtitleUrl, downloadStorageKey: node.metadata.downloadStorageKey, downloadUrl: node.metadata.downloadUrl, downloadMimeType: node.metadata.downloadMimeType }
                         : { url: node.metadata.content, storageKey: node.metadata.storageKey, width: node.width, height: node.height, bytes: node.metadata.bytes || 0, mimeType: node.metadata.mimeType || "video/mp4" },
-                    metadata: { source: "canvas", nodeId: node.id, prompt: node.metadata?.prompt },
+                    metadata: { source: "canvas", nodeId: node.id, prompt: node.metadata?.prompt, ...(isAudio ? { seedAudio: node.metadata.seedAudio, audioInstructions: node.metadata.audioInstructions, model: node.metadata.model } : {}) },
                 });
                 message.success("已加入我的素材");
                 return;
@@ -3703,7 +3715,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     position: { x: center.x - spec.width / 2, y: center.y - spec.height / 2 },
                     width: spec.width,
                     height: spec.height,
-                    metadata: { content: payload.url, storageKey: payload.storageKey, status: NODE_STATUS_SUCCESS, bytes: payload.bytes, mimeType: payload.mimeType || "audio/mpeg", durationMs: payload.durationMs },
+                    metadata: { content: payload.url, storageKey: payload.storageKey, status: NODE_STATUS_SUCCESS, bytes: payload.bytes, mimeType: payload.mimeType || "audio/mpeg", durationMs: payload.durationMs, originalDurationMs: payload.originalDurationMs, subtitleStorageKey: payload.subtitleStorageKey, subtitleUrl: payload.subtitleUrl, downloadStorageKey: payload.downloadStorageKey, downloadUrl: payload.downloadUrl, downloadMimeType: payload.downloadMimeType },
                 },
             ]);
             setSelectedNodeIds(new Set([id]));
@@ -3901,7 +3913,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
             const sourceTextContent = sourceNode?.type === CanvasNodeType.Text ? sourceNode.metadata?.content?.trim() || "" : "";
             const editingTextNode = mode === "text" && Boolean(sourceTextContent);
             const generationContext = await hydrateNodeGenerationContext(
-                buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, editingTextNode ? `请根据要求修改以下文本。\n\n原文：\n${sourceTextContent}\n\n修改要求：\n${prompt}` : prompt),
+                buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, editingTextNode ? `请根据要求修改以下文本。\n\n原文：\n${sourceTextContent}\n\n修改要求：\n${prompt}` : prompt, mode === "audio" ? generationConfig : undefined),
             ).catch((error) => { message.error(getErrorMessage(error, "读取参考素材失败")); return null; });
             if (!generationContext || canvasRunTokensRef.current.get(nodeId) !== runToken || generationEpoch !== editorEpochRef.current || generationSessionVersion !== useUserStore.getState().sessionVersion) {
                 if (canvasRunTokensRef.current.get(nodeId) === runToken) {
@@ -4637,6 +4649,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
 
                 if (mode === "audio") {
                     const referenceAudio = selectMiMoVoiceCloneReference(generationConfig, sourceNode?.metadata, generationContext.referenceAudios);
+                    const seedAudioReferences = isSeedAudioModel(generationConfig.model) ? selectSeedAudioReferences(nodeId, nodesRef.current, connectionsRef.current, generationConfig.seedAudio) : undefined;
+                    if (seedAudioReferences) buildSeedAudioNativeRequest(generationConfig.model, effectivePrompt, generationConfig.audioInstructions, generationConfig.seedAudio, seedAudioReferences);
                     const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Audio];
                     const isEmptyAudioNode = sourceNode?.type === CanvasNodeType.Audio;
                     const audioId = isEmptyAudioNode ? nodeId : nanoid();
@@ -4659,7 +4673,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     );
                     if (!isEmptyAudioNode) setConnections((prev) => [...prev, { id: nanoid(), fromNodeId: nodeId, toNodeId: audioId }]);
                     await editorWriteRef.current;
-                    const task = await createCanvasAudioTask(generationConfig, effectivePrompt, { nodeId: audioId, sourceId: projectId, clientTaskId: clientAudioTaskId }, referenceAudio);
+                    const task = await createCanvasAudioTask(generationConfig, effectivePrompt, { nodeId: audioId, sourceId: projectId, clientTaskId: clientAudioTaskId, seedAudioReferences }, referenceAudio);
                     setNodes((prev) => applyCanvasAudioTaskUpdate(prev, audioId, task, generationStartedAt));
                     return;
                 }
@@ -4909,7 +4923,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 return;
             }
 
-            const context = hasSavedImageMetadata ? null : await hydrateNodeGenerationContext(buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, sourceNode.metadata?.prompt || node.metadata?.prompt || ""));
+            const context = hasSavedImageMetadata ? null : await hydrateNodeGenerationContext(buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, sourceNode.metadata?.prompt || node.metadata?.prompt || "", node.type === CanvasNodeType.Audio ? generationConfig : undefined));
             const prompt = (isPanorama ? savedImageMetadata?.panoramaFinalPrompt || "" : savedImageMetadata?.prompt || context?.prompt || "").trim();
             const requestPrompt = savedImageMetadata?.imagePromptCompiled || (isPanorama ? prompt : applyCameraPrompt(prompt, savedImageMetadata?.cameraControl || node.metadata?.cameraControl));
             if (!prompt) {
@@ -5016,8 +5030,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 }
                 if (node.type === CanvasNodeType.Audio) {
                     const referenceAudio = selectMiMoVoiceCloneReference(generationConfig, sourceNode?.metadata, context?.referenceAudios || []);
+                    const seedAudioReferences = isSeedAudioModel(generationConfig.model) ? selectSeedAudioReferences(sourceNode.id, nodesRef.current, connectionsRef.current, generationConfig.seedAudio) : undefined;
                     await editorWriteRef.current;
-                    const task = await createCanvasAudioTask(generationConfig, prompt, { nodeId: node.id, sourceId: projectId, clientTaskId: retryAudioTaskId }, referenceAudio);
+                    const task = await createCanvasAudioTask(generationConfig, prompt, { nodeId: node.id, sourceId: projectId, clientTaskId: retryAudioTaskId, seedAudioReferences }, referenceAudio);
                     setNodes((prev) =>
                         applyCanvasAudioTaskUpdate(
                             prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, prompt, ...buildAudioGenerationMetadata(generationConfig, sourceNode?.metadata) } } : item)),
@@ -5485,6 +5500,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     onToggleDialog={(node) => setDialogNodeId((current) => (current === node.id ? null : node.id))}
                     onUpload={(node) => handleUploadRequest(node.id)}
                     onDownload={downloadNodeImage}
+                    onDownloadSubtitle={downloadNodeSubtitle}
                     onSelectText={(node) => setTextSelectionNodeId(node.id)}
                     onCopyText={(node) => {
                         const content = node.metadata?.content || "";
@@ -6274,6 +6290,7 @@ function imageExtension(dataUrl: string) {
 
 function audioExtension(mimeType?: string) {
     if (mimeType?.includes("wav")) return "wav";
+    if (mimeType?.includes("ogg")) return "ogg";
     if (mimeType?.includes("opus")) return "opus";
     if (mimeType?.includes("aac")) return "aac";
     if (mimeType?.includes("flac")) return "flac";
@@ -6346,6 +6363,9 @@ function buildAudioGenerationMetadata(config: AiConfig, sourceMetadata?: CanvasN
         mimoVoiceDesignPrompt: config.mimoVoiceDesignPrompt,
         geminiTtsVoice: config.geminiTtsVoice,
         mimoVoiceCloneAudioNodeId: sourceMetadata?.mimoVoiceCloneAudioNodeId,
+        seedAudio: resolveSeedAudioConfig(config.seedAudio),
+        seedAudioReferenceNodeIds: sourceMetadata?.seedAudioReferenceNodeIds ? [...sourceMetadata.seedAudioReferenceNodeIds] : [],
+        seedAudioReferenceDrafts: sourceMetadata?.seedAudioReferenceDrafts ? { audio: [...sourceMetadata.seedAudioReferenceDrafts.audio], image: [...sourceMetadata.seedAudioReferenceDrafts.image] } : undefined,
     };
 }
 
@@ -6665,7 +6685,7 @@ function applyCanvasAudioTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
         if (node.id !== nodeId) return node;
         const progress = typeof task.progress === "number" ? Math.max(0, Math.min(100, task.progress)) : node.metadata?.progress || 0;
         const url = task.audio_url || task.url || "";
-        const completed = canvasTaskCompleted(task.status) || Boolean(url);
+        const completed = isSeedAudioModel(node.metadata?.model || "") ? canvasTaskCompleted(task.status) : canvasTaskCompleted(task.status) || Boolean(url);
         const failed = canvasTaskFailed(task.status) || (completed && !url);
         const taskStartedAt = parseCanvasTaskTime(task.started_at ?? task.startedAt ?? task.created_at ?? task.createdAt) || startedAt;
         const metadata: CanvasNodeMetadata = {
@@ -6687,6 +6707,13 @@ function applyCanvasAudioTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
                 status: NODE_STATUS_SUCCESS,
                 bytes: task.bytes || 0,
                 mimeType: task.mimeType || "audio/mpeg",
+                durationMs: task.durationMs,
+                originalDurationMs: task.originalDurationMs,
+                subtitleStorageKey: task.subtitleStorageKey,
+                subtitleUrl: task.subtitleUrl,
+                downloadStorageKey: task.downloadStorageKey,
+                downloadUrl: task.downloadUrl,
+                downloadMimeType: task.downloadMimeType,
                 progress: 100,
                 audioTaskResultId: task.id,
             },
@@ -6840,7 +6867,8 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         audioVoice: node?.metadata?.audioVoice || config.audioVoice || defaultConfig.audioVoice,
         audioFormat: node?.metadata?.audioFormat || config.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node?.metadata?.audioSpeed || config.audioSpeed || defaultConfig.audioSpeed,
-        audioInstructions: node?.metadata?.audioInstructions || config.audioInstructions || defaultConfig.audioInstructions,
+        audioInstructions: node?.metadata?.audioInstructions ?? config.audioInstructions ?? defaultConfig.audioInstructions,
+        seedAudio: resolveSeedAudioConfig({ ...config.seedAudio, ...node?.metadata?.seedAudio }),
         grokTtsVoice: node?.metadata?.grokTtsVoice || config.grokTtsVoice || defaultConfig.grokTtsVoice,
         grokTtsLanguage: node?.metadata?.grokTtsLanguage || config.grokTtsLanguage || defaultConfig.grokTtsLanguage,
         grokTtsFormat: node?.metadata?.grokTtsFormat || config.grokTtsFormat || defaultConfig.grokTtsFormat,

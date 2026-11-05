@@ -229,7 +229,7 @@ func bindCanvasAgentPersistence(r *canvasAgentRun, exec *AgentExecution, p Canva
 }
 func mergeAgentMediaPatches(project map[string]any, patches []map[string]any) []map[string]any {
 	allowed := map[string]bool{}
-	for _, k := range []string{"status", "progress", "content", "storageKey", "mimeType", "bytes", "naturalWidth", "naturalHeight", "durationMs", "errorDetails", "imageTaskId", "imageTaskResultId", "audioTaskId", "audioTaskResultId", "videoTaskId", "videoTaskVideoId", "startedAt", "panoramaProjection"} {
+	for _, k := range []string{"status", "progress", "content", "storageKey", "mimeType", "bytes", "naturalWidth", "naturalHeight", "durationMs", "originalDurationMs", "subtitleStorageKey", "subtitleUrl", "downloadStorageKey", "downloadUrl", "downloadMimeType", "errorDetails", "imageTaskId", "imageTaskResultId", "audioTaskId", "audioTaskResultId", "videoTaskId", "videoTaskVideoId", "startedAt", "panoramaProjection"} {
 		allowed[k] = true
 	}
 	applied := []map[string]any{}

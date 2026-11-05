@@ -12,6 +12,7 @@ import { imageToDataUrl, resolveImageReferenceInput } from "@/services/image-sto
 import { stableStorageMedia } from "@/lib/storage-media";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 import type { ReferenceImage } from "@/types/image";
 import { nanoid } from "nanoid";
 
@@ -410,6 +411,7 @@ function parseServerSentEventBlock(block: string) {
 }
 
 async function readJsonServerSentEvents(response: Response, onEvent: (event: Record<string, unknown>) => void) {
+    const session = useUserStore.getState();
     if (!response.body) throw new ImageRequestError("接口未返回可读取的流式响应", `${response.status} ${response.statusText}`);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -434,21 +436,31 @@ async function readJsonServerSentEvents(response: Response, onEvent: (event: Rec
         onEvent(event);
     };
 
-    while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let separatorIndex = buffer.search(/\r?\n\r?\n/);
-        while (separatorIndex >= 0) {
-            const separator = buffer.match(/\r?\n\r?\n/)?.[0] || "\n\n";
-            processBlock(buffer.slice(0, separatorIndex));
-            buffer = buffer.slice(separatorIndex + separator.length);
-            separatorIndex = buffer.search(/\r?\n\r?\n/);
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            assertGenerationSession(session);
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let separatorIndex = buffer.search(/\r?\n\r?\n/);
+            while (separatorIndex >= 0) {
+                const separator = buffer.match(/\r?\n\r?\n/)?.[0] || "\n\n";
+                processBlock(buffer.slice(0, separatorIndex));
+                buffer = buffer.slice(separatorIndex + separator.length);
+                separatorIndex = buffer.search(/\r?\n\r?\n/);
+            }
         }
+        buffer += decoder.decode();
+        if (buffer.trim()) processBlock(buffer);
+        assertGenerationSession(session);
+        return events;
+    } catch (error) {
+        assertGenerationSession(session);
+        if (response.headers?.get("X-Billing-ID")) void refreshUserCredits();
+        throw error;
+    } finally {
+        reader.releaseLock();
     }
-    buffer += decoder.decode();
-    if (buffer.trim()) processBlock(buffer);
-    return events;
 }
 
 function parseStreamChunk(chunk: string, onDelta: (value: string) => void) {
@@ -486,7 +498,21 @@ export function aiHeaders(_config: AiConfig, contentType?: string) {
 }
 
 export function refreshRemoteUser(config: AiConfig) {
-    if (usesAccountProxy(config)) void useUserStore.getState().hydrateUser();
+    if (usesAccountProxy(config)) void refreshUserCredits();
+}
+
+async function fetchGenerationResponse(config: AiConfig, input: string, init: RequestInit) {
+    const session = useUserStore.getState();
+    try {
+        const response = await authenticatedFetch(input, init);
+        assertGenerationSession(session);
+        if (response.headers?.get("X-Billing-State") === "awaiting_usage") refreshRemoteUser(config);
+        return response;
+    } catch (error) {
+        assertGenerationSession(session);
+        if (!isGenerationRequestInterrupted(error)) refreshRemoteUser(config);
+        throw error;
+    }
 }
 
 async function writeLocalAICallLog(config: AiConfig, endpoint: string, startedAt: number, status: number, timeoutSeconds: number, requestBody: string, responseBody: string, error: string) {
@@ -580,7 +606,7 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
         return requestAndParseImages(config, "/images/generations", body, params.timeoutSeconds, () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/images/generations"), {
+                    fetchGenerationResponse(config, aiApiUrl(config, "/images/generations"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -611,7 +637,7 @@ async function requestImageGenerationSingle(config: AiConfig & { seedIndex?: num
     return requestAndParseImages(config, "/images/generations", body, params.timeoutSeconds, () =>
         requestWithTransientRetry(() =>
             withTimeout(params.timeoutSeconds, (signal) =>
-                authenticatedFetch(aiApiUrl(config, "/images/generations"), {
+                fetchGenerationResponse(config, aiApiUrl(config, "/images/generations"), {
                     method: "POST",
                     headers: aiHeaders(config, "application/json"),
                     body: JSON.stringify(body),
@@ -642,7 +668,7 @@ async function requestGrokImageEditSingle(config: AiConfig, prompt: string, refe
     return requestAndParseImages(config, "/images/edits", body, params.timeoutSeconds, () =>
         requestWithTransientRetry(() =>
             withTimeout(params.timeoutSeconds, (signal) =>
-                authenticatedFetch(aiApiUrl(config, "/images/edits"), {
+                fetchGenerationResponse(config, aiApiUrl(config, "/images/edits"), {
                     method: "POST",
                     headers: aiHeaders(config, "application/json"),
                     body: JSON.stringify(body),
@@ -680,7 +706,7 @@ async function requestImageEditSingle(config: AiConfig, prompt: string, referenc
     return requestAndParseImages(config, "/images/edits", summarizeFormData(formData), params.timeoutSeconds, () =>
         requestWithTransientRetry(() =>
             withTimeout(params.timeoutSeconds, (signal) =>
-                authenticatedFetch(aiApiUrl(config, "/images/edits"), {
+                fetchGenerationResponse(config, aiApiUrl(config, "/images/edits"), {
                     method: "POST",
                     headers: aiHeaders(config),
                     body: formData,
@@ -752,7 +778,7 @@ async function requestResponsesSingle(config: AiConfig, prompt: string, inputIma
     return requestAndParseImages(config, "/responses", body, params.timeoutSeconds, () =>
         requestWithTransientRetry(() =>
             withTimeout(params.timeoutSeconds, (signal) =>
-                authenticatedFetch(aiApiUrl(config, "/responses"), {
+                fetchGenerationResponse(config, aiApiUrl(config, "/responses"), {
                     method: "POST",
                     headers: aiHeaders(config, "application/json"),
                     body: JSON.stringify(body),
@@ -770,7 +796,7 @@ async function requestChatImagesSingle(config: AiConfig, prompt: string, inputIm
     return requestAndParseImages(config, "/chat/completions", body, params.timeoutSeconds, () =>
         requestWithTransientRetry(() =>
             withTimeout(params.timeoutSeconds, (signal) =>
-                authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
+                fetchGenerationResponse(config, aiApiUrl(config, "/chat/completions"), {
                     method: "POST",
                     headers: aiHeaders(config, "application/json"),
                     body: JSON.stringify(body),
@@ -785,6 +811,7 @@ async function requestChatImagesSingle(config: AiConfig, prompt: string, inputIm
 
 async function requestAndParseImages(config: AiConfig, endpoint: string, requestBody: unknown, timeoutSeconds: number, fetchResponse: () => Promise<Response>, parseResponse: (response: Response) => Promise<ParsedImageResponse>, onSubmitting?: () => void | Promise<void>) {
     await onSubmitting?.();
+    const session = useUserStore.getState();
     const startedAt = Date.now();
     let logged = false;
     try {
@@ -796,10 +823,13 @@ async function requestAndParseImages(config: AiConfig, endpoint: string, request
             throw new ImageRequestError(error.message, error.detail);
         }
         const parsed = await parseResponse(response);
+        assertGenerationSession(session);
         logged = true;
         void writeLocalAICallLog(config, endpoint, startedAt, response.status, timeoutSeconds, stringifyLogPayload(requestBody), parsed.responseBody, "");
         return parsed.images;
     } catch (error) {
+        assertGenerationSession(session);
+        if (!logged && !isGenerationRequestInterrupted(error)) refreshRemoteUser(config);
         if (!logged) {
             void writeLocalAICallLog(config, endpoint, startedAt, 0, timeoutSeconds, stringifyLogPayload(requestBody), "", error instanceof ImageRequestError ? error.detail || error.message : error instanceof Error ? error.message : "请求失败");
         }
@@ -828,8 +858,10 @@ async function requestImages(config: AiConfig & { seedIndex?: number; seedCount?
 }
 
 export async function requestGeneration(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, options?: ImageSubmissionOptions) {
+    const session = useUserStore.getState();
     try {
         const images = await requestImages(config, prompt, [], options);
+        assertGenerationSession(session);
         refreshRemoteUser(config);
         return images;
     } catch (error) {
@@ -841,8 +873,10 @@ export async function requestGeneration(config: AiConfig & { seedIndex?: number;
 }
 
 export async function requestEdit(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], options?: ImageSubmissionOptions) {
+    const session = useUserStore.getState();
     try {
         const images = await requestImages(config, prompt, references, options);
+        assertGenerationSession(session);
         refreshRemoteUser(config);
         return images;
     } catch (error) {
@@ -920,6 +954,7 @@ export async function createCanvasImageTask(config: AiConfig & { seedIndex?: num
         assertGenerationSession(session);
         if (error instanceof ImageRequestError || error instanceof ApiRequestError || error instanceof LoginRequiredError || error instanceof StaleSessionError) throw error;
         if (error && typeof error === "object" && "status" in error && (error.status === 401 || error.status === 403)) throw error;
+        refreshRemoteUser(config);
         try {
             const task = await pollCanvasImageTaskStatus(clientTaskId);
             assertGenerationSession(session);
@@ -966,7 +1001,7 @@ export async function pollCanvasImageTaskStatus(taskId: string): Promise<CanvasI
         assertGenerationSession(session);
         signal.throwIfAborted();
         if (payload.code !== 0 || !payload.data) throw new ImageRequestError(payload.msg || "读取图片任务失败", payload);
-        if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
+        void refreshUserCredits({ id: `image:${taskId}`, status: payload.data.status });
         return payload.data;
     });
 }
@@ -1088,7 +1123,7 @@ export async function requestImageQuestion(config: AiConfig, messages: ChatCompl
 
     try {
         await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-            const response = await authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
+            const response = await fetchGenerationResponse(config, aiApiUrl(config, "/chat/completions"), {
                 method: "POST",
                 headers: {
                     ...aiHeaders(config, "application/json"),
@@ -1129,7 +1164,7 @@ async function requestResponsesText(config: AiConfig, messages: ChatCompletionMe
     const instructions = [configuredSystemPrompt, explicitSystemPrompt].filter(Boolean).join("\n\n");
     let answer = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-        const response = await authenticatedFetch(aiApiUrl(config, "/responses"), {
+        const response = await fetchGenerationResponse(config, aiApiUrl(config, "/responses"), {
             method: "POST",
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
@@ -1183,7 +1218,7 @@ export async function requestStructuredText(config: AiConfig, messages: ChatComp
 async function requestChatStructuredText(config: AiConfig, messages: ChatCompletionMessage[], responseFormat: StructuredTextSchema) {
     let responseText = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-        const response = await authenticatedFetch(aiApiUrl(config, "/chat/completions"), {
+        const response = await fetchGenerationResponse(config, aiApiUrl(config, "/chat/completions"), {
             method: "POST",
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
@@ -1218,7 +1253,7 @@ async function requestResponsesStructuredText(config: AiConfig, messages: ChatCo
     const instructions = [configuredSystemPrompt, explicitSystemPrompt].filter(Boolean).join("\n\n");
     let responseText = "";
     await withTimeout(IMAGE_REQUEST_TIMEOUT_SECONDS, async (signal) => {
-        const response = await authenticatedFetch(aiApiUrl(config, "/responses"), {
+        const response = await fetchGenerationResponse(config, aiApiUrl(config, "/responses"), {
             method: "POST",
             headers: aiHeaders(config, "application/json"),
             body: JSON.stringify({
@@ -1287,7 +1322,7 @@ async function requestGeminiImageSingle(config: AiConfig, prompt: string, refere
     return requestAndParseImages(config, references.length ? "/images/edits" : "/images/generations", body, params.timeoutSeconds, () =>
         requestWithTransientRetry(() =>
             withTimeout(params.timeoutSeconds, (signal) =>
-                authenticatedFetch(proxy ? `/api/v1${references.length ? "/images/edits" : "/images/generations"}` : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "generateContent"), {
+                fetchGenerationResponse(config, proxy ? `/api/v1${references.length ? "/images/edits" : "/images/generations"}` : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "generateContent"), {
                     method: "POST",
                     headers: proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config),
                     body: JSON.stringify(nativeBody),
@@ -1395,7 +1430,7 @@ async function requestGeminiText(config: AiConfig, messages: ChatCompletionMessa
     const body = await createGeminiTextBody(config, withSystemMessage(config, messages), responseFormat);
     const proxy = usesAccountProxy(config);
     const channel = publicChannelForActiveModel(config);
-    const response = await authenticatedFetch(proxy ? "/api/v1/chat/completions" : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "streamGenerateContent"), {
+    const response = await fetchGenerationResponse(config, proxy ? "/api/v1/chat/completions" : geminiActionUrl(channel?.baseUrl || config.baseUrl, config.model, "streamGenerateContent"), {
         method: "POST",
         headers: { ...(proxy ? aiHeaders(config, "application/json") : geminiDirectHeaders(config)), Accept: "text/event-stream" },
         body: JSON.stringify(proxy ? body : withoutModel(body)),
@@ -1539,7 +1574,7 @@ async function requestAgnesImageEdit(config: AiConfig & { seedIndex?: number; se
         () =>
             requestWithTransientRetry(() =>
                 withTimeout(params.timeoutSeconds, (signal) =>
-                    authenticatedFetch(aiApiUrl(config, "/images/generations"), {
+                    fetchGenerationResponse(config, aiApiUrl(config, "/images/generations"), {
                         method: "POST",
                         headers: aiHeaders(config, "application/json"),
                         body: JSON.stringify(body),
@@ -1575,6 +1610,7 @@ export async function listCanvasImageTasks(config: AiConfig, sources: Array<"ima
 export async function batchCanvasImageTaskStatus(config: AiConfig, ids: string[]) {
     const taskIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
     if (!usesAccountProxy(config) || !taskIds.length) return [];
+    const session = useUserStore.getState();
     const response = await authenticatedFetch("/api/v1/canvas/image-tasks/status", {
         method: "POST",
         headers: aiHeaders(config, "application/json"),
@@ -1586,7 +1622,9 @@ export async function batchCanvasImageTaskStatus(config: AiConfig, ids: string[]
         throw new ImageRequestError(error.message, error.detail);
     }
     const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasImageTask[] };
+    assertGenerationSession(session);
     if (payload.code !== 0 || !Array.isArray(payload.data)) throw new ImageRequestError(payload.msg || "读取图片任务失败", payload);
+    for (const task of payload.data) void refreshUserCredits({ id: `image:${task.id}`, status: task.status });
     return payload.data;
 }
 

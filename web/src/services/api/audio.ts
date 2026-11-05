@@ -9,10 +9,12 @@ import { grokTtsFormatOptions, grokTtsLanguageOptions, isGrokTtsConfig, normaliz
 import { isMimoPresetTtsModel, isMimoTtsModel, isMimoVoiceCloneModel, isMimoVoiceDesignModel, normalizeMimoTtsFormat, normalizeMimoTtsVoice } from "@/lib/mimo-tts";
 import { geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, isGeminiConfig, isGeminiTtsModel } from "@/lib/gemini";
 import { geminiPcmBase64ToWav, normalizeGeminiTtsVoice } from "@/lib/gemini-tts";
+import { buildSeedAudioNativeRequest, isSeedAudioModel, resolveSeedAudioConfig, type SeedAudioMediaReference } from "@/lib/seed-audio";
 import { resolveMediaUrl, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { fetchStorageMedia } from "@/services/media-access";
 import { buildApiUrl, channelIdForActiveModel, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 import type { ReferenceAudio } from "@/types/media";
 
 export type CanvasAudioTask = {
@@ -24,6 +26,13 @@ export type CanvasAudioTask = {
     storageKey?: string;
     mimeType?: string;
     bytes?: number;
+    durationMs?: number;
+    originalDurationMs?: number;
+    subtitleStorageKey?: string;
+    subtitleUrl?: string;
+    downloadStorageKey?: string;
+    downloadUrl?: string;
+    downloadMimeType?: string;
     started_at?: string;
     startedAt?: string;
     created_at?: string;
@@ -32,7 +41,16 @@ export type CanvasAudioTask = {
     error?: { message?: string };
     error_detail?: string;
 };
-export type CanvasAudioTaskOptions = { nodeId?: string; sourceId?: string; clientTaskId?: string };
+export type CanvasAudioTaskOptions = { nodeId?: string; sourceId?: string; clientTaskId?: string; seedAudioReferences?: SeedAudioMediaReference[] };
+
+export async function downloadAudioSubtitle(storageKey?: string, url?: string): Promise<Blob> {
+    if (!storageKey && !url) throw new Error("本次生成未返回字幕");
+    const response = await fetchStorageMedia(await resolveMediaUrl(storageKey, url || ""));
+    if (!response.ok) throw new Error(`字幕下载失败：${response.status}`);
+    const blob = await response.blob();
+    try { JSON.parse(await blob.text()); } catch { throw new Error("字幕文件不是有效 JSON，请重新读取结果"); }
+    return blob;
+}
 
 type MiMoAudioResponse = { choices?: Array<{ message?: { audio?: { data?: string } } }> };
 type GeminiAudioResponse = { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> } }>; error?: { message?: string }; promptFeedback?: { blockReason?: string } };
@@ -57,7 +75,7 @@ function aiHeaders(config: AiConfig) {
 }
 
 function refreshRemoteUser(config: AiConfig) {
-    if (usesAccountProxy(config)) void useUserStore.getState().hydrateUser();
+    if (usesAccountProxy(config)) void refreshUserCredits();
 }
 
 export function fetchGrokTtsVoices(config: AiConfig, model: string) {
@@ -77,6 +95,8 @@ export function fetchGrokTtsVoices(config: AiConfig, model: string) {
 export async function requestAudioGeneration(config: AiConfig, prompt: string, referenceAudio?: ReferenceAudio): Promise<Blob> {
     const model = (config.model || config.audioModel).trim();
     assertAudioConfig(config, model);
+    const session = useUserStore.getState();
+    let submitted = false;
 
     try {
         if (isGeminiTtsModel(model) && isGeminiConfig(config, model)) {
@@ -84,9 +104,12 @@ export async function requestAudioGeneration(config: AiConfig, prompt: string, r
             const nativeBody = buildGeminiTtsRequest(config, prompt);
             const body = usesAccountProxy(config) ? { model, ...nativeBody } : nativeBody;
             const channel = publicChannelForActiveModel(config);
+            const headers = usesAccountProxy(config) ? aiHeaders(config) : geminiDirectHeaders(config);
+            submitted = true;
             const response = await axios.post<GeminiAudioResponse>(usesAccountProxy(config) ? "/api/v1/audio/speech" : geminiActionUrl(channel?.baseUrl || config.baseUrl, model, "generateContent"), body, {
-                headers: usesAccountProxy(config) ? aiHeaders(config) : geminiDirectHeaders(config),
+                headers,
             });
+            assertGenerationSession(session);
             refreshRemoteUser(config);
             return decodeGeminiAudio(response.data);
         }
@@ -99,12 +122,19 @@ export async function requestAudioGeneration(config: AiConfig, prompt: string, r
 
         const format = audioResponseFormat(config, model);
         const body = await buildAudioSpeechRequest(config, model, prompt, referenceAudio);
-        const response = await axios.post<Blob>(aiApiUrl(config, "/audio/speech"), body, { headers: aiHeaders(config), responseType: "blob" });
+        assertGenerationSession(session);
+        const headers = aiHeaders(config);
+        submitted = true;
+        const response = await axios.post<Blob>(aiApiUrl(config, "/audio/speech"), body, { headers, responseType: "blob" });
         await assertAudioBlob(response.data);
+        assertGenerationSession(session);
         refreshRemoteUser(config);
         return response.data.type.startsWith("audio/") ? response.data : new Blob([response.data], { type: audioMimeType(format) });
     } catch (error) {
+        assertGenerationSession(session);
         if (isGenerationRequestInterrupted(error)) throw error;
+        if (submitted && axios.isAxiosError(error) && (!error.response ||
+            error.response.headers?.["x-billing-state"] === "awaiting_usage")) refreshRemoteUser(config);
         throw new Error(readAxiosError(error, "音频生成失败"));
     }
 }
@@ -142,7 +172,7 @@ export async function createCanvasAudioTask(config: AiConfig, prompt: string, op
 
     const session = useUserStore.getState();
     const clientTaskId = options.clientTaskId || `audio_task_${nanoid()}`;
-    const request = await buildAudioSpeechRequest(config, model, prompt, referenceAudio);
+    const request = await buildAudioSpeechRequest(config, model, prompt, referenceAudio, options.seedAudioReferences);
     assertGenerationSession(session);
     const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.submit);
     try {
@@ -169,7 +199,9 @@ export async function createCanvasAudioTask(config: AiConfig, prompt: string, op
     } catch (error) {
         assertGenerationSession(session);
         if (isGenerationRequestInterrupted(error, signal)) throw error;
+        if (error instanceof TypeError) refreshRemoteUser(config);
         if (!signal.aborted && !isRequestTimeout(error)) throw error;
+        refreshRemoteUser(config);
         try {
             const task = await pollCanvasAudioTaskStatus(clientTaskId);
             assertGenerationSession(session);
@@ -183,7 +215,8 @@ export async function createCanvasAudioTask(config: AiConfig, prompt: string, op
 }
 
 export async function pollCanvasAudioTaskStatus(taskId: string): Promise<CanvasAudioTask> {
-    const token = useUserStore.getState().requireLogin();
+    const session = useUserStore.getState();
+    const token = session.requireLogin();
     const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS.read);
     try {
         const response = await authenticatedFetch(`/api/v1/canvas/audio-tasks/${encodeURIComponent(taskId)}`, {
@@ -193,8 +226,9 @@ export async function pollCanvasAudioTaskStatus(taskId: string): Promise<CanvasA
         if (response.status === 401 || response.status === 403) throw new ApiRequestError("认证失效或无权访问音频任务", response.status, response.status, null);
         if (!response.ok) throw new Error(await readFetchError(response, "读取音频任务失败"));
         const payload = (await response.json()) as { code?: number; msg?: string; data?: CanvasAudioTask };
+        assertGenerationSession(session);
         if (payload.code !== 0 || !payload.data) throw new Error(payload.msg || "读取音频任务失败");
-        if (payload.data.status === "completed" || payload.data.status === "failed") void useUserStore.getState().hydrateUser();
+        void refreshUserCredits({ id: `audio:${taskId}`, status: payload.data.status });
         return payload.data;
     } catch (error) {
         if (isGenerationRequestInterrupted(error, signal)) throw error;
@@ -203,7 +237,8 @@ export async function pollCanvasAudioTaskStatus(taskId: string): Promise<CanvasA
     }
 }
 
-async function buildAudioSpeechRequest(config: AiConfig, model: string, prompt: string, referenceAudio?: ReferenceAudio) {
+async function buildAudioSpeechRequest(config: AiConfig, model: string, prompt: string, referenceAudio?: ReferenceAudio, seedReferences?: SeedAudioMediaReference[]) {
+    if (isSeedAudioModel(model)) return buildSeedAudioNativeRequest(model, prompt, config.audioInstructions, config.seedAudio, seedReferences);
     if (isGeminiTtsModel(model) && isGeminiConfig(config, model)) {
         if (referenceAudio) throw new Error("Gemini TTS 不支持参考音频");
         return { model, ...buildGeminiTtsRequest(config, prompt) };
@@ -253,6 +288,7 @@ async function buildAudioSpeechRequest(config: AiConfig, model: string, prompt: 
 }
 
 function audioResponseFormat(config: AiConfig, model: string) {
+    if (isSeedAudioModel(model)) return resolveSeedAudioConfig(config.seedAudio).format;
     if (isGeminiTtsModel(model) && isGeminiConfig(config, model)) return "wav";
     if (isGlmTtsModel(model)) return normalizeGlmTtsFormat(config.glmTtsFormat);
     if (isMimoTtsModel(model)) return normalizeMimoTtsFormat(config.mimoTtsFormat);

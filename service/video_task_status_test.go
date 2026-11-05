@@ -54,7 +54,7 @@ func TestVideoTaskResponseFaceDetectionSuspect(t *testing.T) {
 	} {
 		response := VideoTaskResponse(task)
 		errorPayload, ok := response["error"].(map[string]any)
-		if !ok || errorPayload["code"] != "FaceDetectionSuspect" || errorPayload["message"] != "疑似包含真人面部，模型分控生成失败" {
+		if !ok || errorPayload["code"] != "FaceDetectionSuspect" || errorPayload["message"] != "疑似包含真人面部，模型风控生成失败" {
 			t.Fatalf("unexpected face detection error: %#v", response["error"])
 		}
 		if response["status"] != "failed" || response["error_detail"] != task.ErrorDetail {

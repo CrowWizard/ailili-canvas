@@ -5,6 +5,7 @@ import { ArrowUp, ChevronDown, Maximize2, WandSparkles } from "lucide-react";
 import { App, Button, Dropdown, Modal, Tooltip } from "antd";
 import { ModelPicker } from "@/components/model-picker";
 import { getErrorMessage } from "@/lib/error-message";
+import { buildSeedAudioPrompt, isSeedAudioModel, remapSeedAudioReferenceMarkers, resolveSeedAudioConfig, type SeedAudioConfig } from "@/lib/seed-audio";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { CreditSymbol } from "@/constant/credits";
@@ -215,9 +216,10 @@ export function CanvasNodePromptPanel({
                         readOnly={promptBusy}
                         className="thin-scrollbar w-full resize-none rounded-xl px-3 py-2 text-sm leading-5 outline-none"
                         style={{ height: promptHeight, minHeight: 96, maxHeight: 236, background: theme.node.fill, color: theme.node.text, transition: "height 160ms ease" }}
-                        placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
+                        placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : mode === "audio" && isSeedAudioModel(config.model) ? "描述对白、音效和背景氛围；需要说出的正文请放在引号内" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
                     />
                     {promptBusy ? <div className="absolute inset-x-0 bottom-0 top-9 z-10 flex items-center justify-center rounded-xl" style={{ background: `${theme.node.fill}e6`, color: theme.node.text }}><LogoLoader size={30} label={polishing ? "正在美化提示词" : "正在处理提示词"} /></div> : null}
+                    {mode === "audio" && isSeedAudioModel(config.model) ? <p className="mt-1 text-xs leading-5" style={{ color: theme.node.muted }} aria-live="polite">{Array.from(buildSeedAudioPrompt(prompt, config.audioInstructions)).length}/3000 字符（含声音指令）；人声正文建议控制在 400 字符以内。</p> : null}
                 </div>
 
             <div className="mt-1.5 flex min-w-0 items-center justify-between gap-1.5">
@@ -283,8 +285,12 @@ export function CanvasNodePromptPanel({
                                 resourceOptions={videoResourceOptions}
                                 metadata={node.metadata}
                                 onMetadataChange={(patch) => onConfigChange(node.id, patch)}
+                                onSeedAudioReferenceOrderChange={(previous, next) => {
+                                    updatePrompt(remapSeedAudioReferenceMarkers(prompt, previous, next));
+                                    onConfigChange(node.id, { audioInstructions: remapSeedAudioReferenceMarkers(config.audioInstructions, previous, next) });
+                                }}
                                 buttonClassName="!h-9 !w-[136px] !shrink-0 !justify-start !rounded-xl !px-2.5"
-                                onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
+                                onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value, config))}
                             />
                         </>
                     ) : (
@@ -404,7 +410,8 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
         audioVoice: node.metadata?.audioVoice || globalConfig.audioVoice || defaultConfig.audioVoice,
         audioFormat: node.metadata?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node.metadata?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
-        audioInstructions: node.metadata?.audioInstructions || globalConfig.audioInstructions || defaultConfig.audioInstructions,
+        audioInstructions: node.metadata?.audioInstructions ?? globalConfig.audioInstructions ?? defaultConfig.audioInstructions,
+        seedAudio: resolveSeedAudioConfig({ ...globalConfig.seedAudio, ...node.metadata?.seedAudio }),
         grokTtsVoice: node.metadata?.grokTtsVoice || globalConfig.grokTtsVoice || defaultConfig.grokTtsVoice,
         grokTtsLanguage: node.metadata?.grokTtsLanguage || globalConfig.grokTtsLanguage || defaultConfig.grokTtsLanguage,
         grokTtsFormat: node.metadata?.grokTtsFormat || globalConfig.grokTtsFormat || defaultConfig.grokTtsFormat,
@@ -439,6 +446,6 @@ function videoConfigPatch(key: keyof AiConfig, value: string) {
     return { [key]: value };
 }
 
-function audioConfigPatch(key: CanvasAudioSettingKey, value: string): Partial<CanvasNodeMetadata> {
-    return { [key]: value } as Partial<CanvasNodeMetadata>;
+function audioConfigPatch(key: CanvasAudioSettingKey, value: string | Partial<SeedAudioConfig>, config: AiConfig): Partial<CanvasNodeMetadata> {
+    return key === "seedAudio" && typeof value !== "string" ? { seedAudio: { ...config.seedAudio, ...value } } : { [key]: value } as Partial<CanvasNodeMetadata>;
 }

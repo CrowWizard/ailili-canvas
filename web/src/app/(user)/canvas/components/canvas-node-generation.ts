@@ -3,7 +3,8 @@ import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { seedanceReferenceLabel } from "@/lib/seedance-video";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
-import type { VideoElementItem, VideoElementReference, VideoMultiPromptItem } from "@/stores/use-config-store";
+import type { AiConfig, VideoElementItem, VideoElementReference, VideoMultiPromptItem } from "@/stores/use-config-store";
+import { isSeedAudioModel, resolveSeedAudioConfig, type SeedAudioConfig, type SeedAudioMediaReference } from "@/lib/seed-audio";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../types";
 import { isCanvasImageNodeType } from "../utils/canvas-panorama";
 import { getGenerationResourceNodes } from "../utils/canvas-resource-references";
@@ -33,9 +34,32 @@ export type NodeGenerationInput = {
     audio?: ReferenceAudio;
 };
 
-export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], prompt: string): NodeGenerationContext {
+export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], prompt: string, config?: Pick<AiConfig, "model" | "seedAudio">): NodeGenerationContext {
     const inputs = buildNodeGenerationInputs(nodeId, nodes, connections);
     const sourceNode = nodes.find((node) => node.id === nodeId);
+    if (isSeedAudioModel(config?.model || sourceNode?.metadata?.model || "")) {
+        const settings = resolveSeedAudioConfig(config?.seedAudio || sourceNode?.metadata?.seedAudio);
+        const ids = (sourceNode?.metadata?.seedAudioReferenceNodeIds || []).filter((id) => {
+            const node = nodes.find((item) => item.id === id);
+            return settings.referenceMode === "audio" ? node?.type === CanvasNodeType.Audio : settings.referenceMode === "image" ? Boolean(node && isCanvasImageNodeType(node.type)) : false;
+        });
+        const inputById = new Map(inputs.map((input) => [input.nodeId, input]));
+        const composer = sourceNode?.type === CanvasNodeType.Config && Boolean(sourceNode.metadata?.composerContent?.trim());
+        let text = prompt;
+        text = text.replace(/@\[node:([^\]]+)\]/g, (_token, id: string) => {
+            const input = inputById.get(id);
+            if (!input) throw new Error("编排提示词中的参考已断开或未完成，请重新选择");
+            if (input.type === "text") return input.text || "";
+            const index = ids.indexOf(id);
+            if (index < 0 || input.type !== settings.referenceMode) throw new Error("请在 Seed 音频设置中显式选择编排引用的参考资源");
+            return input.type === "audio" ? `@音频${index + 1}` : "@图片1";
+        });
+        if (!composer && !sourceNode?.metadata?.excludeUpstreamText) {
+            const upstreamText = inputs.flatMap((input) => input.type === "text" && input.text ? [input.text] : []).join("\n\n");
+            if (upstreamText) text += "\n\n" + upstreamText;
+        }
+        return { prompt: text, referenceImages: [], firstFrame: null, lastFrame: null, referenceVideos: [], referenceAudios: [], videoMultiPrompt: [], videoElementList: [], textCount: inputs.filter((input) => input.type === "text").length, imageCount: settings.referenceMode === "image" ? ids.length : 0, audioCount: settings.referenceMode === "audio" ? ids.length : 0, videoCount: 0 };
+    }
     if (sourceNode?.type === CanvasNodeType.Config && Boolean(sourceNode.metadata?.composerContent?.trim())) {
         return buildComposerGenerationContext(inputs, prompt, sourceNode);
     }
@@ -242,6 +266,27 @@ export function buildNodeGenerationInputs(nodeId: string, nodes: CanvasNodeData[
         if (text) return [{ nodeId: node.id, type: "text" as const, title: node.title, text }];
         return [];
     });
+}
+
+export function selectSeedAudioReferences(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], config?: Partial<SeedAudioConfig>): SeedAudioMediaReference[] {
+    const source = nodes.find((node) => node.id === nodeId);
+    const mode = resolveSeedAudioConfig(config).referenceMode;
+    if (mode !== "audio" && mode !== "image") return [];
+    const selectedIds = source?.metadata?.seedAudioReferenceNodeIds || [];
+    const connected = new Set(buildNodeGenerationInputs(nodeId, nodes, connections).map((input) => input.nodeId));
+    const references: SeedAudioMediaReference[] = [];
+    for (const id of selectedIds) {
+        const node = nodes.find((item) => item.id === id);
+        if (!node) throw new Error("所选 Seed 参考节点已删除，请在音频设置中重新选择");
+        const kind = node.type === CanvasNodeType.Audio ? "audio" : isCanvasImageNodeType(node.type) ? "image" : "";
+        if (kind !== mode) throw new Error("所选参考与当前 Seed 参考方式不一致，请重新选择");
+        if (!connected.has(id)) throw new Error("所选 Seed 参考节点已断开或尚无可用内容，请重新连接并选择");
+        if (node.metadata?.status === "loading" || node.metadata?.status === "error" || !node.metadata?.content) throw new Error("所选 Seed 参考资源尚未完成，请等待完成后生成");
+        references.push({ kind, source: node.metadata.storageKey || node.metadata.content, type: node.metadata.mimeType || (kind === "audio" ? "audio/mpeg" : "image/png"), bytes: node.metadata.bytes, durationMs: node.metadata.durationMs });
+    }
+    if (!references.length || references.length > (mode === "audio" ? 3 : 1)) throw new Error(mode === "audio" ? "请在音频设置中明确选择 1–3 条已连接音频" : "请在音频设置中明确选择 1 张已连接图片");
+    if (new Set(selectedIds).size !== selectedIds.length) throw new Error("参考节点重复，请重新选择");
+    return references;
 }
 
 export function buildNodeChatMessages(context: NodeGenerationContext): ChatCompletionMessage[] {

@@ -584,7 +584,7 @@ function assetPayload(asset: Asset): InsertAssetPayload {
         };
     if (asset.kind === "video")
         return { kind: "video", url: asset.data.url, storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id, width: asset.data.width, height: asset.data.height, bytes: asset.data.bytes, mimeType: asset.data.mimeType, source: "asset" };
-    return { kind: "audio", url: asset.data.url, storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id, bytes: asset.data.bytes, mimeType: asset.data.mimeType, durationMs: asset.data.durationMs, source: "asset" };
+    return { kind: "audio", ...asset.data, title: asset.title, assetId: asset.id, source: "asset" };
 }
 
 function libraryPayload(asset: AssetLibraryItem): InsertAssetPayload {

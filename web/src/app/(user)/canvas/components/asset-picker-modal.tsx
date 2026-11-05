@@ -260,13 +260,9 @@ function MyAssetsTab({ theme, onInsert }: { theme: CanvasTheme; onInsert: (paylo
             } else {
                 onInsert({
                     kind: "audio",
-                    url: asset.data.url,
-                    storageKey: asset.data.storageKey,
+                    ...asset.data,
                     title: asset.title,
                     assetId: asset.id,
-                    bytes: asset.data.bytes,
-                    mimeType: asset.data.mimeType,
-                    durationMs: asset.data.durationMs,
                     source: "asset",
                 });
             }

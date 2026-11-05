@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -59,7 +60,7 @@ func SaveCanvasAudioTask(task model.CanvasAudioTask) (model.CanvasAudioTask, err
 	if err != nil {
 		return saved, err
 	}
-	if err := syncTaskStorageRef(saved.UserID, model.StorageRefCanvasAudioTask, saved.ID, saved.StorageKey); err != nil {
+	if err := repository.ReplaceStorageObjectRefs(context.Background(), saved.UserID, model.StorageRefCanvasAudioTask, saved.ID, canvasAudioTaskStorageIDs(saved)); err != nil {
 		return saved, err
 	}
 	return saved, nil
@@ -83,12 +84,21 @@ func CanvasAudioTaskResponse(task model.CanvasAudioTask) map[string]any {
 		"createdAt":    task.CreatedAt,
 		"updatedAt":    task.UpdatedAt,
 	}
-	if task.AudioURL != "" {
-		result["url"] = task.AudioURL
-		result["audio_url"] = task.AudioURL
+	if task.AudioURL != "" || task.StorageKey != "" || task.SubtitleStorageKey != "" || task.DownloadStorageKey != "" {
+		if task.AudioURL != "" {
+			result["url"] = task.AudioURL
+			result["audio_url"] = task.AudioURL
+		}
 		result["storageKey"] = task.StorageKey
 		result["mimeType"] = task.MimeType
 		result["bytes"] = task.Bytes
+		result["durationMs"] = task.DurationMs
+		result["originalDurationMs"] = task.OriginalDurationMs
+		result["subtitleStorageKey"] = task.SubtitleStorageKey
+		result["subtitleUrl"] = task.SubtitleURL
+		result["downloadStorageKey"] = task.DownloadStorageKey
+		result["downloadUrl"] = task.DownloadURL
+		result["downloadMimeType"] = task.DownloadMimeType
 	}
 	if task.Error != "" || task.ErrorDetail != "" {
 		result["error"] = map[string]any{"message": firstVideoTaskValue(task.Error, task.ErrorDetail)}

@@ -6,7 +6,9 @@ import ts from "typescript";
 function loadImageApi({ imageToDataUrl = async () => "data:image/png;base64,AA==", fetch, timers = globalThis } = {}) {
     const session = { token: "token", sessionId: "session", sessionVersion: 1, requireLogin() { return this.token; }, hydrateUser() {} };
     const requestCalls = [];
+    const creditRefreshes = [];
     const dependencies = {
+        "@/services/refresh-user-credits": { refreshUserCredits(task) { creditRefreshes.push(task); } },
         axios: { isAxiosError: () => false },
         "@/lib/auth-required": { LoginRequiredError: class LoginRequiredError extends Error {}, StaleSessionError: class StaleSessionError extends Error {} },
         "@/services/api/request": { ApiRequestError: class ApiRequestError extends Error { constructor(message, status, code, data) { super(message); this.status = status; this.code = code; this.data = data; } }, authenticatedFetch: async (...args) => { requestCalls.push(args); return fetch(...args); } },
@@ -26,7 +28,7 @@ function loadImageApi({ imageToDataUrl = async () => "data:image/png;base64,AA==
     const source = ts.transpileModule(readFileSync(new URL("./image.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const api = {};
     new Function("require", "exports", "setTimeout", "clearTimeout", source)((id) => dependencies[id], api, timers.setTimeout.bind(timers), timers.clearTimeout.bind(timers));
-    return { api, session, requestCalls };
+    return { api, session, requestCalls, creditRefreshes };
 }
 
 const config = { model: "image-model", quality: "low", size: "auto", count: "1", apiMode: "chat", systemPrompt: "", systemPrompts: { image: "" }, channelMode: "local" };
@@ -58,9 +60,10 @@ test("submission uncertainty performs one lookup for the same ID and never resub
 });
 
 test("HTTP business rejection remains definite and does not query", async () => {
-    const { api, requestCalls } = loadImageApi({ fetch: async () => jsonResponse({ code: 1, msg: "rejected" }, 422) });
+    const { api, requestCalls, creditRefreshes } = loadImageApi({ fetch: async () => jsonResponse({ code: 1, msg: "rejected" }, 422) });
     await assert.rejects(api.createCanvasImageTask(config, "prompt", [], { clientTaskId: "stable-id" }), /rejected/);
     assert.equal(requestCalls.length, 1);
+    assert.equal(creditRefreshes.length, 0);
 });
 
 test("missing-task lookup exposes only its machine code", async () => {
@@ -108,9 +111,33 @@ test("submitted direct image requests pass one stop gate and are never aborted b
 
 
 test("successful persistent image submission returns its accepted task without redundant lookup", async () => {
-    const { api, requestCalls } = loadImageApi({ fetch: async () => jsonResponse(accepted) });
+    const { api, requestCalls, creditRefreshes } = loadImageApi({ fetch: async () => jsonResponse(accepted) });
     const task = await api.createCanvasImageTask(config, "prompt", [], { clientTaskId: "stable-id" });
     assert.equal(task.id, "stable-id");
     assert.equal(task.status, "queued");
     assert.equal(requestCalls.length, 1);
+    assert.deepEqual(creditRefreshes, [undefined]);
+});
+
+test("batch and single polls report the same namespaced terminal task", async () => {
+    const task = { id: "stable-id", status: "failed" };
+    const { api, creditRefreshes } = loadImageApi({ fetch: async (url) =>
+        jsonResponse({ code: 0, data: url.endsWith("/status") ? [task] : task }) });
+    await api.batchCanvasImageTaskStatus(config, ["stable-id"]);
+    await api.pollCanvasImageTaskStatus("stable-id");
+    assert.deepEqual(creditRefreshes, [
+        { id: "image:stable-id", status: "failed" }, { id: "image:stable-id", status: "failed" },
+    ]);
+});
+
+test("synchronous business rejection does not refresh credits", async () => {
+    const { api, creditRefreshes } = loadImageApi({ fetch: async () => jsonResponse({ code: 1, msg: "rejected" }, 422) });
+    await assert.rejects(api.requestGeneration({ ...config, apiMode: "images" }, "prompt"), /rejected/);
+    assert.equal(creditRefreshes.length, 0);
+});
+
+test("a submitted image request with an uncertain result refreshes credits", async () => {
+    const { api, creditRefreshes } = loadImageApi({ fetch: async () => { throw new TypeError("network failure"); } });
+    await assert.rejects(api.createCanvasImageTask(config, "prompt", [], { clientTaskId: "stable-id" }));
+    assert.deepEqual(creditRefreshes, [undefined]);
 });

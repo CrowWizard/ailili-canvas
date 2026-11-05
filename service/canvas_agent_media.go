@@ -48,8 +48,14 @@ func SubmitAgentMedia(ctx context.Context, exec *AgentExecution, action AgentAct
 	config := agentMediaEffectiveConfig(exec.Config, meta, kind)
 	if kind == "audio" {
 		if voice := agentMediaString(action.Arguments["voice"]); voice != "" {
-			for _, key := range []string{"audioVoice", "grokTtsVoice", "glmTtsVoice", "mimoTtsVoice", "geminiTtsVoice"} {
-				config[key] = voice
+			if IsSeedAudioModel(agentMediaString(config["model"])) {
+				seed := agentSeedAudioConfig(config)
+				seed["speaker"], seed["referenceMode"] = voice, "voice"
+				config["seedAudio"] = seed
+			} else {
+				for _, key := range []string{"audioVoice", "grokTtsVoice", "glmTtsVoice", "mimoTtsVoice", "geminiTtsVoice"} {
+					config[key] = voice
+				}
 			}
 		}
 		if instructions, ok := action.Arguments["instructions"]; ok {
@@ -269,7 +275,24 @@ func (job agentMediaJob) run() {
 		failPrepare(err)
 		return
 	}
+	if job.kind == "audio" && IsSeedAudioModel(request.Model) {
+		job.publish(ctx, CanvasAudioTaskResponse(job.audioTask))
+		request.AudioResult = &CanvasAudioResult{}
+	}
 	payload, _, responseType, billing, err := ExecuteCanvasMediaRequest(ctx, request)
+	if request.AudioResult != nil {
+		job.audioTask.AudioURL = request.AudioResult.URL
+		job.audioTask.StorageKey = request.AudioResult.StorageKey
+		job.audioTask.MimeType = request.AudioResult.MimeType
+		job.audioTask.Bytes = request.AudioResult.Bytes
+		job.audioTask.DurationMs = request.AudioResult.DurationMs
+		job.audioTask.OriginalDurationMs = request.AudioResult.OriginalDurationMs
+		job.audioTask.SubtitleStorageKey = request.AudioResult.SubtitleStorageKey
+		job.audioTask.SubtitleURL = request.AudioResult.SubtitleURL
+		job.audioTask.DownloadStorageKey = request.AudioResult.DownloadStorageKey
+		job.audioTask.DownloadURL = request.AudioResult.DownloadURL
+		job.audioTask.DownloadMimeType = request.AudioResult.DownloadMimeType
+	}
 	job.billing = billing
 	if job.kind == "video" {
 		job.videoTask.BillingID = billing.ID()
@@ -311,25 +334,37 @@ func (job agentMediaJob) run() {
 			return
 		}
 	}
-	if job.kind == "audio" && strings.HasPrefix(responseType, "audio/pcm") {
-		payload, responseType, err = wrapCanvasMediaPCM(ctx, payload, responseType)
+	var durationMs int64
+	if request.AudioResult != nil {
+		result := request.AudioResult
+		if result.URL == "" || result.StorageKey == "" {
+			job.finishFailure(ctx, errors.New("Seed-Audio 没有返回已持久化的音频结果"))
+			return
+		}
+		uploaded = UploadedStorageObject{URL: result.URL, StorageKey: result.StorageKey, MimeType: result.MimeType, Bytes: result.Bytes}
+		durationMs = result.DurationMs
+	} else {
+		if job.kind == "audio" && strings.HasPrefix(responseType, "audio/pcm") {
+			payload, responseType, err = wrapCanvasMediaPCM(ctx, payload, responseType)
+			if err != nil {
+				job.finishFailure(ctx, err)
+				return
+			}
+		}
+		if job.kind == "audio" {
+			var duration float64
+			_, _, duration, err = probeAgentMedia(ctx, payload, false)
+			if err != nil {
+				job.finishFailure(ctx, err)
+				return
+			}
+			durationMs = int64(duration * 1000)
+		}
+		uploaded, err = job.persistOutput(ctx, payload, responseType)
 		if err != nil {
 			job.finishFailure(ctx, err)
 			return
 		}
-	}
-	audioDuration := 0.0
-	if job.kind == "audio" {
-		_, _, audioDuration, err = probeAgentMedia(ctx, payload, false)
-		if err != nil {
-			job.finishFailure(ctx, err)
-			return
-		}
-	}
-	uploaded, err = job.persistOutput(ctx, payload, responseType)
-	if err != nil {
-		job.finishFailure(ctx, err)
-		return
 	}
 	var task map[string]any
 	if job.kind == "image" {
@@ -356,10 +391,18 @@ func (job agentMediaJob) run() {
 		value.StorageKey = uploaded.StorageKey
 		value.MimeType = uploaded.MimeType
 		value.Bytes = uploaded.Bytes
+		value.DurationMs = durationMs
+		if result := request.AudioResult; result != nil {
+			value.OriginalDurationMs = result.OriginalDurationMs
+			value.SubtitleStorageKey = result.SubtitleStorageKey
+			value.SubtitleURL = result.SubtitleURL
+			value.DownloadStorageKey = result.DownloadStorageKey
+			value.DownloadURL = result.DownloadURL
+			value.DownloadMimeType = result.DownloadMimeType
+		}
 		value.ResponseBody = "[audio persisted]"
 		value, err = SaveCanvasAudioTask(value)
 		task = CanvasAudioTaskResponse(value)
-		task["durationMs"] = audioDuration * 1000
 	}
 	if err != nil {
 		job.finishFailure(ctx, err)
@@ -383,7 +426,11 @@ func (job *agentMediaJob) markStarted() error {
 	if job.kind == "audio" {
 		task := job.audioTask
 		task.Status = "processing"
-		task.Progress = 10
+		if IsSeedAudioModel(task.Model) {
+			task.Progress = 0
+		} else {
+			task.Progress = 10
+		}
 		task.StartedAt = now()
 		saved, saveErr := SaveCanvasAudioTask(task)
 		if saveErr == nil {
@@ -443,6 +490,9 @@ func (job agentMediaJob) finishFailure(ctx context.Context, err error) {
 }
 
 func (job agentMediaJob) publish(ctx context.Context, task map[string]any) {
+	if job.kind == "audio" && IsSeedAudioModel(job.audioTask.Model) && agentMediaString(task["status"]) == "processing" {
+		task["progress"] = 0
+	}
 	job.exec.Mu.Lock()
 	defer job.exec.Mu.Unlock()
 	node := agentMediaClone(agentMediaFindNode(job.exec.Project, job.nodeID))
@@ -473,6 +523,16 @@ func agentMediaApplyTask(node map[string]any, kind string, task map[string]any) 
 	meta[kind+"TaskId"] = task["id"]
 	meta["progress"] = task["progress"]
 	status := agentMediaString(task["status"])
+	if kind == "audio" && IsSeedAudioModel(agentMediaString(task["model"])) && status != "completed" {
+		if url := agentMediaString(task["audio_url"]); url != "" {
+			meta["content"] = url
+		}
+		for _, key := range []string{"storageKey", "mimeType", "bytes", "durationMs", "originalDurationMs", "subtitleStorageKey", "subtitleUrl", "downloadStorageKey", "downloadUrl", "downloadMimeType"} {
+			if value, ok := task[key]; ok && agentMediaString(value) != "" {
+				meta[key] = value
+			}
+		}
+	}
 	if status == "failed" {
 		meta["status"] = "error"
 		errorInfo, _ := task["error"].(map[string]any)
@@ -501,8 +561,10 @@ func agentMediaApplyTask(node map[string]any, kind string, task map[string]any) 
 	}
 	if kind == "audio" {
 		meta["audioTaskResultId"] = task["id"]
-		if duration, ok := task["durationMs"]; ok {
-			meta["durationMs"] = duration
+		for _, key := range []string{"durationMs", "originalDurationMs", "subtitleStorageKey", "subtitleUrl", "downloadStorageKey", "downloadUrl", "downloadMimeType"} {
+			if value, ok := task[key]; ok {
+				meta[key] = value
+			}
 		}
 	}
 	if kind == "video" {
@@ -835,7 +897,7 @@ func agentMediaDimensions(value string) (int, int) {
 func agentMediaNodePatch(node map[string]any) map[string]any {
 	source := agentMediaMetadata(node)
 	metadata := map[string]any{}
-	for _, key := range []string{"status", "progress", "content", "storageKey", "mimeType", "bytes", "naturalWidth", "naturalHeight", "durationMs", "errorDetails", "imageTaskId", "imageTaskResultId", "audioTaskId", "audioTaskResultId", "videoTaskId", "videoTaskVideoId", "startedAt", "panoramaProjection"} {
+	for _, key := range []string{"status", "progress", "content", "storageKey", "mimeType", "bytes", "naturalWidth", "naturalHeight", "durationMs", "originalDurationMs", "subtitleStorageKey", "subtitleUrl", "downloadStorageKey", "downloadUrl", "downloadMimeType", "errorDetails", "imageTaskId", "imageTaskResultId", "audioTaskId", "audioTaskResultId", "videoTaskId", "videoTaskVideoId", "startedAt", "panoramaProjection"} {
 		if value, ok := source[key]; ok {
 			metadata[key] = value
 		}

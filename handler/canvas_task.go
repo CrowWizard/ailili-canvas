@@ -182,17 +182,19 @@ func CreateCanvasAudioTask(w http.ResponseWriter, r *http.Request) {
 	}
 	body, contentType, endpoint, _, nodeID, sourceID, clientTaskID, prompt, err := readCanvasTaskAIRequest(r, "/audio/speech")
 	if err != nil {
+		log.Printf("canvas audio task request invalid: user=%q err=%q", user.ID, service.SummarizeAIMediaRequest([]byte(err.Error()), "text/plain"))
 		FailError(w, err)
 		return
 	}
 	modelName := readAIModelFromBody(body, contentType)
 	if strings.TrimSpace(modelName) == "" {
+		log.Printf("canvas audio task request invalid: user=%q canvas=%q node=%q err=%q", user.ID, sourceID, nodeID, "缺少模型名称")
 		Fail(w, "缺少模型名称")
 		return
 	}
 	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
-		log.Printf("canvas audio task select channel failed: model=%s err=%v", modelName, err)
+		log.Printf("canvas audio task select channel failed: user=%q canvas=%q node=%q model=%q err=%v", user.ID, sourceID, nodeID, modelName, err)
 		failAIChannelSelect(w, err, "AI 接口请求失败")
 		return
 	}
@@ -289,10 +291,22 @@ func runCanvasAudioTask(task model.CanvasAudioTask, user model.AuthUser, body []
 	current := taskTime()
 	task.Status = "processing"
 	task.Progress = 10
+	if service.IsSeedAudioModel(task.Model) {
+		task.Progress = 0
+	}
 	task.StartedAt = current
-	task, _ = service.SaveCanvasAudioTask(task)
-
-	payload, status, responseContentType, err := executeCanvasAIRequest(user, task.Endpoint, body, contentType)
+	if _, err := service.SaveCanvasAudioTask(task); err != nil {
+		log.Printf("start audio task failed: id=%s err=%v", task.ID, err)
+		return
+	}
+	var result service.CanvasAudioResult
+	payload, status, responseContentType, err := executeCanvasAIRequest(user, task.Endpoint, body, contentType, &result)
+	if service.IsSeedAudioModel(task.Model) {
+		task.AudioURL, task.StorageKey, task.MimeType, task.Bytes = result.URL, result.StorageKey, result.MimeType, result.Bytes
+		task.DurationMs, task.OriginalDurationMs = result.DurationMs, result.OriginalDurationMs
+		task.SubtitleStorageKey, task.SubtitleURL = result.SubtitleStorageKey, result.SubtitleURL
+		task.DownloadStorageKey, task.DownloadURL, task.DownloadMimeType = result.DownloadStorageKey, result.DownloadURL, result.DownloadMimeType
+	}
 	if err != nil {
 		saveFailedCanvasAudioTask(task, err.Error(), err.Error())
 		return
@@ -321,16 +335,20 @@ func runCanvasAudioTask(task model.CanvasAudioTask, user model.AuthUser, body []
 	task.Progress = 100
 	task.CompletedAt = taskTime()
 	task.ResponseBody = "[binary audio]"
-	task.AudioURL = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(payload)
-	task.StorageKey = ""
-	task.MimeType = mimeType
-	task.Bytes = int64(len(payload))
+	if !service.IsSeedAudioModel(task.Model) {
+		task.AudioURL = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(payload)
+		task.StorageKey = ""
+		task.MimeType = mimeType
+		task.Bytes = int64(len(payload))
+	}
 	task.Error = ""
 	task.ErrorDetail = ""
-	_, _ = service.SaveCanvasAudioTask(task)
+	if _, err := service.SaveCanvasAudioTask(task); err != nil {
+		saveFailedCanvasAudioTask(task, "音频结果保存失败", err.Error())
+	}
 }
 
-func executeCanvasAIRequest(user model.AuthUser, endpoint string, body []byte, contentType string) ([]byte, int, string, error) {
+func executeCanvasAIRequest(user model.AuthUser, endpoint string, body []byte, contentType string, audioResults ...*service.CanvasAudioResult) ([]byte, int, string, error) {
 	modelName := readAIModelFromBody(body, contentType)
 	channel, err := service.PlatformModelChannel(user, modelName)
 	if err != nil {
@@ -339,7 +357,11 @@ func executeCanvasAIRequest(user model.AuthUser, endpoint string, body []byte, c
 	}
 	ctx, cancel := context.WithTimeout(service.WithUser(context.Background(), user), 15*time.Minute)
 	defer cancel()
-	payload, status, responseType, _, err := service.ExecuteCanvasMediaRequest(ctx, service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: endpoint, Body: body, ContentType: contentType})
+	var audioResult *service.CanvasAudioResult
+	if len(audioResults) > 0 {
+		audioResult = audioResults[0]
+	}
+	payload, status, responseType, _, err := service.ExecuteCanvasMediaRequest(ctx, service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: endpoint, Body: body, ContentType: contentType, AudioResult: audioResult})
 	return payload, status, responseType, err
 }
 
@@ -356,7 +378,10 @@ func saveFailedCanvasAudioTask(task model.CanvasAudioTask, message string, detai
 	task.CompletedAt = taskTime()
 	task.Error = firstNonEmpty(message, "音频生成失败")
 	task.ErrorDetail = detail
-	_, _ = service.SaveCanvasAudioTask(task)
+	log.Printf("canvas audio task failed: task=%q user=%q canvas=%q node=%q model=%q channel=%q endpoint=%q err=%q", task.ID, task.UserID, task.SourceID, task.NodeID, task.Model, task.ChannelID, task.Endpoint, service.SummarizeAIMediaRequest([]byte(task.Error), "text/plain"))
+	if _, err := service.SaveCanvasAudioTask(task); err != nil {
+		log.Printf("save failed canvas audio task failed: task=%q user=%q err=%v", task.ID, task.UserID, err)
+	}
 }
 
 func readCanvasTaskAIRequest(r *http.Request, fallbackEndpoint string) ([]byte, string, string, string, string, string, string, string, error) {
@@ -371,7 +396,9 @@ func readCanvasTaskAIRequest(r *http.Request, fallbackEndpoint string) ([]byte, 
 			return nil, "", "", "", "", "", "", "", err
 		}
 		body, cleanedContentType, err = service.NormalizeMediaReferenceRequest(r.Context(), body, cleanedContentType)
-		if err != nil { return nil, "", "", "", "", "", "", "", err }
+		if err != nil {
+			return nil, "", "", "", "", "", "", "", err
+		}
 		endpoint := firstNonEmpty(meta["_canvas_endpoint"], fallbackEndpoint)
 		return body, cleanedContentType, endpoint, meta["_canvas_source"], meta["_canvas_node_id"], meta["_canvas_source_id"], meta["_canvas_task_id"], meta["_canvas_prompt"], nil
 	}
@@ -397,7 +424,9 @@ func readCanvasTaskAIRequest(r *http.Request, fallbackEndpoint string) ([]byte, 
 		return nil, "", "", "", "", "", "", "", errors.New("任务请求体不能为空")
 	}
 	body, _, err = service.NormalizeMediaReferenceRequest(r.Context(), body, "application/json")
-	if err != nil { return nil, "", "", "", "", "", "", "", err }
+	if err != nil {
+		return nil, "", "", "", "", "", "", "", err
+	}
 	endpoint := firstNonEmpty(wrapper.Endpoint, fallbackEndpoint)
 	return body, "application/json", endpoint, wrapper.Source, wrapper.NodeID, wrapper.SourceID, firstNonEmpty(wrapper.ClientTaskID, wrapper.TaskID), wrapper.Prompt, nil
 }

@@ -2,7 +2,9 @@ import type { CanvasAgentBlock, CanvasAgentConfig, CanvasAgentPlanItem, CanvasAg
 import type { CanvasProject } from "@/app/(user)/canvas/stores/use-canvas-store";
 import type { AiConfig } from "@/stores/use-config-store";
 import { authenticatedFetch } from "@/services/api/request";
-import { useUserStore } from "@/stores/use-user-store";
+import { syncUserSession, useUserStore } from "@/stores/use-user-store";
+import { assertGenerationSession } from "@/services/api/generation-task";
+import { refreshUserCredits } from "@/services/refresh-user-credits";
 import { stableStorageMedia } from "@/lib/storage-media";
 
 const AGENT_BASE_PATH = "/api/canvas/agent";
@@ -80,11 +82,15 @@ export class CanvasAgentApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit, auth?: AgentAuth) {
+    syncUserSession();
+    const session = useUserStore.getState();
     const response = await authenticatedFetch(`${AGENT_BASE_PATH}${path}`, {
         ...init,
         headers: { ...authHeaders(auth), ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers || {}) },
     });
-    return readResponse<T>(response);
+    const result = await readResponse<T>(response);
+    assertGenerationSession(session);
+    return result;
 }
 
 export async function listCanvasAgentSessions(projectId: string, local: boolean, auth: AgentAuth = {}) {
@@ -105,11 +111,15 @@ export async function deleteCanvasAgentSession(sessionId: string, auth: AgentAut
 }
 
 export async function startCanvasAgentRun(sessionId: string, body: AgentRunRequest, auth: AgentAuth = {}) {
-    return request<AgentRunSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: "POST", body: JSON.stringify(stableStorageMedia(body)) }, auth);
+    const snapshot = await request<AgentRunSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: "POST", body: JSON.stringify(stableStorageMedia(body)) }, auth);
+    void refreshUserCredits();
+    return snapshot;
 }
 
 export async function getCanvasAgentRun(runId: string, auth: AgentAuth = {}) {
-    return request<AgentRunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { method: "GET" }, auth);
+    const snapshot = await request<AgentRunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { method: "GET" }, auth);
+    void refreshUserCredits({ id: `agent:${runId}`, status: snapshot.status });
+    return snapshot;
 }
 
 export async function cancelCanvasAgentRun(runId: string, auth: AgentAuth = {}) {
@@ -136,6 +146,16 @@ function parseSseBlock(block: string): AgentEvent | null {
 }
 
 export async function subscribeCanvasAgentRunEvents(runId: string, options: { after?: number; signal?: AbortSignal; auth?: AgentAuth; onEvent: (event: AgentEvent) => void }) {
+    syncUserSession();
+    const session = useUserStore.getState();
+    const receive = (event: AgentEvent) => {
+        syncUserSession();
+        assertGenerationSession(session);
+        if (event.kind === "snapshot" || event.kind === "done" || event.kind === "status") {
+            void refreshUserCredits({ id: `agent:${runId}`, status: event.data.status });
+        }
+        options.onEvent(event);
+    };
     const params = new URLSearchParams();
     if (options.after !== undefined) params.set("after", String(options.after));
     const response = await authenticatedFetch(`${AGENT_BASE_PATH}/runs/${encodeURIComponent(runId)}/events${params.size ? `?${params}` : ""}`, {
@@ -166,16 +186,15 @@ export async function subscribeCanvasAgentRunEvents(runId: string, options: { af
             while (separator >= 0) {
                 const event = parseSseBlock(buffer.slice(0, separator));
                 buffer = buffer.slice(separator + 2);
-                if (event) options.onEvent(event);
+                if (event) receive(event);
                 separator = buffer.indexOf("\n\n");
             }
         }
         buffer += decoder.decode();
         const event = parseSseBlock(buffer.trim());
-        if (event) options.onEvent(event);
+        if (event) receive(event);
     } finally {
         reader.releaseLock();
-        if (useUserStore.getState().token === options.auth?.token) void useUserStore.getState().hydrateUser();
     }
 }
 

@@ -38,7 +38,7 @@ var canvasAgentActionFields = map[string]map[string]bool{
 	"generate_image": {"prompt": true, "title": true, "sourceNodeIds": true, "size": true, "count": true, "planItemId": true},
 	"edit_image":     {"prompt": true, "title": true, "sourceNodeIds": true, "size": true, "count": true, "planItemId": true},
 	"generate_video": {"prompt": true, "title": true, "sourceNodeIds": true, "size": true, "seconds": true, "generateAudio": true, "planItemId": true},
-	"generate_audio": {"prompt": true, "title": true, "sourceNodeIds": true, "voice": true, "instructions": true, "planItemId": true},
+	"generate_audio": {"prompt": true, "title": true, "sourceNodeIds": true, "voice": true, "instructions": true, "referenceMode": true, "seedAudioReferenceNodeIds": true, "planItemId": true},
 }
 
 var canvasAgentPhases = map[string]bool{"intake": true, "concept": true, "script": true, "breakdown": true, "references": true, "storyboard": true, "video": true, "audio": true, "review": true, "complete": true}
@@ -61,7 +61,7 @@ func CanvasAgentToolDefinitions() []map[string]any {
 		for field := range canvasAgentActionFields[name] {
 			props[field] = map[string]any{"type": "string"}
 		}
-		for _, field := range []string{"sourceNodeIds", "approvedNodeIds", "referenceNodeIds", "nodeIds"} {
+		for _, field := range []string{"sourceNodeIds", "approvedNodeIds", "referenceNodeIds", "seedAudioReferenceNodeIds", "nodeIds"} {
 			if canvasAgentActionFields[name][field] {
 				props[field] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 			}
@@ -82,6 +82,12 @@ func CanvasAgentToolDefinitions() []map[string]any {
 		if name == "update_plan" {
 			props["plan"] = canvasAgentPlanSchema()
 			props["explanation"] = map[string]any{"type": "string", "maxLength": maxCanvasAgentPlanExplanation}
+		}
+		if name == "generate_audio" {
+			props["referenceMode"] = map[string]any{"type": "string", "enum": []string{"free", "voice", "audio", "image"}, "description": "Seed-Audio only: free generation, one speaker ID, 1–3 ordered audio references, or one image; reference types cannot be mixed."}
+			props["seedAudioReferenceNodeIds"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 3, "uniqueItems": true, "description": "Explicit ordered Seed-Audio media references, each included in sourceNodeIds. Audio order defines @音频1–3. Source connections alone never select Seed references."}
+			props["prompt"] = map[string]any{"type": "string", "description": "TTS: exact spoken text. Seed-Audio: sound scene description with approved dialogue copied verbatim inside quotes; may include effects, ambience and timing."}
+			props["voice"] = map[string]any{"type": "string", "description": "Explicit voice override; for Seed-Audio use a real speaker ID and select voice mode. Omit to preserve the configured voice."}
 		}
 		result = append(result, map[string]any{"type": "function", "function": map[string]any{"name": name, "description": "Canvas agent action", "parameters": map[string]any{"type": "object", "properties": props, "required": required[name], "additionalProperties": false}}})
 	}
@@ -331,7 +337,7 @@ func normalizeCanvasAgentActions(actions []AgentAction) ([]AgentAction, error) {
 			out[i].Arguments = normalizedArgs
 		}
 		for key, value := range args {
-			if key == "nodeIds" || key == "sourceNodeIds" || key == "approvedNodeIds" || key == "referenceNodeIds" {
+			if key == "nodeIds" || key == "sourceNodeIds" || key == "approvedNodeIds" || key == "referenceNodeIds" || key == "seedAudioReferenceNodeIds" {
 				if !isStringArray(value) {
 					return nil, fmt.Errorf("invalid_args: %s 必须是字符串数组", key)
 				}
@@ -340,6 +346,11 @@ func normalizeCanvasAgentActions(actions []AgentAction) ([]AgentAction, error) {
 				if text, ok := value.(string); !ok || strings.TrimSpace(text) == "" {
 					return nil, fmt.Errorf("invalid_args: %s 必须是非空字符串", key)
 				}
+			}
+		}
+		if action.Name == "generate_audio" {
+			if err := validateAgentAudioArguments(args); err != nil {
+				return nil, err
 			}
 		}
 		if phase, ok := args["phase"]; ok {
@@ -382,13 +393,49 @@ func normalizeCanvasAgentActions(actions []AgentAction) ([]AgentAction, error) {
 	return out, nil
 }
 
+func validateAgentAudioArguments(args map[string]any) error {
+	mode := stringArg(args, "referenceMode")
+	if _, exists := args["referenceMode"]; exists && mode != "free" && mode != "voice" && mode != "audio" && mode != "image" {
+		return errors.New("invalid_args: referenceMode 必须为 free、voice、audio 或 image")
+	}
+	ids := stringArgs(args, "seedAudioReferenceNodeIds")
+	if raw, exists := args["seedAudioReferenceNodeIds"]; exists {
+		count := 0
+		switch values := raw.(type) {
+		case []string:
+			count = len(values)
+		case []any:
+			count = len(values)
+		}
+		if len(ids) != count || count > 3 {
+			return errors.New("invalid_args: Seed-Audio 参考节点最多 3 个，ID 不可为空或重复")
+		}
+	}
+	if stringArg(args, "voice") != "" && (mode != "" && mode != "voice" || len(ids) > 0) {
+		return errors.New("invalid_args: Seed-Audio voice 不能与图片或音频参考混用")
+	}
+	if len(ids) > 0 && (mode == "free" || mode == "voice") || mode == "image" && len(ids) != 1 || mode == "audio" && (len(ids) < 1 || len(ids) > 3) {
+		return errors.New("invalid_args: 音频参考需要 1–3 个有序节点，图片参考需要 1 个节点，free／voice 不接收媒体参考")
+	}
+	attached := map[string]bool{}
+	for _, id := range stringArgs(args, "sourceNodeIds") {
+		attached[id] = true
+	}
+	for _, id := range ids {
+		if !attached[id] {
+			return fmt.Errorf("invalid_args: 参考节点 %s 必须包含在 sourceNodeIds 中", id)
+		}
+	}
+	return nil
+}
+
 func isCanvasAgentMediaAction(name string) bool {
 	return name == "generate_image" || name == "edit_image" || name == "generate_video" || name == "generate_audio"
 }
 
 func hasCanvasAgentStringField(key string) bool {
 	switch key {
-	case "nodeId", "fromNodeId", "toNodeId", "connectionId", "skillId", "path", "artifactId", "title", "content", "projectTitle", "prompt", "size", "voice", "instructions", "brief", "approvedPlan", "planItemId":
+	case "nodeId", "fromNodeId", "toNodeId", "connectionId", "skillId", "path", "artifactId", "title", "content", "projectTitle", "prompt", "size", "voice", "instructions", "referenceMode", "brief", "approvedPlan", "planItemId":
 		return true
 	default:
 		return false
@@ -801,7 +848,7 @@ func executeCanvasAgentMedia(ctx context.Context, exec *AgentExecution, action A
 			return AgentToolResult{"ok": false, "code": "image_reference_required", "message": "图片编辑需要至少一个已有内容的图片节点"}, nil
 		}
 	}
-	prompt := stringArg(args, "prompt")
+	prompt, _ := args["prompt"].(string)
 	metadata := map[string]any{"prompt": prompt, "excludeUpstreamText": true, "status": "idle", "model": mediaConfigModel(exec.Config, mode), "size": stringArg(args, "size")}
 	if metadata["size"] == "" {
 		metadata["size"] = configString(exec.Config, mode+"Size")
@@ -829,7 +876,41 @@ func executeCanvasAgentMedia(ctx context.Context, exec *AgentExecution, action A
 		}
 	}
 	if mode == "audio" {
-		metadata["audioVoice"], metadata["audioInstructions"] = stringArg(args, "voice"), stringArg(args, "instructions")
+		if instructions, ok := args["instructions"]; ok {
+			metadata["audioInstructions"] = instructions
+		}
+		if IsSeedAudioModel(agentMediaString(metadata["model"])) {
+			seed := agentSeedAudioConfig(exec.Config)
+			if referenceMode := stringArg(args, "referenceMode"); referenceMode != "" {
+				seed["referenceMode"] = referenceMode
+			}
+			if voice := stringArg(args, "voice"); voice != "" {
+				seed["speaker"], seed["referenceMode"] = voice, "voice"
+			}
+			if ids := stringArgs(args, "seedAudioReferenceNodeIds"); len(ids) > 0 && seed["referenceMode"] != "audio" && seed["referenceMode"] != "image" {
+				exec.Mu.Unlock()
+				return AgentToolResult{"ok": false, "code": "invalid_audio_reference", "message": "显式媒体参考需要 audio 或 image 参考方式，不能与 free／voice 混用"}, nil
+			}
+			metadata["seedAudio"] = seed
+			metadata["seedAudioReferenceNodeIds"] = stringArgs(args, "seedAudioReferenceNodeIds")
+			config := agentMediaEffectiveConfig(exec.Config, metadata, mode)
+			if _, err := agentSeedAudioSources(config, metadata, sources); err != nil {
+				exec.Mu.Unlock()
+				return AgentToolResult{"ok": false, "code": "invalid_audio_reference", "message": err.Error()}, nil
+			}
+			if len([]rune(BuildSeedAudioPrompt(prompt, agentMediaString(config["audioInstructions"])))) > 3000 {
+				exec.Mu.Unlock()
+				return AgentToolResult{"ok": false, "code": "invalid_audio_prompt", "message": "Seed-Audio 提示词与声音说明合计不能超过 3000 个字符"}, nil
+			}
+		} else {
+			if args["referenceMode"] != nil || args["seedAudioReferenceNodeIds"] != nil {
+				exec.Mu.Unlock()
+				return AgentToolResult{"ok": false, "code": "unsupported_audio_reference", "message": "referenceMode 和 seedAudioReferenceNodeIds 仅供 Seed-Audio 使用"}, nil
+			}
+			if voice := stringArg(args, "voice"); voice != "" {
+				metadata["audioVoice"] = voice
+			}
+		}
 	}
 	nodeID, title := newID("node"), stringArg(args, "title")
 	if title == "" {
@@ -1022,6 +1103,22 @@ func safeAgentConfig(config map[string]any) map[string]any {
 		if allowed[key] {
 			result[key] = value
 		}
+	}
+	if IsSeedAudioModel(mediaConfigModel(config, "audio")) {
+		result["seedAudio"] = agentSeedAudioConfig(config)
+		result["audioCapabilities"] = map[string]any{
+			"mode": "scene", "referenceModes": []string{"free", "voice", "audio", "image"},
+			"maxPromptCharacters": 3000, "maxDurationSeconds": 120, "durationControl": "prompt",
+			"maxAudioReferences": 3, "maxAudioReferenceDurationSeconds": 30, "maxImageReferences": 1, "maxReferenceBytes": 10 << 20,
+			"referencesRequireExplicitSelection": true, "referenceOrder": "seedAudioReferenceNodeIds defines @音频1, @音频2, @音频3",
+			"referenceMutualExclusion": "free: no references; voice: one speaker ID; audio: 1–3 audio nodes; image: one image node; no mixed modes",
+			"formats":                  []string{"mp3", "wav", "pcm", "ogg_opus"},
+			"sampleRates":              map[string]any{"mp3": []int{8000, 16000, 24000, 32000, 44100, 48000}, "wav": []int{8000, 16000, 24000, 32000, 40000, 44100, 48000}, "pcm": []int{8000, 16000, 24000, 32000, 40000, 44100, 48000}, "ogg_opus": []int{48000}},
+			"sampleRateAuto":           0, "speechRateRange": []int{-50, 100}, "loudnessRateRange": []int{-50, 100}, "pitchRateRange": []int{-12, 12},
+			"instructions": "appended as 声音与演绎说明; approved dialogue stays verbatim in quoted scene text", "independentAudio": true, "videoMuxing": false,
+		}
+	} else {
+		result["audioCapabilities"] = map[string]any{"mode": "tts", "prompt": "exact spoken text", "instructions": "voice and performance only", "independentAudio": true, "videoMuxing": false}
 	}
 	return result
 }

@@ -128,7 +128,7 @@ sourceNodeIds 同时承担两件事：
 - generate_image：无现有图片视觉来源的全新图片生成，也可带文本和图片来源。
 - edit_image：至少需要一个已有内容的真实图片节点，用于编辑、变体和身份保持。
 - generate_video：文生视频、图生视频以及当前模型真实支持的视频/音频参考能力。
-- generate_audio：创建独立 audio 节点；prompt 是实际朗读文字，instructions 是音色与演绎说明。
+- generate_audio：创建独立 audio 节点；TTS 的 prompt 是实际朗读文字，Seed-Audio 的 prompt 是含引号内原文对白、音效、氛围和时间安排的场景描述；instructions 只写声音与演绎说明，已批准对白逐字保留。
 
 当前真实节点类型只有 image、panorama、text、config、video、audio、director、group。节点创建和修改严格使用当前工具字段，不发明节点类型或任意 metadata patch。
 
@@ -166,6 +166,8 @@ sourceNodeIds 同时承担两件事：
 - 视频清晰度和尺寸默认读取当前画布 Agent 的 videoQuality/videoSize；videoSeconds 和 videoGenerateAudio 仍来自用户已确认信息及全局能力配置，缺失时按对应 Skill 补齐。
 - 图片尺寸与视频尺寸彼此独立；不得用视频 size 覆盖图片 size，反之亦然。
 - 所有模型能力和合法参数以 get_generation_config、工具校验和 Provider 真实错误为准，不凭模型名称猜测。
+- Seed-Audio 使用 seedAudio 配置和 referenceMode；voice 必须为真实 speaker ID，并选择 voice 模式。媒体参考仅来自显式、有序的 seedAudioReferenceNodeIds，且必须包含在 sourceNodeIds 中；来源连线不自动发送媒体。free／单 speaker／1–3 音频／1 图片互斥，音频顺序对应 @音频1–3。参考、格式、采样率及最长时长遵循 get_generation_config 返回配置中的 audioCapabilities。
+- 独立音频节点成功不表示已写入视频音轨；视频原生音轨仍由 generate_video.generateAudio 控制，不声称已完成未执行的混音或合成。
 - AI 生成结果沿用项目现有任务、轮询、媒体保存策略和上游返回地址。
 
 ## 10. 任务结果与恢复

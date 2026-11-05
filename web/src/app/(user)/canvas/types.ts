@@ -1,3 +1,4 @@
+import type { SeedAudioConfig } from "@/lib/seed-audio";
 import type { ImageOperationSnapshot } from "./image-operation";
 import type { CanvasImagePromptDraft, CanvasImagePromptKind } from "./utils/canvas-kinema-prompt";
 
@@ -110,6 +111,9 @@ export type CanvasNodeMetadata = {
     mimoVoiceDesignPrompt?: string;
     geminiTtsVoice?: string;
     mimoVoiceCloneAudioNodeId?: string;
+    seedAudio?: Partial<SeedAudioConfig>;
+    seedAudioReferenceNodeIds?: string[];
+    seedAudioReferenceDrafts?: { audio: string[]; image: string[] };
     references?: string[];
     naturalWidth?: number;
     naturalHeight?: number;
@@ -125,6 +129,12 @@ export type CanvasNodeMetadata = {
     mimeType?: string;
     bytes?: number;
     durationMs?: number;
+    originalDurationMs?: number;
+    subtitleStorageKey?: string;
+    subtitleUrl?: string;
+    downloadStorageKey?: string;
+    downloadUrl?: string;
+    downloadMimeType?: string;
     generationDurationMs?: number;
     startedAt?: number;
     generationStoppedAt?: number;
@@ -211,7 +221,7 @@ export type InsertAssetPayload =
     | { kind: "text"; content: string; title: string; assetId?: string; source?: "asset" | "library" }
     | { kind: "image"; dataUrl: string; title: string; storageKey?: string; assetId?: string; width?: number; height?: number; bytes?: number; mimeType?: string; source?: "asset" | "library" }
     | { kind: "video"; url: string; title: string; storageKey?: string; assetId?: string; width?: number; height?: number; bytes?: number; mimeType?: string; source?: "asset" | "library" }
-    | { kind: "audio"; url: string; title: string; storageKey?: string; assetId?: string; bytes?: number; mimeType?: string; durationMs?: number; source?: "asset" | "library" };
+    | { kind: "audio"; url: string; title: string; storageKey?: string; assetId?: string; bytes?: number; mimeType?: string; durationMs?: number; originalDurationMs?: number; subtitleStorageKey?: string; subtitleUrl?: string; downloadStorageKey?: string; downloadUrl?: string; downloadMimeType?: string; source?: "asset" | "library" };
 
 export type PendingAgentAsset = {
     nodeId: string;

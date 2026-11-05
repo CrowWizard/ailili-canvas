@@ -1,4 +1,4 @@
-export type ModelChannelProtocol = "openai" | "gemini" | "h32api" | "apimart" | "mimo";
+export type ModelChannelProtocol = "openai" | "gemini" | "h32api" | "apimart" | "mimo" | "volcengine-speech";
 
 export const modelChannelDefaultBaseUrls: Record<ModelChannelProtocol, string> = {
     openai: "https://api.openai.com",
@@ -6,6 +6,7 @@ export const modelChannelDefaultBaseUrls: Record<ModelChannelProtocol, string> =
     h32api: "https://ailili.chat",
     apimart: "https://api.apimart.ai/v1",
     mimo: "https://api.xiaomimimo.com",
+    "volcengine-speech": "https://openspeech.bytedance.com",
 };
 
 export const modelChannelApiKeyUrls: Partial<Record<ModelChannelProtocol, string>> = {

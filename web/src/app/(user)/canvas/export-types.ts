@@ -1,5 +1,9 @@
 import type { CanvasProject } from "./stores/use-canvas-store";
 
+export type CanvasArchiveProject = Omit<CanvasProject, "graphState"> & {
+    graphState?: Pick<NonNullable<CanvasProject["graphState"]>, "configJson">;
+};
+
 export type CanvasExportFile = {
     app: "infinite-canvas";
     version: 3;
@@ -8,7 +12,7 @@ export type CanvasExportFile = {
 };
 
 export type CanvasProjectExportItem = {
-    project: CanvasProject;
+    project: CanvasArchiveProject;
     files: CanvasExportAsset[];
 };
 

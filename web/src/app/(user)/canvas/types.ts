@@ -147,6 +147,8 @@ export type CanvasNodeMetadata = {
     videoTaskId?: string;
     videoTaskVideoId?: string;
     audioTaskId?: string;
+    audioTaskPhase?: "unconfirmed";
+    cancelRequestedAt?: string;
     audioTaskResultId?: string;
     composeSourceIds?: string[];
     composeSourceOrder?: string[];
@@ -191,6 +193,7 @@ export type CanvasDirectorVideo = {
 
 export type CanvasNodeData = {
     id: string;
+    currentAttemptId?: string;
     type: CanvasNodeType;
     title: string;
     position: Position;

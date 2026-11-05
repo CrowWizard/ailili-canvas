@@ -120,9 +120,12 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handedOff = true
-	payload, status, _, billing, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType})
+	payload, status, _, billing, err := service.ExecuteVideoTaskRequest(r.Context(), service.CanvasMediaRequest{
+		User: user, Channel: channel, Model: modelName, Endpoint: "/videos", Body: body, ContentType: contentType,
+	}, readVideoTaskSource(r), readVideoTaskSourceID(r), clientTaskID)
 	if err != nil {
-		if billing != nil && billing.Charge.Status == model.BillingAwaitingUsage {
+		if billing != nil && billing.Charge.Status == model.BillingAwaitingUsage &&
+			!errors.Is(err, service.ErrLegacyCanvasVideoNotDispatched) {
 			// The provider may have accepted the request. Keep its charge linked
 			// to a visible task instead of inviting another paid submission.
 			task, saveErr := service.CreateVideoTask(service.VideoTaskCreateInput{

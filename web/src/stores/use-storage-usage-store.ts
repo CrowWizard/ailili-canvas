@@ -14,33 +14,36 @@ type StorageUsageStore = {
     cleanupOrphans: () => Promise<{ deletedCount: number; deletedBytes: number }>;
 };
 
-let activeUsageVersion = -1;
+let activeUsage: { sessionVersion: number; token: string; promise: Promise<void> } | null = null;
 
 export const useStorageUsageStore = create<StorageUsageStore>((set, get) => ({
     usage: null,
     loading: false,
     error: null,
-    load: async () => {
+    load: () => {
         const { token, user, sessionVersion } = useUserStore.getState();
         if (!token || !user?.id) {
             set({ usage: null, loading: false, error: null });
-            return;
+            return Promise.resolve();
         }
-        if (get().loading && activeUsageVersion === sessionVersion) return;
-        activeUsageVersion = sessionVersion;
+        if (activeUsage?.sessionVersion === sessionVersion && activeUsage.token === token) return activeUsage.promise;
         set({ usage: null, loading: true, error: null });
-        try {
-            const usage = await getStorageUsage(token);
-            if (useUserStore.getState().sessionVersion !== sessionVersion || useUserStore.getState().token !== token) return;
-            set({ usage, loading: false });
-        } catch (error) {
-            if (useUserStore.getState().sessionVersion !== sessionVersion || useUserStore.getState().token !== token) return;
-            set({ usage: null, loading: false, error: getErrorMessage(error, "云存储用量加载失败") });
-        }
+        const promise = getStorageUsage(token).then((usage) => {
+            if (useUserStore.getState().sessionVersion === sessionVersion && useUserStore.getState().token === token) {
+                set({ usage, loading: false });
+            }
+        }).catch((error) => {
+            if (useUserStore.getState().sessionVersion === sessionVersion && useUserStore.getState().token === token) {
+                set({ usage: null, loading: false, error: getErrorMessage(error, "云存储用量加载失败") });
+            }
+        }).finally(() => { if (activeUsage?.promise === promise) activeUsage = null; });
+        activeUsage = { sessionVersion, token, promise };
+        return promise;
     },
     cleanupOrphans: async () => {
         const token = useUserStore.getState().requireLogin();
         const result = await cleanupStorageOrphans(token);
+        await activeUsage?.promise;
         await get().load();
         return result;
     },

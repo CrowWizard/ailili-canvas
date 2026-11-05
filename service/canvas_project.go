@@ -171,6 +171,8 @@ func composeCanvasProject(project model.CanvasProject, flow model.Flow) (json.Ra
 	values["agentConfig"] = json.RawMessage("null")
 	values["autoTitlePending"] = json.RawMessage("false")
 	values["id"], _ = json.Marshal(project.ID)
+	values["graphVersion"], _ = json.Marshal(project.GraphVersion)
+	values["runtimeRevision"], _ = json.Marshal(project.RuntimeRevision)
 	values["title"], _ = json.Marshal(project.Title)
 	values["createdAt"], _ = json.Marshal(project.CreatedAt)
 	values["updatedAt"], _ = json.Marshal(project.UpdatedAt)
@@ -211,6 +213,14 @@ func composeCanvasProject(project model.CanvasProject, flow model.Flow) (json.Ra
 }
 
 func canvasProjectStorageJSON(project model.CanvasProject) (string, error) {
+	if project.GraphVersion == 1 {
+		graph, err := repository.GetCanvasGraph(repository.CanvasGraphScope{UserID: project.UserID, ProjectID: project.ID})
+		if err != nil {
+			return "", err
+		}
+		data, err := composeCanvasGraph(graph)
+		return string(data), err
+	}
 	flow, err := repository.GetUserFlow(project.UserID, project.ID)
 	if err == nil {
 		data, composeErr := composeCanvasProject(project, flow)
@@ -225,6 +235,14 @@ func canvasProjectStorageJSON(project model.CanvasProject) (string, error) {
 func canvasProjectData(projects []model.CanvasProject, flows map[string]model.Flow) ([]json.RawMessage, error) {
 	result := make([]json.RawMessage, 0, len(projects))
 	for _, project := range projects {
+		if project.GraphVersion == 1 {
+			data, err := canvasProjectStorageJSON(project)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, json.RawMessage(data))
+			continue
+		}
 		flow := flows[project.ID]
 		if flow.ProjectID == "" {
 			return nil, errors.New("画布 Flow 不存在")
@@ -258,12 +276,19 @@ func CurrentUserCanvasProjects(ctx context.Context) ([]json.RawMessage, error) {
 	return canvasProjectData(projects, flowByProject)
 }
 
-func CurrentUserCanvasProjectRevisions(ctx context.Context) ([]model.CanvasProjectRevision, error) {
+func CurrentUserCanvasProjectRevision(ctx context.Context, projectID string) (model.CanvasProjectRevision, error) {
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
-		return nil, errors.New("请先登录")
+		return model.CanvasProjectRevision{}, errors.New("请先登录")
 	}
-	return repository.ListUserCanvasProjectRevisions(user.ID)
+	if strings.TrimSpace(projectID) == "" {
+		return model.CanvasProjectRevision{}, errors.New("画布 ID 不能为空")
+	}
+	revision, err := repository.GetUserCanvasProjectRevision(user.ID, projectID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return revision, repository.ErrCanvasProjectDeleted
+	}
+	return revision, err
 }
 
 func CurrentUserCanvasProject(ctx context.Context, projectID string) (json.RawMessage, error) {
@@ -277,6 +302,13 @@ func CurrentUserCanvasProject(ctx context.Context, projectID string) (json.RawMe
 	}
 	if err != nil {
 		return nil, err
+	}
+	if project.GraphVersion == 1 {
+		graph, err := repository.GetCanvasGraph(repository.CanvasGraphScope{UserID: user.ID, ProjectID: project.ID})
+		if err != nil {
+			return nil, err
+		}
+		return composeCanvasGraph(graph)
 	}
 	if flow.ProjectID == "" {
 		return nil, errors.New("画布 Flow 不存在")

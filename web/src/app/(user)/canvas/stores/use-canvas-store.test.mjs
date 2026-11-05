@@ -14,6 +14,10 @@ const compiledState = ts.transpileModule(readFileSync(new URL("../utils/canvas-p
 }).outputText;
 new Function("exports", compiledState)(stateExports);
 const { applyCanvasWorkspace, canvasContentChanged, canvasWorkspacePatch, mergeCanvasWorkspacePatches, mergeCanvasProjectSnapshots } = stateExports;
+const graphExports = {};
+new Function("require", "exports", ts.transpileModule(readFileSync(new URL("../utils/canvas-graph-state.ts", import.meta.url), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText)(() => stateExports, graphExports);
 const operationExports = {};
 new Function("exports", ts.transpileModule(readFileSync(new URL("../image-operation.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -45,9 +49,12 @@ function setup(initial = [project()]) {
     let nextId = 0;
     const api = {
         listCanvasProjects: async () => { reads.push({ kind: "list" }); return structuredClone([...server.values()]); },
-        listCanvasProjectRevisions: async () => {
-            reads.push({ kind: "revisions" });
-            return [...server.values()].map(({ id, flowRevision, metadataRevision, workspaceRevision }) => ({ id, flowRevision, metadataRevision, workspaceRevision }));
+        getCanvasProjectRevision: async (_token, id) => {
+            reads.push({ kind: "revision", id });
+            const current = server.get(id);
+            if (!current) return null;
+            const { flowRevision, metadataRevision, workspaceRevision, runtimeRevision } = current;
+            return { id, flowRevision, metadataRevision, workspaceRevision, runtimeRevision };
         },
         getCanvasProject: async (_token, id) => { reads.push({ kind: "project", id }); return structuredClone(server.get(id) || null); },
         saveCanvasProject: async (_token, candidate) => {
@@ -94,6 +101,7 @@ function setup(initial = [project()]) {
         "@/stores/use-user-store": { useUserStore: { getState: () => account } },
         "@/lib/storage-media": { stableStorageMedia: (value) => structuredClone(value) },
         "../utils/canvas-project-state": stateExports,
+        "../utils/canvas-graph-state": graphExports,
         "../image-operation": operationExports,
     };
     const exports = {};
@@ -191,14 +199,14 @@ test("remote refresh applies clean snapshots exactly once and never publishes a 
     const { store, server, events } = setup();
     server.set("canvas", { ...project("canvas", 2), nodes: [{ ...project().nodes[0], title: "远端节点" }] });
     server.set("new", project("new", 1));
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().projects.find((value) => value.id === "canvas").nodes[0].title, "远端节点");
     assert.equal(store.getState().remoteSnapshotVersions.canvas, 1, "the editor consumes this generation to replace local nodes");
-    assert.ok(store.getState().projects.some((value) => value.id === "new"));
-    await store.getState().refreshRemoteProjects();
+    assert.equal(store.getState().projects.some((value) => value.id === "new"), false);
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().remoteSnapshotVersions.canvas, 1);
     server.set("canvas", project("canvas", 1));
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().projects.find((value) => value.id === "canvas").flowRevision, 2);
     assert.deepEqual(events, []);
 });
@@ -210,10 +218,10 @@ test("an input-only draft blocks remote replacement and is included when saving 
         captureDraft: (value) => ({ ...value, title: "尚未提交的名称", assistantDraft: { prompt: "未发送的 Prompt", referenceIds: ["node"] } }),
     });
     server.set("canvas", project("canvas", 2));
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().projects[0].flowRevision, 1);
     assert.equal(store.getState().remoteUpdates.canvas.flowRevision, 2);
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.deepEqual(reads.filter((read) => read.kind === "project"), [{ kind: "project", id: "canvas" }], "the retained remote snapshot already covers this version");
     await store.getState().updateWorkspace("canvas", { backgroundMode: "grid" });
     await assert.rejects(store.getState().updateProject("canvas", { nodes: [] }));
@@ -234,7 +242,7 @@ test("remote deletion keeps the current editor's draft and blocks saves to its o
     store.getState().registerEditorGuard("canvas", { isEditing: () => false, captureDraft: (value) => ({ ...value, assistantDraft: { prompt: "保留这个输入", referenceIds: [] } }) });
     server.delete("canvas");
     deleted.add("canvas");
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().conflicts.canvas.reason, "deleted");
     assert.equal(store.getState().projects[0].id, "canvas");
     await assert.rejects(store.getState().updateProject("canvas", { nodes: [] }));
@@ -281,8 +289,8 @@ test("account reset discards draft state and ignores a previous account's in-fli
 test("a project created during an older list read is not mistaken for a remote deletion", async () => {
     const { store, api } = setup();
     let release;
-    api.listCanvasProjectRevisions = async () => new Promise((resolve) => { release = () => resolve([{ id: "canvas", flowRevision: 1, metadataRevision: 1, workspaceRevision: 1 }]); });
-    const refreshing = store.getState().refreshRemoteProjects();
+    api.getCanvasProjectRevision = async () => new Promise((resolve) => { release = () => resolve({ id: "canvas", flowRevision: 1, metadataRevision: 1, workspaceRevision: 1 }); });
+    const refreshing = store.getState().refreshRemoteProjects("canvas");
     const id = await store.getState().createProject("新建画布");
     await store.getState().updateProject(id, { nodes: project().nodes });
     release();
@@ -430,7 +438,7 @@ test("metadata CAS is independent and rejection never creates a content conflict
     assert.deepEqual(store.getState().failedDrafts, {});
     assert.deepEqual(events, []);
     assert.ok(cache.every((entry) => entry.state.projects[0].title === "已确认画布"));
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     await store.getState().renameProject("canvas", "my title");
     assert.equal(store.getState().projects[0].flowRevision, 1);
     assert.equal(store.getState().projects[0].metadataRevision, 3);
@@ -443,7 +451,7 @@ test("layout-only remote refresh preserves protected editing and unsynced drafts
     await assert.rejects(store.getState().updateWorkspace("canvas", { nodeLayouts: { node: { width: 250 } } }));
     const remote = applyCanvasWorkspace(project(), { nodeLayouts: { node: { position: { x: 20, y: 30 } } } });
     server.set("canvas", { ...remote, workspaceRevision: 2, title: "remote title", metadataRevision: 2 });
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().projects[0].workspaceRevision, 2);
     assert.equal(store.getState().projects[0].title, "remote title");
     assert.deepEqual(store.getState().projects[0].nodes[0].position, { x: 20, y: 30 });
@@ -543,7 +551,7 @@ test("remote refresh cannot upgrade an open metadata form's captured CAS baselin
     const formRevision = store.getState().projects[0].metadataRevision;
     store.getState().registerEditorGuard("canvas", { isEditing: () => true, captureDraft: (current) => current });
     server.set("canvas", { ...project(), title: "remote metadata", metadataRevision: 2 });
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().projects[0].metadataRevision, 2);
     await assert.rejects(store.getState().renameProject("canvas", "old title form", formRevision));
     await assert.rejects(store.getState().updateMetadata("canvas", { cover: { mode: "image", nodeId: "node" } }, formRevision));
@@ -563,7 +571,7 @@ test("workspace and metadata acknowledgments do not silently accept unrelated re
     assert.equal(store.getState().projects[0].nodes[0].title, "已确认节点");
     assert.equal(store.getState().projects[0].nodes[0].width, 230);
     assert.equal(store.getState().projects[0].title, "local metadata");
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().remoteUpdates.canvas.flowRevision, 2);
     assert.equal(store.getState().projects[0].flowRevision, 1);
 });
@@ -586,27 +594,27 @@ test("unchanged revisions read no project body and publish no cache or editor up
     const confirmed = store.getState().projects;
     const cachedBefore = cache.slice();
     server.set("canvas", { ...project(), nodes: [{ ...project().nodes[0], title: "not a newer version" }] });
-    await store.getState().refreshRemoteProjects();
-    assert.deepEqual(reads, [{ kind: "revisions" }]);
+    await store.getState().refreshRemoteProjects("canvas");
+    assert.deepEqual(reads, [{ kind: "revision", id: "canvas" }]);
     assert.equal(store.getState().projects, confirmed);
     assert.deepEqual(cache, cachedBefore);
     assert.deepEqual(store.getState().remoteSnapshotVersions, {});
 });
 
-test("revision refresh reads only new or advanced projects across all three domains", async () => {
+test("revision refresh scopes the body read to the requested project", async () => {
     const { store, server, reads } = setup([project(), project("metadata"), project("workspace"), project("stable")]);
     server.set("canvas", { ...project("canvas", 2), nodes: [] });
     server.set("metadata", { ...project("metadata"), title: "new title", metadataRevision: 2 });
     server.set("workspace", { ...project("workspace"), backgroundMode: "grid", workspaceRevision: 2 });
     server.set("new", project("new"));
-    await store.getState().refreshRemoteProjects();
-    assert.deepEqual(reads.filter((read) => read.kind === "project").map((read) => read.id).sort(), ["canvas", "metadata", "new", "workspace"]);
+    await store.getState().refreshRemoteProjects("canvas");
+    assert.deepEqual(reads.filter((read) => read.kind === "project").map((read) => read.id).sort(), ["canvas"]);
     assert.equal(reads.some((read) => read.kind === "list"), false);
     assert.deepEqual(store.getState().projects.find((value) => value.id === "canvas").nodes, []);
-    assert.equal(store.getState().projects.find((value) => value.id === "metadata").title, "new title");
-    assert.equal(store.getState().projects.find((value) => value.id === "workspace").backgroundMode, "grid");
+    assert.equal(store.getState().projects.find((value) => value.id === "metadata").title, "已确认画布");
+    assert.equal(store.getState().projects.find((value) => value.id === "workspace").backgroundMode, "dots");
     const bodyReads = reads.filter((read) => read.kind === "project").length;
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(reads.filter((read) => read.kind === "project").length, bodyReads);
 });
 
@@ -614,11 +622,11 @@ test("overlapping focus refreshes share one revision read", async () => {
     const { store, api } = setup();
     const gate = deferred();
     let revisionReads = 0;
-    api.listCanvasProjectRevisions = async () => { revisionReads++; return gate.promise; };
-    const first = store.getState().refreshRemoteProjects();
-    const second = store.getState().refreshRemoteProjects();
+    api.getCanvasProjectRevision = async () => { revisionReads++; return gate.promise; };
+    const first = store.getState().refreshRemoteProjects("canvas");
+    const second = store.getState().refreshRemoteProjects("canvas");
     assert.equal(revisionReads, 1);
-    gate.resolve([{ id: "canvas", flowRevision: 1, metadataRevision: 1, workspaceRevision: 1 }]);
+    gate.resolve({ id: "canvas", flowRevision: 1, metadataRevision: 1, workspaceRevision: 1 });
     await Promise.all([first, second]);
     assert.equal(store.getState().projects[0].flowRevision, 1);
 });
@@ -630,7 +638,7 @@ test("a snapshot arriving after a local deletion cannot revive the project", asy
     const remote = project("canvas", 2);
     server.set("canvas", remote);
     api.getCanvasProject = async () => { entered.resolve(); return gate.promise; };
-    const refresh = store.getState().refreshRemoteProjects();
+    const refresh = store.getState().refreshRemoteProjects("canvas");
     await entered.promise;
     await store.getState().deleteProjects(["canvas"]);
     gate.resolve(remote);
@@ -644,7 +652,7 @@ test("account reset ignores a previous session's pending project snapshot", asyn
     const gate = deferred();
     server.set("canvas", project("canvas", 2));
     api.getCanvasProject = async () => { entered.resolve(); return gate.promise; };
-    const refresh = store.getState().refreshRemoteProjects();
+    const refresh = store.getState().refreshRemoteProjects("canvas");
     await entered.promise;
     account.token = "token-b";
     account.user = { id: "user-b" };
@@ -661,7 +669,97 @@ test("deletion between revision index and snapshot read is confirmed without res
     store.getState().registerEditorGuard("canvas", { isEditing: () => true, captureDraft: (value) => value });
     server.set("canvas", project("canvas", 2));
     api.getCanvasProject = async () => null;
-    await store.getState().refreshRemoteProjects();
+    await store.getState().refreshRemoteProjects("canvas");
     assert.equal(store.getState().conflicts.canvas.reason, "deleted");
     assert.equal(store.getState().projects[0].flowRevision, 1);
+});
+
+function graphProject() {
+    const value = project();
+    value.graphVersion = 1;
+    value.runtimeRevision = 1;
+    value.graphState = { configJson: "{}", edges: [], view: {}, outputs: [],
+        nodes: [{ id: "node", nodeType: "audio", title: "已确认节点", contentJson: '{"metadata":{"prompt":"hello"}}',
+            layoutJson: "{}", positionX: 0, positionY: 0, width: 100, height: 100, ordinal: 0, currentAttemptId: "attempt" }],
+        attempts: [{ id: "attempt", nodeId: "node", kind: "audio", status: "processing", progress: 10 }] };
+    value.nodes = [{ ...value.nodes[0], type: "audio", metadata: { prompt: "hello", status: "loading", audioTaskId: "attempt", progress: 10 } }];
+    return value;
+}
+
+test("runtime-only graph refresh merges during editing without a write or content replacement", async () => {
+    const initial = graphProject();
+    const { store, server, saves, workspaceSaves, events } = setup([initial]);
+    store.getState().registerEditorGuard("canvas", { isEditing: () => true, captureDraft: (value) => value });
+    const updated = structuredClone(initial);
+    updated.runtimeRevision = 2;
+    updated.graphState.attempts[0].progress = 65;
+    server.set("canvas", updated);
+    await store.getState().refreshRemoteProjects("canvas");
+    assert.equal(store.getState().projects[0].nodes[0].metadata.progress, 65);
+    assert.equal(store.getState().projects[0].flowRevision, 1);
+    assert.equal(store.getState().remoteSnapshotVersions.canvas, undefined);
+    assert.deepEqual(store.getState().remoteUpdates, {});
+    assert.deepEqual([saves, workspaceSaves, events], [[], [], []]);
+});
+
+test("relational conflict copy and import detach task facts and remap node identities before confirmed saving", async () => {
+    const original = graphProject();
+    const { store, saves, server } = setup([original]);
+    store.setState({ conflicts: { canvas: { reason: "conflict", draft: original } } });
+    const copyId = await store.getState().saveConflictAsProject("canvas");
+    const importId = await store.getState().importProject(original);
+    for (const id of [copyId, importId]) {
+        const saved = server.get(id);
+        assert.equal(saved.graphVersion, 1);
+        assert.notEqual(saved.nodes[0].id, "node");
+        assert.equal(saved.nodes[0].metadata.audioTaskId, undefined);
+        assert.equal(saved.nodes[0].metadata.status, undefined);
+        assert.deepEqual(saved.graphState.attempts, []);
+    }
+    assert.notEqual(saves[0].nodes[0].id, saves[1].nodes[0].id);
+    assert.ok(store.getState().conflicts.canvas);
+    assert.deepEqual(store.getState().projects.find((item) => item.id === "canvas"), original);
+});
+
+test("relational copy publishes nothing until creation succeeds and preserves the original on failure", async () => {
+    const original = graphProject();
+    const { store, api, events } = setup([original]);
+    store.setState({ conflicts: { canvas: { reason: "conflict", draft: original } } });
+    const gate = deferred();
+    api.saveCanvasProject = async (_token, candidate, options) => {
+        assert.equal(options.create, true);
+        assert.equal(options.before, undefined);
+        assert.equal(candidate.graphState.attempts.length, 0);
+        await gate.promise;
+        throw new Error("creation rejected");
+    };
+    const copying = store.getState().saveConflictAsProject("canvas");
+    await new Promise(setImmediate);
+    assert.equal(store.getState().projects.length, 1);
+    assert.deepEqual(events, []);
+    const failed = assert.rejects(copying, /creation rejected/);
+    gate.resolve();
+    await failed;
+    assert.deepEqual(store.getState().projects, [original]);
+    assert.deepEqual(store.getState().conflicts.canvas.draft, original);
+    assert.deepEqual(events, []);
+});
+
+test("protected newer content can deliver graph facts without accepting the edited content", async () => {
+    const initial = graphProject();
+    const { store, server } = setup([initial]);
+    store.getState().registerEditorGuard("canvas", { isEditing: () => true, captureDraft: (value) => value });
+    const updated = structuredClone(initial);
+    updated.flowRevision = 2;
+    updated.runtimeRevision = 2;
+    updated.graphState.nodes[0].positionX = 450;
+    updated.graphState.nodes[0].contentJson = '{"metadata":{"prompt":"remote"}}';
+    updated.graphState.attempts[0].progress = 85;
+    server.set("canvas", updated);
+    await store.getState().refreshRemoteProjects("canvas");
+    const acknowledged = store.getState().projects[0];
+    assert.equal(acknowledged.nodes[0].metadata.prompt, "hello");
+    assert.equal(acknowledged.nodes[0].position.x, 0);
+    assert.equal(acknowledged.nodes[0].metadata.progress, 85);
+    assert.equal(store.getState().remoteUpdates.canvas.flowRevision, 2);
 });

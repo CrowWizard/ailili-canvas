@@ -19,13 +19,13 @@ func UserCanvasProjects(w http.ResponseWriter, r *http.Request) {
 	OK(w, projects)
 }
 
-func UserCanvasProjectRevisions(w http.ResponseWriter, r *http.Request) {
-	revisions, err := service.CurrentUserCanvasProjectRevisions(r.Context())
+func UserCanvasProjectRevision(w http.ResponseWriter, r *http.Request, projectID string) {
+	revision, err := service.CurrentUserCanvasProjectRevision(r.Context(), projectID)
 	if err != nil {
-		FailError(w, err)
+		writeCanvasProjectError(w, err)
 		return
 	}
-	OK(w, revisions)
+	OK(w, revision)
 }
 
 func UserCanvasProject(w http.ResponseWriter, r *http.Request, projectID string) {
@@ -39,9 +39,9 @@ func UserCanvasProject(w http.ResponseWriter, r *http.Request, projectID string)
 
 func SaveUserCanvasProject(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Data          json.RawMessage `json:"data"`
-		FlowRevision  *int            `json:"flowRevision"`
-		ChangeType    string          `json:"changeType"`
+		Data         json.RawMessage `json:"data"`
+		FlowRevision *int            `json:"flowRevision"`
+		ChangeType   string          `json:"changeType"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Data) == 0 {
 		FailWithStatus(w, http.StatusBadRequest, "数据内容不能为空")
@@ -66,7 +66,10 @@ func SaveUserCanvasWorkspace(w http.ResponseWriter, r *http.Request, projectID s
 		return
 	}
 	project, err := service.SaveCurrentUserCanvasWorkspace(r.Context(), projectID, patch)
-	if err != nil { writeCanvasProjectError(w, err); return }
+	if err != nil {
+		writeCanvasProjectError(w, err)
+		return
+	}
 	OK(w, project)
 }
 
@@ -77,10 +80,12 @@ func SaveUserCanvasMetadata(w http.ResponseWriter, r *http.Request, projectID st
 		return
 	}
 	project, err := service.SaveCurrentUserCanvasMetadata(r.Context(), projectID, patch)
-	if err != nil { writeCanvasProjectError(w, err); return }
+	if err != nil {
+		writeCanvasProjectError(w, err)
+		return
+	}
 	OK(w, project)
 }
-
 
 func UserCanvasFlowVersions(w http.ResponseWriter, r *http.Request, projectID string) {
 	versions, err := service.ListCurrentUserFlowVersions(r.Context(), projectID)
@@ -123,6 +128,11 @@ func RestoreUserCanvasFlow(w http.ResponseWriter, r *http.Request, projectID str
 }
 
 func writeCanvasProjectError(w http.ResponseWriter, err error) {
+	if errors.Is(err, repository.ErrCanvasGraphRequired) || errors.Is(err, repository.ErrCanvasGraphNotReady) {
+		writeJSONWithStatus(w, http.StatusConflict, response{Code: 1,
+			Data: map[string]string{"code": "CANVAS_STORAGE_MODE_CONFLICT"}, Msg: err.Error()})
+		return
+	}
 	if errors.Is(err, repository.ErrCanvasProjectDeleted) {
 		FailWithStatus(w, http.StatusNotFound, err.Error())
 		return
@@ -133,7 +143,10 @@ func writeCanvasProjectError(w http.ResponseWriter, err error) {
 		return
 	}
 	var patchError service.CanvasProjectPatchError
-	if errors.As(err, &patchError) { FailWithStatus(w, http.StatusBadRequest, patchError.SafeMessage()); return }
+	if errors.As(err, &patchError) {
+		FailWithStatus(w, http.StatusBadRequest, patchError.SafeMessage())
+		return
+	}
 	var conflict service.FlowRevisionConflictError
 	if errors.As(err, &conflict) {
 		writeJSONWithStatus(w, http.StatusConflict, response{Code: 1, Data: map[string]any{"code": "CANVAS_REVISION_CONFLICT", "currentRevision": conflict.CurrentRevision}, Msg: conflict.SafeMessage()})

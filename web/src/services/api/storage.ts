@@ -55,31 +55,45 @@ export type StorageFileItem = {
     references?: StorageOriginRef[];
 };
 
+export type StorageCategory = "canvas" | "assets" | "images" | "videos" | "showcase" | "other" | "orphans";
+
 export type StorageUsageBucket = {
+    category: StorageCategory;
     bytes: number;
     objectCount: number;
-    files?: StorageFileItem[];
 };
 
 export type StorageProjectUsage = {
     id: string;
+    title: string;
     referencedBytes: number;
     exclusiveBytes: number;
     objectCount: number;
-    referencedFiles?: StorageFileItem[];
-    exclusiveFiles?: StorageFileItem[];
 };
 
 export type StorageUsage = {
     usedBytes: number;
     objectCount: number;
-    projects: StorageProjectUsage[];
-    canvas: StorageUsageBucket;
-    assets: StorageUsageBucket;
-    images: StorageUsageBucket;
-    videos: StorageUsageBucket;
-    orphans: StorageUsageBucket;
 };
+
+export type StoragePage<T> = { items: T[]; total: number; page: number; pageSize: number };
+export type StorageFilePage = StoragePage<StorageFileItem> & { bytes: number; objectCount: number };
+
+export function getStorageCategories(token: string) {
+    return apiGet<StorageUsageBucket[]>("/api/v1/storage/categories", undefined, token);
+}
+
+export function getStorageProjects(token: string, page: number, pageSize = 20) {
+    return apiGet<StoragePage<StorageProjectUsage>>("/api/v1/storage/projects", { page, pageSize }, token);
+}
+
+export function getStorageFiles(token: string, query: { category?: StorageCategory; projectId?: string; page: number; pageSize?: number }) {
+    return apiGet<StorageFilePage>("/api/v1/storage/files", { pageSize: 20, ...query }, token);
+}
+
+export function getStorageDeletePreview(token: string, ids: string[], page: number) {
+    return apiGet<StorageFilePage>("/api/v1/storage/delete-preview", { ids: ids.join(","), page, pageSize: 20 }, token);
+}
 
 export type StorageCleanupResult = {
     deletedCount: number;

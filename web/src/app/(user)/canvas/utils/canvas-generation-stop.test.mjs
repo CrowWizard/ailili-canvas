@@ -51,7 +51,8 @@ function declaration(name) {
     return result;
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
-function stopHarness({ kind = "image", submitted = true, historyGate, workspaceGate, rejectHistory = false } = {}) {
+function stopHarness({ kind = "image", submitted = true, historyGate, workspaceGate, rejectHistory = false,
+    graphVersion = 0 } = {}) {
     const taskKey = kind === "video" ? "videoTaskId" : "imageTaskId";
     const current = { ...node, type: kind, metadata: { status: "loading", startedAt: 1000, [taskKey]: "old-task", prompt: "prompt" } };
     const nodesRef = { current: [current] };
@@ -64,7 +65,9 @@ function stopHarness({ kind = "image", submitted = true, historyGate, workspaceG
         CanvasGenerationStoppedError, stoppedCanvasGenerationLog, StaleSessionError: class extends Error {},
         isCanvasImageNodeType: (type) => type === "image", canvasVideoTaskId: (meta) => meta?.videoTaskId,
         useUserStore: { getState: () => session }, useCanvasStore: { getState: () => ({ openProject: () => ({ nodes: nodesRef.current }) }) },
-        projectId: "project", effectiveConfig: config, buildGenerationConfig: () => config,
+        projectId: "project", graphVersion, effectiveConfig: config, buildGenerationConfig: () => config,
+        activeProjectIdRef: { current: "project" }, stoppingGraphAudioRef: { current: new Set() },
+        stopCanvasGraphAudio: async (project, id) => { events.push(["intent", project, id]); },
         saveImageGenerationLogs: async (_token, items) => { events.push("history"); if (historyGate) await historyGate.promise; if (rejectHistory) throw new Error("history failed"); history.push(...items); return { data: items }; },
         saveVideoGenerationLogs: async (_token, items) => { events.push("history"); if (historyGate) await historyGate.promise; if (rejectHistory) throw new Error("history failed"); history.push(...items); return { data: items }; },
         canvasWorkspacePatch: (_before, after) => after,
@@ -72,6 +75,8 @@ function stopHarness({ kind = "image", submitted = true, historyGate, workspaceG
         setLocalNodes: (items) => { events.push("local"); nodesRef.current = items; }, setRunningNodeId: () => { events.push("release"); },
         getErrorMessage: (err) => err.message, message: { info: () => {}, error: (value) => errors.push(value) },
     };
+    deps.useCanvasStore.getState = () => ({ openProject: () => ({ nodes: nodesRef.current }),
+        refreshRemoteProjects: async () => { events.push("refresh"); } });
     const code = ts.transpileModule(`${declaration("beforeCanvasSubmission")}\n${declaration("handleStopNode")}\nexports.stop = handleStopNode; exports.submit = beforeCanvasSubmission;`.replaceAll("\\n", "\n"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const target = {};
     new Function("exports", ...Object.keys(deps), code)(target, ...Object.values(deps));
@@ -96,6 +101,15 @@ test("canvas stop confirms history and workspace before releasing the node", asy
     assert.equal(h.nodesRef.current[0].metadata.status, "idle");
     assert.equal(h.history[0].stoppedBeforeSubmit, true);
     assert.equal(h.states.get("old-task").submitted, false);
+});
+
+test("relational image stop only records server intent and preserves running facts", async () => {
+    const h = stopHarness({ graphVersion: 1 });
+    await h.stop(h.current);
+    assert.deepEqual(h.events, [["intent", "project", "old-task"], "refresh"]);
+    assert.equal(h.nodesRef.current[0].metadata.status, "loading");
+    assert.equal(h.nodesRef.current[0].metadata.generationStoppedAt, undefined);
+    assert.equal(h.history.length, 0);
 });
 
 test("canvas failed stop save keeps the original wait and allows the original prepared submission", async () => {

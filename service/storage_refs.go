@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sort"
 	"strings"
 
 	"github.com/CrowWizard/canvas/model"
@@ -38,32 +37,6 @@ type StorageFileItem struct {
 	Height       int                `json:"height,omitempty"`
 	Settings     map[string]any     `json:"settings,omitempty"`
 	References   []StorageOriginRef `json:"references,omitempty"`
-}
-
-type StorageUsageBucket struct {
-	Bytes       int64             `json:"bytes"`
-	ObjectCount int64             `json:"objectCount"`
-	Files       []StorageFileItem `json:"files"`
-}
-
-type StorageProjectUsage struct {
-	ID              string            `json:"id"`
-	ReferencedBytes int64             `json:"referencedBytes"`
-	ExclusiveBytes  int64             `json:"exclusiveBytes"`
-	ObjectCount     int64             `json:"objectCount"`
-	ReferencedFiles []StorageFileItem `json:"referencedFiles"`
-	ExclusiveFiles  []StorageFileItem `json:"exclusiveFiles"`
-}
-
-type StorageUsage struct {
-	UsedBytes   int64                 `json:"usedBytes"`
-	ObjectCount int64                 `json:"objectCount"`
-	Projects    []StorageProjectUsage `json:"projects"`
-	Canvas      StorageUsageBucket    `json:"canvas"`
-	Assets      StorageUsageBucket    `json:"assets"`
-	Images      StorageUsageBucket    `json:"images"`
-	Videos      StorageUsageBucket    `json:"videos"`
-	Orphans     StorageUsageBucket    `json:"orphans"`
 }
 
 type StorageCleanupResult struct {
@@ -178,128 +151,39 @@ func RebuildStorageObjectRefs() error {
 		add(file.OwnerUserID, model.StorageRefShowcase, file.WorkID, file.ObjectID)
 	}
 
+	outputRefs, err := repository.ListCanvasOutputStorageRefs()
+	if err != nil {
+		return err
+	}
+	for _, ref := range outputRefs {
+		add(ref.UserID, ref.RefType, ref.RefID, ref.ObjectID)
+	}
+	inputRefs, err := repository.ListCanvasAttemptInputRefs()
+	if err != nil {
+		return err
+	}
+	for _, ref := range inputRefs {
+		add(ref.UserID, ref.RefType, ref.RefID, ref.ObjectID)
+	}
+	graphPayloads, err := repository.ListCanvasGraphStoragePayloads()
+	if err != nil {
+		return err
+	}
+	for _, payload := range graphPayloads {
+		for _, objectID := range collectServerStorageObjectIDs([]byte(payload.Payload)) {
+			add(payload.UserID, model.StorageRefProject, payload.ProjectID, objectID)
+		}
+	}
 	return repository.ReplaceAllStorageObjectRefs(refs)
 }
 
-func CurrentUserStorageUsage(ctx context.Context) (StorageUsage, error) {
+func CurrentUserStorageUsage(ctx context.Context) (repository.StorageTotal, error) {
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
-		return StorageUsage{}, errors.New("请先登录")
+		return repository.StorageTotal{}, errors.New("请先登录")
 	}
-	usage := StorageUsage{Projects: []StorageProjectUsage{}}
-	usedBytes, objectCount, err := repository.SumStorageBytesByCreator(user.ID)
-	if err != nil {
-		return StorageUsage{}, err
-	}
-	usage.UsedBytes = usedBytes
-	usage.ObjectCount = objectCount
-
-	objects, err := repository.ListStorageObjectsByCreator(user.ID)
-	if err != nil {
-		return StorageUsage{}, err
-	}
-	objectByID := map[string]model.StorageObject{}
-	bytesByID := map[string]int64{}
-	for _, object := range objects {
-		objectByID[object.ID] = object
-		bytesByID[object.ID] = object.Bytes
-	}
-	refs, err := repository.ListStorageObjectRefsByUser(user.ID)
-	if err != nil {
-		return StorageUsage{}, err
-	}
-	taskSource, err := canvasTaskSourceByID(user.ID)
-	if err != nil {
-		return StorageUsage{}, err
-	}
-
-	refsByObject := map[string][]model.StorageObjectRef{}
-	for _, ref := range refs {
-		refsByObject[ref.ObjectID] = append(refsByObject[ref.ObjectID], ref)
-	}
-	projectUsage := map[string]*StorageProjectUsage{}
-	canvasObjects := map[string]struct{}{}
-	assetObjects := map[string]struct{}{}
-	imageObjects := map[string]struct{}{}
-	videoObjects := map[string]struct{}{}
-	canvasRefIDs := map[string]string{}
-	assetRefIDs := map[string]string{}
-	imageRefIDs := map[string]string{}
-	videoRefIDs := map[string]string{}
-	referenced := map[string]struct{}{}
-	for objectID, objectRefs := range refsByObject {
-		object, exists := objectByID[objectID]
-		if !exists {
-			continue
-		}
-		referenced[objectID] = struct{}{}
-		projectIDs := map[string]struct{}{}
-		for _, ref := range objectRefs {
-			switch ref.RefType {
-			case model.StorageRefProject:
-				projectIDs[ref.RefID] = struct{}{}
-			case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask, model.StorageRefImageOperation:
-				if sourceID := taskSource[ref.RefID]; sourceID != "" {
-					projectIDs[sourceID] = struct{}{}
-				}
-			}
-		}
-		exclusiveProject := exclusiveProjectID(objectRefs, taskSource)
-		for projectID := range projectIDs {
-			item := projectUsage[projectID]
-			if item == nil {
-				item = &StorageProjectUsage{ID: projectID, ReferencedFiles: []StorageFileItem{}, ExclusiveFiles: []StorageFileItem{}}
-				projectUsage[projectID] = item
-			}
-			item.ReferencedBytes += object.Bytes
-			item.ObjectCount++
-			item.ReferencedFiles = append(item.ReferencedFiles, storageFileItem(object, model.StorageRefProject, projectID))
-			if exclusiveProject == projectID {
-				item.ExclusiveBytes += object.Bytes
-				item.ExclusiveFiles = append(item.ExclusiveFiles, storageFileItem(object, model.StorageRefProject, projectID))
-			}
-		}
-		category, refID := primaryStorageCategory(objectRefs, taskSource)
-		switch category {
-		case "canvas":
-			canvasObjects[objectID] = struct{}{}
-			canvasRefIDs[objectID] = refID
-		case "asset":
-			assetObjects[objectID] = struct{}{}
-			assetRefIDs[objectID] = refID
-		case "image":
-			imageObjects[objectID] = struct{}{}
-			imageRefIDs[objectID] = refID
-		case "video":
-			videoObjects[objectID] = struct{}{}
-			videoRefIDs[objectID] = refID
-		}
-	}
-	for _, item := range projectUsage {
-		sortStorageFiles(item.ReferencedFiles)
-		sortStorageFiles(item.ExclusiveFiles)
-		usage.Projects = append(usage.Projects, *item)
-	}
-	sort.Slice(usage.Projects, func(i, j int) bool {
-		return usage.Projects[i].ExclusiveBytes > usage.Projects[j].ExclusiveBytes
-	})
-	usage.Canvas = storageUsageBucket(canvasObjects, objectByID, model.StorageRefProject, canvasRefIDs)
-	usage.Assets = storageUsageBucket(assetObjects, objectByID, model.StorageRefAsset, assetRefIDs)
-	usage.Images = storageUsageBucket(imageObjects, objectByID, model.StorageRefImageLog, imageRefIDs)
-	usage.Videos = storageUsageBucket(videoObjects, objectByID, model.StorageRefVideoLog, videoRefIDs)
-	orphanObjects := map[string]struct{}{}
-	for objectID := range bytesByID {
-		if _, ok := referenced[objectID]; !ok {
-			orphanObjects[objectID] = struct{}{}
-		}
-	}
-	usage.Orphans = storageUsageBucket(orphanObjects, objectByID, "", nil)
-	if err := attachOrphanOrigins(user.ID, objectByID, usage.Orphans.Files); err != nil {
-		return StorageUsage{}, err
-	}
-	return usage, nil
+	return repository.ReadStorageTotal(ctx, user.ID)
 }
-
 func CleanupCurrentUserOrphanStorage(ctx context.Context) (StorageCleanupResult, error) {
 	user, ok := UserFromContext(ctx)
 	if !ok || user.ID == "" {
@@ -518,74 +402,6 @@ func appendStorageObjectRef(refs *[]model.StorageObjectRef, seen map[string]stru
 	*refs = append(*refs, model.StorageObjectRef{ObjectID: objectID, RefType: refType, RefID: refID, UserID: userID})
 }
 
-func exclusiveProjectID(refs []model.StorageObjectRef, taskSource map[string]string) string {
-	projectID := ""
-	for _, ref := range refs {
-		switch ref.RefType {
-		case model.StorageRefProject:
-			if projectID != "" && projectID != ref.RefID {
-				return ""
-			}
-			projectID = ref.RefID
-		case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask, model.StorageRefImageOperation:
-			sourceID := taskSource[ref.RefID]
-			if sourceID == "" {
-				continue
-			}
-			if projectID != "" && projectID != sourceID {
-				return ""
-			}
-			projectID = sourceID
-		default:
-			return ""
-		}
-	}
-	return projectID
-}
-
-func primaryStorageCategory(refs []model.StorageObjectRef, taskSource map[string]string) (string, string) {
-	projectID, assetID, imageID, videoID := "", "", "", ""
-	hasCanvasTask := false
-	for _, ref := range refs {
-		switch ref.RefType {
-		case model.StorageRefProject:
-			if projectID == "" {
-				projectID = ref.RefID
-			}
-		case model.StorageRefAsset:
-			if assetID == "" {
-				assetID = ref.RefID
-			}
-		case model.StorageRefImageLog:
-			if imageID == "" {
-				imageID = ref.RefID
-			}
-		case model.StorageRefVideoLog:
-			if videoID == "" {
-				videoID = ref.RefID
-			}
-		case model.StorageRefCanvasImageTask, model.StorageRefCanvasAudioTask, model.StorageRefImageOperation:
-			hasCanvasTask = true
-			if projectID == "" {
-				projectID = taskSource[ref.RefID]
-			}
-		}
-	}
-	if projectID != "" || hasCanvasTask {
-		return "canvas", projectID
-	}
-	if assetID != "" {
-		return "asset", assetID
-	}
-	if imageID != "" {
-		return "image", imageID
-	}
-	if videoID != "" {
-		return "video", videoID
-	}
-	return "", ""
-}
-
 func canvasTaskSourceByID(userID string) (map[string]string, error) {
 	images, audios, err := repository.ListUserCanvasTaskSources(userID)
 	if err != nil {
@@ -608,31 +424,22 @@ func canvasTaskSourceByID(userID string) (map[string]string, error) {
 	return result, nil
 }
 
-func storageUsageBucket(ids map[string]struct{}, objectByID map[string]model.StorageObject, refType string, refIDs map[string]string) StorageUsageBucket {
-	bucket := StorageUsageBucket{Files: []StorageFileItem{}}
-	for id := range ids {
-		object, ok := objectByID[id]
-		if !ok {
-			continue
-		}
-		bucket.Bytes += object.Bytes
-		bucket.ObjectCount++
-		bucket.Files = append(bucket.Files, storageFileItem(object, refType, refIDs[id]))
-	}
-	sortStorageFiles(bucket.Files)
-	return bucket
-}
-
 func storageFileItem(object model.StorageObject, refType, refID string) StorageFileItem {
 	url := publicStorageObjectURL(object)
 	if url == "" {
 		url = "/api/files/" + object.ID + "/content"
 	}
 	projectID := strings.TrimSpace(object.SourceProjectID)
-	if projectID == "" {
+	if projectID == "" && refType == model.StorageRefProject {
 		projectID = refID
 	}
 	origin := parseStorageOrigin(object.OriginJSON)
+	if origin.Width == 0 {
+		origin.Width = object.Width
+	}
+	if origin.Height == 0 {
+		origin.Height = object.Height
+	}
 	return StorageFileItem{
 		ID:           object.ID,
 		URL:          url,
@@ -649,10 +456,6 @@ func storageFileItem(object model.StorageObject, refType, refID string) StorageF
 		Settings:     origin.Settings,
 		References:   origin.References,
 	}
-}
-
-func sortStorageFiles(files []StorageFileItem) {
-	sort.Slice(files, func(i, j int) bool { return files[i].Bytes > files[j].Bytes })
 }
 
 func uniqueTrimmedStorageIDs(ids []string) []string {

@@ -10,6 +10,7 @@ import { listCanvasFlowVersions } from "@/services/api/canvas-tasks";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { CanvasNodeData } from "../types";
+import { useCanvasStore } from "../stores/use-canvas-store";
 import { canvasNodeContentChanged } from "../utils/canvas-project-state";
 
 export function CanvasNodeContentHistory({ projectId, nodeId }: { projectId: string; nodeId: string }) {
@@ -17,9 +18,11 @@ export function CanvasNodeContentHistory({ projectId, nodeId }: { projectId: str
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
     const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const graphVersion = useCanvasStore((state) => state.projects.find((project) => project.id === projectId)?.graphVersion || 0);
+    const contentRevision = useCanvasStore((state) => state.projects.find((project) => project.id === projectId)?.flowRevision || 0);
     const query = useQuery({
-        queryKey: ["canvas-node-content-history", userId, sessionVersion, projectId],
-        queryFn: () => listCanvasFlowVersions(token!, projectId),
+        queryKey: ["canvas-node-content-history", userId, sessionVersion, projectId, graphVersion, contentRevision],
+        queryFn: () => listCanvasFlowVersions(token!, projectId, graphVersion),
         enabled: Boolean(token && userId),
         retry: false,
         gcTime: 0,

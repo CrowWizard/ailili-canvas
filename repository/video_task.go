@@ -9,25 +9,49 @@ import (
 )
 
 func SaveVideoTask(task model.VideoTask) (model.VideoTask, error) {
-	if task.Status == "completed" || task.Status == "failed" {
-		task.ProviderStatus = task.Status
-	}
 	db, err := DB()
 	if err != nil {
 		return task, err
 	}
-	err = db.Transaction(func(tx *gorm.DB) error {
+	return saveVideoTask(db, task)
+}
+
+func saveVideoTask(db *gorm.DB, task model.VideoTask) (model.VideoTask, error) {
+	if task.ID == "" || task.UserID == "" || (task.Source == "canvas" && task.SourceID == "") {
+		return task, errors.New("视频任务归属不能为空")
+	}
+	if task.Status == "completed" || task.Status == "failed" {
+		task.ProviderStatus = task.Status
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if task.Source == "canvas" {
+			if err := lockCanvasProject(tx, task.UserID, task.SourceID); err != nil {
+				return err
+			}
+		}
 		var existing model.VideoTask
 		findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&existing, "id = ?", task.ID).Error
 		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
 			return findErr
 		}
 		if errors.Is(findErr, gorm.ErrRecordNotFound) {
+			if task.Source == "canvas" {
+				project, err := canvasProjectRoot(tx, CanvasGraphScope{task.UserID, task.SourceID})
+				if err != nil {
+					return err
+				}
+				if project.GraphVersion != 0 {
+					return ErrCanvasGraphRequired
+				}
+			}
 			return tx.Create(&task).Error
 		}
 		if findErr == nil {
 			if existing.UserID != task.UserID {
 				return errors.New("视频任务不属于当前用户")
+			}
+			if existing.Source != task.Source || existing.SourceID != task.SourceID {
+				return errors.New("视频任务不能更换来源或所属项目")
 			}
 			if existing.BillingID != "" && task.BillingID != "" && existing.BillingID != task.BillingID {
 				return errors.New("视频任务已绑定其他账单，请查询已有任务")

@@ -28,7 +28,8 @@ export function UserSettingsModal() {
                     <AgentSkillsManager active={activeTab === "skills"} />
                 </div> },
                 { key: "models", label: "模型配置", icon: <Settings2 className="size-4" aria-hidden />, children: <UserModelSettings /> },
-                { key: "storage", label: "云存储", icon: <Cloud className="size-4" aria-hidden />, children: <UserStorageSettings /> },
+                { key: "storage", label: "云存储", icon: <Cloud className="size-4" aria-hidden />,
+                    children: activeTab === "storage" ? <UserStorageSettings /> : null },
                 { key: "promotion", label: "推广与充值", icon: <Gift className="size-4" aria-hidden />, children: <UserPromotionSettings active={activeTab === "promotion"} /> },
                 { key: "credits", label: "算力点明细", icon: <WalletCards className="size-4" aria-hidden />, children: <UserCreditHistory /> },
             ]} /> : null}

@@ -66,6 +66,43 @@ func UserStorageUsage(w http.ResponseWriter, r *http.Request) {
 	OK(w, usage)
 }
 
+func UserStorageCategories(w http.ResponseWriter, r *http.Request) {
+	items, err := service.CurrentUserStorageCategories(r.Context())
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, items)
+}
+
+func UserStorageProjects(w http.ResponseWriter, r *http.Request) {
+	items, err := service.CurrentUserStorageProjects(r.Context(), parseQuery(r))
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, items)
+}
+
+func UserStorageFiles(w http.ResponseWriter, r *http.Request) {
+	items, err := service.CurrentUserStorageFiles(r.Context(), parseQuery(r), r.URL.Query().Get("projectId"))
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, items)
+}
+
+func UserStorageDeletePreview(w http.ResponseWriter, r *http.Request) {
+	items, err := service.CurrentUserStorageDeletePreview(r.Context(),
+		strings.Split(r.URL.Query().Get("ids"), ","), parseQuery(r))
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, items)
+}
+
 // CleanupUserStorageOrphans 清理当前用户未引用的对象。
 func CleanupUserStorageOrphans(w http.ResponseWriter, r *http.Request) {
 	result, err := service.CleanupCurrentUserOrphanStorage(r.Context())

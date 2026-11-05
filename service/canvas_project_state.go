@@ -14,7 +14,7 @@ import (
 )
 
 var canvasLayoutMetadata = map[string]bool{"fontSize": true, "freeResize": true, "imageBatchExpanded": true, "sequenceExpanded": true}
-var canvasRuntimeMetadata = map[string]bool{"status": true, "errorDetails": true, "generationDurationMs": true, "startedAt": true, "generationStoppedAt": true, "progress": true, "imageTaskId": true, "imageTaskPhase": true, "imageTaskConfirmationStartedAt": true, "imageTaskResultId": true, "videoTaskId": true, "videoTaskVideoId": true, "audioTaskId": true, "audioTaskResultId": true, "sequenceStatus": true, "composeStartedAt": true}
+var canvasRuntimeMetadata = map[string]bool{"status": true, "errorDetails": true, "generationDurationMs": true, "startedAt": true, "generationStoppedAt": true, "progress": true, "imageTaskId": true, "imageTaskPhase": true, "imageTaskConfirmationStartedAt": true, "imageTaskResultId": true, "videoTaskId": true, "videoTaskVideoId": true, "audioTaskId": true, "audioTaskPhase": true, "audioTaskResultId": true, "cancelRequestedAt": true, "sequenceStatus": true, "composeStartedAt": true}
 var canvasWorkspaceFields = map[string]bool{"viewport": true, "sidePanel": true, "agentPanel": true, "backgroundMode": true, "showImageInfo": true, "activeChatId": true, "assistantDraft": true, "pendingAgentRequest": true}
 
 func canvasObject(raw []byte) (map[string]json.RawMessage, error) {
@@ -348,11 +348,18 @@ func SaveCurrentUserCanvasMetadata(ctx context.Context, projectID string, raw js
 			return nil, CanvasProjectPatchError{errors.New("画布信息补丁包含未知字段: " + key)}
 		}
 	}
-	project, flow, err := repository.UpdateCanvasProjectState(user.ID, projectID, func(project *model.CanvasProject, flow *model.Flow) error {
+	project, flow, err := repository.UpdateCanvasProjectMetadata(user.ID, projectID, func(project *model.CanvasProject, flow *model.Flow) error {
 		return applyCanvasMetadata(project, flow, patch, expected)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if project.GraphVersion == 1 {
+		graph, err := repository.GetCanvasGraph(repository.CanvasGraphScope{UserID: user.ID, ProjectID: projectID})
+		if err != nil {
+			return nil, err
+		}
+		return composeCanvasGraph(graph)
 	}
 	return composeCanvasProject(project, flow)
 }

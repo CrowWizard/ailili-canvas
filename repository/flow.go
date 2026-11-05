@@ -2,13 +2,13 @@ package repository
 
 import (
 	"encoding/json"
-	"reflect"
-	"time"
 	"errors"
+	"reflect"
 	"strings"
+	"time"
 
-	"github.com/google/uuid"
 	"github.com/CrowWizard/canvas/model"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -93,6 +93,10 @@ func saveCanvasProjectBundle(db *gorm.DB, project model.CanvasProject, flow mode
 			return ErrCanvasProjectDeleted
 		}
 
+		if projectErr == nil && currentProject.GraphVersion != 0 {
+			return ErrCanvasGraphRequired
+		}
+
 		var currentFlow model.Flow
 		flowErr := tx.Where("user_id = ? AND project_id = ?", flow.UserID, flow.ProjectID).First(&currentFlow).Error
 		if flowErr != nil && !errors.Is(flowErr, gorm.ErrRecordNotFound) {
@@ -101,12 +105,18 @@ func saveCanvasProjectBundle(db *gorm.DB, project model.CanvasProject, flow mode
 		flowChanged := true
 		if flowErr == nil {
 			var incoming, existing map[string]json.RawMessage
-			if json.Unmarshal([]byte(flow.Data), &incoming) != nil || json.Unmarshal([]byte(currentFlow.Data), &existing) != nil { return errors.New("画布 Flow 数据无效") }
+			if json.Unmarshal([]byte(flow.Data), &incoming) != nil || json.Unmarshal([]byte(currentFlow.Data), &existing) != nil {
+				return errors.New("画布 Flow 数据无效")
+			}
 			if _, supplied := incoming["config"]; !supplied {
-				if config, ok := existing["config"]; ok { incoming["config"] = config }
+				if config, ok := existing["config"]; ok {
+					incoming["config"] = config
+				}
 			}
 			encoded, err := json.Marshal(incoming)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			flow.Data = string(encoded)
 			flow.Name = currentProject.Title
 			flowChanged = !canvasJSONEqual(currentFlow.Data, flow.Data)
@@ -143,23 +153,31 @@ func saveCanvasProjectBundle(db *gorm.DB, project model.CanvasProject, flow mode
 
 		if projectErr == nil {
 			workspace, err := seedCanvasNodeWorkspace(currentProject.WorkspaceData, project.WorkspaceData, currentFlow.Data, flow.Data)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			workspaceChanged := !canvasJSONEqual(workspace, currentProject.WorkspaceData)
 			project = currentProject
 			project.WorkspaceData = workspace
-			if workspaceChanged { project.WorkspaceRevision++ }
+			if workspaceChanged {
+				project.WorkspaceRevision++
+			}
 			if flowChanged || workspaceChanged {
 				project.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 				if err := tx.Model(&model.CanvasProject{}).Where("user_id = ? AND id = ? AND deleted_at = ''", project.UserID, project.ID).Updates(map[string]any{
 					"workspace_data": project.WorkspaceData, "workspace_revision": project.WorkspaceRevision, "updated_at": project.UpdatedAt,
-				}).Error; err != nil { return err }
+				}).Error; err != nil {
+					return err
+				}
 			}
 		} else if err := tx.Create(&project).Error; err != nil {
 			return err
 		}
 
 		if flowChanged {
-			if version == nil { version = &model.FlowVersion{ID: newFlowRepositoryID("flow-version"), CreatedBy: project.UserID, ChangeType: "autosave", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)} }
+			if version == nil {
+				version = &model.FlowVersion{ID: newFlowRepositoryID("flow-version"), CreatedBy: project.UserID, ChangeType: "autosave", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+			}
 			version.FlowID = flow.ID
 			version.Revision = flow.Revision
 			version.Data = flow.Data
@@ -173,7 +191,9 @@ func saveCanvasProjectBundle(db *gorm.DB, project model.CanvasProject, flow mode
 				return versionErr
 			}
 		}
-		if err := PruneProjectImageOperations(tx, project.UserID, project.ID, flow.Data, false); err != nil { return err }
+		if err := PruneProjectImageOperations(tx, project.UserID, project.ID, flow.Data, false); err != nil {
+			return err
+		}
 		if err := tx.Where("user_id = ? AND id = ?", project.UserID, project.ID).First(&savedProject).Error; err != nil {
 			return err
 		}
@@ -207,13 +227,20 @@ func restoreCanvasFlow(db *gorm.DB, userID, projectID string, expectedRevision i
 			return err
 		}
 		var current model.Flow
+
+		if project.GraphVersion != 0 {
+			return ErrCanvasGraphRequired
+		}
 		if err := tx.Where("user_id = ? AND project_id = ?", strings.TrimSpace(userID), strings.TrimSpace(projectID)).First(&current).Error; err != nil {
 			return err
 		}
 		if current.Revision != expectedRevision {
 			return ErrFlowRevisionConflict
 		}
-		if canvasJSONEqual(current.Data, data) { saved = current; return nil }
+		if canvasJSONEqual(current.Data, data) {
+			saved = current
+			return nil
+		}
 		newRevision := expectedRevision + 1
 		result := tx.Model(&model.Flow{}).Where("id = ? AND user_id = ? AND project_id = ? AND revision = ?", current.ID, userID, projectID, expectedRevision).Updates(map[string]any{"data": data, "revision": newRevision, "updated_at": now})
 		if result.Error != nil {
@@ -240,30 +267,53 @@ func newFlowRepositoryID(prefix string) string {
 func canvasJSONEqual(a, b string) bool {
 	var left, right any
 	l, r := json.NewDecoder(strings.NewReader(a)), json.NewDecoder(strings.NewReader(b))
-	l.UseNumber(); r.UseNumber()
-	if l.Decode(&left) != nil || r.Decode(&right) != nil { return a == b }
+	l.UseNumber()
+	r.UseNumber()
+	if l.Decode(&left) != nil || r.Decode(&right) != nil {
+		return a == b
+	}
 	return reflect.DeepEqual(left, right)
 }
 
 // Existing IDs always retain their latest workspace, including retained layouts after deletion.
 func seedCanvasNodeWorkspace(current, candidate, previousFlow, nextFlow string) (string, error) {
 	workspace, incoming := map[string]json.RawMessage{}, map[string]json.RawMessage{}
-	if current != "" && json.Unmarshal([]byte(current), &workspace) != nil { return "", errors.New("画布工作区数据无效") }
-	if candidate != "" && json.Unmarshal([]byte(candidate), &incoming) != nil { return "", errors.New("画布工作区数据无效") }
-	var before, after struct { Nodes []struct { ID string `json:"id"` } `json:"nodes"` }
-	if json.Unmarshal([]byte(previousFlow), &before) != nil || json.Unmarshal([]byte(nextFlow), &after) != nil { return "", errors.New("画布节点数据无效") }
+	if current != "" && json.Unmarshal([]byte(current), &workspace) != nil {
+		return "", errors.New("画布工作区数据无效")
+	}
+	if candidate != "" && json.Unmarshal([]byte(candidate), &incoming) != nil {
+		return "", errors.New("画布工作区数据无效")
+	}
+	var before, after struct {
+		Nodes []struct {
+			ID string `json:"id"`
+		} `json:"nodes"`
+	}
+	if json.Unmarshal([]byte(previousFlow), &before) != nil || json.Unmarshal([]byte(nextFlow), &after) != nil {
+		return "", errors.New("画布节点数据无效")
+	}
 	existing := map[string]bool{}
-	for _, node := range before.Nodes { existing[node.ID] = true }
+	for _, node := range before.Nodes {
+		existing[node.ID] = true
+	}
 	for _, key := range []string{"nodeLayouts", "nodeRuntime"} {
 		stored, seeds := map[string]json.RawMessage{}, map[string]json.RawMessage{}
-		if raw := workspace[key]; len(raw) > 0 && json.Unmarshal(raw, &stored) != nil { return "", errors.New("画布工作区节点数据无效") }
-		if raw := incoming[key]; len(raw) > 0 && json.Unmarshal(raw, &seeds) != nil { return "", errors.New("画布工作区节点数据无效") }
+		if raw := workspace[key]; len(raw) > 0 && json.Unmarshal(raw, &stored) != nil {
+			return "", errors.New("画布工作区节点数据无效")
+		}
+		if raw := incoming[key]; len(raw) > 0 && json.Unmarshal(raw, &seeds) != nil {
+			return "", errors.New("画布工作区节点数据无效")
+		}
 		for _, node := range after.Nodes {
 			if _, retained := stored[node.ID]; !existing[node.ID] && !retained {
-				if seed, ok := seeds[node.ID]; ok { stored[node.ID] = seed }
+				if seed, ok := seeds[node.ID]; ok {
+					stored[node.ID] = seed
+				}
 			}
 		}
-		if len(stored) > 0 { workspace[key], _ = json.Marshal(stored) }
+		if len(stored) > 0 {
+			workspace[key], _ = json.Marshal(stored)
+		}
 	}
 	encoded, err := json.Marshal(workspace)
 	return string(encoded), err
@@ -278,7 +328,6 @@ func ListLiveFlowsForStorageRefs() ([]model.Flow, error) {
 	err = db.Joins("JOIN canvas_projects ON canvas_projects.user_id = flows.user_id AND canvas_projects.id = flows.project_id").Where("canvas_projects.deleted_at = ''").Find(&flows).Error
 	return flows, err
 }
-
 
 func DeleteUserCanvasFlowData(tx *gorm.DB, userID string, ids []string) error {
 	if len(ids) == 0 {

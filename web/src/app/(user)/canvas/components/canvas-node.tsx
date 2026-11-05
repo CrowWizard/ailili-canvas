@@ -777,8 +777,18 @@ function LoadingContent({ node, theme, now, onStop }: Pick<NodeContentRendererPr
     const startedAt = typeof node.metadata?.startedAt === "number" ? node.metadata.startedAt : startTimeRef.current;
     const elapsedMs = Math.max(0, currentNow - startedAt);
     const progress = Math.max(0, Math.min(100, Math.round(node.metadata?.progress || 0)));
-    const stoppable = onStop && !node.metadata?.imageOperation && !node.metadata?.sequenceOutput && [CanvasNodeType.Image, CanvasNodeType.Panorama, CanvasNodeType.Video].includes(node.type);
-    const stopButton = stoppable ? <button type="button" className="rounded-md px-3 py-1.5 text-xs hover:opacity-75" style={{ background: theme.toolbar.panel, color: theme.node.text }} title="停止当前等待，已提交任务继续按实际生成计费，并保留历史" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onStop(node); }}>停止等待</button> : null;
+    const stoppable = onStop && !node.metadata?.imageOperation && !node.metadata?.sequenceOutput &&
+        ([CanvasNodeType.Image, CanvasNodeType.Panorama, CanvasNodeType.Video].includes(node.type) ||
+            node.type === CanvasNodeType.Audio && Boolean(node.currentAttemptId));
+    const stopButton = stoppable ? <button type="button" disabled={Boolean(node.metadata?.cancelRequestedAt)}
+        className="rounded-md px-3 py-1.5 text-xs hover:opacity-75 disabled:opacity-50"
+        style={{ background: theme.toolbar.panel, color: theme.node.text }}
+        title={node.currentAttemptId ? "向服务端记录停止意图，任务状态与费用以实际处理为准"
+            : "停止当前等待，已提交任务继续按实际生成计费，并保留历史"}
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => { event.stopPropagation(); onStop(node); }}>
+        {node.currentAttemptId ? node.metadata?.cancelRequestedAt ? "已请求停止" : "请求停止" : "停止等待"}
+    </button> : null;
 
 
     if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.VideoCompose) {
@@ -810,7 +820,7 @@ function LoadingContent({ node, theme, now, onStop }: Pick<NodeContentRendererPr
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
             <LogoLoader size={40} />
-            <span className="text-[10px] tracking-[0.2em]">{node.metadata?.imageTaskPhase === "preparing" ? "正在准备参考图" : node.metadata?.imageTaskPhase === "submitting" ? "正在提交任务" : node.metadata?.imageTaskPhase === "confirming" ? "正在确认受理状态" : progress > 0 ? `生成中 ${progress}%` : "生成中"}</span>
+            <span className="text-[10px] tracking-[0.2em]">{node.metadata?.cancelRequestedAt ? "已请求停止，等待任务确认" : node.metadata?.audioTaskPhase === "unconfirmed" || node.metadata?.imageTaskPhase === "confirming" ? "正在确认受理状态" : node.metadata?.imageTaskPhase === "preparing" ? "正在准备参考图" : node.metadata?.imageTaskPhase === "submitting" ? "正在提交任务" : progress > 0 ? `生成中 ${progress}%` : "生成中"}</span>
             <span className="rounded-full border px-2 py-1 text-xs tracking-normal" style={{ borderColor: theme.node.stroke, color: theme.node.text }}>
                 {formatDuration(elapsedMs)}
             </span>
@@ -844,7 +854,7 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
                 onMouseDown={(event) => event.stopPropagation()}
             >
                 <RefreshCw className="size-3.5" />
-                {node.metadata?.imageTaskPhase === "unconfirmed" ? "查询原任务" : "重试"}
+                {node.metadata?.imageTaskPhase === "unconfirmed" || node.metadata?.audioTaskPhase === "unconfirmed" ? "查询原任务" : "重试"}
             </button>
         </div>
     );

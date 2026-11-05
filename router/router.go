@@ -225,6 +225,10 @@ func New() *gin.Engine {
 		handler.DeleteDirectFileRecord(c.Writer, c.Request, c.Param("id"))
 	})
 	v1.GET("/storage/usage", gin.WrapF(handler.UserStorageUsage))
+	v1.GET("/storage/categories", gin.WrapF(handler.UserStorageCategories))
+	v1.GET("/storage/projects", gin.WrapF(handler.UserStorageProjects))
+	v1.GET("/storage/files", gin.WrapF(handler.UserStorageFiles))
+	v1.GET("/storage/delete-preview", gin.WrapF(handler.UserStorageDeletePreview))
 	v1.POST("/storage/cleanup", gin.WrapF(handler.CleanupUserStorageOrphans))
 	v1.GET("/user-config", gin.WrapF(handler.BusinessRevision("config", handler.UserConfig)))
 	v1.GET("/user-config/model", gin.WrapF(handler.BusinessRevision("config", handler.UserConfig)))
@@ -232,7 +236,43 @@ func New() *gin.Engine {
 	v1.POST("/user-config/model", gin.WrapF(handler.BusinessRevision("config", handler.SaveUserModelConfig)))
 
 	v1.GET("/canvas/projects", gin.WrapF(handler.UserCanvasProjects))
-	v1.GET("/canvas/projects/revisions", gin.WrapF(handler.UserCanvasProjectRevisions))
+	v1.POST("/canvas/graphs", gin.WrapF(handler.CreateUserCanvasGraph))
+	v1.GET("/canvas/projects/:id/graph", func(c *gin.Context) {
+		handler.UserCanvasGraph(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/canvas/projects/:id/graph", func(c *gin.Context) {
+		handler.SaveUserCanvasGraph(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/canvas/projects/:id/graph/view", func(c *gin.Context) {
+		handler.SaveUserCanvasGraphView(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/canvas/projects/:id/graph/audio", func(c *gin.Context) {
+		handler.StartUserCanvasGraphAudio(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/canvas/projects/:id/graph/image", func(c *gin.Context) {
+		handler.StartUserCanvasGraphImage(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.POST("/canvas/projects/:id/graph/video", func(c *gin.Context) {
+		handler.StartUserCanvasGraphVideo(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.GET("/canvas/projects/:id/graph/attempts/:attemptId", func(c *gin.Context) {
+		handler.UserCanvasGraphAttempt(c.Writer, c.Request, c.Param("id"), c.Param("attemptId"))
+	})
+	v1.POST("/canvas/projects/:id/graph/attempts/:attemptId/stop", func(c *gin.Context) {
+		handler.StopUserCanvasGraphAttempt(c.Writer, c.Request, c.Param("id"), c.Param("attemptId"))
+	})
+	v1.GET("/canvas/projects/:id/graph/revisions", func(c *gin.Context) {
+		handler.UserCanvasGraphRevisions(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.GET("/canvas/projects/:id/graph/revisions/:revision", func(c *gin.Context) {
+		handler.UserCanvasGraphRevision(c.Writer, c.Request, c.Param("id"), c.Param("revision"))
+	})
+	v1.POST("/canvas/projects/:id/graph/restore", func(c *gin.Context) {
+		handler.RestoreUserCanvasGraph(c.Writer, c.Request, c.Param("id"))
+	})
+	v1.GET("/canvas/projects/:id/revision", func(c *gin.Context) {
+		handler.UserCanvasProjectRevision(c.Writer, c.Request, c.Param("id"))
+	})
 	v1.GET("/canvas/projects/:id", func(c *gin.Context) {
 		handler.UserCanvasProject(c.Writer, c.Request, c.Param("id"))
 	})

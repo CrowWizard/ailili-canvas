@@ -23,22 +23,22 @@ func ListUserCanvasProjects(userID string) ([]model.CanvasProject, error) {
 	return projects, err
 }
 
-func ListUserCanvasProjectRevisions(userID string) ([]model.CanvasProjectRevision, error) {
+func GetUserCanvasProjectRevision(userID, projectID string) (model.CanvasProjectRevision, error) {
 	db, err := DB()
 	if err != nil {
-		return nil, err
+		return model.CanvasProjectRevision{}, err
 	}
-	return listUserCanvasProjectRevisions(db, userID)
+	return getUserCanvasProjectRevision(db, userID, projectID)
 }
 
-func listUserCanvasProjectRevisions(db *gorm.DB, userID string) ([]model.CanvasProjectRevision, error) {
-	revisions := make([]model.CanvasProjectRevision, 0)
+func getUserCanvasProjectRevision(db *gorm.DB, userID, projectID string) (model.CanvasProjectRevision, error) {
+	var revision model.CanvasProjectRevision
 	err := db.Table("canvas_projects AS projects").
-		Select("projects.id, COALESCE(flows.revision, 0) AS flow_revision, projects.metadata_revision, projects.workspace_revision").
+		Select("projects.id, projects.runtime_revision, CASE WHEN projects.graph_version = 1 THEN projects.content_revision ELSE COALESCE(flows.revision, 0) END AS flow_revision, projects.metadata_revision, CASE WHEN projects.graph_version = 1 THEN projects.view_revision ELSE projects.workspace_revision END AS workspace_revision").
 		Joins("LEFT JOIN flows ON flows.user_id = projects.user_id AND flows.project_id = projects.id").
-		Where("projects.user_id = ? AND projects.deleted_at = ''", strings.TrimSpace(userID)).
-		Order("projects.id").Find(&revisions).Error
-	return revisions, err
+		Where("projects.user_id = ? AND projects.id = ? AND projects.deleted_at = ''",
+			strings.TrimSpace(userID), strings.TrimSpace(projectID)).Take(&revision).Error
+	return revision, err
 }
 
 func GetUserCanvasProjectBundle(userID, projectID string) (model.CanvasProject, model.Flow, error) {
@@ -62,7 +62,6 @@ func getUserCanvasProjectBundle(db *gorm.DB, userID, projectID string) (model.Ca
 		Take(&bundle).Error
 	return bundle.Project, bundle.Flow, err
 }
-
 
 func SoftDeleteUserCanvasProjects(userID string, ids []string, deletedAt string) error {
 	ids = uniqueTrimmedValues(ids...)
@@ -91,14 +90,18 @@ func softDeleteUserCanvasProjects(db *gorm.DB, userID string, ids []string, dele
 			DoUpdates: clause.Assignments(map[string]any{
 				"title":          "",
 				"workspace_data": "",
-				"metadata_data": "",
+				"metadata_data":  "",
 				"updated_at":     deletedAt,
 				"deleted_at":     deletedAt,
 			}),
 		}).Create(&records).Error; err != nil {
 			return err
 		}
-		for _, id := range ids { if err := PruneProjectImageOperations(tx, userID, id, "", true); err != nil { return err } }
+		for _, id := range ids {
+			if err := PruneProjectImageOperations(tx, userID, id, "", true); err != nil {
+				return err
+			}
+		}
 		if err := tx.Where("flow_id IN (?)", tx.Model(&model.Flow{}).Select("id").Where("user_id = ? AND project_id IN ?", strings.TrimSpace(userID), ids)).Delete(&model.FlowVersion{}).Error; err != nil {
 			return err
 		}
@@ -109,11 +112,12 @@ func softDeleteUserCanvasProjects(db *gorm.DB, userID string, ids []string, dele
 	})
 }
 
-
 // UpdateCanvasProjectState shares the content-save lock; patches can never recreate a project.
 func UpdateCanvasProjectState(userID, projectID string, mutate func(*model.CanvasProject, *model.Flow) error) (model.CanvasProject, model.Flow, error) {
 	db, err := DB()
-	if err != nil { return model.CanvasProject{}, model.Flow{}, err }
+	if err != nil {
+		return model.CanvasProject{}, model.Flow{}, err
+	}
 	return updateCanvasProjectState(db, userID, projectID, mutate)
 }
 
@@ -121,18 +125,82 @@ func updateCanvasProjectState(db *gorm.DB, userID, projectID string, mutate func
 	var project model.CanvasProject
 	var flow model.Flow
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := lockCanvasProject(tx, userID, projectID); err != nil { return err }
-		if err := tx.Where("user_id = ? AND id = ? AND deleted_at = ''", strings.TrimSpace(userID), strings.TrimSpace(projectID)).First(&project).Error; err != nil {
-			if err == gorm.ErrRecordNotFound { return ErrCanvasProjectDeleted }
+		if err := lockCanvasProject(tx, userID, projectID); err != nil {
 			return err
 		}
-		if err := tx.Where("user_id = ? AND project_id = ?", strings.TrimSpace(userID), strings.TrimSpace(projectID)).First(&flow).Error; err != nil { return err }
-		if err := mutate(&project, &flow); err != nil { return err }
+		if err := tx.Where("user_id = ? AND id = ? AND deleted_at = ''", strings.TrimSpace(userID), strings.TrimSpace(projectID)).First(&project).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return ErrCanvasProjectDeleted
+			}
+			return err
+		}
+		if project.GraphVersion != 0 {
+			return ErrCanvasGraphRequired
+		}
+		if err := tx.Where("user_id = ? AND project_id = ?", strings.TrimSpace(userID), strings.TrimSpace(projectID)).First(&flow).Error; err != nil {
+			return err
+		}
+		if err := mutate(&project, &flow); err != nil {
+			return err
+		}
 		if err := tx.Model(&model.CanvasProject{}).Where("user_id = ? AND id = ? AND deleted_at = ''", project.UserID, project.ID).Updates(map[string]any{
 			"title": project.Title, "metadata_data": project.MetadataData, "metadata_revision": project.MetadataRevision,
 			"workspace_data": project.WorkspaceData, "workspace_revision": project.WorkspaceRevision, "updated_at": project.UpdatedAt,
-		}).Error; err != nil { return err }
+		}).Error; err != nil {
+			return err
+		}
 		return tx.Model(&model.Flow{}).Where("id = ? AND user_id = ?", flow.ID, project.UserID).Update("name", project.Title).Error
+	})
+	return project, flow, err
+}
+
+// 元数据仅更新项目信息，不放开旧 workspace 对关系画布的写入。
+func UpdateCanvasProjectMetadata(userID, projectID string,
+	mutate func(*model.CanvasProject, *model.Flow) error) (model.CanvasProject, model.Flow, error) {
+	db, err := DB()
+	if err != nil {
+		return model.CanvasProject{}, model.Flow{}, err
+	}
+	return updateCanvasProjectMetadata(db, userID, projectID, mutate)
+}
+
+func updateCanvasProjectMetadata(db *gorm.DB, userID, projectID string,
+	mutate func(*model.CanvasProject, *model.Flow) error) (model.CanvasProject, model.Flow, error) {
+	var project model.CanvasProject
+	var flow model.Flow
+	err := db.Transaction(func(tx *gorm.DB) error {
+		scope := CanvasGraphScope{strings.TrimSpace(userID), strings.TrimSpace(projectID)}
+		if err := lockCanvasProject(tx, scope.UserID, scope.ProjectID); err != nil {
+			return err
+		}
+		var err error
+		project, err = canvasProjectRoot(tx, scope)
+		if err != nil {
+			return err
+		}
+		if project.GraphVersion != 0 && project.GraphVersion != 1 {
+			return ErrCanvasGraphNotReady
+		}
+		if project.GraphVersion == 0 {
+			if err := tx.Where("user_id = ? AND project_id = ?", scope.UserID, scope.ProjectID).
+				First(&flow).Error; err != nil {
+				return err
+			}
+		}
+		if err := mutate(&project, &flow); err != nil {
+			return err
+		}
+		if err := tx.Model(&model.CanvasProject{}).Where("user_id = ? AND id = ? AND deleted_at = ''",
+			scope.UserID, scope.ProjectID).Updates(map[string]any{"title": project.Title,
+			"metadata_data": project.MetadataData, "metadata_revision": project.MetadataRevision,
+			"updated_at": project.UpdatedAt}).Error; err != nil {
+			return err
+		}
+		if project.GraphVersion == 0 {
+			return tx.Model(&model.Flow{}).Where("id = ? AND user_id = ?", flow.ID, scope.UserID).
+				Update("name", project.Title).Error
+		}
+		return nil
 	})
 	return project, flow, err
 }

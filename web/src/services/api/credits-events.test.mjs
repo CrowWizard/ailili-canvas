@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 
-function setup() {
+function setup({ gemini = false } = {}) {
     let state = { token: "token", sessionId: "session", sessionVersion: 1,
         user: { id: "user", role: "user", credits: 100, frozenCredits: 0, availableCredits: 100 },
         requireLogin() { return this.token; } };
     let reads = 0;
     let respond = async () => Response.json({ code: 0, data: { id: "task", status: "queued" } });
+    const graphCalls = [];
     const timers = [];
     const cache = new Map();
     const no = () => false;
@@ -22,10 +23,15 @@ function setup() {
         } },
         "@/lib/auth-required": { StaleSessionError: class extends Error {}, LoginRequiredError: class extends Error {} },
         "@/services/api/request": { authenticatedFetch: (...args) => respond(...args) },
+        "@/services/api/canvas-graph-audio": { async startCanvasGraphAudio(...args) {
+            graphCalls.push(args);
+            return { id: args[2], nodeId: args[1], kind: "audio", status: "queued" };
+        } },
         "@/lib/storage-media": { stableStorageMedia: (value) => value },
         "@/stores/use-config-store": { publicChannelForActiveModel: () => null },
-        "@/lib/gemini": { isGeminiConfig: no, isGeminiVideoModel: no, isGeminiTtsModel: no },
-        "@/lib/seed-audio": { isSeedAudioModel: () => true, buildSeedAudioNativeRequest: () => ({ model: "seed" }) },
+        "@/lib/gemini": { isGeminiConfig: () => gemini, isGeminiVideoModel: no, isGeminiTtsModel: () => gemini },
+        "@/lib/gemini-tts": { normalizeGeminiTtsVoice: () => "Kore" },
+        "@/lib/seed-audio": { isSeedAudioModel: () => !gemini, buildSeedAudioNativeRequest: () => ({ model: "seed" }) },
         "@/lib/minimax-video": { isMiniMaxH3Model: no },
         "@/lib/grok-video": { isGrokVideoModel: no },
         "@/lib/seedance-video": { isSeedanceVideoModel: no, isSeedanceVideoConfig: no },
@@ -50,7 +56,7 @@ function setup() {
         }, exports, (callback) => timers.push(callback));
         return exports;
     }
-    return { load, reads: () => reads, respond(fn) { respond = fn; },
+    return { load, graphCalls, reads: () => reads, respond(fn) { respond = fn; },
         switchAccount() { state = { ...state, sessionVersion: state.sessionVersion + 1 }; },
         async flush() { for (const callback of timers.splice(0)) await callback(); },
     };
@@ -67,6 +73,34 @@ test("audio and video polling refresh only terminal states and deduplicate repea
         await context.flush();
         assert.equal(context.reads(), ["queued", "processing"].includes(status) ? 0 : 1);
     }
+});
+
+test("graph audio routes before Gemini browser generation and never uploads locally", async () => {
+    const context = setup({ gemini: true });
+    const api = context.load("./audio.ts");
+    context.respond(async () => { throw new Error("legacy request must not run"); });
+    const task = await api.createCanvasAudioTask({ model: "gemini-tts", audioModel: "gemini-tts" }, "hello", {
+        graphVersion: 1, nodeId: "node", sourceId: "project", clientTaskId: "unique",
+    });
+    assert.equal(task.status, "queued");
+    assert.deepEqual(context.graphCalls, [["project", "node", "unique", { model: "gemini-tts",
+        contents: [{ role: "user", parts: [{ text: "hello" }] }], generationConfig: {
+            responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } },
+        },
+    }]]);
+});
+
+test("graph audio rechecks the editor after asynchronous request preparation", async () => {
+    const context = setup({ gemini: true });
+    const api = context.load("./audio.ts");
+    let current = true;
+    const pending = api.createCanvasAudioTask({ model: "gemini-tts", audioModel: "gemini-tts" }, "hello", {
+        graphVersion: 1, nodeId: "node", sourceId: "project", clientTaskId: "unique",
+        isCurrent: () => current,
+    });
+    current = false;
+    await assert.rejects(pending);
+    assert.equal(context.graphCalls.length, 0);
 });
 
 test("video status aliases normalize to terminal refreshes", async () => {

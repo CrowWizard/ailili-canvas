@@ -26,6 +26,15 @@ import (
 
 type unreadAuthBody struct{ reads int }
 
+func TestCanvasGraphVideoRouteIsRegistered(t *testing.T) {
+	for _, route := range New().Routes() {
+		if route.Method == http.MethodPost && route.Path == "/api/v1/canvas/projects/:id/graph/video" {
+			return
+		}
+	}
+	t.Fatal("relational video route missing")
+}
+
 func (body *unreadAuthBody) Read([]byte) (int, error) {
 	body.reads++
 	return 0, io.EOF

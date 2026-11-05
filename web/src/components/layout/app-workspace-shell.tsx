@@ -114,12 +114,13 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
 function StorageSpaceButton({ compact, onOpen }: { compact: boolean; onOpen: () => void }) {
     const user = useUserStore((state) => state.user);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
     const requestLogin = useUserStore((state) => state.requestLogin);
     const usage = useStorageUsageStore((state) => state.usage);
     const loading = useStorageUsageStore((state) => state.loading);
     const error = useStorageUsageStore((state) => state.error);
     const load = useStorageUsageStore((state) => state.load);
-    useEffect(() => { void load(); }, [load, user]);
+    useEffect(() => { void load(); }, [load, user?.id, sessionVersion]);
     const value = !user ? "登录后查看" : error ? "加载失败" : loading || !usage ? "加载中…" : `已用 ${formatBytes(usage.usedBytes) || "0 B"}`;
     const handleClick = () => {
         if (!user) { requestLogin(); return; }

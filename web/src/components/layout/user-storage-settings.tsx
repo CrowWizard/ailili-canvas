@@ -5,13 +5,15 @@ import { getErrorMessage } from "@/lib/error-message";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { App, Button, Modal, Popconfirm, Spin, Table } from "antd";
+import { App, Button, Modal, Pagination, Popconfirm, Spin, Table, Tabs } from "antd";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useUserStore } from "@/stores/use-user-store";
 import { Film, File, Music2 } from "lucide-react";
 
 import { useCanvasStore } from "@/app/(user)/canvas/stores/use-canvas-store";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes } from "@/lib/image-utils";
-import type { StorageFileItem, StorageProjectUsage, StorageUsageBucket } from "@/services/api/storage";
+import { getStorageCategories, getStorageFiles, getStorageProjects, type StorageCategory, type StorageFileItem, type StorageProjectUsage } from "@/services/api/storage";
 import { resolveStorageMediaUrl } from "@/services/media-access";
 import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -57,8 +59,10 @@ export function StorageFileTable({
     onNavigate,
     onPreview,
     onRestore,
+    loading,
 }: {
     files?: StorageFileItem[];
+    loading?: boolean;
     empty?: string;
     onNavigate?: () => void;
     onPreview?: (file: StorageFileItem) => void;
@@ -69,6 +73,7 @@ export function StorageFileTable({
             className="min-w-0 max-w-full overflow-hidden"
             scroll={{ x: 560 }}
             size="small"
+            loading={loading}
             rowKey="id"
             pagination={false}
             dataSource={files?.length ? files : emptyFiles}
@@ -114,261 +119,175 @@ export function StorageFileTable({
     );
 }
 
-function UsageBucketSection({ title, hint, href, onNavigate, bucket, empty }: { title: string; hint: string; href: string; onNavigate: () => void; bucket?: StorageUsageBucket; empty: string }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    return (
-        <section className="min-w-0">
-            <div className="mb-3">
-                <Link href={href} onClick={onNavigate} className="m-0 text-sm font-medium text-current hover:underline">
-                    {title}
-                </Link>
-                <p className="m-0 mt-1 text-xs" style={{ color: theme.node.muted }}>
-                    {hint} · {sizeLabel(bucket?.bytes || 0)} · {bucket?.objectCount || 0} 个文件
-                </p>
-            </div>
-            <StorageFileTable files={bucket?.files} empty={empty} onNavigate={onNavigate} />
-        </section>
-    );
+const storageTabs: { key: StorageCategory; label: string }[] = [
+    { key: "canvas", label: "画布" }, { key: "assets", label: "我的素材" },
+    { key: "images", label: "生图工作台" }, { key: "videos", label: "视频工作台" },
+    { key: "showcase", label: "作品展示" }, { key: "other", label: "其他引用" },
+    { key: "orphans", label: "可清理" },
+];
+
+function StorageFiles({ category, projectId, onPreview, onRestore, onNavigate }: {
+    category?: StorageCategory; projectId?: string;
+    onPreview: (file: StorageFileItem) => void; onRestore?: (file: StorageFileItem) => void;
+    onNavigate: () => void;
+}) {
+    const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const [page, setPage] = useState(1);
+    const query = useQuery({
+        queryKey: ["storage-details", userId, sessionVersion, category, projectId, page],
+        queryFn: () => getStorageFiles(token, { category, projectId, page }),
+        enabled: Boolean(token && userId),
+    });
+    if (query.isError) return <div role="alert">{getErrorMessage(query.error, "文件加载失败")} <Button onClick={() => void query.refetch()}>重新加载</Button></div>;
+    return <div aria-busy={query.isFetching}>
+        <StorageFileTable files={query.data?.items} loading={query.isPending} onNavigate={onNavigate}
+            onPreview={onPreview} onRestore={onRestore} empty="没有文件" />
+        <Pagination current={page} pageSize={20} total={query.data?.total || 0} onChange={setPage}
+            showSizeChanger={false} hideOnSinglePage className="mt-4" />
+    </div>;
+}
+
+function StorageProjects({ onPreview, onNavigate }: {
+    onPreview: (file: StorageFileItem) => void; onNavigate: () => void;
+}) {
+    const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const [page, setPage] = useState(1);
+    const query = useQuery({
+        queryKey: ["storage-details", userId, sessionVersion, "projects", page],
+        queryFn: () => getStorageProjects(token, page), enabled: Boolean(token && userId),
+    });
+    if (query.isError) return <div role="alert">{getErrorMessage(query.error, "画布占用加载失败")} <Button onClick={() => void query.refetch()}>重新加载</Button></div>;
+    return <Table<StorageProjectUsage> size="small" rowKey="id" scroll={{ x: 560 }} loading={query.isPending}
+        dataSource={query.data?.items || []} locale={{ emptyText: "没有画布占用" }}
+        pagination={{ current: page, pageSize: 20, total: query.data?.total || 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}
+        expandable={{ expandedRowRender: (project, _index, _indent, expanded) => expanded
+            ? <StorageFiles key={project.id} projectId={project.id} onPreview={onPreview} onNavigate={onNavigate} /> : null,
+            rowExpandable: (project) => project.objectCount > 0 }}
+        columns={[
+            { title: "画布", dataIndex: "title", ellipsis: true,
+                render: (title: string, project) => <Link href={`/canvas?id=${encodeURIComponent(project.id)}`} onClick={onNavigate}>{title || project.id}</Link> },
+            { title: "占用", dataIndex: "referencedBytes", width: 100, render: sizeLabel },
+            { title: "可释放", dataIndex: "exclusiveBytes", width: 100, render: sizeLabel },
+            { title: "文件", dataIndex: "objectCount", width: 72 },
+        ]} />;
 }
 
 export function UserStorageSettings() {
     const { message } = App.useApp();
     const router = useRouter();
+    const queryClient = useQueryClient();
     const onClose = useUserSettingsStore((state) => state.close);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const load = useStorageUsageStore((state) => state.load);
+    const cleanupOrphans = useStorageUsageStore((state) => state.cleanupOrphans);
+    const token = useUserStore((state) => state.token);
+    const userId = useUserStore((state) => state.user?.id);
+    const sessionVersion = useUserStore((state) => state.sessionVersion);
+    const [active, setActive] = useState<StorageCategory>("canvas");
+    const [preview, setPreview] = useState<StorageFileItem | null>(null);
+    const [cleaning, setCleaning] = useState(false);
+    const categories = useQuery({ queryKey: ["storage-categories", userId, sessionVersion],
+        queryFn: () => getStorageCategories(token), enabled: Boolean(token && userId) });
+    useEffect(() => { void load(); }, [load, userId, sessionVersion]);
+    const refreshDetails = () => Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["storage-categories", userId, sessionVersion] }),
+        queryClient.invalidateQueries({ queryKey: ["storage-details", userId, sessionVersion] }),
+    ]);
+    const restoreFile = async (file: StorageFileItem) => {
+        try {
+            const canvas = useCanvasStore.getState();
+            const existing = canvas.projects.find((item) => item.id === file.projectId);
+            const projectId = existing?.id || await canvas.createProject(file.projectTitle ? `还原：${file.projectTitle}` : "还原的媒体");
+            canvas.setPendingRestore({ projectId, storageKey: `server:${file.id}`, url: file.url, mimeType: file.mimeType,
+                prompt: file.prompt || "", bytes: file.bytes, title: file.title, width: file.width, height: file.height,
+                settings: file.settings, references: file.references || [] });
+            onClose();
+            router.push(`/canvas?id=${encodeURIComponent(projectId)}`);
+        } catch (error) { message.error(getErrorMessage(error, "还原媒体失败")); }
+    };
+    const orphan = categories.data?.find((item) => item.category === "orphans");
+    const cleanup = async () => {
+        setCleaning(true);
+        try {
+            const result = await cleanupOrphans();
+            await refreshDetails();
+            message.success(`已清理 ${sizeLabel(result.deletedBytes)}`);
+        } catch (error) { message.error(getErrorMessage(error, "清理失败")); }
+        finally { setCleaning(false); }
+    };
+    return <>
+        <div className="h-full min-h-0 min-w-0 space-y-5 overflow-y-auto p-5 sm:p-6" style={{ color: theme.node.text }}>
+            <header><h2 className="m-0 text-lg font-semibold">云存储</h2>
+                <p className="mt-1 text-xs" style={{ color: theme.node.muted }}>仅统计当前账号的云端文件，切换分类加载明细。</p></header>
+            <StorageTotal />
+            <div className="flex justify-end"><Button size="small" onClick={() => { void load(); void refreshDetails(); }}>刷新用量</Button></div>
+            {categories.isError ? <div role="alert">分类统计加载失败 <Button onClick={() => void categories.refetch()}>重新加载</Button></div> : null}
+            <Tabs activeKey={active} onChange={(key) => setActive(key as StorageCategory)} items={storageTabs.map((tab) => {
+                const bucket = categories.data?.find((item) => item.category === tab.key);
+                return { key: tab.key, label: tab.label, children: active === tab.key ? <div className="space-y-4">
+                    <p className="text-xs" style={{ color: theme.node.muted }}>{categories.isPending ? "统计加载中…" : `${sizeLabel(bucket?.bytes || 0)} · ${bucket?.objectCount || 0} 个文件`}</p>
+                    {tab.key === "orphans" ? <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs">未被引用的文件可观看、还原或清理。</span>
+                        <Popconfirm title={`清理 ${orphan?.objectCount || 0} 个文件？`} description={`预计释放 ${sizeLabel(orphan?.bytes || 0)}`}
+                            onConfirm={cleanup} okText="清理" cancelText="取消" okButtonProps={{ danger: true }} disabled={!orphan?.objectCount || cleaning}>
+                            <Button danger size="small" loading={cleaning} disabled={!orphan?.objectCount}>清理未使用文件</Button>
+                        </Popconfirm></div> : null}
+                    {tab.key === "canvas" ? <>
+                        <p className="text-xs" style={{ color: theme.node.muted }}>展开项目查看文件。任务历史保留的文件不会计入可释放空间。</p>
+                        <StorageProjects onPreview={setPreview} onNavigate={onClose} />
+                        <CanvasStorageFiles onPreview={setPreview} onNavigate={onClose} />
+                    </> : <StorageFiles key={tab.key} category={tab.key} onPreview={setPreview}
+                        onRestore={tab.key === "orphans" ? restoreFile : undefined} onNavigate={onClose} />}
+                </div> : null };
+            })} />
+        </div>
+        <Modal title={preview ? fileKind(preview.mimeType) : "观看"} open={Boolean(preview)} onCancel={() => setPreview(null)}
+            footer={preview ? [<Button key="close" onClick={() => setPreview(null)}>关闭</Button>,
+                <Button key="restore" type="primary" onClick={() => void restoreFile(preview)}>还原到画布</Button>] : null}
+            width={720} centered destroyOnHidden>{preview ? <StorageFilePreview file={preview} /> : null}</Modal>
+    </>;
+}
+
+function StorageTotal() {
     const usage = useStorageUsageStore((state) => state.usage);
     const loading = useStorageUsageStore((state) => state.loading);
     const error = useStorageUsageStore((state) => state.error);
-    const load = useStorageUsageStore((state) => state.load);
-    const cleanupOrphans = useStorageUsageStore((state) => state.cleanupOrphans);
-    const projects = useCanvasStore((state) => state.projects);
-    const createProject = useCanvasStore((state) => state.createProject);
-    const setPendingRestore = useCanvasStore((state) => state.setPendingRestore);
-    const [preview, setPreview] = useState<StorageFileItem | null>(null);
+    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    return <div className="rounded-2xl px-5 py-4" style={{ background: theme.node.fill }}>
+        <p className="m-0 text-xs">已用空间</p>
+        {error ? <p role="alert">{error}</p> : loading || !usage ? <Spin /> : <>
+            <p className="m-0 mt-1 text-3xl font-semibold tabular-nums">{sizeLabel(usage.usedBytes)}</p>
+            <p className="m-0 mt-1 text-xs">{usage.objectCount} 个文件</p></>}
+    </div>;
+}
 
-    useEffect(() => {
-        void load();
-    }, [load]);
-
-    const orphanCount = usage?.orphans.objectCount || 0;
-    const projectRows = (usage?.projects || []).map((project) => ({
-        ...project,
-        title: projects.find((item) => item.id === project.id)?.title || project.id,
-    }));
-
-    const restoreFile = async (file: StorageFileItem) => {
-        try {
-        const existing = file.projectId ? projects.find((item) => item.id === file.projectId) : undefined;
-        const projectId = existing?.id || await createProject(file.projectTitle ? `还原：${file.projectTitle}` : "还原的媒体");
-        setPendingRestore({
-            projectId,
-            storageKey: `server:${file.id}`,
-            url: file.url,
-            mimeType: file.mimeType,
-            prompt: file.prompt || "",
-            bytes: file.bytes,
-            title: file.title,
-            width: file.width,
-            height: file.height,
-            settings: file.settings,
-            references: file.references || [],
-        });
-        onClose();
-        router.push(`/canvas?id=${encodeURIComponent(projectId)}`);
-        } catch (error) { message.error(getErrorMessage(error, "还原媒体失败")); }
-    };
-
-    return (
-        <>
-            <div className="h-full min-h-0 w-full min-w-0 space-y-5 overflow-x-hidden overflow-y-auto p-5 sm:p-6" style={{ color: theme.node.text }}>
-                <header>
-                    <h2 className="m-0 text-lg font-semibold">云存储</h2>
-                    <p className="m-0 mt-1 text-xs leading-5" style={{ color: theme.node.muted }}>
-                        仅统计当前账号的云端文件，不包含其他账号或浏览器本地文件
-                    </p>
-                </header>
-                    {error ? (
-                        <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
-                            <p className="m-0 text-sm">云存储用量加载失败：{error}</p>
-                            <Button onClick={() => void load()}>重新加载</Button>
-                        </div>
-                    ) : loading || !usage ? (
-                        <div role="status" className="flex flex-col items-center gap-3 py-12" style={{ color: theme.node.muted }}>
-                            <Spin />
-                            <span className="text-sm">正在加载云存储用量…</span>
-                        </div>
-                    ) : (
-                        <>
-                    <div className="rounded-2xl px-5 py-4" style={{ background: theme.node.fill }}>
-                        <p className="m-0 text-xs" style={{ color: theme.node.muted }}>
-                            已用空间
-                        </p>
-                        <p className="m-0 mt-1 text-3xl font-semibold tabular-nums tracking-tight">{sizeLabel(usage?.usedBytes || 0)}</p>
-                        <p className="m-0 mt-1 text-xs" style={{ color: theme.node.muted }}>
-                            {usage?.objectCount || 0} 个文件 · 下方分类互斥，合计等于已用空间
-                        </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        {[
-                            { label: "画布", bytes: usage?.canvas?.bytes || 0, count: usage?.canvas?.objectCount || 0, href: "/canvas" },
-                            { label: "我的素材", bytes: usage?.assets?.bytes || 0, count: usage?.assets?.objectCount || 0, href: "/assets" },
-                            { label: "生图工作台", bytes: usage?.images?.bytes || 0, count: usage?.images?.objectCount || 0, href: "/image" },
-                            { label: "视频工作台", bytes: usage?.videos?.bytes || 0, count: usage?.videos?.objectCount || 0, href: "/video" },
-                            { label: "可清理", bytes: usage?.orphans?.bytes || 0, count: orphanCount },
-                        ].map((item) => {
-                            const body = (
-                                <>
-                                    <p className="m-0 text-[11px]" style={{ color: theme.node.muted }}>
-                                        {item.label}
-                                    </p>
-                                    <p className="m-0 mt-1 text-sm font-medium tabular-nums">{sizeLabel(item.bytes)}</p>
-                                    <p className="m-0 mt-0.5 text-[11px]" style={{ color: theme.node.muted }}>
-                                        {item.count} 个文件
-                                    </p>
-                                </>
-                            );
-                            return item.href ? (
-                                <Link key={item.label} href={item.href} onClick={onClose} className="rounded-2xl px-3 py-3 text-current no-underline transition hover:opacity-80" style={{ background: theme.node.fill }}>
-                                    {body}
-                                </Link>
-                            ) : (
-                                <div key={item.label} className="rounded-2xl px-3 py-3" style={{ background: theme.node.fill }}>
-                                    {body}
-                                </div>
-                            );
-                        })}
-                    </div>
-
-                    <section className="min-w-0">
-                        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-                            <div>
-                                <p className="m-0 text-sm font-medium">可清理文件</p>
-                                <p className="m-0 mt-1 text-xs" style={{ color: theme.node.muted }}>
-                                    没有被画布、素材或工作台引用的文件。可单独观看，还原会把提示词和媒体作为两个节点放回原画布；原画布不在时新建画布。
-                                </p>
-                            </div>
-                            <Popconfirm
-                                title={`清理 ${orphanCount} 个文件？`}
-                                description={`将释放 ${sizeLabel(usage?.orphans.bytes || 0)}`}
-                                okText="清理"
-                                cancelText="取消"
-                                okButtonProps={{ danger: true }}
-                                disabled={!orphanCount || loading}
-                                onConfirm={() =>
-                                    cleanupOrphans()
-                                        .then((result) => message.success(`已清理 ${sizeLabel(result.deletedBytes)}`))
-                                        .catch((error) => message.error(getErrorMessage(error, "清理失败")))
-                                }
-                            >
-                                <Button danger size="small" disabled={!orphanCount || loading}>
-                                    清理未使用文件
-                                </Button>
-                            </Popconfirm>
-                        </div>
-                        <StorageFileTable files={usage?.orphans.files} empty="没有可清理的文件" onPreview={setPreview} onRestore={restoreFile} />
-                    </section>
-
-                    <section className="min-w-0">
-                        <div className="mb-3">
-                            <Link href="/canvas" onClick={onClose} className="text-sm font-medium text-current hover:underline">
-                                画布项目
-                            </Link>
-                            <p className="m-0 mt-1 text-xs" style={{ color: theme.node.muted }}>
-                                展开看该画布占用的全部文件；可释放为删除画布时能收回的部分
-                            </p>
-                        </div>
-                        <Table
-                            className="min-w-0 max-w-full overflow-hidden"
-                            scroll={{ x: 560 }}
-                            size="small"
-                            rowKey="id"
-                            pagination={false}
-                            dataSource={projectRows}
-                            locale={{ emptyText: "没有画布占用" }}
-                            expandable={{
-                                expandedRowRender: (project: StorageProjectUsage) => <StorageFileTable files={project.referencedFiles || project.exclusiveFiles} empty="没有画布文件" onNavigate={onClose} onPreview={setPreview} />,
-                                rowExpandable: (project: StorageProjectUsage) => Boolean((project.referencedFiles || project.exclusiveFiles)?.length),
-                            }}
-                            columns={[
-                                {
-                                    title: "画布",
-                                    dataIndex: "title",
-                                    ellipsis: true,
-                                    render: (title: string, project: StorageProjectUsage) => (
-                                        <Link
-                                            href={`/canvas?id=${encodeURIComponent(project.id)}`}
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                onClose();
-                                            }}
-                                            className="text-current hover:underline"
-                                        >
-                                            {title}
-                                        </Link>
-                                    ),
-                                },
-                                { title: "占用", dataIndex: "referencedBytes", width: 100, render: (bytes: number) => <span className="tabular-nums">{sizeLabel(bytes)}</span> },
-                                { title: "可释放", dataIndex: "exclusiveBytes", width: 100, render: (bytes: number) => <span className="tabular-nums">{sizeLabel(bytes)}</span> },
-                                { title: "文件", dataIndex: "objectCount", width: 72, render: (count: number) => count || 0 },
-                            ]}
-                        />
-                    </section>
-
-                    <UsageBucketSection title="我的素材" hint="点击标题打开素材库" href="/assets" onNavigate={onClose} bucket={usage?.assets} empty="没有素材占用" />
-                    <UsageBucketSection title="生图工作台" hint="点击标题打开生图工作台" href="/image" onNavigate={onClose} bucket={usage?.images} empty="没有生图占用" />
-                    <UsageBucketSection title="视频工作台" hint="点击标题打开视频创作台" href="/video" onNavigate={onClose} bucket={usage?.videos} empty="没有视频占用" />
-                        </>
-                    )}
-            </div>
-            <Modal
-                title={preview ? fileKind(preview.mimeType) : "观看"}
-                open={Boolean(preview)}
-                onCancel={() => setPreview(null)}
-                footer={
-                    preview
-                        ? [
-                              <Button key="close" onClick={() => setPreview(null)}>
-                                  关闭
-                              </Button>,
-                              <Button key="restore" type="primary" onClick={() => restoreFile(preview)}>
-                                  还原到画布
-                              </Button>,
-                          ]
-                        : null
-                }
-                width={720}
-                centered
-                destroyOnHidden
-            >
-                {preview ? <StorageFilePreview file={preview} /> : null}
-            </Modal>
-        </>
-    );
+function CanvasStorageFiles(props: { onPreview: (file: StorageFileItem) => void; onNavigate: () => void }) {
+    const [open, setOpen] = useState(false);
+    return <div><Button size="small" onClick={() => setOpen(!open)}>{open ? "收起明细" : "查看全部画布文件（含任务历史）"}</Button>
+        {open ? <StorageFiles category="canvas" {...props} /> : null}</div>;
 }
 
 function StorageFilePreview({ file }: { file: StorageFileItem }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const kind = fileKind(file.mimeType);
-    return (
-        <div className="flex flex-col gap-3" style={{ color: theme.node.text }}>
-            {file.projectTitle ? <p className="m-0 text-sm">原画布：{file.projectTitle}</p> : null}
-            {file.prompt ? (
-                <p className="m-0 max-h-28 overflow-auto whitespace-pre-wrap text-xs leading-6" style={{ color: theme.node.muted }}>
-                    {file.prompt}
-                </p>
-            ) : null}
-            {kind === "视频" ? (
-                <ControlledVideo storageKey={`server:${file.id}`} src={file.url} controls playsInline className="w-full rounded-xl bg-black" style={{ maxHeight: "60vh" }} />
-            ) : kind === "图片" ? (
-                <ControlledImage storageKey={`server:${file.id}`} src={file.url} thumbnail={1600} alt="" className="w-full rounded-xl object-contain" style={{ maxHeight: "60vh" }} />
-            ) : kind === "音频" ? (
-                <ControlledAudio storageKey={`server:${file.id}`} src={file.url} controls className="w-full" />
-            ) : (
-                <button type="button" className="text-left hover:underline" onClick={() => { const popup = window.open("about:blank", "_blank"); if (popup) popup.opener = null; void resolveStorageMediaUrl(`server:${file.id}`, file.url).then((url) => { if (popup) popup.location.href = url; }).catch(() => popup?.close()); }}>
-                    打开文件
-                </button>
-            )}
-        </div>
-    );
+    return <div className="flex flex-col gap-3" style={{ color: theme.node.text }}>
+        {file.projectTitle ? <p className="m-0 text-sm">原画布：{file.projectTitle}</p> : null}
+        {file.prompt ? <p className="m-0 max-h-28 overflow-auto whitespace-pre-wrap text-xs leading-6"
+            style={{ color: theme.node.muted }}>{file.prompt}</p> : null}
+        {kind === "视频" ? <ControlledVideo storageKey={`server:${file.id}`} src={file.url} controls playsInline
+            className="w-full rounded-xl" style={{ maxHeight: "60vh" }} />
+            : kind === "图片" ? <ControlledImage storageKey={`server:${file.id}`} src={file.url} thumbnail={1600}
+                alt="" className="w-full rounded-xl object-contain" style={{ maxHeight: "60vh" }} />
+            : kind === "音频" ? <ControlledAudio storageKey={`server:${file.id}`} src={file.url} controls className="w-full" />
+            : <button type="button" className="text-left hover:underline" onClick={() => {
+                const popup = window.open("about:blank", "_blank");
+                if (popup) popup.opener = null;
+                void resolveStorageMediaUrl(`server:${file.id}`, file.url)
+                    .then((url) => { if (popup) popup.location.href = url; }).catch(() => popup?.close());
+            }}>打开文件</button>}
+    </div>;
 }

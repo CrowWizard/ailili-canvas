@@ -325,6 +325,8 @@ func TestCanvasProjectRevisionsAreScopedAndBodyFree(t *testing.T) {
 	projects := []model.CanvasProject{
 		{UserID: "owner", ID: "shared", MetadataRevision: 3, WorkspaceRevision: 8, WorkspaceData: strings.Repeat("workspace", 1024), MetadataData: strings.Repeat("metadata", 1024)},
 		{UserID: "owner", ID: "without-flow", MetadataRevision: 4, WorkspaceRevision: 9},
+		{UserID: "owner", ID: "graph", GraphVersion: 1, ContentRevision: 17, ViewRevision: 18,
+			MetadataRevision: 19, RuntimeRevision: 20, WorkspaceRevision: 99},
 		{UserID: "other", ID: "shared", MetadataRevision: 91, WorkspaceRevision: 92},
 		{UserID: "other", ID: "foreign", MetadataRevision: 93, WorkspaceRevision: 94},
 		{UserID: "owner", ID: "deleted", MetadataRevision: 5, WorkspaceRevision: 10, DeletedAt: "deleted"},
@@ -340,33 +342,33 @@ func TestCanvasProjectRevisionsAreScopedAndBodyFree(t *testing.T) {
 	if err := db.Create(&flows).Error; err != nil {
 		t.Fatal(err)
 	}
-	revisions, err := listUserCanvasProjectRevisions(db, " owner ")
+	revision, err := getUserCanvasProjectRevision(db, " owner ", " shared ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(revisions) != 2 || revisions[0] != (model.CanvasProjectRevision{ID: "shared", FlowRevision: 12, MetadataRevision: 3, WorkspaceRevision: 8}) || revisions[1] != (model.CanvasProjectRevision{ID: "without-flow", MetadataRevision: 4, WorkspaceRevision: 9}) {
-		t.Fatalf("wrong project revision scope or domains: %+v", revisions)
+	if revision != (model.CanvasProjectRevision{ID: "shared", FlowRevision: 12, MetadataRevision: 3, WorkspaceRevision: 8}) {
+		t.Fatalf("wrong project revision scope or domains: %+v", revision)
 	}
-	raw, err := json.Marshal(revisions)
+	raw, err := json.Marshal(revision)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var payload []map[string]json.RawMessage
+	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatal(err)
 	}
-	for _, revision := range payload {
-		if len(revision) != 4 {
-			t.Fatalf("revision response leaked project content: %s", raw)
+	if len(payload) != 5 {
+		t.Fatalf("revision response leaked project content: %s", raw)
+	}
+	graph, err := getUserCanvasProjectRevision(db, "owner", "graph")
+	if err != nil || graph != (model.CanvasProjectRevision{ID: "graph", FlowRevision: 17,
+		WorkspaceRevision: 18, MetadataRevision: 19, RuntimeRevision: 20}) {
+		t.Fatalf("wrong graph revision domains: %+v %v", graph, err)
+	}
+	for _, id := range []string{"foreign", "deleted", "missing"} {
+		if _, err := getUserCanvasProjectRevision(db, "owner", id); !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatalf("missing or foreign revision leaked for %s: %v", id, err)
 		}
-	}
-	empty, err := listUserCanvasProjectRevisions(db, "empty-account")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err = json.Marshal(empty)
-	if err != nil || string(raw) != "[]" {
-		t.Fatalf("empty revisions must serialize as []: %s %v", raw, err)
 	}
 }
 

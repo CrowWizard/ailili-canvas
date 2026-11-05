@@ -812,6 +812,10 @@ DELETE /api/v1/files/:id/record
 POST /api/v1/media/references/presign
 POST /api/v1/media/references/complete
 GET  /api/v1/storage/usage
+GET  /api/v1/storage/categories
+GET  /api/v1/storage/projects
+GET  /api/v1/storage/files
+GET  /api/v1/storage/delete-preview
 POST /api/v1/storage/cleanup
 
 GET  /api/v1/user-data/image-history

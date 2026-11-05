@@ -31,6 +31,8 @@ type CanvasMediaRequest struct {
 	ValidateImageOutput func([]string) error
 	GenerationID        string
 	AudioResult         *CanvasAudioResult
+	BillingReady        func(string) error
+	DeferVideoBilling   bool
 }
 
 func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
@@ -173,6 +175,11 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	if seed {
 		request.Header.Set("X-Api-Request-Id", requestID)
 	}
+	if input.BillingReady != nil {
+		if err = input.BillingReady(billing.ID()); err != nil {
+			return
+		}
+	}
 	definiteFailure = false
 	upstreamRequestSent = true
 	response, requestErr := MediaHTTPClientForChannel(input.Channel).Do(request)
@@ -250,6 +257,13 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		payload = MediaTransformVideoCreatePayload(payload, request, input.Channel, input.Model)
 		payload = MediaPreserveBillingUsage(raw, payload)
 		if message := MediaReadVideoCreateErrorMessage(raw, payload, input.Channel, input.Model); message != "" {
+			if input.DeferVideoBilling {
+				payload, _ = json.Marshal(map[string]any{"status": "failed", "error": redactMediaError(message, input.Channel.APIKey),
+					"task_id":  MediaParseVideoTaskPayload(payload, input.Model).UpstreamTaskID,
+					"video_id": MediaParseVideoTaskPayload(payload, input.Model).UpstreamVideoID})
+				payload = MediaPreserveBillingUsage(raw, payload)
+				return
+			}
 			definiteFailure = true
 			err = errors.New(redactMediaError(message, input.Channel.APIKey))
 		}
@@ -258,7 +272,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 			if parsed.UpstreamTaskID == "" && parsed.UpstreamVideoID == "" && parsed.VideoURL == "" {
 				err = errors.New("视频接口没有返回任务 ID")
 			}
-			if err == nil && IsCompletedVideoTaskStatus(parsed.Status) {
+			if err == nil && !input.DeferVideoBilling && IsCompletedVideoTaskStatus(parsed.Status) {
 				billingErr = billing.SettleResponse(payload, responseType)
 			}
 		}
@@ -286,7 +300,8 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		if IsMiMoTTSModelName(input.Model) || IsGeminiChannel(input.Channel) {
 			payload, responseType, err = decodeCanvasMediaAudio(ctx, payload, IsGeminiChannel(input.Channel))
 		}
-		if err == nil && strings.EqualFold(canvasMediaAudioFormat(input.Body), "pcm") {
+		if err == nil && strings.EqualFold(canvasMediaAudioFormat(input.Body), "pcm") &&
+			!(len(payload) >= 12 && string(payload[:4]) == "RIFF" && string(payload[8:12]) == "WAVE") {
 			responseType = "audio/pcm;rate=24000;channels=1;codec=pcm"
 		}
 		if err == nil && !strings.HasPrefix(responseType, "audio/") {

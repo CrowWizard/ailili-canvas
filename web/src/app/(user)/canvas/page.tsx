@@ -10,7 +10,6 @@ import { WorkspaceLoadingState, WorkspaceState } from "@/components/layout/works
 import { CanvasSurface } from "./components/canvas-surface";
 import { getErrorMessage } from "@/lib/error-message";
 import { readZip } from "@/lib/zip";
-import { useStorageUsageStore } from "@/stores/use-storage-usage-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasDeleteProjectsDialog } from "./components/canvas-delete-projects-dialog";
 import { CanvasProjectCard } from "./components/canvas-project-card";
@@ -55,7 +54,6 @@ function CanvasProjectList() {
     const accountHydrated = useCanvasStore((state) => state.hydrated);
     const token = useUserStore((state) => state.token);
     const userId = useUserStore((state) => state.user?.id);
-    const loadUsage = useStorageUsageStore((state) => state.load);
     const storedProjects = useCanvasStore((state) => state.projects);
     const visitor = !token || !userId;
     const hydrated = visitor || accountHydrated;
@@ -78,10 +76,6 @@ function CanvasProjectList() {
                     : Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     }, [projects, searchTerm, sort]);
     const sortLabel = projectSortOptions.find((option) => option.key === sort)?.label;
-
-    useEffect(() => {
-        if (hydrated && token && userId) void loadUsage();
-    }, [hydrated, token, userId, loadUsage]);
 
     useEffect(() => () => useCanvasUiStore.getState().setProjectSelectionMode(false), [userId]);
 

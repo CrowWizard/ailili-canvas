@@ -125,12 +125,41 @@ description: 业务接口统一响应结构与前端处理约定
 
 多个 API 之间不是事务；前一步已成功、后一步失败时，服务端可能已有部分变更，需要刷新核对，不能声称整体已回滚或本地全部成功。不新增 CRDT、自动合并或多人实时协作。
 
-### 画布内容、工作区与元数据
+### 关系画布增量接口（部分切换，未部署／回填）
+
+所有接口要求真实账号，路径前缀 `/api/v1/canvas`，保持 `{ code, data, msg }`。项目 `graphVersion=1` 才使用关系接口；`0` 保留下节既有模式。不能依据内容版本猜测模式。列表／详情返回关系项目的服务端展开投影及原始 `graphState`，不将投影写回 Flow；版本索引另含 `runtimeRevision`。
+
+| 方法与路径 | 请求／返回与边界 |
+| --- | --- |
+| POST `/graphs` | `{ projectId, title, change, view?, metadata? }`，显式创建关系项目，目标 ID 必须不存在；初始视图、元数据与内容、引用、版本同事务提交 |
+| GET／POST `/projects/:id/graph` | GET 只读一致快照；POST 接受 `expectedRevision`、节点／连线增量及配置，原子写入内容、引用和版本 |
+| POST `/projects/:id/graph/view` | `{ expectedRevision, view }`，完整界面状态替换，独立 CAS；不接受节点任务事实 |
+| POST `/projects/:id/graph/audio` | `{ nodeId, requestId, request }`，保存不可变请求及输入引用后才执行；重复 ID 拒绝再次派发，不自动收费重提 |
+| POST `/projects/:id/graph/image` | `{ nodeId, requestId, endpoint, request }`，仅 JSON；支持 images generations／edits、chat completions、responses 路径；逐个解码并保存实际图片输出，multipart 尚未支持 |
+| POST `/projects/:id/graph/video` | `{ nodeId, requestId, request }`，仅服务端视频模型及 video 节点；保存请求／输入引用后单次派发，后台 GET 查询，实际文件保存后提交输出；前端视频入口尚未切换 |
+| GET `/projects/:id/graph/attempts/:id` | 同账号、同项目任务及输出快照，只读，不暴露原始请求／凭据／供应商原始响应 |
+| POST `/projects/:id/graph/attempts/:id/stop` | 仅持久化取消意图；派发前可阻断请求，派发后仍保留真实运行事实，不保证供应商取消或退款 |
+| GET `/projects/:id/graph/revisions` 及 `/:revision` | 内容／布局历史，不含任务指针、运行状态或输出 |
+| POST `/projects/:id/graph/restore` | `{ revision, expectedRevision }`，推进内容与任务快照版本，不回滚任务、输出及账单 |
+
+graph 响应的业务 `data` 含 `project/nodes/edges/view/attempts/outputs`，另含 `data` 字段作为供当前 UI 使用的展开项目。内容、视图、元数据和任务版本独立，不用任务进度推进内容历史。元数据沿用原接口，对关系项目不要求存在 Flow。内容冲突 HTTP 409／`CANVAS_REVISION_CONFLICT`；新旧接口混写 HTTP 409／`CANVAS_STORAGE_MODE_CONFLICT`。请求最多 16 MiB，未知字段及多个 JSON 值拒绝。普通错误仍须同时判断业务 `code`。
+
+创建时的 `metadata` 仅允许布尔 `autoTitlePending` 和 `cover`：封面为 `{mode:"canvas"}`，或 `{mode:"image",nodeId}` 且引用本次创建的 image／panorama 节点；不接受任意文件键、任务事实或其他字段。前端复制／导入显式调用创建接口，不继承原内容／视图／元数据／任务版本或权威 graph 行，不在失败后回退 Flow 或自动重放 POST。普通新建仍保持原有模式，未默认开放所有关系项目。
+
+关系视频接口保存不可变请求及输入引用，派发认领绑定账单；后台只 GET 查询原供应商任务。先保存供应商任务 ID／状态再结算或退款，退款失败、查询超时、文件读取／上传失败保留 `processing`／`VIDEO_RESULT_UNCONFIRMED`，不自动重新生成。任务 ID 不得变更，完成响应省略 ID 时沿用原 ID。明确失败优先于附带视频地址。文件最多 50 MiB，仅 MP4／WebM，实际 MIME、尺寸及时长验证后上传，成功输出及引用仍由关系结果事务提交。文件请求不跟随跳转，只向渠道同源地址发送凭据，其他地址使用受限客户端。仅支持直接视频响应字节，返回 JSON 文件链接或重定向的内容接口尚未适配。
+
+视频切换保护：关系 video 尝试只允许绑定 video 节点。旧视频公共保存入口新建 canvas 任务时，在项目锁内要求同账号、未删除且 `graphVersion=0`；已有任务的用户、来源、项目不可更换。项目删除或模式切换后仍允许原旧任务保存真实结果，不创建新画布任务或复活项目，不把记录取消意图视为退款。
+
+关系图片输出的实际宽高投影为节点媒体 `naturalWidth/naturalHeight`，不替换用户布局宽高或手动媒体。前端未编辑的生成尺寸不回写语义内容或撤销快照。历史列表客户端按每批 4 个详情 GET 读取，保持顺序且不返回部分成功；批次间验证账号会话，失败或会话变化不发后续批次，目前未实现分页或总读取量限制。恢复时重新校验版本中语义文件的所有权及未删除状态，补引用与内容、版本号、历史写入共享事务，校验失败全部回滚。
+
+前端关系页面已接音频／图片提交、GET 快照刷新及节点内容历史，跳过旧任务轮询回写。刷新后已知运行任务仅查询原 ID；处理中或已派发但未终态的当前任务不能被新 ID 替换，取消意图不解除该限制。批量根节点只投影选中且反向归属一致的子节点输出和状态，不持久化子节点任务指针。视频前端、Agent、图片操作及生命周期仍有缺口，不能声称端到端 GET-only 验收通过或已可上线。音频／图片／视频执行仍是最长 15 分钟的进程内 goroutine，重启恢复、超时后的持久化继续查询、未知结果对账和账单原子受理未完成；POST 响应不明时只核对原任务，不自动重放。账单与输出不是同一事务，可能存在已确认供应商结果但待核对账单或未保存文件；上传成功后结果事务失败也可能留下对象。部分写入后投影／重新读取可能失败，错误响应不保证先前事务未提交。
+
+### 既有 Flow 模式的内容、工作区与元数据
 
 | 方法与路径 | 写入范围 | 确认与版本 |
 | --- | --- | --- |
 | GET `/api/v1/canvas/projects` | 当前账号的展开项目快照 | 返回 `flowRevision`、`metadataRevision`、`workspaceRevision`；节点合并布局和运行状态供渲染 |
-| GET `/api/v1/canvas/projects/revisions` | 当前账号未删除项目的轻量版本索引 | `[{ id, flowRevision, metadataRevision, workspaceRevision }]`，空为 `[]`；只查询 ID 和版本，不读取节点、聊天或工作区正文 |
+| GET `/api/v1/canvas/projects/:id/revision` | 当前编辑项目的轻量版本 | `{ id, flowRevision, metadataRevision, workspaceRevision, runtimeRevision }`；只查询 ID 和版本；不存在、已删除或属于其他账号均返回 404 |
 | GET `/api/v1/canvas/projects/:id` | 当前账号单个展开项目快照 | 单语句读取项目与 Flow 的一致快照；不存在、已删除或属于其他账号均返回 404 |
 | POST `/api/v1/canvas/projects` | 创建／导入项目，或修改已有项目内容 | `{ data, flowRevision, changeType? }`；已有项目只保存语义内容，新节点初始布局随创建写入；服务器确认后才更新已确认内容与缓存 |
 | POST `/api/v1/canvas/projects/:id/workspace` | 持久布局、运行状态和显式工作区字段补丁 | 即时本地预览、异步合并同步；仅推进内部 `workspaceRevision`，不改变内容版本和历史 |
@@ -138,7 +167,7 @@ description: 业务接口统一响应结构与前端处理约定
 | GET `/api/v1/canvas/projects/:id/flow/versions` 及 `/:revision` | 内容历史及具体快照 | 快照不含节点布局、运行进度、设备偏好或聊天 |
 | POST `/api/v1/canvas/projects/:id/flow/restore` | 恢复指定内容快照 | `{ revision, expectedRevision }`；内容发生变化才生成新 revision，保留当前布局和项目元数据 |
 
-首次登录加载仍读取项目列表。恢复窗口焦点／标签页可见时只检查项目版本索引；与已确认数据及保留的远端快照相比，三个版本都未变则不读取正文，也不刷新素材、Skill、个人配置或生成历史。仅新增项目或任一版本变高时读取对应项目快照；索引中消失的项目进入既有删除／草稿保护流程。并发检查共用在途请求，账号切换或旧响应不回写新状态。具体业务的真实跨标签修改通知、首次加载与手动刷新保持有效，不新增固定间隔轮询。
+首次账号加载仍读取项目列表，但列表页和普通页面不检查画布版本。仅在已存在项目的编辑器打开后立即检查一次，随后每 5 秒检查当前项目；编辑器中的焦点／可见性通知及匹配当前项目的跨标签通知也触发同一检查。版本未高于已确认数据及保留的远端快照时不读取正文；任一版本变高只读取该项目，不导入其他项目。404 进入当前项目删除／草稿保护流程并停止检查。并发检查共用在途请求，离开编辑器清理定时器和监听，账号切换及旧响应不回写新状态。素材、Skill、个人配置和生成历史不随画布版本检查刷新。
 
 内容包括节点增删、文字／媒体／提示词、模型和生成参数、媒体实际 `durationMs`、参考和组成员关系、连线及合成顺序。位置、显示尺寸、字号、自由缩放和展开／折叠独立存储；拖动造成分组或连线变化时仍是内容提交。任务 `status`／`progress`／`startedAt`／`generationDurationMs` 等不进内容历史，生成结果写入节点才形成内容变化。旧 `createVersion` 开关和整表 `/sync` 写入入口已移除，客户端不能关闭内容历史。
 
@@ -150,6 +179,24 @@ description: 业务接口统一响应结构与前端处理约定
 
 
 同源判定同时比较协议、主机和端口（省略端口按 HTTP 80／HTTPS 443 处理）。反向代理必须保留完整请求 Host，例如 `10.0.11.6:82`，使用 `proxy_set_header Host $http_host`，并覆盖 `X-Forwarded-Proto $scheme`；仅传 `$host` 会丢失非默认端口并误拒绝登录。修复代理配置，不通过删除浏览器 Origin 或接受任意 `X-Forwarded-Host` 来绕过校验。
+
+## 云存储用量与分页明细
+
+以下接口全部鉴权并返回 `{ code, data, msg }`。总量与明细分开，进入“我的画布”不再追加存储明细请求；侧栏只请求总量。
+
+| 方法与路径 | `data` 与用途 |
+| --- | --- |
+| GET `/api/v1/storage/usage` | `{ usedBytes, objectCount }`，只聚合当前账号对象索引，不含分类、项目或文件列表 |
+| GET `/api/v1/storage/categories` | `[{ category, bytes, objectCount }]`，云存储面板打开时读取分类汇总，无文件正文 |
+| GET `/api/v1/storage/projects?page=1&pageSize=20` | `{ items: [{ id, title, referencedBytes, exclusiveBytes, objectCount }], total, page, pageSize }`，按占用降序的项目页 |
+| GET `/api/v1/storage/files?category=assets&page=1&pageSize=20` | `{ items, total, page, pageSize, bytes, objectCount }`，当前分类文件页；`bytes/objectCount` 是整个筛选结果的汇总 |
+| GET `/api/v1/storage/files?projectId=...&page=1&pageSize=20` | 同上，展开某个项目后才请求；验证当前账号拥有且未删除的项目 |
+| GET `/api/v1/storage/delete-preview?ids=a,b&page=1&pageSize=20` | 同上，按整组选中项目去重估算可释放文件；项目最多 500 个，全部验证归属；预估不执行删除 |
+| POST `/api/v1/storage/cleanup` | 显式清理当前账号未引用文件，保持原删除时的引用校验 |
+
+分类为 `canvas/assets/images/videos/showcase/other/orphans`，每个对象只归一个类别，优先级按此前顺序；缺少对象的类别可不返回。画布类包含旧任务、图片操作和关系任务输入／输出引用。任何账号的引用均阻止文件归为可清理。项目占用可重叠，不能相加当成总量；单项目及整组删除预估均排除素材、其他项目、作品、跨账号及保留的关系任务历史引用。预估与实际删除之间仍可能发生引用变化，实际释放以删除时校验为准。
+
+列表沿用 `model.Query.Normalize`，默认每页 20、最大 500，在 SQL 中分页；仅当前页读取已存来源快照，不扫描画布／视频历史或补写来源。前端仅挂载当前 Tab 的查询，项目折叠后卸载文件查询；查询缓存按账号和会话隔离。分类和明细刷新不会要求总量接口返回完整对象数据。前后端需同批更新，旧全账号版本索引接口已移除。
 
 ## 图片高级操作
 

@@ -11,7 +11,6 @@ import { beginAccountSyncSession } from "@/services/account-sync-session";
 import { useUserStore } from "@/stores/use-user-store";
 import { App } from "antd";
 import { getErrorMessage } from "@/lib/error-message";
-import { subscribeBusinessChanges } from "@/services/business-events";
 
 const protectedPrefixes = ["/canvas", "/asset-library", "/assets", "/anatomy", "/image", "/prompts", "/skills", "/techniques", "/video", "/workflows"];
 
@@ -65,13 +64,6 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             cancelled = true;
         };
     }, [isReady, message, token, user?.id]);
-
-    useEffect(() => subscribeBusinessChanges((change) => {
-        if (change.resource !== "canvas") return;
-        void import("@/app/(user)/canvas/stores/use-canvas-store")
-            .then(({ useCanvasStore }) => useCanvasStore.getState().refreshRemoteProjects())
-            .catch((error) => message.error(getErrorMessage(error, "读取最新画布失败，当前编辑已保留")));
-    }), [message]);
 
     return (
         <Suspense fallback={<div className="h-dvh bg-background" aria-hidden />}>

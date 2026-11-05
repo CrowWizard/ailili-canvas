@@ -50,8 +50,10 @@ func CreateCanvasImageTask(input CanvasImageTaskCreateInput) (model.CanvasImageT
 		CreatedAt:       current,
 		UpdatedAt:       current,
 	}
-	saved, err := repository.SaveCanvasImageTask(task)
-	if err != nil { return saved, err }
+	saved, err := repository.CreateLegacyCanvasImageTask(task)
+	if err != nil {
+		return saved, err
+	}
 	return saved, nil
 }
 

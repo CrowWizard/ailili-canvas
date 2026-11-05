@@ -13,6 +13,7 @@ import { stableStorageMedia } from "@/lib/storage-media";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { refreshUserCredits } from "@/services/refresh-user-credits";
+import { startCanvasGraphImage } from "@/services/api/canvas-graph-audio";
 import type { ReferenceImage } from "@/types/image";
 import { nanoid } from "nanoid";
 
@@ -78,7 +79,7 @@ export type CanvasImageTask = {
     error?: { message?: string; comment?: string };
     error_detail?: string;
 };
-export type CanvasImageTaskOptions = { nodeId?: string; source?: "canvas" | "image-workbench" | "workflow"; sourceId?: string; clientTaskId?: string; signal?: AbortSignal; onSubmitting?: () => void | Promise<void> };
+export type CanvasImageTaskOptions = { nodeId?: string; source?: "canvas" | "image-workbench" | "workflow"; sourceId?: string; clientTaskId?: string; signal?: AbortSignal; onSubmitting?: () => void | Promise<void>; graphVersion?: number; isCurrent?: () => boolean };
 
 type ParsedImageResponse = {
     images: GeneratedImage[];
@@ -910,7 +911,7 @@ async function withImageTaskDeadline<T>(timeoutMs: number, parent: AbortSignal |
 }
 
 export async function createCanvasImageTask(config: AiConfig & { seedIndex?: number; seedCount?: number }, prompt: string, references: ReferenceImage[], options: CanvasImageTaskOptions = {}): Promise<CanvasImageTask> {
-    if (!usesAccountProxy(config)) {
+    if (options.graphVersion !== 1 && !usesAccountProxy(config)) {
         const images = await requestImages({ ...config, count: "1" }, prompt, references, options);
         const [image] = images;
         if (!image) throw new Error("接口没有返回图片");
@@ -923,6 +924,13 @@ export async function createCanvasImageTask(config: AiConfig & { seedIndex?: num
     const request = await withImageTaskDeadline(30_000, options.signal, (signal) => createCanvasImageTaskRequest({ ...config, count: "1" }, prompt, references, params, { ...options, clientTaskId }, signal));
     assertGenerationSession(session);
     options.signal?.throwIfAborted();
+    if (options.graphVersion === 1) {
+        if (!options.sourceId || !options.nodeId || !options.clientTaskId) throw new Error("缺少画布、节点或请求 ID");
+        if (options.isCurrent && !options.isCurrent()) throw new StaleSessionError();
+        if (typeof request.body !== "string") throw new Error("关系图片请求暂不支持此参考图片格式，未提交生成");
+        const body = JSON.parse(request.body) as { endpoint: string; request: Record<string, unknown> };
+        return startCanvasGraphImage(options.sourceId, options.nodeId, clientTaskId, body.endpoint, body.request);
+    }
     await options.onSubmitting?.();
     assertGenerationSession(session);
     options.signal?.throwIfAborted();

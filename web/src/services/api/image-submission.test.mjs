@@ -7,7 +7,12 @@ function loadImageApi({ imageToDataUrl = async () => "data:image/png;base64,AA==
     const session = { token: "token", sessionId: "session", sessionVersion: 1, requireLogin() { return this.token; }, hydrateUser() {} };
     const requestCalls = [];
     const creditRefreshes = [];
+    const graphCalls = [];
     const dependencies = {
+        "@/services/api/canvas-graph-audio": { async startCanvasGraphImage(...args) {
+            graphCalls.push(args);
+            return { id: args[2], nodeId: args[1], kind: "image", status: "queued" };
+        } },
         "@/services/refresh-user-credits": { refreshUserCredits(task) { creditRefreshes.push(task); } },
         axios: { isAxiosError: () => false },
         "@/lib/auth-required": { LoginRequiredError: class LoginRequiredError extends Error {}, StaleSessionError: class StaleSessionError extends Error {} },
@@ -28,12 +33,38 @@ function loadImageApi({ imageToDataUrl = async () => "data:image/png;base64,AA==
     const source = ts.transpileModule(readFileSync(new URL("./image.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const api = {};
     new Function("require", "exports", "setTimeout", "clearTimeout", source)((id) => dependencies[id], api, timers.setTimeout.bind(timers), timers.clearTimeout.bind(timers));
-    return { api, session, requestCalls, creditRefreshes };
+    return { api, session, requestCalls, creditRefreshes, graphCalls };
 }
 
 const config = { model: "image-model", quality: "low", size: "auto", count: "1", apiMode: "chat", systemPrompt: "", systemPrompts: { image: "" }, channelMode: "local" };
 const accepted = { code: 0, data: { id: "stable-id", status: "queued" }, msg: "ok" };
 const jsonResponse = (payload, status = 200) => ({ status, ok: status >= 200 && status < 300, json: async () => payload, clone() { return this; }, text: async () => JSON.stringify(payload), statusText: "" });
+
+test("graph image routes prepared JSON to the graph without legacy submission", async () => {
+    const c = loadImageApi({ fetch: async () => { throw new Error("legacy submission forbidden"); } });
+    const task = await c.api.createCanvasImageTask({ ...config, apiMode: "images" }, "prompt", [], {
+        graphVersion: 1, sourceId: "project", nodeId: "node", clientTaskId: "stable-id", isCurrent: () => true,
+    });
+    assert.equal(task.kind, "image");
+    assert.equal(c.requestCalls.length, 0);
+    assert.equal(c.graphCalls.length, 1);
+    assert.deepEqual(c.graphCalls[0].slice(0, 4), ["project", "node", "stable-id", "/images/generations"]);
+    assert.equal(c.graphCalls[0][4].prompt, "prompt");
+});
+
+test("graph image preparation cannot submit after the editor changes", async () => {
+    let release;
+    const prepared = new Promise((resolve) => { release = resolve; });
+    let current = true;
+    const c = loadImageApi({ imageToDataUrl: () => prepared, fetch: async () => jsonResponse(accepted) });
+    const pending = c.api.createCanvasImageTask(config, "prompt", [{ url: "https://example.test/ref.png" }], {
+        graphVersion: 1, sourceId: "project", nodeId: "node", clientTaskId: "stable-id", isCurrent: () => current,
+    });
+    current = false;
+    release("data:image/png;base64,AA==");
+    await assert.rejects(pending);
+    assert.equal(c.requestCalls.length + c.graphCalls.length, 0);
+});
 
 test("preparation timeout rejects and never submits after a late reference read", async () => {
     let release;

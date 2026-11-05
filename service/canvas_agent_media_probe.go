@@ -31,7 +31,13 @@ func probeAgentMedia(ctx context.Context, data []byte, video bool) (int, int, fl
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(probeCtx, "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,duration:format=duration", "-of", "json", file.Name())
+	args := []string{"-v", "error"}
+	if video {
+		// 供应商文件只允许自包含封装，禁止播放列表读取其他文件或网络地址。
+		args = append(args, "-protocol_whitelist", "file,pipe", "-format_whitelist", audioExtractionFormats)
+	}
+	args = append(args, "-show_entries", "stream=codec_type,width,height,duration:format=duration", "-of", "json", file.Name())
+	command := exec.CommandContext(probeCtx, "ffprobe", args...)
 	output, err := command.Output()
 	if err != nil {
 		return 0, 0, 0, errors.New("无法读取媒体元数据，请确保服务器已安装 FFmpeg/ffprobe")

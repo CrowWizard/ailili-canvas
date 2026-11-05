@@ -1,5 +1,6 @@
 import axios from "axios";
 import { nanoid } from "nanoid";
+import { StaleSessionError } from "@/lib/auth-required";
 import { ApiRequestError, authenticatedFetch } from "@/services/api/request";
 import { REQUEST_TIMEOUT_MS, isRequestTimeout } from "@/lib/request-timeout";
 import { PendingGenerationTaskError, assertGenerationSession, isGenerationRequestInterrupted } from "@/services/api/generation-task";
@@ -15,6 +16,7 @@ import { fetchStorageMedia } from "@/services/media-access";
 import { buildApiUrl, channelIdForActiveModel, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { refreshUserCredits } from "@/services/refresh-user-credits";
+import { startCanvasGraphAudio } from "@/services/api/canvas-graph-audio";
 import type { ReferenceAudio } from "@/types/media";
 
 export type CanvasAudioTask = {
@@ -41,7 +43,7 @@ export type CanvasAudioTask = {
     error?: { message?: string };
     error_detail?: string;
 };
-export type CanvasAudioTaskOptions = { nodeId?: string; sourceId?: string; clientTaskId?: string; seedAudioReferences?: SeedAudioMediaReference[] };
+export type CanvasAudioTaskOptions = { nodeId?: string; sourceId?: string; clientTaskId?: string; seedAudioReferences?: SeedAudioMediaReference[]; graphVersion?: number; isCurrent?: () => boolean };
 
 export async function downloadAudioSubtitle(storageKey?: string, url?: string): Promise<Blob> {
     if (!storageKey && !url) throw new Error("本次生成未返回字幕");
@@ -147,6 +149,15 @@ export async function storeGeneratedAudio(blob: Blob, format = "mp3"): Promise<U
 export async function createCanvasAudioTask(config: AiConfig, prompt: string, options: CanvasAudioTaskOptions = {}, referenceAudio?: ReferenceAudio): Promise<CanvasAudioTask> {
     const model = (config.model || config.audioModel).trim();
     assertAudioConfig(config, model);
+
+    if (options.graphVersion === 1) {
+        if (!options.sourceId || !options.nodeId || !options.clientTaskId) throw new Error("缺少已确认的画布、节点或请求 ID");
+        const session = useUserStore.getState();
+        const request = await buildAudioSpeechRequest(config, model, prompt, referenceAudio, options.seedAudioReferences);
+        assertGenerationSession(session);
+        if (options.isCurrent && !options.isCurrent()) throw new StaleSessionError();
+        return startCanvasGraphAudio(options.sourceId, options.nodeId, options.clientTaskId, request);
+    }
 
     if (!usesAccountProxy(config) || (isGeminiTtsModel(model) && isGeminiConfig(config, model))) {
         const blob = await requestAudioGeneration(config, prompt, referenceAudio);

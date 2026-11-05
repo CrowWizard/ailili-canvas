@@ -23,14 +23,16 @@ type StorageObject struct {
 }
 
 const (
-	StorageRefProject         = "project"
-	StorageRefAsset           = "asset"
-	StorageRefImageLog        = "image_log"
-	StorageRefVideoLog        = "video_log"
-	StorageRefCanvasImageTask = "canvas_image_task"
-	StorageRefCanvasAudioTask = "canvas_audio_task"
-	StorageRefImageOperation = "image_operation"
-	StorageRefShowcase        = "showcase"
+	StorageRefProject                 = "project"
+	StorageRefCanvasGenerationOutput  = "canvas_generation_output"
+	StorageRefCanvasGenerationAttempt = "canvas_generation_attempt"
+	StorageRefAsset                   = "asset"
+	StorageRefImageLog                = "image_log"
+	StorageRefVideoLog                = "video_log"
+	StorageRefCanvasImageTask         = "canvas_image_task"
+	StorageRefCanvasAudioTask         = "canvas_audio_task"
+	StorageRefImageOperation          = "image_operation"
+	StorageRefShowcase                = "showcase"
 )
 
 // StorageObjectRef 存储对象与业务数据的引用。

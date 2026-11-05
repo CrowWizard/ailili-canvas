@@ -47,6 +47,14 @@ description: 当前后端主要数据表与字段说明
 - `canvas_audio_tasks`
 - `anatomy_projects`
 - `canvas_projects`
+- `canvas_nodes`
+- `canvas_edges`
+- `canvas_project_views`
+- `canvas_generation_attempts`
+- `canvas_generation_outputs`
+- `canvas_revisions`
+- `canvas_revision_nodes`
+- `canvas_revision_edges`
 - `flows`
 - `flow_versions`
 - `user_configs`
@@ -72,6 +80,27 @@ description: 当前后端主要数据表与字段说明
 - `canvas_agent_workspaces`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### 关系画布表（已增加，业务切换未完成）
+
+| 表 | 主键／关键约束 | 职责与主要字段 |
+| --- | --- | --- |
+| `canvas_nodes` | `(user_id, project_id, id)` | `node_type/title/content_json`、位置／尺寸、`layout_json/ordinal`、服务端维护 `current_attempt_id`、节点版本及软删除时间 |
+| `canvas_edges` | `(user_id, project_id, id)` | 同项目存活端点、`edge_type/config_json/ordinal` 和软删除时间；事务校验端点，不允许删除后复用 ID |
+| `canvas_project_views` | `(user_id, project_id)` | 视口、面板、背景／图片信息偏好、活动聊天、助手草稿及待处理界面上下文；不保存任务进度／耗时／错误 |
+| `canvas_generation_attempts` | 全局 `id`；按账号／项目／节点查询 | 类型、状态／进度、上游与账单绑定、不可变请求快照及输入对象 ID、生命周期、替代关系及取消意图；请求／上游原始响应不输出到浏览器 |
+| `canvas_generation_outputs` | 全局 `id`；`(attempt_id, role, ordinal)` 唯一 | 主文件、字幕、下载、缩略／预览／附加输出；对象 ID 与内联文本二选一，尺寸／时长／字节及元数据 |
+| `canvas_revisions` | 全局 `id`；`(user_id, project_id, revision)` 唯一 | 内容版本、配置、操作者、变更类型与时间 |
+| `canvas_revision_nodes` | `(revision_id, node_id)` | 语义内容及布局快照，不含当前任务指针、进度或输出 |
+| `canvas_revision_edges` | `(revision_id, edge_id)` | 连线端点、类型、配置及顺序快照 |
+
+节点／连线增量、引用及内容版本同事务提交；视图独立 CAS，创建时提供的初始视图可与项目同事务提交。任务创建、当前指针与输入引用同事务提交，终态／输出／输出引用同事务提交。任务事务同时推进 `runtime_revision`，重复终态通知及回滚不推进；取消仅记录意图，不伪造失败或退款。恢复只恢复内容与布局、产生新版本，并推进任务快照版本以防旧响应重绑指针；不回滚任务／输出／账单，已删除节点不会因旧任务完成复活。
+
+`canvas_generation_attempts.dispatch_started_at` 为不对浏览器返回的派发认领时间，与账单绑定及状态同事务提交；处理中的当前任务，或存在该标记且尚未终态的任务，不允许新 ID 覆盖，取消意图也不能绕过。该标记不提供进程重启恢复或上游 exactly-once 保证。启动删除 `storage_object_refs` 的逻辑已移除；既有主键结构升级与引用重建一致性仍需单独验证。
+
+新增 `storage_object_refs.ref_type=canvas_generation_attempt` 保护不可变请求输入，`canvas_generation_output` 保护输出；关系项目引用也覆盖当前及保留版本中的用户媒体。既有项目引用扫描不再替换存活关系项目引用。当前引用重建、删除保留策略与空间分类统计仍未完成端到端验证；已删除项目的任务／输出引用仍保留，不承诺自动回收。
+
+`cmd/canvas-graph-backfill` 是独立显式工具，默认 dry-run，使用专用 DSN 并实查数据库／schema。写入要求维护确认及空目标；无法关联的数据返回问题报告，不静默丢弃。本轮只使用临时隔离 PostgreSQL／独立 schema 验证事务，未启动业务应用、未操作线上数据库或对象存储。维护停写强制执行、完整真实样本校验及图片操作映射仍待补齐。
 
 ### 推广、手机验证与充值
 
@@ -114,16 +143,21 @@ description: 当前后端主要数据表与字段说明
 
 ### canvas_projects
 
-画布项目元数据和非内容工作区状态。内容、布局、元数据使用分离接口，复用现有表，不按拖动、缩放或每个操作新增表。
+画布项目根与元数据。关系画布按 `graph_version=1` 显式区分，只有新关系项目创建或显式回填才设置该标记；不能根据内容版本是否为零猜测存储模式，也不在读取时自动回填。当前切换尚未完成，不应执行线上回填。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `user_id` | string | 所属用户，与 `id` 组成复合主键 |
 | `id` | string | 画布项目 ID |
 | `title` | string | 项目标题 |
+| `graph_version` | number | `0` 为既有 Flow 模式，`1` 为关系模式；拒绝新旧内容／workspace 接口混写 |
+| `content_revision` | number | 关系节点、连线、布局与配置的 CAS 版本 |
+| `view_revision` | number | 关系项目界面状态 CAS 版本 |
+| `runtime_revision` | number | 任务事务内递增的快照序号；不推进内容／视图版本，供乱序响应合并 |
+| `config_json` | text | 关系项目业务配置，不保存节点或运行事实 |
 | `metadata_data` | text | 项目封面、自动标题状态等元数据 JSON |
 | `metadata_revision` | number | 独立元数据 CAS 计数，不生成内容历史 |
-| `workspace_data` | text | `nodeLayouts`、`nodeRuntime` 和显式工作区字段 JSON；聊天以 `canvas_assistant_sessions` 为事实源 |
+| `workspace_data` | text | 仅既有 Flow 模式使用；关系项目不以此保存节点或任务事实；聊天以 `canvas_assistant_sessions` 为事实源 |
 | `workspace_revision` | number | 工作区变化的内部同步计数，不推进 Flow revision |
 | `created_at` / `updated_at` | string | 项目时间 |
 | `deleted_at` | string | 软删除时间；删除后清空项目正文并永久保留身份，禁止旧端重建同 ID |
@@ -132,7 +166,7 @@ description: 当前后端主要数据表与字段说明
 
 ### flows
 
-当前可编辑内容。一个用户项目对应一个 Flow；节点语义数据、连线和 Agent 配置保存在 `data` JSON，不拆成节点表。节点位置／显示尺寸、字号／折叠等布局字段以及进度／错误等运行字段从内容中剥离，读取时从项目工作区合并展开。
+仅 `graph_version=0` 项目的可编辑内容。一个既有项目对应一个 Flow；关系项目改读节点、连线与任务表。关系项目返回的展开节点是传输投影，不再写回 Flow。既有 Agent、图片操作、作品克隆等链路尚未全部切换，不能将当前增量实现视为旧表可清理的依据。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -148,7 +182,7 @@ description: 当前后端主要数据表与字段说明
 
 ### flow_versions
 
-每次已确认内容变化的不可变快照，包含创建、编辑、撤销／重做、Agent 内容变化和恢复；无变化不新增行，客户端不能跳过记录。布局和运行状态不创建历史快照。
+既有 Flow 模式的内容快照，包含创建、编辑、撤销／重做、Agent 内容变化和恢复。关系模式使用下述独立版本表，布局属于内容历史，任务状态与输出不属于内容历史。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -389,6 +423,8 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 
 旧绝对地址仅在设置 `STORAGE_NORMALIZE_PUBLIC_URLS=true` 后的下次服务启动时归一化为相对路径；完成后应关闭该环境变量。
 
+文件 `bytes` 已持久化，但账号总量没有独立累计字段或统计表。`GET /storage/usage` 按 `created_by` 在数据库执行 `SUM(bytes)`／`COUNT(*)`，不读取来源 JSON、引用或全部文件正文。分类及项目统计另行按引用聚合，文件详情在数据库 `LIMIT/OFFSET` 分页后才读取当前页的来源字段；读取接口不再扫描画布／视频历史并回写来源。本轮复用对象和引用索引，不增加表、累计计数器或迁移。
+
 ### storage_thumbnail_jobs
 
 私有图片／视频预览的持久化任务队列；原文件索引和首次任务在同一事务提交，不保存媒体字节、浏览器票据或 S3 签名地址。
@@ -412,11 +448,13 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `object_id` | string | `storage_objects.id`，联合主键 |
-| `ref_type` | string | `project`、`asset`、`image_log`、`video_log`、`canvas_image_task`、`canvas_audio_task`、`showcase` |
+| `ref_type` | string | `project`、`asset`、`image_log`、`video_log`、`canvas_image_task`、`canvas_audio_task`、`image_operation`、`canvas_generation_attempt`、`canvas_generation_output`、`showcase` |
 | `ref_id` | string | 项目、素材、记录、任务或作品 ID |
 | `user_id` | string | 所属用户，联合主键；画布项目 ID 由前端生成，不同用户可以相同 |
 
 联合主键 `(object_id, ref_type, ref_id, user_id)`。索引：`(user_id, ref_type, ref_id)`、`(user_id, object_id)`。收录稳定 `server:<id>` 或严格相对 `/api/files/:id/content` 引用，包含生成参考、合成输出及导演台媒体；普通上传当时不写业务引用。引用仅用于生命周期和用量，不授予读取、发布或克隆权限。
+
+用量分类按画布、素材、生图、视频、作品、其他引用、无引用的优先级互斥归类，分类合计等于对象总量。旧任务及图片操作通过所属项目关联，关系输出通过 attempt 关联项目；项目占用对同一对象去重，不同项目可共享对象。删除预估按整组选中项目判断所有引用，任何跨账号、未选中项目或不可随项目删除的引用均阻止释放。关系任务及输出历史当前保留，因此即使所属项目被删除也不计入可释放空间；该统计规则不代表完整关系生命周期已完成。
 
 
 ### prompts

@@ -1,5 +1,7 @@
 # Operations Log
 
+- 按用户要求将当前代码更新到 GitHub：提交 `75947f5918a129874ed07f2a1fbff34063e33e36` 已推送至 `CrowWizard/ailili-canvas` 的 `newui` 分支，`ls-remote` 已核对远端完整提交一致。包含 60 个代码、测试和文档文件，54 个业务源码／测试文件与本批构建快照逐字节一致；暂存差异空白检查及常见凭据模式检查通过，后者不等于完整秘密审计。排除 `.autohand`、`.omd` 本机状态及部署产物，保留其原文件；未改 Git 身份、未强推、未绕过 hooks。本轮只提交推送，不重复构建、测试或部署；完整类型和业务验收限制继续有效。已检查 todo／pending-test，无新增功能或待办变化，无需进一步修改；本条为推送后补充记录。
+
 - 按 canvas-manual-update 完成本地前端打包与服务器 API 镜像隔离构建，批次 `e3ae0a9ab81dcc76d08c`。前后端来自基于 `ea93897d876c6c2495f06e0d59e2688e88e8171e` 的同一冻结工作区快照，包含未提交业务修改；未提升版本、提交 Git 或打 tag。前端 webpack 生产构建成功，导出 26 个静态页面，按项目配置跳过类型检查。API 源码 709780 字节／393 文件，前端 81294877 字节／705 文件；安全归档路径、逐文件一致性与摘要均通过。
 - 执行偏差与修正：最初误走本地 API 镜像构建，Docker Hub 拉取超时；公共 ECR 同标签拉取成功，后续本地构建在 go mod download 阶段取消，没有本地最终 API 镜像。用户指出应上传源码后，改用既有仅构建 Ansible 流程；实际子进程确认 CANVES_PASSWORD 已导出，未打印或写入密码。旧包摘要首次检查因工作目录错误失败，改在包目录检查后通过；一次尝试读取并不存在的已解压 Dockerfile，随后从校验通过的原源码归档读取模板。
 - 远端 `43.255.159.8` 在 `/opt/infinite-canvas-docker/build-checks/e3ae0a9ab81dcc76d08c` 构建成功，本地／远端源码 SHA-256 一致。镜像 `infinite-canvas-api:build-check-e3ae0a9ab81dcc76d08c`，ID `sha256:b0134813b6e4059d0e54a8e61e9f06da31dd3e3397d0fd69912f26676b54f34d`，linux/amd64，237633040 字节；Ansible ok=15 changed=5 unreachable=0 failed=0。未启动应用容器、未修改 Compose/current、未执行升级或业务数据库／对象存储操作。

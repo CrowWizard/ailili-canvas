@@ -47,9 +47,22 @@ func executeCanvasGraphVideo(ctx context.Context, request CanvasMediaRequest, op
 		return result, nil
 	}
 	result := repository.CanvasAttemptResult{Status: "processing", BillingID: billing.ID()}
+	return continueCanvasGraphVideo(ctx, request.Model, payload, billing, result, ops)
+}
+
+func continueCanvasGraphVideo(ctx context.Context, modelName string, payload []byte, billing *ModelBilling,
+	result repository.CanvasAttemptResult, ops canvasGraphVideoOps) (repository.CanvasAttemptResult, error) {
 	var taskID, videoID string
+	if result.ProviderTaskID != "" {
+		if MediaIsAgnesVideoModel(modelName) {
+			videoID = result.ProviderTaskID
+		} else {
+			taskID = result.ProviderTaskID
+		}
+	}
+	var err error
 	for {
-		parsed := parseCanvasGraphVideoPayload(payload, request.Model)
+		parsed := parseCanvasGraphVideoPayload(payload, modelName)
 		if (taskID != "" && parsed.UpstreamTaskID != "" && taskID != parsed.UpstreamTaskID) ||
 			(videoID != "" && parsed.UpstreamVideoID != "" && videoID != parsed.UpstreamVideoID) {
 			return canvasGraphVideoUnconfirmed(result), nil
@@ -59,7 +72,7 @@ func executeCanvasGraphVideo(ctx context.Context, request CanvasMediaRequest, op
 		parsed.UpstreamTaskID, parsed.UpstreamVideoID = taskID, videoID
 		if result.ProviderTaskID == "" {
 			result.ProviderTaskID = MediaFirstNonEmpty(taskID, videoID)
-			if MediaIsAgnesVideoModel(request.Model) {
+			if MediaIsAgnesVideoModel(modelName) {
 				result.ProviderTaskID = MediaFirstNonEmpty(videoID, taskID)
 			}
 		}

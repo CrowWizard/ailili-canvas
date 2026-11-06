@@ -21,6 +21,7 @@ test("canvas image retry distinguishes preparation, submission, acceptance and b
 test("video retries require confirmation and report task failures", () => {
     const source = readFileSync(new URL("../../app/(user)/video/page.tsx", import.meta.url), "utf8");
     assert.match(source, /重新生成这个视频/);
-    assert.match(source, /可能再次计费；不会返回原任务的旧结果/);
+    assert.match(source, /新任务可能再次计费。请选择替换原记录、新建记录，或取消。/);
+    assert.match(source, /已提交的原任务仍在运行，请等待结束后再试/);
     assert.match(source, /视频任务创建失败，请查看对应记录的错误详情/);
 });

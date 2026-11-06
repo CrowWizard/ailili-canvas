@@ -14,7 +14,7 @@ function graphPath(projectId: string, requestId?: string) {
     return requestId === undefined ? root : `${root}/attempts/${encodeURIComponent(requestId)}`;
 }
 
-function validateAttempt(attempt: CanvasGraphAttempt | undefined, requestId: string, kind: "audio" | "image") {
+function validateAttempt(attempt: CanvasGraphAttempt | undefined, requestId: string, kind: "audio" | "image" | "video") {
     if (!attempt || attempt.id !== requestId || attempt.kind !== kind ||
         !["queued", "processing", ...terminal].includes(attempt.status)) {
         throw new Error("音频任务响应无效，请查询原任务，勿重新提交");
@@ -50,8 +50,12 @@ export async function startCanvasGraphImage(projectId: string, nodeId: string, r
     return startCanvasGraphMedia(projectId, nodeId, requestId, request, "image", endpoint);
 }
 
+export async function startCanvasGraphVideo(projectId: string, nodeId: string, requestId: string, request: unknown) {
+    return startCanvasGraphMedia(projectId, nodeId, requestId, request, "video");
+}
+
 async function startCanvasGraphMedia(projectId: string, nodeId: string, requestId: string,
-    request: unknown, kind: "audio" | "image", endpoint?: string) {
+    request: unknown, kind: "audio" | "image" | "video", endpoint?: string) {
     graphPath(projectId, requestId);
     if (!nodeId.trim() || !request || typeof request !== "object" || Array.isArray(request)) {
         throw new Error("音频生成参数无效");
@@ -94,7 +98,11 @@ export async function getCanvasGraphImage(projectId: string, requestId: string):
     return getCanvasGraphMedia(projectId, requestId, "image");
 }
 
-async function getCanvasGraphMedia(projectId: string, requestId: string, kind: "audio" | "image"): Promise<AudioSnapshot> {
+export async function getCanvasGraphVideo(projectId: string, requestId: string): Promise<AudioSnapshot> {
+    return getCanvasGraphMedia(projectId, requestId, "video");
+}
+
+async function getCanvasGraphMedia(projectId: string, requestId: string, kind: "audio" | "image" | "video"): Promise<AudioSnapshot> {
     const snapshot = await graphRequest<AudioSnapshot>(graphPath(projectId, requestId), "GET", REQUEST_TIMEOUT_MS.read);
     validateAttempt(snapshot?.attempt, requestId, kind);
     if (!Array.isArray(snapshot.outputs)) throw new Error("音频输出响应无效");

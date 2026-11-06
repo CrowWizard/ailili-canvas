@@ -193,6 +193,7 @@ func New() *gin.Engine {
 	v1.POST("/ai-logs", gin.WrapF(handler.ClientAICallLog))
 	v1.POST("/videos", gin.WrapF(handler.AIVideos))
 	v1.POST("/videos/recover", gin.WrapF(handler.RecoverUserVideo))
+	v1.POST("/videos/recover-canvas-task", gin.WrapF(handler.RecoverCanvasVideoTask))
 	v1.POST("/videos/concat", gin.WrapF(handler.ConcatUserVideos))
 	v1.GET("/video-tasks", gin.WrapF(handler.UserVideoTasks))
 	v1.DELETE("/video-tasks/:id", func(c *gin.Context) {

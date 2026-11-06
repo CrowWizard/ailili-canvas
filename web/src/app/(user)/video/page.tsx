@@ -59,6 +59,7 @@ import { stableStorageMedia, stableStorageMediaUrl } from "@/lib/storage-media";
 import { deleteStoredImages, resolveImageSource, uploadImage } from "@/services/image-storage";
 import { deleteVideoGenerationLogs, fetchVideoGenerationLogs, saveVideoGenerationLogs } from "@/services/api/generation-logs";
 import { PendingGenerationTaskError } from "@/services/api/generation-task";
+import { createVideoPollState, videoPollFailed, videoPollSucceeded, type VideoPollState } from "@/services/api/video-polling";
 import { subscribeBusinessChanges } from "@/services/business-events";
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -245,6 +246,7 @@ export default function VideoPage() {
     const historyRefreshingRef = useRef(false);
     const historyBusyRef = useRef(false);
     const pollingLogIdsRef = useRef(new Set<string>());
+    const videoPollStatesRef = useRef(new Map<string, VideoPollState>());
     const logsRef = useRef<GenerationLog[]>([]);
     const saveLogChainRef = useRef<Promise<void>>(Promise.resolve());
     const openedQueryIdRef = useRef("");
@@ -278,6 +280,8 @@ export default function VideoPage() {
         if (!pendingLogs.length) return;
         pendingLogs.forEach((log) => {
             if (pollingLogIdsRef.current.has(log.id)) return;
+            const pollState = videoPollStatesRef.current.get(log.task!.id);
+            if (pollState && (pollState.paused || pollState.nextAt > Date.now())) return;
             const round = roundsByLogIdRef.current.get(log.id);
             if (round && !round.submitted.has(log.id)) return;
             const resumeConfig = buildResumeVideoConfig(effectiveConfigRef.current, log);
@@ -312,6 +316,7 @@ export default function VideoPage() {
         stoppingLogIdsRef.current = new Set();
         historyRefreshingRef.current = false;
         pollingLogIdsRef.current = new Set();
+        videoPollStatesRef.current.clear();
         saveLogChainRef.current = Promise.resolve();
         openedQueryIdRef.current = "";
         setHistoryRefreshing(false);
@@ -1230,6 +1235,7 @@ export default function VideoPage() {
     };
 
     const refreshVideoHistory = () => {
+        videoPollStatesRef.current.clear();
         const refresh = async () => {
             if (!isHistorySessionCurrent() || historyRefreshingRef.current || historyBusyRef.current) return;
             historyRefreshingRef.current = true;
@@ -1359,11 +1365,15 @@ export default function VideoPage() {
 
     const pollPendingLogOnce = async (log: GenerationLog, resumeConfig: AiConfig) => {
         pollingLogIdsRef.current.add(log.id);
+        const pollState = videoPollStatesRef.current.get(log.task!.id) || createVideoPollState();
+        videoPollStatesRef.current.set(log.task!.id, pollState);
         try {
             const task = await pollVideoGenerationTaskStatus(resumeConfig, log.task!);
             assertHistorySession();
             const durationMs = Date.now() - (log.createdAt || Date.now());
-            const baseLog = { ...log, task, taskNotice: undefined, durationMs, lastPolledAt: Date.now() };
+            videoPollSucceeded(pollState, task.status);
+            const taskNotice = pollState.paused ? "视频提交结果仍待确认，已暂停自动查询，请刷新历史核对，勿重复生成" : task.status_message;
+            const baseLog = { ...log, task, taskNotice, durationMs, lastPolledAt: Date.now() };
             if (isFailedVideoTask(task) || (isCompletedVideoTask(task) && !task.video_url && !task.url)) {
                 const error = isFailedVideoTask(task) ? formatVideoTaskError(task) : "视频生成完成但没有返回视频地址";
                 const nextLog = { ...baseLog, status: "失败" as const, error, errorDetail: errorDetail(new VideoRequestError(error, task)) };
@@ -1376,7 +1386,7 @@ export default function VideoPage() {
                 const video = videoFromTaskResponse(task, durationMs);
                 let storedVideo = stableStorageMedia(video);
                 if (!storedVideo.storageKey.startsWith("server:")) {
-                    const recovered = await recoverVideoMedia({ url: video.url, storageKey: video.storageKey, taskId: task.task_id || task.id, videoId: task.video_id, model: task.model || log.model });
+                    const recovered = await recoverVideoMedia({ url: video.url, storageKey: video.storageKey, taskId: task.id || task.task_id, videoId: task.video_id });
                     assertHistorySession();
                     storedVideo = { ...video, url: recovered.url || video.url, storageKey: recovered.storageKey };
                 }
@@ -1387,9 +1397,15 @@ export default function VideoPage() {
             }
             await saveGenerationLog(baseLog, true, log);
             assertHistorySession();
-            setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress ?? log.task?.progress, taskNotice: undefined, durationMs, lastPolledAt: baseLog.lastPolledAt }));
+            setResults((value) => updateResultByLogId(value, log.id, { task, progress: task.progress ?? log.task?.progress, taskNotice, durationMs, lastPolledAt: baseLog.lastPolledAt }));
         } catch (error) {
-            if (isHistorySessionCurrent()) setResults((value) => updateResultByLogId(value, log.id, { taskNotice: `暂时无法确认视频任务状态，已保留当前进度，将继续查询：${getErrorMessage(error, "查询失败")}` }));
+            if (!isHistorySessionCurrent()) return;
+            const taskNotice = `${videoPollFailed(pollState, error)}：${getErrorMessage(error, "查询失败")}`;
+            setResults((value) => updateResultByLogId(value, log.id, { taskNotice }));
+            if (pollState.paused) {
+                await saveGenerationLog({ ...log, taskNotice, lastPolledAt: Date.now() }, true, log)
+                    .catch(() => { if (isHistorySessionCurrent()) message.error("查询暂停提示保存失败，请刷新历史核对原任务"); });
+            }
         } finally {
             if (isHistorySessionCurrent()) pollingLogIdsRef.current.delete(log.id);
         }

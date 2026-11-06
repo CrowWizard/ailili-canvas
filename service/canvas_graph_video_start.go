@@ -57,11 +57,11 @@ func StartCurrentUserCanvasGraphVideo(ctx context.Context, projectID string, inp
 	at := now()
 	attempt, err := repository.CreateCanvasAttempt(model.CanvasGenerationAttempt{ID: input.RequestID,
 		UserID: scope.UserID, ProjectID: scope.ProjectID, NodeID: input.NodeID, Kind: "video", Status: "queued",
-		RequestJSON: string(body), InputObjectIDs: collectServerStorageObjectIDs(body), CreatedAt: at, UpdatedAt: at})
+		ChannelID: channel.ID, RequestJSON: string(body), InputObjectIDs: collectServerStorageObjectIDs(body), CreatedAt: at, UpdatedAt: at})
 	if err != nil {
 		return attempt, err
 	}
-	go runCanvasGraphVideo(user, channel, fields.Model, attempt, body)
+	go processCanvasGraphVideo(context.Background(), attempt.ID)
 	return attempt, nil
 }
 
@@ -69,14 +69,21 @@ func runCanvasGraphVideo(user model.AuthUser, channel model.ModelChannel, modelN
 	attempt model.CanvasGenerationAttempt, body []byte) {
 	ctx, cancel := context.WithTimeout(WithUser(context.Background(), user), 15*time.Minute)
 	defer cancel()
+	runCanvasGraphVideoWithContext(ctx, user, channel, modelName, attempt, body)
+}
+
+func runCanvasGraphVideoWithContext(ctx context.Context, user model.AuthUser, channel model.ModelChannel,
+	modelName string, attempt model.CanvasGenerationAttempt, body []byte) {
 	save := func(result repository.CanvasAttemptResult) error {
 		saveCtx, done := context.WithTimeout(WithUser(context.Background(), user), 30*time.Second)
 		defer done()
 		return SaveCanvasGenerationResult(saveCtx, attempt.ProjectID, attempt.ID, result)
 	}
-	if err := save(repository.CanvasAttemptResult{Status: "processing", StartedAt: now()}); err != nil {
-		log.Printf("canvas video start save failed: attempt=%q", attempt.ID)
-		return
+	if attempt.StartedAt == "" && attempt.DispatchStartedAt == "" && attempt.BillingID == "" {
+		if err := save(repository.CanvasAttemptResult{Status: "processing", StartedAt: now()}); err != nil {
+			log.Printf("canvas video start save failed: attempt=%q", attempt.ID)
+			return
+		}
 	}
 	request := CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos",
 		Body: body, ContentType: "application/json", GenerationID: attempt.ID,
@@ -111,7 +118,23 @@ func runCanvasGraphVideo(user model.AuthUser, channel model.ModelChannel, modelN
 			}
 			return persistCanvasGraphVideo(ctx, data, UploadStorageObject)
 		}, wait: waitCanvasGraphVideoPoll}
-	result, err := executeCanvasGraphVideo(ctx, request, ops)
+	var result repository.CanvasAttemptResult
+	var err error
+	if canvasGraphVideoNeedsRecovery(attempt) {
+		var billing *ModelBilling
+		if attempt.BillingID != "" {
+			billing, err = LoadModelBilling(attempt.BillingID)
+			if err != nil || billing.Charge.UserID != user.ID || billing.Charge.Model != modelName ||
+				billing.Charge.Endpoint != "/videos" {
+				return
+			}
+		}
+		result, err = resumeCanvasGraphVideo(ctx, attempt, billing, ops)
+	} else if canvasGraphVideoCanExecute(attempt) {
+		result, err = executeCanvasGraphVideo(ctx, request, ops)
+	} else {
+		result = canvasGraphVideoUnconfirmed(repository.CanvasAttemptResult{Status: "processing"})
+	}
 	if err != nil {
 		if !errors.Is(err, repository.ErrCanvasAttemptDispatched) {
 			log.Printf("canvas video progress save failed: attempt=%q billing=%q", attempt.ID, result.BillingID)

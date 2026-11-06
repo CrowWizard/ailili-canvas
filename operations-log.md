@@ -1,5 +1,34 @@
 # Operations Log
 
+- 按 canvas-manual-update 完成本地前端打包与服务器 API 镜像隔离构建，批次 `e3ae0a9ab81dcc76d08c`。前后端来自基于 `ea93897d876c6c2495f06e0d59e2688e88e8171e` 的同一冻结工作区快照，包含未提交业务修改；未提升版本、提交 Git 或打 tag。前端 webpack 生产构建成功，导出 26 个静态页面，按项目配置跳过类型检查。API 源码 709780 字节／393 文件，前端 81294877 字节／705 文件；安全归档路径、逐文件一致性与摘要均通过。
+- 执行偏差与修正：最初误走本地 API 镜像构建，Docker Hub 拉取超时；公共 ECR 同标签拉取成功，后续本地构建在 go mod download 阶段取消，没有本地最终 API 镜像。用户指出应上传源码后，改用既有仅构建 Ansible 流程；实际子进程确认 CANVES_PASSWORD 已导出，未打印或写入密码。旧包摘要首次检查因工作目录错误失败，改在包目录检查后通过；一次尝试读取并不存在的已解压 Dockerfile，随后从校验通过的原源码归档读取模板。
+- 远端 `43.255.159.8` 在 `/opt/infinite-canvas-docker/build-checks/e3ae0a9ab81dcc76d08c` 构建成功，本地／远端源码 SHA-256 一致。镜像 `infinite-canvas-api:build-check-e3ae0a9ab81dcc76d08c`，ID `sha256:b0134813b6e4059d0e54a8e61e9f06da31dd3e3397d0fd69912f26676b54f34d`，linux/amd64，237633040 字节；Ansible ok=15 changed=5 unreachable=0 failed=0。未启动应用容器、未修改 Compose/current、未执行升级或业务数据库／对象存储操作。
+- 总包 `.deploy-artifacts/manual-update.tar.gz` 为 82024881 字节，SHA-256 `2bedde3708b38bfa59f19749eb2d453a3ff2b348db374c4f1d93c37ddb8ab612`；镜像留在服务器，包内没有镜像导出文件，update.yml 保持原目标机构建流程。完整日志和结构化结果位于 `.deploy-artifacts/manual-build-ea93897-workspace-zq2im6h1/`，上一批目录／总包／摘要保留为其中 `previous-manual-update*`。撤回本地包只需恢复这些明确备份，不回滚工作区或清理远端既有资源。未执行浏览器、真实媒体／账单或业务端到端验收；关系切换未完成及生产就绪限制仍保留。todo 和 pending-test 已同步，本条及进度记录为打包后补充，不在冻结源码包内。
+
+- ListToolBar 本机故障：定位 `@ant-design/pro-components@3.1.12-0/es/table/components/ToolBar/index.js` 的 `../ListToolBar`；新 Node 进程复现 MODULE_NOT_FOUND，目录／文件读取返回 XFS EUCLEAN，包内 DatePicker、UploadDragger、EditableTable 部分文件也不可读。同版本 npm 官方归档包含完整目标，SHA-512 与 pnpm-lock.yaml／bun.lock 一致，可读安装文件无内容差异，不修改业务导入或升级依赖。
+- 恢复：`npm pack @ant-design/pro-components@3.1.12-0 --ignore-scripts --json` 下载至 `/tmp/canvas-toolbar-restore-0aJL53/ant-design-pro-components-3.1.12-0.tgz`；校验归档与路径安全后在原包父目录创建完整新副本，再保留并替换原包目录。备份为原 pnpm 实际包路径加 `.euclean-backup-6370dda8f8`，未删除任何原依赖；未改 package.json、锁文件、Next 配置或业务源码。恢复后全部 1502 文件可读且逐字节匹配归档，独立 Node 进程从原 ToolBar 解析 ../ListToolBar，es/lib 均通过。撤回应仅切换这两个明确包目录，备份仍包含原故障，不覆盖用户工作区。
+- 过程与限制：独立 build-fixer 子任务因 model_usage_exhausted 无产出，由主会话接手。一次 Script 字符串解析失败后改用输入块；广域依赖搜索超时后改为已知包内定位。直接 Node 导入包根入口返回 exports is not defined in ES module scope，不代表 Next 编译失败或通过；定向验证只覆盖文件完整性和原相对模块解析。未启动或重启业务应用、未执行完整构建／类型检查／浏览器验收，未访问业务 DB／对象存储／收费供应商，未提交、推送或部署；底层 XFS 故障未修复，禁止自动对挂载业务文件系统运行修复。todo 与 pending-test 已同步环境风险及页面待验收边界。
+
+- 本轮最终验证：视频重试门禁在现有项目锁内查询同节点全部视频尝试，仅 failed/cancelled 可新建；completed 保留原结果，新创作用新节点，不影响音频／图片。数据库 RED 复现 queued、取消意图、completed、指针清空绕过及 8 路并发全部受理；GREEN 后 8 个状态／指针子用例通过，并发仅 1 个受理，拒绝不改变 graph/revision。没有 schema 变更。
+- 最终显式注入已核实的专用 socket 测试 DSN，四包定向回归通过：repository/service/handler/router 各 64/69/4/199 个 pass 事件（含子用例），0 fail、0 skip；日志 /tmp/canvas-audit-final-go.jsonl。前端十文件串行 Node 70/70、0 skip，日志 /tmp/canvas-audit-final-node.log。gofmt、git diff --check 通过。不同 provider ID 的恢复测试使用非 nil billing，实际覆盖 ID 一致性检查。TDD 子任务 model_usage_exhausted 无产出，主会话接手 RED/GREEN 与鉴权、参数化查询、事务锁、原渠道／ID 及网络限制静态自审，不宣称独立审查通过。
+- 文档已同步六项能力的真实范围：graph1-only、已知 ID 恢复与无 ID 对账缺口、准备标记不重放、扫描批次延迟、授权素材可能发给上游、分镜无成片及 Agent 缺端到端证据。未重新执行完整 TypeScript 或生产构建，既有类型失败未消除；未浏览器认证 HTTP＋DB、真实进程重启、业务 DB／对象存储／收费供应商、部署、回填、提交或推送。若撤回只按本轮明确补丁撤销，保留用户既有改动和全部业务数据，不做 git reset 或对象清理。
+
+- 独立审计更正：下条此前“完成恢复对账”表述过度。当前只实现 graph1 视频链路与已知供应商 ID 的恢复查询；无 ID 的未知接受无法自动核对结果／账单，普通新建仍为 graph0，关系分镜没有 compose/final output。恢复批次等待最长 15 分钟 worker，不保证每条任务每 30 秒扫描。Agent server: 引用会按授权模型协议发送真实参考素材，不是文件字节不外传。
+- 修复与验证：恢复可从已保存响应提取 provider ID；缺账单保持 processing/VIDEO_RESULT_UNCONFIRMED，不静默放行完成。相关 billing 方法 nil-safe，修复不是 nil panic。StartedAt 仅是准备标记，processing 不重放；queued 无派发事实才首次执行。Agent 内部对象读取先 ACL，补 Gemini inline、视频 multipart 与普通 URL 构造测试；首次测试缺 import、inline 断言误用明文、回环 HTTP 被 SSRF 客户端拒绝，均按实际协议修正测试，不放宽生产网络限制，Agent 定向测试已通过。
+- 证据校正：当前终端没有 BILLING_TEST_DATABASE_DSN，普通四包包级 ok 会跳过数据库用例，不能据此宣称实际 PostgreSQL 回归通过。专用 socket DSN 已重新实查 canvas_relational_test/public、空 listen_addresses、数据目录 /tmp/canvas-graph-recovery-pg-u1m9FM/data，后续数据库回归显式注入该 DSN。发现既有后端门禁只拦 processing/已派发，queued 视频仍可替换，已安排测试先行补齐；不把前端保护当成服务端完整防重。HUD 提醒与本次任务无关，未更改设置。未启动业务应用或访问业务数据库／桶／收费供应商，未构建、部署、回填、提交或推送。
+
+- 以下为此前阶段记录，最新六项能力及限制以上述独立审计与 pending-test 为准。
+
+- 完成关系视频前端提交／查询／重试、重启恢复对账与 Agent 媒体接入：`canvas-client-page.tsx` 通过 `submitGraphVideo` 绑定会话与节点边界，分镜组原子保存后逐镜提交；`video.ts` 中 `createCanvasGraphVideoTask` 将 FormData 转 JSON，Blob 编为 base64 dataURL；`canvas_graph_video_recovery.go` 每 30 秒扫描 `queued/processing` 关系视频，持有 pg advisory 锁后用原供应商事实恢复，`main.go` 启动时注册；`canvas_agent_graph.go` 新增 `agentCanvasGraphRequest` 完成 multipart→JSON 转换，`submitAgentCanvasGraphMedia` 与 `readAgentCanvasGraphMedia` 接通关系画布 Agent 媒体提交与读取；`canvas_graph_video_start.go` 收紧起始标记三重校验。
+- 验证：前端 67/67 Node 串行测试、后端四包定向回归全部通过；临时 PostgreSQL `canvas_relational_test|public` 逐用例独立 schema；`gofmt` 与 `git diff --check` 通过。未访问业务数据库／对象存储，未生产构建、打包、部署或提交推送；完整 TypeScript 检查受 undici-types 语法错误阻断，全仓类型正确性不可确认。
+
+- 按用户要求移除视频查询／下载／补回客户端 model：状态和内容不再回退通用 GET 代理，未知／越权任务统一 404；补回不接受客户端模型，只按所属任务原渠道访问供应商。前端视频移除不可达的直连 URL／认证／响应转换／日志分支，查询优先任务 ID，创建模型与响应模型元数据保留。未覆盖工作区其他改动。
+- 验证：Node 三文件串行回归 20/20、service／handler 定向 Go 测试通过；无模型查询、本地渠道仍走本站、Grok／Gemini 下载 URL 和补回模型隔离均已覆盖。独立安全审查因 model_usage_exhausted 无产出，主会话静态核对所属用户／原渠道／无未知上游代理边界。过程有一次读取不存在文件和一次未转义搜索表达式失败，定位后改用实际文件及搜索规则，无业务数据操作。未生产构建、完整类型检查、浏览器、真实供应商／数据库／对象存储、打包、部署或提交推送；前后端需同批更新。
+
+- 按已确认设计完成平台视频持久化受理：先事务保存本地 ID、不可变可执行请求及所属用户输入引用，再返回 queued；后台数据库认领单次派发，原渠道查询和补回。只读本地 GET 不提交、不结算、不保存媒体，也不依赖当前模型。派发中断标记 submission_unknown，不因缺失供应商 ID 重发；供应商排队区分为 submitted。补齐快照／供应商身份保护、任务删除限制、引用重建和批次公平调度；前端确定错误暂停、临时错误有界退避、未知状态低频限时查询，保留原任务防止重复计费。
+- 最终验证：六文件串行 Node 25/25 通过；临时 PostgreSQL 经 pgx 实查 canvas_relational_test/public、空 listen_addresses，各用例独立 schema，下列四包筛选通过：`TestVideoDispatch|TestVideoResponseHides|TestVideoTask|TestNormalizedVideoTaskOutcome|TestAnonymousBusinessRoutesRejectBeforeHandler|TestCanvasGraphLegacyVideo`，handler 无匹配用例，其余三包有用例。Go 1.27.2 使用 CGO_ENABLED=0、GOMAXPROCS=2、-p 1、-gcflags=all=-dwarf=false 绕过本机 DWARF 编译器 SIGSEGV；并行 Node 曾 SIGSEGV，串行稳定通过。最初数据库回归因先前临时目录失效而连接失败，重建专用实例并实查身份后通过；psql 空输出未作为身份依据。前端测试 mock 缺依赖、未知提交新增一次只读恢复查询和过期确认文案断言已按实际契约修正；轮询缺模型的空值处理已修复。
+- 自审与限制：独立安全审查 model_usage_exhausted 无产出；主会话核对鉴权／素材归属／隐藏快照／不重发边界。任务、账单和供应商 HTTP 非跨系统事务，未知结果和孤立预留需核对，稳定请求 ID 不等于供应商 exactly-once。关系视频完整切换及恢复、Agent 和浏览器直连仍未完成；新输入引用单独归 other，持久任务有界保留待补。未生产构建、完整类型检查、浏览器、收费供应商、业务数据库／对象存储、部署、回填、提交或推送。API、数据库、Unreleased、todo 和 pending-test 已更新；撤回只撤本轮明确文件，保留用户工作区与业务数据。
+
 - GitHub 提交结果：`64ead8d` 已成功推送到 `CrowWizard/ailili-canvas` 的 `newui` 分支，共 104 个代码／测试／文档文件；`ls-remote` 核对远端完整提交为 `64ead8dd4ae7e174355ff02ff45b78bc7ac1f7aa`。提交前暂存差异与空白检查通过，常见私钥／令牌／凭据 URL 模式无命中（不等于完整秘密审计）；未绕过 hooks、未强推、未改 Git 身份。工作区剩余仅 `.autohand` 任务状态和 `.omd` 本地运行状态，均未上传；未部署。
 
 - 用户要求将全部代码提交到 GitHub：本次合并当前关系画布基础、当前项目版本检查、存储汇总／按需分页及配套测试文档，目标为现有 `origin/newui`。仅排除本机 `.omd` 运行状态和 `.autohand` 任务状态，保留原文件。此前测试证据与完整 TypeScript 未通过状态继续有效；本轮提交不重复构建、部署、真实回填或业务数据操作。提交前检查暂存范围、差异空白及常见凭据模式；推送结果以实际远端分支核对为准。

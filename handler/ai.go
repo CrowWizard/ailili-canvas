@@ -73,11 +73,7 @@ func AIVideo(w http.ResponseWriter, r *http.Request, id string) {
 	if serveAIVideoTask(w, r, id) {
 		return
 	}
-	if isClientVideoTaskID(id) {
-		FailWithStatus(w, http.StatusNotFound, "视频任务尚未确认，请稍后查询")
-		return
-	}
-	proxyAIGetRequest(w, r, "/videos/"+id)
+	FailWithStatus(w, http.StatusNotFound, "视频任务不存在或无权访问；若创建请求结果未知，请核对原请求，勿重复生成")
 }
 
 func AIVideoContent(w http.ResponseWriter, r *http.Request, id string) {
@@ -87,7 +83,10 @@ func AIVideoContent(w http.ResponseWriter, r *http.Request, id string) {
 	if serveGeminiVideoTaskContent(w, r, id) {
 		return
 	}
-	proxyAIGetRequest(w, r, "/videos/"+id+"/content")
+	if serveStoredVideoTaskContent(w, r, id) {
+		return
+	}
+	FailWithStatus(w, http.StatusNotFound, "视频任务不存在或无权访问")
 }
 
 func rejectFailedUserVideoContent(w http.ResponseWriter, r *http.Request, id string) bool {

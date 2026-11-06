@@ -64,6 +64,7 @@ func run() error {
 	service.StartUpstreamUsageScheduler()
 	service.StartStorageUploadCleanupScheduler()
 	handler.StartVideoTaskPoller()
+	service.StartCanvasGraphVideoRecovery(ctx)
 	server := &http.Server{Addr: ":" + config.Cfg.Port, Handler: router.New()}
 	go func() {
 		<-ctx.Done()

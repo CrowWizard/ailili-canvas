@@ -11,8 +11,8 @@ export function assertGenerationSession(session: GenerationRequestSession) {
 export class PendingGenerationTaskError extends Error {
     readonly taskId: string;
 
-    constructor(taskId: string) {
-        super(`提交请求超时，暂时无法确认服务端是否已受理。已保留任务 ID ${taskId}，将继续查询，请勿重复提交。`);
+    constructor(taskId: string, message?: string) {
+        super(message || `提交请求超时，暂时无法确认服务端是否已受理。已保留任务 ID ${taskId}，将继续查询，请勿重复提交。`);
         this.name = "PendingGenerationTaskError";
         this.taskId = taskId;
     }

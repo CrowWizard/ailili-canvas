@@ -37,6 +37,11 @@ func SubmitAgentMedia(ctx context.Context, exec *AgentExecution, action AgentAct
 	}
 	exec.Mu.Lock()
 	defer exec.Mu.Unlock()
+	if !exec.Local && agentNumber(exec.Project["graphVersion"]) == 1 {
+		if err := refreshAgentCanvasGraph(exec); err != nil {
+			return nil, err
+		}
+	}
 	current := agentMediaFindNode(exec.Project, agentMediaString(node["id"]))
 	if current == nil {
 		return nil, errors.New("媒体节点不存在")
@@ -125,6 +130,10 @@ func SubmitAgentMedia(ctx context.Context, exec *AgentExecution, action AgentAct
 		m["channelId"] = channel.ID
 		delete(m, "errorDetails")
 		job := agentMediaJob{exec: exec, kind: kind, nodeID: id, rootID: rootID, taskID: taskID, config: config, channel: channel, byok: byok, sources: sharedSources}
+		if !exec.Local && agentNumber(exec.Project["graphVersion"]) == 1 {
+			jobs = append(jobs, job)
+			continue
+		}
 		summary := fmt.Sprintf(`{"model":%q,"source":"canvas","nodeId":%q}`, modelName, id)
 		if kind == "image" {
 			job.imageTask, err = CreateCanvasImageTask(CanvasImageTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Source: "canvas", SourceID: agentMediaString(project["id"]), NodeID: id, ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Prompt: agentMediaString(m["prompt"]), GenerationType: map[bool]string{true: "edit", false: "generation"}[action.Name == "edit_image"], RequestBody: summary})
@@ -151,6 +160,9 @@ func SubmitAgentMedia(ctx context.Context, exec *AgentExecution, action AgentAct
 	rootMeta["status"] = "loading"
 	rootMeta["startedAt"] = time.Now().UnixMilli()
 	rootMeta["progress"] = 0
+	if !exec.Local && agentNumber(exec.Project["graphVersion"]) == 1 {
+		return submitAgentCanvasGraphMedia(ctx, exec, project, jobs)
+	}
 	if err = agentMediaCommit(ctx, exec, project); err != nil {
 		for _, job := range jobs {
 			_, cleanupErr := job.fail("画布保存失败，任务未提交到上游")
@@ -175,6 +187,9 @@ func ReadAgentMediaTask(ctx context.Context, exec *AgentExecution, node map[stri
 }
 
 func readAgentMediaTaskLocked(ctx context.Context, exec *AgentExecution, node map[string]any) (AgentToolResult, error) {
+	if !exec.Local && agentNumber(exec.Project["graphVersion"]) == 1 {
+		return readAgentCanvasGraphMedia(ctx, exec, node)
+	}
 	meta := agentMediaMetadata(node)
 	kind := agentMediaString(node["type"])
 	if kind == "panorama" {

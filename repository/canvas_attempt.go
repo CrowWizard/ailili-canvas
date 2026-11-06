@@ -59,6 +59,18 @@ func createCanvasAttempt(db *gorm.DB, attempt model.CanvasGenerationAttempt) err
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
+		if attempt.Kind == "video" {
+			var blocked int64
+			if err := tx.Model(&model.CanvasGenerationAttempt{}).
+				Where("user_id = ? AND project_id = ? AND node_id = ? AND kind = ?",
+					scope.UserID, scope.ProjectID, node.ID, "video").
+				Where("status NOT IN ?", []string{"failed", "cancelled"}).Count(&blocked).Error; err != nil {
+				return err
+			}
+			if blocked != 0 {
+				return errors.New("原视频任务未确认失败或取消，请查询原任务；新的创作请使用新节点")
+			}
+		}
 		if node.CurrentAttemptID != "" {
 			var active int64
 			if err := tx.Model(&model.CanvasGenerationAttempt{}).

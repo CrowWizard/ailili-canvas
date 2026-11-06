@@ -51,7 +51,7 @@ func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
 // between the HTTP task handlers and server-side canvas Agent workers.
 func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (payload []byte, status int, responseType string, billing *ModelBilling, err error) {
 	started := time.Now()
-	requestID := uuid.NewString()
+	requestID := MediaFirstNonEmpty(input.GenerationID, uuid.NewString())
 	ctx = WithUser(ctx, input.User)
 	body, contentType := input.Body, input.ContentType
 	seed := IsSeedAudioModel(input.Model)

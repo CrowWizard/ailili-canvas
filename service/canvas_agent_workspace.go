@@ -106,6 +106,9 @@ func persistAgentProject(ctx context.Context, p CanvasAgentPrincipal, s model.Ca
 		return agentObject(w.Project), nil
 	}
 	saveCtx := WithUser(ctx, model.AuthUser{ID: p.UserID})
+	if agentNumber(previous["graphVersion"]) == 1 {
+		return persistAgentCanvasGraph(saveCtx, s.ProjectID, project, previous)
+	}
 	raw, e := SaveCurrentUserCanvasProject(saveCtx, []byte(agentJSON(project)), expected, "agent")
 	if e != nil {
 		return nil, e
@@ -193,6 +196,9 @@ func bindCanvasAgentPersistence(r *canvasAgentRun, exec *AgentExecution, p Canva
 				if e != nil {
 					return nil, e
 				}
+			}
+			if agentNumber(current["graphVersion"]) == 1 {
+				return current, nil
 			}
 			previous := agentObject(agentJSON(current))
 			applied := mergeAgentMediaPatches(current, patches)

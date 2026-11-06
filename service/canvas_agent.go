@@ -263,6 +263,17 @@ func loadAgentSyncedProject(userID, projectID string) (map[string]any, error) {
 	}
 	for _, x := range xs {
 		if x.ID == projectID {
+			if x.GraphVersion == 1 {
+				graph, err := repository.GetCanvasGraph(repository.CanvasGraphScope{UserID: userID, ProjectID: projectID})
+				if err != nil {
+					return nil, err
+				}
+				raw, err := CanvasGraphProjectData(graph)
+				if err != nil {
+					return nil, err
+				}
+				return agentObject(string(raw)), nil
+			}
 			flow, e := repository.GetUserFlow(userID, projectID)
 			if e != nil {
 				return nil, e

@@ -5,6 +5,55 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 # 待测试
 
+## 当前配套更新包与服务器镜像（已构建，未部署）
+
+- 当前批次 `e3ae0a9ab81dcc76d08c`，来源为基于 `ea93897` 的冻结工作区快照，包含未提交业务修改；此前各节“未打包”指当时阶段，不再代表本次打包状态，功能限制和未验收项仍然有效。
+- 本地前端生产构建成功，导出 26 个静态页面；按项目配置跳过 TypeScript 类型检查。API 源码与静态包逐文件匹配同批快照／导出，安全归档路径及 SHA-256 校验通过。
+- 源码上传 `43.255.159.8` 后在独立 build-checks 目录构建成功，镜像 `infinite-canvas-api:build-check-e3ae0a9ab81dcc76d08c`，linux/amd64，ID `sha256:b0134813b6e4059d0e54a8e61e9f06da31dd3e3397d0fd69912f26676b54f34d`。Ansible 无失败和不可达；未启动应用容器、未修改 Compose/current、未部署或触及业务数据库／对象存储。
+- 本地总包 `.deploy-artifacts/manual-update.tar.gz`，82024881 字节，SHA-256 `2bedde3708b38bfa59f19749eb2d453a3ff2b348db374c4f1d93c37ddb8ab612`。包内含源码、静态文件、更新入口及构建证据，不含 Docker 镜像导出文件；服务器镜像为隔离构建标签，update.yml 仍按原流程构建正式更新标签。
+- 上一批包保留于 `.deploy-artifacts/manual-build-ea93897-workspace-zq2im6h1/previous-manual-update*`；日志和镜像结果也在该构建目录。打包后文档记录不在冻结源码包内。
+- [ ] 实际升级前落实 skill 的维护隔离、停写、一致备份及凭据保留条件；关系画布切换仍未完成，不以构建成功认定可上线。
+- [ ] 获准升级后验证登录、画布读写、管理后台、私有媒体真实解码／播放、任务与账单；本次没有浏览器或业务端到端验收。
+
+## 本机 ListToolBar 依赖目录恢复（仅本地环境）
+
+- 已复现 `@ant-design/pro-components@3.1.12-0` 的 `es/table/components/ToolBar/index.js` 无法解析 `../ListToolBar`；对应目录及包内其他部分文件返回 XFS `EUCLEAN`（Structure needs cleaning），不是业务代码导入路径或大小写错误。同版本官方归档包含完整目录，SHA-512 与两份锁文件一致。
+- 已从校验后的官方归档完整恢复该包，未修改源码、Next 配置、依赖版本或锁文件，未执行安装生命周期脚本。原目录保留为原路径加 `.euclean-backup-6370dda8f8`，未删除；恢复前可读文件与官方归档均一致。
+- 已执行：恢复后 1502 个包文件全部可读且逐字节匹配归档；新 Node 进程从原 ToolBar 位置解析 `../ListToolBar`，es/lib 两套目录均通过。这只证明本机文件完整性与定向模块解析，不代表生产构建或页面验收。直接 Node 导入包根入口曾报 `exports is not defined in ES module scope`，属于另一条入口／模块格式路径，不能当作 Next 构建结果。
+- [ ] 重启当前前端开发进程后核对原报错页面；本轮未启动／重启业务应用，未执行完整构建、类型检查或浏览器验收。底层 XFS 健康问题未修复，后续环境排查见 [TODO](todo.md)。
+
+## 关系视频独立审计与恢复查询、Agent 接入（未打包、未部署）
+
+- 关系视频前端：`canvas-client-page.tsx` 新增 `submitGraphVideo` 回调，等待编辑器写入后提交，通过 `graphVideoSubmissions.submit` 绑定会话与节点边界；重试查询 `getCanvasGraphVideo` 获取原始尝试后刷新，不调用旧 API；分镜组原子保存节点与连线后逐镜提交。`video.ts` 新增 `createCanvasGraphVideoTask`，将 FormData 转为 JSON，Blob 以 `base64` dataURL 编码，数组后缀键收集为数组，`multi_prompt`/`element_list` 解析为 JSON 结构，拒绝超过 50 MiB 的附件。`canvas-graph-audio.ts` 扩展 kind 联合体至 `audio|image|video`，新增 `startCanvasGraphVideo`/`getCanvasGraphVideo`；所有媒体提交严格只 POST 一次，未知状态只 GET 原 ID，不重提。
+- 重启恢复查询：`StartCanvasGraphVideoRecovery` 启动即扫描，此后按 30 秒 ticker 调度，最多 16 个并发 worker；逐批等待完成再翻页，单个 worker 上限 15 分钟，因此不保证所有任务每 30 秒被扫描。PostgreSQL advisory 锁跨连接互斥，原渠道、原供应商 ID 只用于 GET，不重放已派发 POST；缺少单独的 `ProviderTaskID` 时从已保存响应提取上游 ID，Agnes 优先 video ID。不同上游 ID 拒绝结算；无账单对象不能放行完成。此前将 nil billing 描述为 panic 不准确，相关方法是 nil-safe，实际修复的是静默放行无账单完成结果。
+- 派发安全边界：`StartedAt` 只是准备标记，不等于已派发；仅 `queued` 且没有派发、账单或供应商事实时允许首次执行。`processing` 即使只有起始标记也保留 `VIDEO_RESULT_UNCONFIRMED`，不重新 POST、不伪造失败。已知供应商 ID 可继续查询；没有 ID 且响应中也无法提取时只能保留待确认。尚无按 request/generation ID 查询供应商任务／账单的 reconciliation API，不能称为未知接受结果与账单自动对账完成。
+- 视频重试门禁：在既有项目锁和创建事务内，按账号／项目／节点检查全部视频尝试，不只依赖 `current_attempt_id`。存在非 failed/cancelled 视频尝试时拒绝新 ID，包括 queued、processing、未确认、仅有取消意图及 completed；已完成视频保留原结果，新创作使用新节点。内容恢复清空指针也不能绕过；音频／图片既有 queued 替换语义不变。新增数据库测试先复现 8 路并发全部受理，修复后只受理 1 个；8 个状态／指针子用例和并发用例通过，拒绝不改变 graph/revision。
+- Agent 接入：graph1 非本地项目的媒体生成先提交语义节点，再由 `submitAgentCanvasGraphMedia` 转换 multipart→JSON 并调用关系 image/audio/video 入口；查询刷新 graph 后校验 attempt 的 node/kind 并返回 output。`autoSubmitMedia=false` 只创建待确认节点。内部 `server:` 引用先校验 ACL；需要 inline/multipart 的构造路径再从服务端读取真实字节，按模型协议发送给上游，不是“文件字节不外传”。关系 Agent 不支持 BYOK。请求构造测试覆盖 Gemini inline、视频 multipart、普通 URL 读取及生产客户端拒绝回环地址；用例替换读取器／客户端，不代表真实对象存储或 ACL 集成已验收。
+- 范围：仅 `graphVersion=1` 已接上述关系链路，普通新建仍为 graph0；分镜逐镜提交已接通，但关系分支没有创建 compose/final output，不能声称完整序列合成完成。既有关系基础提交已推送，本轮新增恢复／视频／Agent 修改尚未提交或推送。
+- 已执行阶段证据：前端十文件 Node 回归 70/70 通过；恢复提取 ID、缺账单保持未确认、准备标记与 queued/processing 分流，以及 Agent 构造层定向 Go 测试通过。未设置 `BILLING_TEST_DATABASE_DSN` 的普通四包回归会跳过数据库用例，不能将包级 `ok` 视为数据库验证；本轮隔离数据库回归结果另行记录。测试专用 PostgreSQL 实查 `canvas_relational_test|public`、空 `listen_addresses`、专属数据目录 `/tmp/canvas-graph-recovery-pg-u1m9FM/data`，仅逐用例 `billing_test_*` schema。Go 使用 `CGO_ENABLED=0 GOMAXPROCS=2 -p 1 -gcflags=all=-dwarf=false`。
+- 最终回归：显式设置上述专用 socket DSN，四包筛选 `TestCanvasGraph|TestAgentGraph|TestAgentMedia|TestCanvasMetadata|TestAnonymousBusinessRoutesRejectBeforeHandler|TestVideoTask|TestVideoDispatch`，repository/service/handler/router 均通过，分别记录 64/69/4/199 个通过事件（含子用例），失败和跳过均为 0。日志 `/tmp/canvas-audit-final-go.jsonl`；前端十文件串行 Node 最终 70/70 通过、0 跳过，日志 `/tmp/canvas-audit-final-node.log`。`gofmt` 和 `git diff --check` 通过。恢复不同 provider ID 的测试使用非 nil billing，避免仅因缺账单 guard 通过；独立 TDD 子任务因 model_usage_exhausted 无产出，由主会话补齐数据库 RED/GREEN 与静态边界自审，不称为独立审查通过。
+- 边界：完整 TypeScript 检查此前受 undici-types 等诊断阻断，全仓类型正确性未确认。供应商内容 JSON／跳转适配、真实账单、完整旧收费入口隔离、浏览器认证 HTTP＋DB 及 Agent 视频创建 attempt→output 端到端仍未验收。未真实 kill/restart 业务进程、访问业务数据库／对象存储／收费供应商、生产构建、打包或部署。账单、对象上传和输出落库不是跨系统事务，仍可能留下待核对账单或对象。
+- [ ] 在获准的隔离环境验收关系视频提交、刷新／重开与重试只查原任务、真正进程重启续查、超时原结果与账单核对，以及 Agent generate_video→节点→attempt→真实 output；未取得供应商事实前不得重新生成。
+- [ ] 用独立账号／桶核对内部素材 ACL 与模型协议，确认内部文件路径不被当作外部 URL，授权参考素材可按请求发送给供应商；不使用既有业务桶做故障注入。
+
+## 视频查询去除模型参数（未打包、未部署）
+
+- 视频状态、受保护内容下载及补回不再由浏览器传 `model`；创建请求仍保留模型，状态响应保留模型元数据。查询优先本站任务 ID，服务端也允许按当前用户的供应商 ID 找到原任务。未知／越权任务返回 404，不进入要求模型的通用 GET 代理，不使用当前模型误选渠道。
+- 视频前端删除供应商直连 URL、认证、响应适配和本地日志分支；本地渠道模式同样只调用本站 API。补回忽略客户端模型，只按所属任务取原模型与原渠道，无所属任务时不再按客户端指定模型查询供应商。
+- 已执行：三文件串行 Node 回归 20/20 通过，覆盖无模型／本地渠道查询、Grok／Gemini 内容请求和已有退避／算力点逻辑；service／handler 定向 Go 测试通过，覆盖补回忽略客户端模型与已有视频解析。不访问业务数据库、对象存储或收费供应商；未执行生产构建、完整类型检查或浏览器验收。独立安全审查因模型额度耗尽无产出，主会话进行静态边界自审。
+- [ ] 同批更新前后端后，浏览器验证状态／内容 URL 不带 model、本地渠道模式不请求供应商、原渠道下载及补回可用；未知／跨账号任务为 404，不再提示必须指定模型。
+
+## 平台视频持久化受理与有界查询（未打包、未部署）
+
+- 平台 `/videos` 先事务保存本地任务、可执行请求与当前用户输入文件引用，再返回本地 ID 和 `queued`；相同客户端 ID 读取原任务，不覆盖执行快照。数据库原子认领后单次派发，后台定时扫描支持重启后接续未派发队列与已知供应商 ID 的查询。供应商排队记为 `submitted`，与本地未派发的 `queued` 区分。
+- 本地状态 GET 不再触发供应商提交、结算或文件保存，不需要 `model`；未知／无权本地任务统一 404。已有任务内容和补回使用任务原模型、原渠道及供应商 ID，不按当前选择重新加权。模型、渠道、请求、输入引用与派发标记不可被进度覆盖，已知供应商 ID 不能替换；任务被删除后迟到轮询不新建记录。
+- 派发超过 20 分钟只标记 `submission_unknown`，缺失供应商 ID 不视为未发送。未知状态不退款、不自动重发，以 `status_message` 提示核对。前端网络／408／429／5xx 连续最多 6 次退避、间隔上限 60 秒，404／401／403 等立即暂停；未知状态每 30 秒查询、5 分钟后暂停并保留任务。画布重试仅查询仍运行的原视频任务，迟到响应校验编辑器与账号会话；视频工作台刷新可重新查询。
+- 输入 `video_task` 引用参与引用重建，保护素材不被清理；目前单独引用在空间统计归 `other`。持久运行／未知任务不能删除，终态显式删除释放输入引用，新持久任务不参与十分钟自动清理。后续有界保留与未知结果对账仍在 TODO。
+- 已执行：六文件串行 Node 回归 25/25 通过，覆盖本地 ID 优先、原模型、无 model 本地查询、确定错误停止、临时错误退避／恢复、未知状态限时等待、算力点事件和已有重试／停止逻辑。独立临时 PostgreSQL 经 pgx 实查 `canvas_relational_test|public` 且 `listen_addresses=''`，逐用例隔离 schema 下四包定向回归通过：service、repository、router 有用例，handler 当前筛选无用例。包含十路并发单次认领、重复快照保护、跨账号拒绝、输入引用事务及既有画布模式保护；Go 1.27.2 使用 `CGO_ENABLED=0 GOMAXPROCS=2 -p 1 -gcflags=all=-dwarf=false` 绕过本机 DWARF 编译器崩溃。日志 `/tmp/canvas-video-final-go.log`、`/tmp/canvas-video-final-node.log`。
+- 边界：任务认领、账单预留／绑定与供应商调用不是一个跨系统事务，崩溃窗口可能留下待核对账单；稳定请求 ID 不等于供应商幂等协议，不承诺 exactly-once。关系画布视频前端及完整后台恢复、Agent 直接任务与浏览器直连未纳入本次队列。未运行生产构建、完整 TypeScript、浏览器、真实供应商收费或业务数据库／对象存储烟测。独立安全审查因模型额度耗尽无产出，主会话完成静态边界核对，不称为独立审查通过。
+- [ ] 在隔离账号与供应商环境核对关闭浏览器／重启后的队列、未知提交、原渠道查询及真实冻结／结算，不重复提交收费任务。
+- [ ] 浏览器核对 404／权限停止、临时错误退避、未知提示与手动查询、切账号／切项目迟到响应，以及文件保存失败后的原任务保留。
+
 ## 当前画布版本检查与存储按需分页（未打包、未部署）
 
 - 旧全账号 `/canvas/projects/revisions` 改为 `/canvas/projects/:id/revision`，只返回当前项目的内容／元数据／工作区／运行版本，服务端验证归属及未删除；关系项目映射 content／view／runtime 版本。已有项目编辑器进入时检查一次、随后每 5 秒及当前项目通知时检查，版本变化才读取该项目正文；列表及普通页面不检查，离开编辑器清理监听和轮询，旧会话响应不回写，远端删除保留编辑草稿并停止检查。
@@ -17,6 +66,8 @@ description: 当前版本已实现但仍需人工验证的变更项
 - [ ] 在隔离文件与账号下验证共享引用、关系历史保留、整组删除预估和实际释放，以及还原／预览／清理后的总量与页码状态。
 
 ## 关系画布增量基础（部分实施，未打包、未部署、未线上回填）
+
+以下视频与 Agent“未切换／无恢复”等描述是此前阶段记录，最新 graph1 视频链路及限制以上方独立审计为准；音频／图片不因此自动具备视频的恢复能力。
 
 - 关系视频服务端基础：新增 `POST /api/v1/canvas/projects/:id/graph/video`，请求为 `{nodeId,requestId,request}`，仅服务端视频模型及 video 节点。保存不可变请求／引用后单次认领派发，后台仅 GET 查询原供应商任务，先保存供应商事实再结算或退款；明确失败优先于附带地址，任务 ID 变更拒绝，省略 ID 沿用原任务。超时、账单失败及文件失败保留 `processing`／`VIDEO_RESULT_UNCONFIRMED`，不重提收费请求。前端视频未切换。
 - 视频文件使用实际 MP4／WebM 封装、尺寸／时长／字节数，最多 50 MiB，探测限制协议与封装格式；无有效媒体不上传。下载不跟随跳转，渠道凭据仅发同源，其他文件地址使用受限客户端。内容接口返回 JSON 链接或跳转尚未适配。执行仍是 15 分钟进程内任务，无重启或超时后继续查询；账单、上传、最终输出不是跨系统事务，失败可留下待核对账单或对象。
@@ -1033,3 +1084,18 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 定向 Go 测试 `go test ./repository ./service ./handler ./router` 通过；`git diff --check` 通过。前端全量 `pnpm exec tsc --noEmit` 仍有其他目录既有错误，筛选本次管理用户页和账单 API 文件无诊断。
 - [ ] 设置 `BILLING_TEST_DATABASE_DSN` 指向一次性隔离 PostgreSQL，确认只创建／删除本轮唯一 schema 后，验证 admin SMS challenge 的失败次数持久化及成功消费、逐用户释放账单／流水／余额不变约束。
 - [ ] 使用隔离管理员及目标用户完成浏览器验收；不得连接生产数据库、发送真实短信或部署，除非另行授权。
+
+## 老画布缺失视频任务关联恢复（未部署）
+
+- 已增加显式 POST 恢复入口和 graph0 手动重试 404 接入，按服务端已保存所属节点恢复原模型／渠道／上游 ID；纯本地 ID 不能补成供应商任务，graph1 不变。稳定恢复 ID＋冲突不覆盖实现幂等，并优先复用同账号同原渠道任务。
+- 恢复记录标记 recovery_only，没有生成请求和新账单，只由后台查询原供应商；禁止重新派发、计费结算／退款和十分钟终态自动删除。已存本站视频校验 ACL、视频 MIME 后关联，不重新生成。GET 不写入任务。
+- 已执行 Go 定向服务测试（快照解析、拒绝本地 ID／缺信息、稳定身份、存储结果、graph1／删除拒绝、计费跳过），最终 Go 定向回归 service 4 项、handler 2 项通过，repository 并发幂等／归属测试因未配置隔离 DSN 明确跳过，router 无匹配测试；前端三文件 Node 回归 12/12 通过，新增恢复测试为源码边界检查，不是浏览器验收。未运行生产构建、完整类型检查、业务数据库迁移、真实供应商／对象存储或部署。
+- [ ] 隔离账号验收旧画布手动重试、并发重复恢复、刷新后查询原任务、供应商失效／原渠道删除提示；核对未产生新的生成 POST 或账单。
+- [ ] 隔离数据库验证项目归属／删除／graph1 拒绝及幂等事务；校验已存视频跨账号 ACL 和真实解码结果。已保存的旧节点是恢复信息来源，不代表供应商任务归属获得独立证明，不接受任意客户端 ID 直接查询供应商。
+
+## 视频空节点与缺失任务停止访问
+
+- 打开画布不再自动调用 `/videos/recover`；仅解析已有存储媒体。新建未开始的视频节点不查询任务；旧画布自动轮询必须同时有生成中状态、开始时间和任务 ID，查询 404 后沿用暂停策略停止自动查询。
+- 补存接口缺少任务 ID 或当前用户所属任务不存在时立即退出并返回 404，不下载、补存或请求供应商，也不打印 `recover video failed` 误导日志。显式手动恢复老任务关联仍保留，不由打开页面触发。
+- Go service／handler 定向回归通过；前端恢复、重试与轮询回归 13/13 通过，`git diff --check` 通过。新增前端限制检查为源码回归，尚未浏览器抓包验收；未部署、未访问业务数据库或真实供应商，未运行生产构建。
+- [ ] 浏览器确认新建空视频节点、重新打开画布无视频补回请求；已开始任务正常轮询，任务 404 后不反复访问，已有视频正常播放。

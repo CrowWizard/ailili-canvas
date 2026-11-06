@@ -137,3 +137,19 @@ test("graph image submission and uncertain recovery never use the legacy endpoin
     assert.deepEqual(c.calls.map((call) => call.method), ["POST", "POST", "GET"]);
     assert.ok(c.calls.every((call) => call.url.includes("/graph/")));
 });
+
+test("graph video submits once, recovers only by GET and validates task kind", async () => {
+    const c = setup("video");
+    const send = () => c.api.startCanvasGraphVideo("project /1", "node", "request /1", { model: "video", prompt: "hello" });
+    assert.equal((await send()).kind, "video");
+    assert.equal(c.calls[0].url, "/api/v1/canvas/projects/project%20%2F1/graph/video");
+    c.respond(async (_url, init) => {
+        if (init.method === "POST") throw new TypeError("offline");
+        return Response.json({ code: 0, data: { attempt: { ...attempt(), kind: "video" }, outputs: [] } });
+    });
+    assert.equal((await send()).kind, "video");
+    assert.equal((await c.api.getCanvasGraphVideo("project /1", "request /1")).attempt.kind, "video");
+    assert.deepEqual(c.calls.map((call) => call.method), ["POST", "POST", "GET", "GET"]);
+    c.respond(async () => Response.json({ code: 0, data: { attempt: attempt(), outputs: [] } }));
+    await assert.rejects(c.api.getCanvasGraphVideo("project /1", "request /1"));
+});

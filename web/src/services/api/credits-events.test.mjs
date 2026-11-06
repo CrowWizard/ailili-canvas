@@ -51,6 +51,7 @@ function setup({ gemini = false } = {}) {
         new Function("require", "exports", "setTimeout", source)((id) => {
             if (id === "@/services/refresh-user-credits") return load("../refresh-user-credits.ts");
             if (id === "@/services/api/generation-task") return load("./generation-task.ts");
+            if (id === "./video-polling") return load("./video-polling.ts");
             if (id === "@/lib/request-timeout") return load("../../lib/request-timeout.ts");
             return deps[id] || {};
         }, exports, (callback) => timers.push(callback));
@@ -191,6 +192,6 @@ test("unknown audio and video submission outcomes refresh without automatic resu
             : api.createVideoGenerationTask(config, "prompt"));
         await context.flush();
         assert.equal(context.reads(), 1);
-        assert.equal(requests, 1);
+        assert.equal(requests, file.includes("audio") ? 1 : 2);
     }
 });

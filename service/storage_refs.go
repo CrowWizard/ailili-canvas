@@ -143,6 +143,13 @@ func RebuildStorageObjectRefs() error {
 			add(task.UserID, model.StorageRefCanvasAudioTask, task.ID, id)
 		}
 	}
+	videoRefs, err := repository.ListVideoTaskInputRefs()
+	if err != nil {
+		return err
+	}
+	for _, ref := range videoRefs {
+		add(ref.UserID, ref.RefType, ref.RefID, ref.ObjectID)
+	}
 	showcaseFiles, err := repository.ListShowcaseFilesForStorageRefs()
 	if err != nil {
 		return err

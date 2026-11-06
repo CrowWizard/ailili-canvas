@@ -98,6 +98,10 @@ description: 当前后端主要数据表与字段说明
 
 `canvas_generation_attempts.dispatch_started_at` 为不对浏览器返回的派发认领时间，与账单绑定及状态同事务提交；处理中的当前任务，或存在该标记且尚未终态的任务，不允许新 ID 覆盖，取消意图也不能绕过。该标记不提供进程重启恢复或上游 exactly-once 保证。启动删除 `storage_object_refs` 的逻辑已移除；既有主键结构升级与引用重建一致性仍需单独验证。
 
+视频另有更严格的受理保护：持有项目锁时，查询同账号／项目／节点全部 `kind=video` 尝试，存在任何非 failed/cancelled 状态就拒绝新 ID，不只检查当前指针。queued、未确认、仅取消意图及 completed 均受保护；恢复清空节点指针不能绕过。新视频创作用新节点，音频／图片原有 queued 替换语义不变；无需新增表或修改 schema。
+
+`canvas_generation_attempts.channel_id` 在受理时保存选定模型渠道 ID（仅用于服务端恢复，不对浏览器返回）；`repository/canvas_attempt_worker.go` 提供 pg advisory 锁（`hashtextextended('canvas-worker:'+id, 0)`）与可恢复视频列表查询（`ListRecoverableCanvasVideos`）。恢复调度启动即扫描，此后按 30 秒 ticker 调度，16 个 worker 逐批等待、每个最多 15 分钟，后续批次可能延迟。使用原渠道与原供应商 ID，缺单独 ID 时从已保存响应提取；不同 ID 拒绝结算，缺账单保持未确认。`started_at` 是准备标记，不是派发证明；processing 即使没有派发事实也不自动 POST，只有 queued 且没有派发／账单／供应商事实才允许首次执行。无供应商 ID 的未知结果／账单自动对账仍未实现，不能由本地字段推断上游未受理。
+
 新增 `storage_object_refs.ref_type=canvas_generation_attempt` 保护不可变请求输入，`canvas_generation_output` 保护输出；关系项目引用也覆盖当前及保留版本中的用户媒体。既有项目引用扫描不再替换存活关系项目引用。当前引用重建、删除保留策略与空间分类统计仍未完成端到端验证；已删除项目的任务／输出引用仍保留，不承诺自动回收。
 
 `cmd/canvas-graph-backfill` 是独立显式工具，默认 dry-run，使用专用 DSN 并实查数据库／schema。写入要求维护确认及空目标；无法关联的数据返回问题报告，不静默丢弃。本轮只使用临时隔离 PostgreSQL／独立 schema 验证事务，未启动业务应用、未操作线上数据库或对象存储。维护停写强制执行、完整真实样本校验及图片操作映射仍待补齐。
@@ -495,21 +499,21 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 
 ### video_tasks
 
-视频生成任务表。后端创建视频任务后写入该表，后台轮询器每 5 秒统一查询未完成任务并更新进度、完成地址或失败详情；前端刷新、切换页面或关闭浏览器不会影响后端继续轮询。
+视频生成任务表。平台 `/videos` 在联系供应商前事务保存本地任务、执行请求和输入文件引用，返回 `queued`；后台每 5 秒扫描数据库，原子认领后单次派发，并查询已知供应商任务。重启可接续未派发队列和已有供应商 ID 的查询；派发中断只标记待确认，绝不据缺失供应商 ID 重发。浏览器关闭不影响后台处理；浏览器直连与关系画布任务不在本次队列恢复范围。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `id` | string | 主键，本地任务 ID，优先使用上游 task ID |
+| `id` | string | 主键；平台受理使用独立本地客户端 ID，无客户端 ID 时生成 `client_video_task_` ID |
 | `user_id` | string | 用户 ID |
 | `user_display_name` | string | 用户显示名 |
 | `model` | string | 模型名称 |
 | `channel_id` | string | 模型渠道 ID |
 | `channel_name` | string | 模型渠道名称 |
 | `source` | string | 任务来源：`video-workbench`、`canvas` |
-| `source_id` | string | 来源内 ID，画布任务记录画布节点 ID，视频创作台为空 |
+| `source_id` | string | 来源内 ID，画布任务记录项目 ID，视频创作台为空 |
 | `upstream_task_id` | string | 上游任务 ID |
 | `upstream_video_id` | string | 上游视频 ID，例如 Agnes 的 `video_...` |
-| `status` | string | 状态：`queued`、`processing`、`completed`、`failed` |
+| `status` | string | `queued`、`dispatching`、`submitted`／`processing`、`submission_unknown`、`completed`、`failed`；待确认不是可自动重发的失败 |
 | `progress` | number | 生成进度，0-100 |
 | `seconds` | string | 视频秒数 |
 | `size` | string | 视频尺寸 |
@@ -518,6 +522,10 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `error` | text | 失败摘要 |
 | `error_detail` | text | 失败详情或最近一次轮询错误详情 |
 | `request_body` | text | 创建任务时的请求摘要 |
+| `request_payload` | bytea | 不可变可执行请求，仅服务端使用，不含渠道凭据，不返回浏览器 |
+| `request_content_type` | string | 执行请求类型，保留 multipart boundary |
+| `input_object_ids` | text | JSON 文件 ID 列表，受理同事务检查所有权并建立 `video_task` 引用 |
+| `dispatch_started_at` | string | 原子派发认领标记；写入后不自动再次提交供应商 |
 | `response_body` | text | 创建任务时的响应摘要 |
 | `last_response` | text | 最近一次状态响应摘要 |
 | `credits` | number | 已结算的实际算力点；受理和待核对阶段不把冻结金额记为已消费 |
@@ -530,7 +538,7 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `completed_at` | string | 完成时间 |
 | `last_polled_at` | string | 最近轮询时间 |
 
-后台轮询器按 `status + created_at` 查询未完成任务；旧数据库中如果残留废弃列，不再参与代码查询。
+后台按最近调度时间和创建时间分批扫描，更新调度时间避免旧任务阻塞后续任务。模型、原渠道、请求及派发标记不允许由后续进度保存覆盖。待确认或仍运行的持久任务不能删除；新持久任务不参与自动十分钟清理，终态显式删除同时释放输入引用。任务认领、账单预留和供应商 HTTP 不是跨系统事务，不保证供应商 exactly-once；崩溃遗留账单或未知结果需核对，不自动重发。
 
 ### video_generation_logs
 
@@ -813,3 +821,7 @@ AI 调用日志表。共享模型请求的 `billing_id` 关联本次预冻结账
 ### Anatomy HTML 作品字段补充
 
 `anatomy_projects` 新增 `html`（text，自包含交互作品，保存前校验并注入 CSP）和 `report`（text，制作与待验收说明）。与 SVG/内置 example 共用账号+项目 ID 权限隔离及更新时间；列表不返回 HTML 正文。新设计直接由 GORM 模型建表/更新，不增加旧数据迁移或兜底。
+
+### 老画布视频恢复标记
+
+`video_tasks.recovery_only` 为布尔列，非空，默认 `false`，只供服务端使用、不输出 JSON。显式恢复旧画布原任务时设为 `true`；没有可执行生成请求，不绑定新账单，派发认领拒绝该标记，计费终态处理直接跳过，终态自动清理排除该记录。恢复仅关联／查询原任务，不推断历史账单已经结算。启动时沿用现有 AutoMigrate 增加列，本轮未启动业务应用或执行业务数据库迁移。

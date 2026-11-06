@@ -9,7 +9,7 @@ function loadSubmission(deps, name = "submitGraphImage") {
     let declaration;
     function visit(item) {
         if (ts.isVariableDeclaration(item) && item.name.getText(ast) === name) {
-            declaration = `const ${item.getText(ast)}; exports.submit = ${name};`;
+            declaration = `exports.submit = ${item.initializer.arguments[0].getText(ast)};`;
         } else ts.forEachChild(item, visit);
     }
     visit(ast);

@@ -140,16 +140,7 @@ func GetUserVideoTask(userID string, id string) (model.VideoTask, bool, error) {
 	if err != nil || !found {
 		return task, found, err
 	}
-	task = normalizeStoredVideoTaskFailure(task)
-	if IsFailedVideoTaskStatus(task.Status) {
-		return task, true, nil
-	}
-	task = finalizeVideoTaskBilling(task)
-	stored, persistErr := EnsureVideoTaskStored(task)
-	if persistErr != nil {
-		return task, true, nil
-	}
-	return stored, true, nil
+	return normalizeStoredVideoTaskFailure(task), true, nil
 }
 
 func ListUserVideoTasks(userID string, source string, limit int) ([]map[string]any, error) {
@@ -193,6 +184,9 @@ func VideoTaskResponse(task model.VideoTask) map[string]any {
 		"updatedAt":     task.UpdatedAt,
 		"request_body":  task.RequestBody,
 	}
+	if task.Status == "submission_unknown" {
+		result["status_message"] = "视频提交结果尚未确认，请核对原任务，勿重复生成"
+	}
 	if task.VideoURL != "" && !IsFailedVideoTaskStatus(task.Status) {
 		result["url"] = task.VideoURL
 		result["video_url"] = task.VideoURL
@@ -223,6 +217,13 @@ func StartVideoTaskPoller(poll VideoTaskPollFunc) {
 	videoTaskPollerMu.Unlock()
 	videoTaskPollerOnce.Do(func() {
 		go runVideoTaskPoller()
+		go func() {
+			ticker := time.NewTicker(videoTaskPollInterval)
+			defer ticker.Stop()
+			for range ticker.C {
+				WakeVideoTaskPoller()
+			}
+		}()
 	})
 	WakeVideoTaskPoller()
 }
@@ -252,6 +253,10 @@ func runVideoTaskPoller() {
 	for range videoTaskPollWake {
 		for {
 			current := time.Now()
+			// 超过本地派发最长执行时间只标记待确认，不重新派发。
+			if err := repository.MarkInterruptedVideoDispatches(videoTaskTime(current.Add(-20*time.Minute)), now()); err != nil {
+				log.Printf("mark interrupted video dispatches failed err=%v", err)
+			}
 			tasks, err := repository.ListDueVideoTasks(200)
 			if err != nil {
 				log.Printf("list due video tasks failed err=%v", err)
@@ -276,10 +281,13 @@ func runVideoTaskPoller() {
 				lastCleanupAt = current
 			}
 			for _, task := range tasks {
+				if err := repository.TouchVideoTaskPoll(task.ID, videoTaskTime(current)); err != nil {
+					continue
+				}
 				outcome := firstVideoTaskValue(task.ProviderStatus, task.Status)
 				if IsCompletedVideoTaskStatus(outcome) || IsFailedVideoTaskStatus(outcome) {
 					finalizeVideoTaskBilling(task)
-					if IsFailedVideoTaskStatus(task.Status) || task.VideoURL != "" {
+					if IsFailedVideoTaskStatus(task.Status) || task.StorageKey != "" {
 						continue
 					}
 				}
@@ -291,6 +299,14 @@ func runVideoTaskPoller() {
 				}
 				go func(task model.VideoTask) {
 					defer inFlight.Delete(task.ID)
+					if IsCompletedVideoTaskStatus(task.Status) && task.VideoURL != "" {
+						_, _ = EnsureVideoTaskStored(task)
+						return
+					}
+					if !task.RecoveryOnly && task.Status == "queued" && len(task.RequestPayload) > 0 && task.DispatchStartedAt == "" {
+						dispatchQueuedVideoTask(task)
+						return
+					}
 					poll := currentVideoTaskPoller()
 					if poll == nil {
 						return
@@ -334,6 +350,9 @@ func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) e
 			update.Status = "completed"
 			update.Error = ""
 		}
+	}
+	if !found {
+		return nil
 	}
 	current := now()
 	task.Status = NormalizeVideoTaskStatus(firstVideoTaskValue(update.Status, task.Status))
@@ -403,6 +422,9 @@ func UpdateVideoTaskFromPoll(task model.VideoTask, update VideoTaskPollUpdate) e
 // Billing follows the provider outcome, not local downloading/storage success.
 // Repeated final events reuse the persisted charge and its immutable snapshot.
 func finalizeVideoTaskBilling(task model.VideoTask) model.VideoTask {
+	if task.RecoveryOnly {
+		return task
+	}
 	outcome := firstVideoTaskValue(task.ProviderStatus, task.Status)
 	if task.BillingID == "" || (!IsCompletedVideoTaskStatus(outcome) && !IsFailedVideoTaskStatus(outcome)) {
 		return task
@@ -466,6 +488,9 @@ func ShouldLogVideoPoll(status string, httpStatus int) bool {
 }
 
 func normalizeStoredVideoTaskFailure(task model.VideoTask) model.VideoTask {
+	if task.Status == "submission_unknown" {
+		return task
+	}
 	if IsFailedVideoTaskStatus(task.Status) || strings.TrimSpace(task.Error) != "" || strings.TrimSpace(task.LastResponse) == "" {
 		return task
 	}

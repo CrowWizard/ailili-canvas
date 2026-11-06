@@ -20,7 +20,7 @@ type RecoverVideoInput struct {
 	StorageKey string `json:"storageKey"`
 	TaskID     string `json:"taskId"`
 	VideoID    string `json:"videoId"`
-	Model      string `json:"model"`
+	Model      string `json:"-"`
 }
 
 type RecoveredVideo struct {
@@ -29,6 +29,7 @@ type RecoveredVideo struct {
 }
 
 var errVideoTaskNotReady = errors.New("上游视频任务尚未完成")
+var ErrVideoTaskNotFound = errors.New("视频任务不存在或无权访问")
 
 func IsStoredVideoURL(videoURL string) bool {
 	value := strings.TrimSpace(videoURL)
@@ -94,12 +95,15 @@ func RecoverVideoMedia(userID string, input RecoverVideoInput) (RecoveredVideo, 
 	input.TaskID = strings.TrimSpace(input.TaskID)
 	input.VideoID = strings.TrimSpace(input.VideoID)
 	input.Model = strings.TrimSpace(input.Model)
-	if recovered, ok := recoveredFromStored(input); ok {
-		return recovered, nil
+	if userID == "" || (input.TaskID == "" && input.VideoID == "") {
+		return RecoveredVideo{}, ErrVideoTaskNotFound
 	}
 	task, found, err := lookupVideoTaskForRecover(userID, input)
 	if err != nil {
 		return RecoveredVideo{}, err
+	}
+	if !found {
+		return RecoveredVideo{}, ErrVideoTaskNotFound
 	}
 	if found {
 		task = normalizeStoredVideoTaskFailure(task)
@@ -112,11 +116,9 @@ func RecoverVideoMedia(userID string, input RecoverVideoInput) (RecoveredVideo, 
 		if next, persistErr := EnsureVideoTaskStored(task); persistErr == nil && next.StorageKey != "" {
 			return RecoveredVideo{URL: next.VideoURL, StorageKey: next.StorageKey}, nil
 		}
-		if input.Model == "" {
-			input.Model = task.Model
-		}
-		input.TaskID = firstNonEmptyString(task.UpstreamTaskID, input.TaskID, task.ID)
-		input.VideoID = firstNonEmptyString(task.UpstreamVideoID, input.VideoID)
+		input.Model = task.Model
+		input.TaskID = task.ID
+		input.VideoID = task.UpstreamVideoID
 		if input.URL == "" {
 			input.URL = task.VideoURL
 		}
@@ -169,28 +171,25 @@ func lookupVideoTaskForRecover(userID string, input RecoverVideoInput) (model.Vi
 }
 
 func recoverVideoFromUpstream(userID string, input RecoverVideoInput) (RecoveredVideo, error) {
-	if input.Model == "" {
-		return RecoveredVideo{}, errors.New("视频缺少模型信息，无法从上游补回")
-	}
-	ids := uniqueNonEmptyStrings(input.VideoID, input.TaskID)
-	if len(ids) == 0 {
-		return RecoveredVideo{}, errors.New("视频缺少任务 ID，无法从上游补回")
-	}
-	user, found, err := repository.GetUserByID(userID)
+	task, known, err := lookupVideoTaskForRecover(userID, input)
 	if err != nil {
 		return RecoveredVideo{}, err
 	}
-	if !found {
-		return RecoveredVideo{}, errors.New("用户不存在")
+	if !known {
+		return RecoveredVideo{}, ErrVideoTaskNotFound
 	}
-	channel, err := PlatformModelChannel(model.PublicUser(user), input.Model)
+	ids := uniqueNonEmptyStrings(task.UpstreamVideoID, task.UpstreamTaskID)
+	if len(ids) == 0 {
+		return RecoveredVideo{}, errors.New("视频缺少任务 ID，无法从上游补回")
+	}
+	channel, err := VideoTaskChannel(task)
 	if err != nil {
 		return RecoveredVideo{}, err
 	}
 	client := HTTPClientForChannel(channel)
 	var lastErr error
 	for _, id := range ids {
-		if recovered, err := recoverVideoByUpstreamID(userID, input.Model, channel, client, id); err != nil {
+		if recovered, err := recoverVideoByUpstreamID(userID, task.Model, channel, client, id); err != nil {
 			lastErr = err
 		} else if recovered.StorageKey != "" {
 			return recovered, nil

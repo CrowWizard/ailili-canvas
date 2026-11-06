@@ -221,6 +221,9 @@ func (job agentMediaJob) referenceValue(ctx context.Context, metadata map[string
 		if err != nil {
 			return "", err
 		}
+		if !job.exec.Local && agentNumber(job.exec.Project["graphVersion"]) == 1 {
+			return "/api/files/" + id + "/content", nil
+		}
 		if job.kind == "video" && MediaIsAPIMartChannel(job.channel, agentMediaString(job.config["model"])) && !strings.HasPrefix(object.MimeType, "image/") {
 			access, err := IssueStorageObjectAccess(WithUser(ctx, job.exec.User), id, "upstream")
 			return access.URL, err
@@ -257,6 +260,23 @@ func (job agentMediaJob) referenceValue(ctx context.Context, metadata map[string
 	return content, nil
 }
 
+var agentMediaReferenceObjectReader = func(ctx context.Context, id string) ([]byte, string, error) {
+	object, err := ReadableStorageObject(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	stored, err := DownloadStorageObject(id, "")
+	if err != nil {
+		return nil, "", errors.New("参考素材读取失败")
+	}
+	defer stored.Stream.Close()
+	data, err := io.ReadAll(io.LimitReader(stored.Stream, 80<<20))
+	if err != nil {
+		return nil, "", errors.New("参考素材读取失败")
+	}
+	return data, MediaFirstNonEmpty(stored.Object.MimeType, object.MimeType), nil
+}
+
 func agentMediaReferenceData(ctx context.Context, value string) ([]byte, string, error) {
 	if strings.HasPrefix(value, "data:") {
 		header, encoded, ok := strings.Cut(value, ",")
@@ -266,6 +286,9 @@ func agentMediaReferenceData(ctx context.Context, value string) ([]byte, string,
 		mimeType := strings.TrimPrefix(strings.Split(header, ";")[0], "data:")
 		data, err := base64.StdEncoding.DecodeString(encoded)
 		return data, mimeType, err
+	}
+	if id := agentMediaReferenceStorageID(value); id != "" {
+		return agentMediaReferenceObjectReader(ctx, id)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, value, nil)
 	if err != nil {
@@ -285,6 +308,14 @@ func agentMediaReferenceData(ctx context.Context, value string) ([]byte, string,
 		mimeType = http.DetectContentType(data)
 	}
 	return data, mimeType, err
+}
+
+func agentMediaReferenceStorageID(value string) string {
+	id, own, err := storageMediaObjectID(value)
+	if err != nil || !own {
+		return ""
+	}
+	return id
 }
 
 func agentMediaDataURL(ctx context.Context, value string) (string, error) {

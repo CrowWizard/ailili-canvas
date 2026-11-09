@@ -56,6 +56,31 @@ func graphTestOutput(id string) CanvasAttemptResult {
 			MimeType: "text/plain", CreatedAt: "completed"}}}
 }
 
+func TestCanvasGraphVideoCapabilitySnapshotSurvivesProgress(t *testing.T) {
+	db, scope := canvasGraphTestDB(t)
+	change := graphTestChange(0, "a")
+	change.Nodes[0].NodeType = "video"
+	if _, err := applyCanvasGraph(db, scope, change); err != nil {
+		t.Fatal(err)
+	}
+	attempt := graphTestAttempt("video-rule")
+	attempt.Kind = "video"
+	attempt.VideoCapabilityJSON = `{"version":1,"template":"wan3.0-openai","limit":8}`
+	if err := createCanvasAttempt(db, attempt); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"processing", "failed"} {
+		if err := saveCanvasAttemptResult(db, scope, attempt.ID,
+			CanvasAttemptResult{Status: status, Progress: 20, UpdatedAt: status}); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := getCanvasAttempt(db, scope, attempt.ID)
+		if err != nil || snapshot.Attempt.VideoCapabilityJSON != attempt.VideoCapabilityJSON {
+			t.Fatalf("rule snapshot changed on %s: %+v %v", status, snapshot, err)
+		}
+	}
+}
+
 func TestCanvasGraphTransactionCASAndEndpointIsolation(t *testing.T) {
 	db, scope := canvasGraphTestDB(t)
 	change := graphTestChange(0, "a", "b")

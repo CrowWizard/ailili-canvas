@@ -161,15 +161,22 @@ func TestBillingConcurrentReservationsAndDuplicateFinalization(t *testing.T) {
 		t.Fatal(err)
 	}
 	billingAssertBalance(t, db, user.ID, 95, 84)
-	var consumeCount, refundCount int64
-	if err := db.Model(&model.CreditLog{}).Where("related_id = ? AND type = ?", charges[0].ID, model.CreditLogTypeAIConsume).Count(&consumeCount).Error; err != nil {
+	var settleCount, refundCount int64
+	if err := db.Model(&model.CreditLog{}).Where("related_id = ? AND type = ?", charges[0].ID, model.CreditLogTypeAISettle).Count(&settleCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Model(&model.CreditLog{}).Where("related_id = ? AND type = ?", charges[1].ID, model.CreditLogTypeAIRefund).Count(&refundCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if consumeCount != 1 || refundCount != 1 {
-		t.Fatalf("final logs = consume:%d refund:%d; want 1 each", consumeCount, refundCount)
+	if settleCount != 1 || refundCount != 1 {
+		t.Fatalf("final logs = settle:%d refund:%d; want 1 each", settleCount, refundCount)
+	}
+	var settlement model.CreditLog
+	if err := db.Where("related_id = ? AND type = ?", charges[0].ID, model.CreditLogTypeAISettle).First(&settlement).Error; err != nil {
+		t.Fatal(err)
+	}
+	if settlement.Amount != 5 || settlement.FrozenChange != -7 || settlement.Balance != 95 || settlement.FrozenBalance != 91 {
+		t.Fatalf("settlement log = %+v", settlement)
 	}
 }
 
@@ -212,7 +219,7 @@ func TestBillingConcurrentSettlementAndRefundHaveOneTerminalWinner(t *testing.T)
 	billingAssertBalance(t, db, user.ID, wantCredits, 0)
 	var terminalLogs int64
 	if err := db.Model(&model.CreditLog{}).Where("related_id = ? AND type IN ?", charge.ID,
-		[]model.CreditLogType{model.CreditLogTypeAIConsume, model.CreditLogTypeAIRefund}).Count(&terminalLogs).Error; err != nil {
+		[]model.CreditLogType{model.CreditLogTypeAISettle, model.CreditLogTypeAIRefund}).Count(&terminalLogs).Error; err != nil {
 		t.Fatal(err)
 	}
 	if terminalLogs != 1 {
@@ -252,6 +259,79 @@ func TestBillingPendingPaymentBlocksNewRequestsAndRetainsActualUsage(t *testing.
 		t.Fatalf("retried charge=%+v, err=%v", charge, err)
 	}
 	billingAssertBalance(t, db, user.ID, 5, 0)
+}
+
+func TestCleanupUserFrozenBillingChargesReleasesAllReservationsAndLegacyFrozenBalance(t *testing.T) {
+	db := billingTestDB(t)
+	user := billingTestUser(t, db, 100)
+	first, err := reserveBillingCharge(db, billingTestCharge(user.ID, 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := reserveBillingCharge(db, billingTestCharge(user.ID, 8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.User{}).Where("id = ?", user.ID).Update("frozen_credits", 25).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	charges, err := cleanupUserFrozenBillingCharges(db, user.ID, "cleanup", "admin cleanup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{first.ID: false, second.ID: false}
+	for _, charge := range charges {
+		if charge.Status != model.BillingRefunded {
+			t.Fatalf("charge not refunded: %+v", charge)
+		}
+		if _, ok := ids[charge.ID]; !ok {
+			t.Fatalf("unexpected charge returned: %s", charge.ID)
+		}
+		ids[charge.ID] = true
+	}
+	if len(charges) != 2 || !ids[first.ID] || !ids[second.ID] {
+		t.Fatalf("released charges = %+v", charges)
+	}
+	billingAssertBalance(t, db, user.ID, 100, 0)
+	var refunded int64
+	if err := db.Model(&model.BillingCharge{}).Where("user_id = ? AND status = ?", user.ID, model.BillingRefunded).Count(&refunded).Error; err != nil {
+		t.Fatal(err)
+	}
+	if refunded != 2 {
+		t.Fatalf("refunded charges = %d, want 2", refunded)
+	}
+	var logs int64
+	if err := db.Model(&model.CreditLog{}).Where("user_id = ? AND type = ?", user.ID, model.CreditLogTypeManualUnfreeze).Count(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if logs != 3 {
+		t.Fatalf("manual cleanup logs = %d, want 3", logs)
+	}
+	var orphanLog model.CreditLog
+	if err := db.Where("user_id = ? AND frozen_change = ? AND related_id = ''", user.ID, -5).First(&orphanLog).Error; err != nil {
+		t.Fatalf("legacy frozen balance cleanup log missing: %v", err)
+	}
+	if _, err := settleBillingCharge(db, first.ID, `{"late":true}`, 10, "", "late callback"); err != nil {
+		t.Fatalf("late settlement after cleanup: %v", err)
+	}
+	billingAssertBalance(t, db, user.ID, 100, 0)
+	other := billingTestUser(t, db, 20)
+	otherCharge, err := reserveBillingCharge(db, billingTestCharge(other.ID, 6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := cleanupUserFrozenBillingCharges(db, user.ID, "cleanup-again", "admin cleanup"); err != nil || len(got) != 0 {
+		t.Fatalf("idempotent cleanup = %d, %v", len(got), err)
+	}
+	billingAssertBalance(t, db, other.ID, 20, 6)
+	var otherPending int64
+	if err := db.Model(&model.BillingCharge{}).Where("id = ? AND status = ?", otherCharge.ID, model.BillingReserved).Count(&otherPending).Error; err != nil {
+		t.Fatal(err)
+	}
+	if otherPending != 1 {
+		t.Fatalf("other user's charge status count = %d, want 1", otherPending)
+	}
 }
 
 func TestBillingMissingUsageRemainsFrozenUntilExplicitRefund(t *testing.T) {
@@ -322,7 +402,7 @@ func TestBillingLogFailureRollsBackEveryMonetaryMutation(t *testing.T) {
 	if _, err := reserveBillingCharge(db, charge); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("ALTER TABLE credit_logs ADD CONSTRAINT reject_test_event CHECK (type <> 'ai_consume')").Error; err != nil {
+	if err := db.Exec("ALTER TABLE credit_logs ADD CONSTRAINT reject_test_event CHECK (type <> 'ai_settle')").Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := settleBillingCharge(db, charge.ID, `{"reported":true}`, 30, "", "settle"); err == nil {

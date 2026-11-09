@@ -15,7 +15,7 @@ func TestVideoTaskEnqueueImmutableAndSingleDispatch(t *testing.T) {
 	}
 	original := model.VideoTask{ID: "client_video_task_one", UserID: "owner", Model: "video",
 		ChannelID: "channel", Source: "video-workbench", Status: "queued", RequestContentType: "application/json",
-		RequestPayload: []byte(`{"model":"video","prompt":"original"}`)}
+		RequestPayload: []byte(`{"model":"video","prompt":"original"}`), VideoCapabilityJSON: `{"version":1,"limit":8}`}
 	var accepted atomic.Int32
 	var wg sync.WaitGroup
 	for range 10 {
@@ -40,9 +40,10 @@ func TestVideoTaskEnqueueImmutableAndSingleDispatch(t *testing.T) {
 		t.Fatalf("dispatches=%d", accepted.Load())
 	}
 	changed := original
+	changed.VideoCapabilityJSON = `{"version":1,"limit":30}`
 	changed.RequestPayload, changed.ChannelID = []byte(`{"prompt":"changed"}`), "other"
 	saved, err := enqueueVideoTask(db, changed)
-	if err != nil || string(saved.RequestPayload) != string(original.RequestPayload) || saved.ChannelID != "channel" {
+	if err != nil || string(saved.RequestPayload) != string(original.RequestPayload) || saved.ChannelID != "channel" || saved.VideoCapabilityJSON != original.VideoCapabilityJSON {
 		t.Fatal("duplicate replaced immutable snapshot", saved, err)
 	}
 	if saved.Status != "dispatching" {
@@ -51,10 +52,12 @@ func TestVideoTaskEnqueueImmutableAndSingleDispatch(t *testing.T) {
 	changed = saved
 	changed.Model, changed.ChannelID = "other-model", "other-channel"
 	changed.RequestPayload = []byte(`{"changed":true}`)
+	changed.VideoCapabilityJSON = "null"
 	changed.DispatchStartedAt = ""
 	preserved, err := saveVideoTask(db, changed)
 	if err != nil || preserved.Model != "video" || preserved.ChannelID != "channel" ||
-		string(preserved.RequestPayload) != string(original.RequestPayload) || preserved.DispatchStartedAt != "started" {
+		string(preserved.RequestPayload) != string(original.RequestPayload) || preserved.DispatchStartedAt != "started" ||
+		preserved.VideoCapabilityJSON != original.VideoCapabilityJSON {
 		t.Fatal("progress update changed execution identity", preserved, err)
 	}
 	changed.UserID = "foreign"

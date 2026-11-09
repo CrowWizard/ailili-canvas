@@ -153,10 +153,6 @@ func settleBillingCharge(db *gorm.DB, id, usageJSON string, actualCredits int, r
 			return tx.Save(charge).Error
 		}
 		user.FrozenCredits -= charge.ReservedCredits
-		if err := createBillingLog(tx, *user, *charge, model.CreditLogTypeAIUnfreeze, 0,
-			-charge.ReservedCredits, "模型账单结算解除冻结", updatedAt); err != nil {
-			return err
-		}
 		user.Credits -= actualCredits
 		charge.Status = model.BillingSettled
 		charge.Reason = reason
@@ -166,8 +162,8 @@ func settleBillingCharge(db *gorm.DB, id, usageJSON string, actualCredits int, r
 		if err := tx.Save(charge).Error; err != nil {
 			return err
 		}
-		return createBillingLog(tx, *user, *charge, model.CreditLogTypeAIConsume,
-			-actualCredits, 0, "模型调用按实际用量结算", updatedAt)
+		return createBillingLog(tx, *user, *charge, model.CreditLogTypeAISettle,
+			actualCredits, -charge.ReservedCredits, fmt.Sprintf("模型调用结算，最终花费 %d 点", actualCredits), updatedAt)
 	})
 }
 
@@ -402,4 +398,71 @@ func ListUserFrozenBillingCharges(userID string) ([]model.BillingCharge, error) 
 	var charges []model.BillingCharge
 	err = db.Where("user_id = ? AND status IN ?", userID, []model.BillingStatus{model.BillingReserved, model.BillingAwaitingUsage, model.BillingAwaitingPayment}).Order("created_at ASC").Find(&charges).Error
 	return charges, err
+}
+
+// CleanupUserFrozenBillingCharges atomically releases every non-terminal charge
+// and clears the user's remaining frozen balance for the verified admin action.
+func CleanupUserFrozenBillingCharges(userID, updatedAt, reason string) ([]model.BillingCharge, error) {
+	db, err := DB()
+	if err != nil {
+		return nil, err
+	}
+	return cleanupUserFrozenBillingCharges(db, userID, updatedAt, reason)
+}
+
+func cleanupUserFrozenBillingCharges(db *gorm.DB, userID, updatedAt, reason string) ([]model.BillingCharge, error) {
+	if db == nil || strings.TrimSpace(userID) == "" || strings.TrimSpace(updatedAt) == "" || strings.TrimSpace(reason) == "" {
+		return nil, ErrBillingInvariant
+	}
+	var charges []model.BillingCharge
+	err := db.Transaction(func(tx *gorm.DB) error {
+		user, err := lockBillingUser(tx, userID)
+		if err != nil {
+			return err
+		}
+		if !validBillingBalance(user) {
+			return ErrBillingInvariant
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND status IN ?", userID, []model.BillingStatus{model.BillingReserved, model.BillingAwaitingUsage, model.BillingAwaitingPayment}).
+			Order("created_at ASC").Find(&charges).Error; err != nil {
+			return err
+		}
+		remaining := user.FrozenCredits
+		for i := range charges {
+			charge := &charges[i]
+			if charge.ReservedCredits < 0 || charge.ReservedCredits > remaining {
+				return ErrBillingInvariant
+			}
+			remaining -= charge.ReservedCredits
+			user.FrozenCredits -= charge.ReservedCredits
+			charge.Status = model.BillingRefunded
+			charge.Reason = reason
+			charge.UpdatedAt = updatedAt
+			if err := tx.Save(charge).Error; err != nil {
+				return err
+			}
+			if err := createBillingLog(tx, user, *charge, model.CreditLogTypeManualUnfreeze, 0,
+				-charge.ReservedCredits, "批量清理冻结："+reason, updatedAt); err != nil {
+				return err
+			}
+		}
+		if user.FrozenCredits > 0 {
+			if err := tx.Create(&model.CreditLog{
+				ID: "credit-" + uuid.NewString(), UserID: user.ID,
+				Type: model.CreditLogTypeManualUnfreeze, Balance: user.Credits,
+				FrozenChange: -user.FrozenCredits, FrozenBalance: 0,
+				Remark: "批量清理无关联账单的历史冻结：" + reason, CreatedAt: updatedAt,
+			}).Error; err != nil {
+				return err
+			}
+		}
+		// 冻结余额可能包含历史遗留的无账单部分，验证通过后也必须一并清零。
+		user.FrozenCredits = 0
+		return saveBillingBalance(tx, user, updatedAt)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return charges, nil
 }

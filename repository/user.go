@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"gorm.io/gorm"
@@ -71,6 +72,43 @@ func GetUserByUsername(username string) (model.User, bool, error) {
 	return findUser(db, "username = ?", username)
 }
 
+func SetUserVIPExpiry(id, expiresAt, updatedAt string, result *model.User) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	if err := db.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{"vip_expires_at": expiresAt, "updated_at": updatedAt}).Error; err != nil {
+		return err
+	}
+	return db.Where("id = ?", id).First(result).Error
+}
+
+func ExtendUserVIP(id string, days int, currentTime time.Time, updatedAt string) (model.User, error) {
+	db, err := DB()
+	if err != nil {
+		return model.User{}, err
+	}
+	var updated model.User
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var user model.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&user).Error; err != nil {
+			return err
+		}
+		base := currentTime.UTC()
+		if expiry, parseErr := time.Parse(time.RFC3339Nano, user.VIPExpiresAt); parseErr == nil && expiry.After(base) {
+			base = expiry
+		}
+		user.VIPExpiresAt = base.AddDate(0, 0, days).Format(time.RFC3339Nano)
+		user.UpdatedAt = updatedAt
+		if err := tx.Model(&user).Updates(map[string]any{"vip_expires_at": user.VIPExpiresAt, "updated_at": updatedAt}).Error; err != nil {
+			return err
+		}
+		updated = user
+		return nil
+	})
+	return updated, err
+}
+
 // SaveUser 保存资料；已有用户的余额只能通过账本事务修改。
 func SaveUser(user model.User) (model.User, error) {
 	db, err := DB()
@@ -97,6 +135,7 @@ func saveUser(db *gorm.DB, user model.User) (model.User, error) {
 		user.FrozenCredits = current.FrozenCredits
 		user.InviterID = current.InviterID
 		user.AffCount = current.AffCount
+		user.VIPExpiresAt = current.VIPExpiresAt
 		return tx.Model(&model.User{}).Where("id = ?", user.ID).
 			Select("*").Omit("id", "credits", "frozen_credits", "inviter_id", "aff_count").Updates(&user).Error
 	})

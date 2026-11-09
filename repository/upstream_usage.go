@@ -61,13 +61,15 @@ func CreditLogTotals(start, end string) (added, recharged, consumed int64, err e
 	}
 	err = db.Model(&model.CreditLog{}).Select("type, COALESCE(SUM(amount), 0) AS amount").Where("created_at >= ? AND created_at < ?", start, end).Group("type").Scan(&rows).Error
 	for _, row := range rows {
-		if row.Amount > 0 {
+		if row.Amount > 0 && row.Type != model.CreditLogTypeAISettle {
 			added += row.Amount
 			if string(row.Type) == "recharge" {
 				recharged += row.Amount
 			}
 		}
-		if row.Type == model.CreditLogTypeAIConsume && row.Amount < 0 {
+		if row.Type == model.CreditLogTypeAISettle {
+			consumed += row.Amount
+		} else if row.Type == model.CreditLogTypeAIConsume && row.Amount < 0 {
 			consumed -= row.Amount
 		}
 	}
@@ -145,4 +147,12 @@ func SaveUsageReportDelivery(item model.UsageReportDelivery) error {
 		return err
 	}
 	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "kind"}, {Name: "period"}, {Name: "channel_id"}}, DoUpdates: clause.AssignmentColumns([]string{"sent_at", "last_error"})}).Create(&item).Error
+}
+
+func UpsertWangpaiUsageDays(items []model.WangpaiUsageDay) error {
+	db, err := DB()
+	if err != nil || len(items) == 0 {
+		return err
+	}
+	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "channel_id"}, {Name: "date"}}, DoUpdates: clause.AssignmentColumns([]string{"total", "done", "failed", "processing", "credits_spent", "synced_at"})}).Create(&items).Error
 }

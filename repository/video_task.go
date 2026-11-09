@@ -62,6 +62,9 @@ func saveVideoTask(db *gorm.DB, task model.VideoTask) (model.VideoTask, error) {
 			if task.BillingUsageJSON == "" {
 				task.BillingUsageJSON = existing.BillingUsageJSON
 			}
+			if task.MediaExpiredAt == "" {
+				task.MediaExpiredAt = existing.MediaExpiredAt
+			}
 			if existing.UpstreamTaskID != "" && task.UpstreamTaskID != "" && existing.UpstreamTaskID != task.UpstreamTaskID ||
 				existing.UpstreamVideoID != "" && task.UpstreamVideoID != "" && existing.UpstreamVideoID != task.UpstreamVideoID {
 				return errors.New("视频供应商任务标识不能变更")
@@ -70,6 +73,8 @@ func saveVideoTask(db *gorm.DB, task model.VideoTask) (model.VideoTask, error) {
 			task.RequestPayload, task.RequestContentType = existing.RequestPayload, existing.RequestContentType
 			task.InputObjectIDs, task.DispatchStartedAt = existing.InputObjectIDs, existing.DispatchStartedAt
 			task.Model, task.ChannelID = existing.Model, existing.ChannelID
+			task.UpstreamModel = existing.UpstreamModel
+			task.VideoCapabilityJSON = existing.VideoCapabilityJSON
 			task.ChannelName, task.UserChannelID = existing.ChannelName, existing.UserChannelID
 			task.CreatedAt = existing.CreatedAt
 			task.RecoveryOnly = existing.RecoveryOnly
@@ -110,6 +115,17 @@ func UpdateVideoTaskBillingCredits(id string, credits int) error {
 		return err
 	}
 	return db.Model(&model.VideoTask{}).Where("id = ?", id).Update("credits", credits).Error
+}
+
+// 只标记仍没有本地副本的任务，已转存成功的任务不受影响。
+func MarkVideoTaskMediaExpired(id, expiredAt string) error {
+	db, err := DB()
+	if err != nil {
+		return err
+	}
+	return db.Model(&model.VideoTask{}).
+		Where("id = ? AND (storage_key = '' OR storage_key IS NULL)", id).
+		Update("media_expired_at", expiredAt).Error
 }
 
 func GetVideoTask(id string) (model.VideoTask, bool, error) {
@@ -230,20 +246,10 @@ func ListDueVideoTasks(limit int) ([]model.VideoTask, error) {
 		limit = 100
 	}
 	var tasks []model.VideoTask
-	err = db.Where("(status = 'queued' AND dispatch_started_at = '' AND request_payload IS NOT NULL) OR (status IN ? AND (upstream_task_id <> '' OR upstream_video_id <> '')) OR (status = ? AND (storage_key = '' OR storage_key IS NULL)) OR (status IN ? AND billing_id IN (SELECT id FROM billing_charges WHERE status IN ?))", []string{"queued", "submitted", "submission_unknown", "in_progress", "processing", "running"}, "completed", []string{"completed", "failed"}, []model.BillingStatus{model.BillingReserved, model.BillingAwaitingUsage}).
+	err = db.Where("(status = 'queued' AND dispatch_started_at = '' AND request_payload IS NOT NULL) OR (status IN ? AND (upstream_task_id <> '' OR upstream_video_id <> '')) OR (status = ? AND (storage_key = '' OR storage_key IS NULL) AND (media_expired_at = '' OR media_expired_at IS NULL)) OR (status IN ? AND billing_id IN (SELECT id FROM billing_charges WHERE status IN ?))", []string{"queued", "submitted", "submission_unknown", "in_progress", "processing", "running"}, "completed", []string{"completed", "failed"}, []model.BillingStatus{model.BillingReserved, model.BillingAwaitingUsage}).
 		Order("last_polled_at ASC, created_at ASC").
 		Limit(limit).
 		Find(&tasks).Error
-	return tasks, err
-}
-
-func ListVideoTasksMissingStorage() ([]model.VideoTask, error) {
-	db, err := DB()
-	if err != nil {
-		return nil, err
-	}
-	var tasks []model.VideoTask
-	err = db.Where("status = ? AND video_url <> '' AND (storage_key = '' OR storage_key IS NULL)", "completed").Find(&tasks).Error
 	return tasks, err
 }
 

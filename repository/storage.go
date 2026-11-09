@@ -18,6 +18,9 @@ func SaveStorageObject(object model.StorageObject, job *model.StorageThumbnailJo
 		if err := tx.Save(&object).Error; err != nil {
 			return err
 		}
+		if err := enqueueStorageDuration(tx, object); err != nil {
+			return err
+		}
 		return saveStorageThumbnailJob(tx, job)
 	})
 	return object, err

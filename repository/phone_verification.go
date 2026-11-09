@@ -29,6 +29,14 @@ var phoneVerificationTimezone = time.FixedZone("Asia/Shanghai", 8*60*60)
 // ReservePhoneVerification charges both quotas before contacting the provider.
 // A pending hash can never be used to bind a phone, including after a crash.
 func ReservePhoneVerification(ctx context.Context, userID, phone, codeHash string) error {
+	return reservePhoneVerification(ctx, userID, phone, codeHash, false)
+}
+
+func ReserveAdminPhoneVerification(ctx context.Context, userID, phone, codeHash string) error {
+	return reservePhoneVerification(ctx, userID, phone, codeHash, true)
+}
+
+func reservePhoneVerification(ctx context.Context, userID, phone, codeHash string, allowBound bool) error {
 	if userID == "" || phone == "" || codeHash == "" || strings.HasPrefix(codeHash, phoneVerificationPendingPrefix) {
 		return ErrPhoneVerificationInvalid
 	}
@@ -37,7 +45,7 @@ func ReservePhoneVerification(ctx context.Context, userID, phone, codeHash strin
 		return err
 	}
 	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := lockPhoneVerificationAccount(tx, userID); err != nil {
+		if _, err := lockPhoneVerificationAccountForReservation(tx, userID, phone, allowBound); err != nil {
 			return err
 		}
 		quota, err := lockPhoneVerificationQuota(tx, phone)
@@ -209,7 +217,7 @@ func consumePhoneVerification(database *gorm.DB, userID, phone string, inviteRew
 	return outcome
 }
 
-func lockPhoneVerificationAccount(tx *gorm.DB, userID string) (model.PromotionAccount, error) {
+func lockPhoneVerificationAccountForReservation(tx *gorm.DB, userID, phone string, allowBound bool) (model.PromotionAccount, error) {
 	var user model.User
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", userID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && user.Status != "" && user.Status != model.UserStatusActive) {
@@ -226,7 +234,10 @@ func lockPhoneVerificationAccount(tx *gorm.DB, userID string) (model.PromotionAc
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "user_id = ?", userID).Error; err != nil {
 		return account, err
 	}
-	if account.PhoneVerifiedAt != "" || (account.Phone != nil && *account.Phone != "") {
+	if allowBound && (user.Role != model.UserRoleAdmin || account.Phone == nil || *account.Phone != phone || account.PhoneVerifiedAt == "") {
+		return account, ErrPhoneVerificationUser
+	}
+	if !allowBound && (account.PhoneVerifiedAt != "" || (account.Phone != nil && *account.Phone != "")) {
 		return account, ErrPhoneVerificationBound
 	}
 	return account, nil

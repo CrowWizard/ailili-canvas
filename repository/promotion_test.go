@@ -38,6 +38,35 @@ func promotionTestAccount(t *testing.T, db *gorm.DB, userID, status string, rate
 	return account
 }
 
+func TestAdminPhoneVerificationReservationRequiresBoundAdminPhone(t *testing.T) {
+	db := promotionTestDB(t)
+	admin := billingTestUser(t, db, 0)
+	admin.Role = model.UserRoleAdmin
+	if err := db.Model(&admin).Update("role", model.UserRoleAdmin).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := promotionTestAccount(t, db, admin.ID, "none", 0)
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		_, err := lockPhoneVerificationAccountForReservation(tx, admin.ID, *account.Phone, true)
+		return err
+	}); err != nil {
+		t.Fatalf("bound administrator phone rejected: %v", err)
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		_, err := lockPhoneVerificationAccountForReservation(tx, admin.ID, "other-phone", true)
+		return err
+	}); !errors.Is(err, ErrPhoneVerificationUser) {
+		t.Fatalf("unbound number error = %v", err)
+	}
+	regular := billingTestUser(t, db, 0)
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		_, err := lockPhoneVerificationAccountForReservation(tx, regular.ID, "other-phone", true)
+		return err
+	}); !errors.Is(err, ErrPhoneVerificationUser) {
+		t.Fatalf("non-admin error = %v", err)
+	}
+}
+
 func promotionTestCustomer(t *testing.T, db *gorm.DB, inviterID string, credits int) model.User {
 	t.Helper()
 	user := billingTestUser(t, db, credits)

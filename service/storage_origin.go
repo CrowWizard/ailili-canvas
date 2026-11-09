@@ -8,6 +8,11 @@ import (
 	"github.com/CrowWizard/canvas/repository"
 )
 
+func jsonString(value any) string {
+	text, _ := value.(string)
+	return strings.TrimSpace(text)
+}
+
 type storageOriginRef = StorageOriginRef
 
 func syncCanvasStorageOrigins(userID, projectID, raw string) {

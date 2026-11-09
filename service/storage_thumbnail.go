@@ -159,6 +159,7 @@ func completeUploadedStorageObject(ctx context.Context, object model.StorageObje
 	if err != nil {
 		return result, err
 	}
+	result.DurationMs = object.DurationMs
 	if job := newStorageThumbnailJob(object); job != nil {
 		statuses, queueErr := repository.StorageThumbnailStatuses([]string{object.ID})
 		result.ThumbnailStatus = statuses[object.ID]

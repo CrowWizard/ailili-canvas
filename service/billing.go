@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/CrowWizard/canvas/model"
 	"github.com/CrowWizard/canvas/repository"
@@ -362,7 +361,8 @@ type UserFrozenCleanupItem struct {
 }
 
 func PreviewUserFrozenCleanup(ctx context.Context, userID string) (UserFrozenCleanupPreview, error) {
-	if _, exists, err := repository.GetUserByID(userID); err != nil {
+	user, exists, err := repository.GetUserByID(userID)
+	if err != nil {
 		return UserFrozenCleanupPreview{}, err
 	} else if !exists {
 		return UserFrozenCleanupPreview{}, errors.New("用户不存在")
@@ -374,26 +374,13 @@ func PreviewUserFrozenCleanup(ctx context.Context, userID string) (UserFrozenCle
 	if err != nil {
 		return UserFrozenCleanupPreview{}, err
 	}
-	preview := UserFrozenCleanupPreview{Total: len(charges)}
+	preview := UserFrozenCleanupPreview{Total: len(charges), Credits: user.FrozenCredits, Charges: make([]UserFrozenCleanupItem, 0, len(charges))}
+	if user.FrozenCredits > 0 {
+		preview.Eligible = 1
+	}
 	for _, charge := range charges {
 		item := UserFrozenCleanupItem{ID: charge.ID, Status: charge.Status, Credits: charge.ReservedCredits}
-		switch {
-		case charge.Status == model.BillingAwaitingPayment:
-			item.Reason = "待补足余额，需先人工核对"
-		case charge.Status != model.BillingReserved && charge.Status != model.BillingAwaitingUsage:
-			item.Reason = "账单状态不允许释放"
-		case charge.Type == model.AIModelTypeVideo:
-			item.Reason = "视频账单需单独核对任务状态"
-		case func() bool {
-			t, err := time.Parse(time.RFC3339Nano, charge.CreatedAt)
-			return err != nil || time.Since(t) < time.Hour
-		}():
-			item.Reason = "未满一小时"
-		default:
-			item.Eligible = true
-			preview.Eligible++
-			preview.Credits += charge.ReservedCredits
-		}
+		item.Eligible = true
 		preview.Charges = append(preview.Charges, item)
 	}
 	return preview, nil
@@ -412,24 +399,14 @@ func CleanupUserFrozenCredits(ctx context.Context, userID, code string) (UserFro
 	} else if !exists {
 		return UserFrozenCleanupPreview{}, errors.New("用户不存在")
 	}
-	preview, err := PreviewUserFrozenCleanup(ctx, userID)
+	releasedReason := "管理员 " + admin.ID + " 短信验证后批量清理当前用户全部冻结"
+	charges, err := repository.CleanupUserFrozenBillingCharges(userID, now(), releasedReason)
 	if err != nil {
-		return preview, err
+		return UserFrozenCleanupPreview{}, billingServiceError(err)
 	}
-	for i := range preview.Charges {
-		item := &preview.Charges[i]
-		if !item.Eligible {
-			continue
-		}
-		if _, err := repository.ManualUnfreezeBillingCharge(item.ID, now(), "管理员短信验证后批量清理当前用户冻结"); err != nil {
-			item.Eligible = false
-			item.Reason = "处理失败：" + err.Error()
-			preview.Eligible--
-			preview.Credits -= item.Credits
-		} else {
-			item.Eligible = false
-			item.Reason = "已解除冻结"
-		}
+	preview := UserFrozenCleanupPreview{Total: len(charges), Credits: 0, Charges: make([]UserFrozenCleanupItem, 0, len(charges))}
+	for _, charge := range charges {
+		preview.Charges = append(preview.Charges, UserFrozenCleanupItem{ID: charge.ID, Status: charge.Status, Credits: charge.ReservedCredits, Reason: "已解除冻结"})
 	}
 	return preview, nil
 }

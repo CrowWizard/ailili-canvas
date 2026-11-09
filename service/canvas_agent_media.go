@@ -140,8 +140,22 @@ func SubmitAgentMedia(ctx context.Context, exec *AgentExecution, action AgentAct
 		} else if kind == "audio" {
 			job.audioTask, err = CreateCanvasAudioTask(CanvasAudioTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), SourceID: agentMediaString(project["id"]), NodeID: id, ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Prompt: agentMediaString(m["prompt"]), RequestBody: summary})
 		} else {
+			request, prepareErr := job.buildRequest(WithUser(ctx, exec.User), target)
+			if prepareErr != nil {
+				return nil, prepareErr
+			}
+			rule, prepareErr := resolveVideoRequestCapability(request)
+			if prepareErr != nil {
+				return nil, prepareErr
+			}
+			if prepareErr = validateVideoRequest(rule, request.Body, request.ContentType); prepareErr != nil {
+				return nil, prepareErr
+			}
+			snapshot, _ := json.Marshal(rule)
+			request.VideoCapabilityJSON = string(snapshot)
+			job.preparedVideoRequest = &request
 			agentManagedMediaTasks.Store(taskID, true)
-			job.videoTask, err = CreateVideoTask(VideoTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Source: "canvas", SourceID: agentMediaString(project["id"]), ClientTaskID: taskID, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Status: "queued", RequestBody: summary})
+			job.videoTask, err = CreateVideoTask(VideoTaskCreateInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), Source: "canvas", SourceID: agentMediaString(project["id"]), ClientTaskID: taskID, Model: modelName, UpstreamModel: channel.UpstreamModel(modelName), ChannelID: channel.ID, ChannelName: channel.Name, Status: "queued", RequestBody: summary, VideoCapabilityJSON: request.VideoCapabilityJSON})
 			if err != nil {
 				agentManagedMediaTasks.Delete(taskID)
 			}
@@ -254,6 +268,7 @@ type agentMediaJob struct {
 	imageTask                    model.CanvasImageTask
 	audioTask                    model.CanvasAudioTask
 	videoTask                    model.VideoTask
+	preparedVideoRequest         *CanvasMediaRequest
 	billing                      *ModelBilling
 }
 
@@ -273,11 +288,18 @@ func (job agentMediaJob) run() {
 		failPrepare(errors.New("媒体节点已删除，任务未提交"))
 		return
 	}
-	request, err := job.buildRequest(ctx, node)
+	var request CanvasMediaRequest
+	var err error
+	if job.preparedVideoRequest != nil {
+		request = *job.preparedVideoRequest
+	} else {
+		request, err = job.buildRequest(ctx, node)
+	}
 	if err != nil {
 		failPrepare(err)
 		return
 	}
+	ctx = withRequestedMediaDuration(ctx, request.Body, request.ContentType)
 	if job.kind == "image" {
 		job.imageTask.Endpoint = request.Endpoint
 		job.imageTask.ContentType = request.ContentType
@@ -375,7 +397,11 @@ func (job agentMediaJob) run() {
 			}
 			durationMs = int64(duration * 1000)
 		}
-		uploaded, err = job.persistOutput(ctx, payload, responseType)
+		persistCtx := ctx
+		if job.kind == "audio" {
+			persistCtx = withGeneratedMediaDuration(ctx, durationMs)
+		}
+		uploaded, err = job.persistOutput(persistCtx, payload, responseType)
 		if err != nil {
 			job.finishFailure(ctx, err)
 			return
@@ -615,7 +641,8 @@ func (job agentMediaJob) persistOutput(ctx context.Context, data []byte, mimeTyp
 }
 
 func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
-	parsed := MediaParseVideoTaskPayload(payload, job.videoTask.Model)
+	upstreamModel := MediaFirstNonEmpty(job.videoTask.UpstreamModel, job.channel.UpstreamModel(job.videoTask.Model))
+	parsed := MediaParseVideoTaskPayload(payload, upstreamModel)
 	if parsed.UpstreamTaskID == "" && parsed.UpstreamVideoID == "" && parsed.VideoURL == "" {
 		job.retainVideoOutcome(ctx, errors.New("视频接口没有返回任务 ID"))
 		return
@@ -672,7 +699,7 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
 		}
 		if IsCompletedVideoTaskStatus(parsed.Status) {
 			id := MediaFirstNonEmpty(job.videoTask.UpstreamTaskID, job.videoTask.UpstreamVideoID)
-			url := MediaResolveAIProxyURL(job.channel, job.videoTask.Model, "/videos/"+id+"/content")
+			url := MediaResolveAIProxyURL(job.channel, upstreamModel, "/videos/"+id+"/content")
 			data, mimeType, err := job.downloadProviderVideo(ctx, url)
 			if err == nil && len(data) > 0 {
 				job.completeVideo(ctx, data, mimeType)
@@ -697,11 +724,11 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
 		case <-time.After(5 * time.Second):
 		}
 		id := MediaFirstNonEmpty(job.videoTask.UpstreamTaskID, job.videoTask.UpstreamVideoID)
-		if MediaIsAgnesVideoModel(job.videoTask.Model) && strings.HasPrefix(job.videoTask.UpstreamVideoID, "video_") {
+		if MediaIsAgnesVideoModel(upstreamModel) && strings.HasPrefix(job.videoTask.UpstreamVideoID, "video_") {
 			id = job.videoTask.UpstreamVideoID
 		}
-		path := MediaResolveAIProxyPath(job.channel, job.videoTask.Model, "/videos/"+id)
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, MediaResolveAIProxyURL(job.channel, job.videoTask.Model, path), nil)
+		path := MediaResolveAIProxyPath(job.channel, upstreamModel, "/videos/"+id)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, MediaResolveAIProxyURL(job.channel, upstreamModel, path), nil)
 		if err != nil {
 			job.retainVideoOutcome(ctx, errors.New("视频任务查询地址无效"))
 			return
@@ -730,10 +757,10 @@ func (job agentMediaJob) runVideo(ctx context.Context, payload []byte) {
 			logPoll(response.StatusCode, body, MediaReadUpstreamAIErrorMessage(body, response.StatusCode))
 			continue
 		}
-		transformed := MediaTransformVideoStatusPayload(body, request, job.channel, job.videoTask.Model)
+		transformed := MediaTransformVideoStatusPayload(body, request, job.channel, upstreamModel)
 		payload = MediaPreserveBillingUsage(body, transformed)
-		parsed = MediaParseVideoTaskPayload(payload, job.videoTask.Model)
-		if message := MediaReadVideoStatusErrorMessage(body, transformed, job.channel, job.videoTask.Model); message != "" {
+		parsed = MediaParseVideoTaskPayload(payload, upstreamModel)
+		if message := MediaReadVideoStatusErrorMessage(body, transformed, job.channel, upstreamModel); message != "" {
 			parsed.Status = "failed"
 			parsed.Error = message
 		}
@@ -948,7 +975,7 @@ func (job agentMediaJob) completeVideo(ctx context.Context, data []byte, mimeTyp
 		job.retainVideoOutcome(ctx, err)
 		return
 	}
-	uploaded, err := job.persistOutput(ctx, data, mimeType)
+	uploaded, err := job.persistOutput(withGeneratedMediaDuration(ctx, durationMilliseconds(duration)), data, mimeType)
 	if err != nil {
 		job.retainVideoOutcome(ctx, err)
 		return

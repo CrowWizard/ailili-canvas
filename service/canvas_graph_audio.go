@@ -121,6 +121,7 @@ func runCanvasGraphAudio(user model.AuthUser, channel model.ModelChannel, modelN
 	attempt model.CanvasGenerationAttempt, body []byte) {
 	ctx, cancel := context.WithTimeout(WithUser(context.Background(), user), 15*time.Minute)
 	defer cancel()
+	ctx = withRequestedMediaDuration(ctx, body, "application/json")
 	result := repository.CanvasAttemptResult{Status: "processing", StartedAt: now()}
 	if err := SaveCanvasGenerationResult(ctx, attempt.ProjectID, attempt.ID, result); err != nil {
 		log.Printf("canvas attempt start save failed: attempt=%q", attempt.ID)
@@ -166,7 +167,7 @@ func persistCanvasGraphAudio(ctx context.Context, payload []byte, contentType st
 	if err != nil {
 		return CanvasAudioResult{}, err
 	}
-	object, err := storeCanvasGraphAudio(ctx, playable, mediaType)
+	object, err := storeCanvasGraphAudio(withGeneratedMediaDuration(ctx, duration), playable, mediaType)
 	if err != nil {
 		return CanvasAudioResult{}, err
 	}

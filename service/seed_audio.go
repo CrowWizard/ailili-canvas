@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -144,21 +145,7 @@ func prepareSeedAudioRequest(ctx context.Context, body []byte) ([]byte, seedAudi
 			ref.ImageData, ref.ImageURL = base64.StdEncoding.EncodeToString(data), ""
 		} else {
 			audios++
-			if strings.Contains(mimeType, "pcm") {
-				return nil, config, errors.New("裸 PCM 参考缺少格式信息，请转换为 WAV 后使用")
-			}
-			detected := http.DetectContentType(data)
-			if detected != "audio/mpeg" && detected != "audio/wave" && detected != "audio/wav" && detected != "application/ogg" && detected != "audio/ogg" {
-				return nil, config, errors.New("参考音频须为可解码的 MP3、WAV 或 OGG Opus；裸 PCM 请先转为 WAV")
-			}
-			_, _, duration, err := probeAgentMedia(ctx, data, false)
-			if err != nil {
-				return nil, config, err
-			}
-			if duration <= 0 || duration > 30 {
-				return nil, config, errors.New("Seed-Audio 单条参考音频须在 30 秒以内")
-			}
-			if err = seedAudioDecode(ctx, data); err != nil {
+			if err = validateSeedAudioReference(ctx, data, mimeType, index+1); err != nil {
 				return nil, config, err
 			}
 			ref.AudioData, ref.AudioURL = base64.StdEncoding.EncodeToString(data), ""
@@ -178,6 +165,49 @@ func prepareSeedAudioRequest(ctx context.Context, body []byte) ([]byte, seedAudi
 	}
 	encoded, err := json.Marshal(request)
 	return encoded, config, err
+}
+
+type seedAudioReferenceError struct {
+	Index, Bytes               int
+	DeclaredMime, DetectedMime string
+	Cause                      error
+}
+
+func (err *seedAudioReferenceError) Error() string {
+	return fmt.Sprintf("第 %d 条参考音频：%s", err.Index, err.Cause.Error())
+}
+
+func (err *seedAudioReferenceError) Unwrap() error { return err.Cause }
+
+func validateSeedAudioReference(ctx context.Context, data []byte, mimeType string, index int) error {
+	declared, _, _ := mime.ParseMediaType(mimeType)
+	detected := http.DetectContentType(data)
+	diagnostic := &seedAudioReferenceError{
+		Index: index, Bytes: len(data), DeclaredMime: declared, DetectedMime: detected,
+	}
+	if strings.Contains(declared, "pcm") {
+		diagnostic.Cause = errors.New("裸 PCM 参考缺少格式信息，请转换为 WAV 后使用")
+		return diagnostic
+	}
+	if detected != "audio/mpeg" && detected != "audio/wave" && detected != "audio/wav" &&
+		detected != "application/ogg" && detected != "audio/ogg" {
+		diagnostic.Cause = errors.New("文件内容未识别为 MP3、WAV 或 OGG Opus，请检查实际文件格式；裸 PCM 请先转为 WAV")
+		return diagnostic
+	}
+	_, _, duration, err := probeAgentMedia(ctx, data, false)
+	if err != nil {
+		diagnostic.Cause = err
+		return diagnostic
+	}
+	if duration <= 0 || duration > 30 {
+		diagnostic.Cause = errors.New("Seed-Audio 单条参考音频须在 30 秒以内")
+		return diagnostic
+	}
+	if err = seedAudioDecode(ctx, data); err != nil {
+		diagnostic.Cause = err
+		return diagnostic
+	}
+	return nil
 }
 
 func seedAudioReferenceBytes(ctx context.Context, value string) ([]byte, string, error) {
@@ -303,6 +333,11 @@ func finishSeedAudioResponse(ctx context.Context, payload []byte, config seedAud
 	if err != nil {
 		return nil, "", err
 	}
+	return finishSeedAudioData(ctx, data, response.Duration, response.OriginalDuration, response.Subtitle, config, result)
+}
+
+func finishSeedAudioData(ctx context.Context, data []byte, reportedDuration, originalDuration float64, subtitleData json.RawMessage, config seedAudioConfig, result *CanvasAudioResult) ([]byte, string, error) {
+	var err error
 	if len(data) == 0 {
 		return nil, "", errors.New("Seed-Audio 没有返回可核实音频")
 	}
@@ -313,7 +348,7 @@ func finishSeedAudioResponse(ctx context.Context, payload []byte, config seedAud
 	if err != nil {
 		return nil, "", err
 	}
-	if duration <= 0 || response.Duration <= 0 || response.OriginalDuration <= 0 || !seedAudioFinite(response.Duration) || !seedAudioFinite(response.OriginalDuration) {
+	if duration <= 0 || reportedDuration <= 0 || originalDuration <= 0 || !seedAudioFinite(reportedDuration) || !seedAudioFinite(originalDuration) {
 		return nil, "", errors.New("Seed-Audio 返回的时长无效")
 	}
 	mimeType := http.DetectContentType(data)
@@ -327,7 +362,7 @@ func finishSeedAudioResponse(ctx context.Context, payload []byte, config seedAud
 		return nil, "", errors.New("Seed-Audio 返回无法识别的音频文件")
 	}
 	result.DurationMs = int64(math.Round(duration * 1000))
-	result.OriginalDurationMs = int64(math.Round(response.OriginalDuration * 1000))
+	result.OriginalDurationMs = int64(math.Round(originalDuration * 1000))
 	if config.Format == "pcm" {
 		encodeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
@@ -350,16 +385,16 @@ func finishSeedAudioResponse(ctx context.Context, payload []byte, config seedAud
 	if ext == "ogg_opus" {
 		ext = "ogg"
 	}
-	uploaded, err := UploadStorageObject(ctx, "seed-audio."+ext, mimeType, data)
+	uploaded, err := UploadStorageObject(withGeneratedMediaDuration(ctx, result.DurationMs), "seed-audio."+ext, mimeType, data)
 	if err != nil {
 		return nil, "", err
 	}
 	result.URL, result.StorageKey, result.MimeType, result.Bytes = uploaded.URL, uploaded.StorageKey, uploaded.MimeType, uploaded.Bytes
-	if config.EnableSubtitle && len(response.Subtitle) > 0 && string(response.Subtitle) != "null" {
-		if !json.Valid(response.Subtitle) {
+	if config.EnableSubtitle && len(subtitleData) > 0 && string(subtitleData) != "null" {
+		if !json.Valid(subtitleData) {
 			return nil, "", errors.New("Seed-Audio 字幕数据无效")
 		}
-		subtitle, err := UploadStorageObject(ctx, "seed-audio-subtitle.json", "application/json", response.Subtitle)
+		subtitle, err := UploadStorageObject(ctx, "seed-audio-subtitle.json", "application/json", subtitleData)
 		if err != nil {
 			return nil, "", err
 		}

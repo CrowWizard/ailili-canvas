@@ -192,6 +192,8 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			}
 			defer release()
 		}
+		upstreamModel := ch.UpstreamModel(modelName)
+		input["model"] = upstreamModel
 		restrictCanvasAgentToolDeclarations(input)
 		if IsGeminiChannel(ch) {
 			body, e = json.Marshal(input)
@@ -222,10 +224,11 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			}
 		}
 		if IsGeminiChannel(ch) {
-			upstreamURL = strings.TrimRight(ch.BaseURL, "/") + path
-			if !strings.Contains(upstreamURL, "/v1beta/") {
-				upstreamURL = strings.TrimRight(ch.BaseURL, "/") + "/v1beta/models/" + url.PathEscape(modelName) + ":generateContent"
+			action := "generateContent"
+			if conversion.stream {
+				action = "streamGenerateContent"
 			}
+			upstreamURL = BuildModelChannelURL(ch, GeminiModelActionPath(upstreamModel, action))
 			if r.URL.RawQuery != "" {
 				upstreamURL += "?" + r.URL.RawQuery
 			}
@@ -258,7 +261,7 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			if inferenceLog.response != nil {
 				upstreamStatus = inferenceLog.response.status
 			}
-			metadata, _ := json.Marshal(map[string]any{"localHttpStatus": status, "statusMeaning": "status is upstream HTTP only; localHttpStatus is adapter outcome"})
+			metadata, _ := json.Marshal(map[string]any{"upstreamModel": upstreamModel, "localHttpStatus": status, "statusMeaning": "status is upstream HTTP only; localHttpStatus is adapter outcome"})
 			SaveAICallLog(AICallLogInput{UserID: exec.User.ID, UserDisplayName: firstNonEmpty(exec.User.DisplayName, exec.User.Username), BillingID: billing.ID(), Endpoint: "canvas-agent" + endpoint, Method: http.MethodPost, Model: modelName, ChannelID: ch.ID, ChannelName: ch.Name, RequestBody: inferenceLog.RequestBody(), ResponseBody: inferenceLog.ResponseBody(), Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), Error: errorText, Metadata: string(metadata)})
 		}
 		fail := func(status int, message string, err error) {
@@ -274,7 +277,11 @@ func openCanvasAgentProviderProxy(runCtx context.Context, exec *AgentExecution, 
 			billing = nil
 			if shared {
 				var err error
-				billing, err = BeginModelBilling(exec.User.ID, modelName, endpoint, body, "application/json")
+				billingInput := map[string]any{}
+				_ = json.Unmarshal(body, &billingInput)
+				billingInput["model"] = modelName
+				billingBody, _ := json.Marshal(billingInput)
+				billing, err = BeginModelBilling(exec.User.ID, modelName, endpoint, billingBody, "application/json")
 				return err
 			}
 			return nil

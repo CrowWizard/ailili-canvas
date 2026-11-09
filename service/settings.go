@@ -44,6 +44,9 @@ func AdminSettings() (model.Settings, error) {
 }
 
 func SavePrivateSettings(private model.PrivateSetting) (model.PrivateSetting, error) {
+	if err := validateModelChannelAliases(private.Channels); err != nil {
+		return model.PrivateSetting{}, err
+	}
 	saved, err := repository.GetSettings()
 	if err != nil {
 		return model.PrivateSetting{}, err
@@ -54,6 +57,9 @@ func SavePrivateSettings(private model.PrivateSetting) (model.PrivateSetting, er
 	settings.Private.Storage = saved.Private.Storage
 	keepPrivateAPIKeys(&settings, saved)
 	keepPrivateStorageSecrets(&settings, saved)
+	if err := validateConfiguredVideoChannels(settings.Private.Channels); err != nil {
+		return model.PrivateSetting{}, err
+	}
 	result, err := repository.SavePrivateSettings(settings.Private, now())
 	if err == nil {
 		RefreshPromptSyncScheduler()
@@ -189,6 +195,35 @@ func normalizePublicSettingWithChannels(setting model.PublicSetting, channels []
 	setting.ModelChannel.DefaultAudioModel = repairDefaultModel(setting.ModelChannel.DefaultAudioModel, setting.ModelChannel.AvailableModels, isAudioModelName)
 	setting.ModelChannel.DefaultModel = repairDefaultModel(setting.ModelChannel.DefaultModel, setting.ModelChannel.AvailableModels, isTextModelName)
 	return setting
+}
+
+func validateModelChannelAliases(channels []model.ModelChannel) error {
+	for i, channel := range channels {
+		if len(channel.ModelAliases) == 0 {
+			continue
+		}
+		upstreams := make(map[string]bool, len(channel.Models))
+		for _, name := range channel.Models {
+			upstreams[name] = true
+		}
+		for upstream, alias := range channel.ModelAliases {
+			if !upstreams[upstream] {
+				return fmt.Errorf("渠道 %d 模型别名引用了未配置的上游模型 %q", i+1, upstream)
+			}
+			if alias == "" || alias != strings.TrimSpace(alias) {
+				return fmt.Errorf("渠道 %d 模型别名不能为空或包含首尾空白", i+1)
+			}
+		}
+		seen := map[string]bool{}
+		for _, name := range channel.PlatformModels() {
+			name = strings.TrimSpace(name)
+			if seen[name] {
+				return fmt.Errorf("渠道 %d 模型别名导致平台模型名 %q 重复", i+1, name)
+			}
+			seen[name] = true
+		}
+	}
+	return nil
 }
 
 func normalizePrivateSetting(setting model.PrivateSetting) model.PrivateSetting {
@@ -335,10 +370,20 @@ func BuildModelChannelURL(channel model.ModelChannel, path string) string {
 	if IsGeminiChannel(channel) {
 		return BuildGeminiChannelURL(channel, path)
 	}
+	if IsWangpaiChannel(channel) {
+		return strings.TrimSuffix(baseURL, "/api") + path
+	}
 	if IsMiniMaxChannel(channel) {
 		return baseURL + path
 	}
 	lowerBaseURL := strings.ToLower(baseURL)
+	// 路径已自带 /v1 时不能再补一次，否则上游会收到 /v1/v1
+	if strings.HasPrefix(path, "/v1/") {
+		if strings.HasSuffix(lowerBaseURL, "/v1") {
+			baseURL = baseURL[:len(baseURL)-len("/v1")]
+		}
+		return baseURL + path
+	}
 	if !strings.HasSuffix(lowerBaseURL, "/v1") && !strings.HasSuffix(lowerBaseURL, "/api/v3") && !strings.HasSuffix(lowerBaseURL, "/api/plan/v3") && !strings.HasSuffix(lowerBaseURL, "/api/paas/v4") {
 		baseURL += "/v1"
 	}
@@ -383,7 +428,7 @@ func enabledChannelModels(channels []model.ModelChannel) []string {
 		if !channel.Enabled {
 			continue
 		}
-		models = append(models, channel.Models...)
+		models = append(models, channel.PlatformModels()...)
 	}
 	return uniqueModelNames(models)
 }
@@ -522,6 +567,9 @@ func fetchAdminChannelModels(channel model.ModelChannel) ([]string, error) {
 		result := MiMoModels()
 		sort.Strings(result)
 		return result, nil
+	}
+	if IsWangpaiChannel(channel) {
+		return fetchWangpaiAdminChannelModels(channel)
 	}
 	request, err := http.NewRequest(http.MethodGet, BuildModelChannelURL(channel, "/models"), nil)
 	if err != nil {
@@ -1004,7 +1052,7 @@ func modelChannelsForModel(channels []model.ModelChannel, modelName string) []mo
 		if !channel.Enabled || channel.BaseURL == "" || channel.APIKey == "" {
 			continue
 		}
-		for _, item := range channel.Models {
+		for _, item := range channel.PlatformModels() {
 			if strings.TrimSpace(item) == modelName {
 				result = append(result, channel)
 				break
@@ -1025,7 +1073,7 @@ func publicChannelInfos(channels []model.ModelChannel) []model.PublicModelChanne
 			Protocol: channel.Protocol,
 			Name:     channel.Name,
 			BaseURL:  channel.BaseURL,
-			Models:   append([]string{}, channel.Models...),
+			Models:   channel.PlatformModels(),
 			Weight:   channel.Weight,
 			Timeout:  channel.Timeout,
 			Enabled:  channel.Enabled,
@@ -1042,7 +1090,7 @@ func collectChannelModels(channels []model.ModelChannel) []string {
 		if !channel.Enabled || channel.BaseURL == "" {
 			continue
 		}
-		for _, item := range channel.Models {
+		for _, item := range channel.PlatformModels() {
 			modelName := strings.TrimSpace(item)
 			if modelName == "" || seen[modelName] {
 				continue

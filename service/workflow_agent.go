@@ -38,16 +38,17 @@ func DraftCreativeWorkflow(ctx context.Context, request WorkflowAgentDraftReques
 	}
 
 	messages := workflowAgentMessages(prompt, request.References)
+	upstreamModel := channel.UpstreamModel(modelName)
 	body, _ := json.Marshal(map[string]any{
-		"model":       modelName,
+		"model":       upstreamModel,
 		"messages":    messages,
 		"temperature": 0.2,
 	})
 	upstreamPath := "/chat/completions"
 	if IsGeminiChannel(channel) {
-		body = GeminiMessagesRequestBody(modelName, messages)
+		body = GeminiMessagesRequestBody(upstreamModel, messages)
 		body, _ = StripGeminiModelField(body, "application/json")
-		upstreamPath = GeminiModelActionPath(modelName, "generateContent")
+		upstreamPath = GeminiModelActionPath(upstreamModel, "generateContent")
 	}
 	requestLogBody := string(body)
 	if IsGeminiChannel(channel) && len(request.References) > 0 {

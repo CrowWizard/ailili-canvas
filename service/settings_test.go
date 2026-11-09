@@ -267,3 +267,13 @@ func TestUsageWebhookResponseValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildModelChannelURLKeepsSingleV1(t *testing.T) {
+	const want = "https://api.example.com/v1/videos/task-1"
+	for _, baseURL := range []string{"https://api.example.com", "https://api.example.com/v1", "https://api.example.com/V1/"} {
+		got := BuildModelChannelURL(model.ModelChannel{Protocol: "newapi", BaseURL: baseURL}, "/v1/videos/task-1")
+		if got != want {
+			t.Fatalf("BuildModelChannelURL(%q) = %q, want %q", baseURL, got, want)
+		}
+	}
+}

@@ -33,5 +33,8 @@ func ValidatePlatformModel(user model.AuthUser, modelName string) (model.AIModel
 	if !exists || !aiModel.Enabled {
 		return model.AIModel{}, errors.New("模型不可用")
 	}
+	if aiModel.VIPOnly && user.Role != model.UserRoleAdmin && !user.VIPExpiresAtActive() {
+		return model.AIModel{}, errors.New("该模型仅限 VIP 用户使用")
+	}
 	return aiModel, nil
 }

@@ -23,14 +23,18 @@ func EnqueueVideoTask(input CanvasMediaRequest, source, sourceID, clientID strin
 	if len(input.Body) == 0 || len(input.Body) > 80<<20 {
 		return model.VideoTask{}, errors.New("视频请求大小无效")
 	}
+	snapshot, err := prepareVideoCapability(input, aiModel)
+	if err != nil {
+		return model.VideoTask{}, err
+	}
 	at := now()
 	task, err := repository.EnqueueVideoTask(model.VideoTask{
 		ID: firstVideoTaskValue(clientID, "client_video_task_"+uuid.NewString()), UserID: input.User.ID,
 		UserDisplayName: firstVideoTaskValue(input.User.DisplayName, input.User.Username), Model: input.Model,
-		ChannelID: input.Channel.ID, ChannelName: input.Channel.Name,
+		ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, UpstreamModel: input.Channel.UpstreamModel(input.Model),
 		Source: normalizeVideoTaskSource(source), SourceID: strings.TrimSpace(sourceID),
 		Status: "queued", ProviderStatus: "queued", CreatedAt: at, UpdatedAt: at,
-		RequestPayload: input.Body, RequestContentType: input.ContentType,
+		RequestPayload: input.Body, RequestContentType: input.ContentType, VideoCapabilityJSON: snapshot,
 		InputObjectIDs: collectVideoTaskInputIDs(input.Body, input.ContentType),
 		RequestBody:    SummarizeAIMediaRequest(input.Body, input.ContentType),
 	})
@@ -48,7 +52,20 @@ func VideoTaskChannel(task model.VideoTask) (model.ModelChannel, error) {
 	if task.ChannelID == "" || strings.HasPrefix(task.ChannelID, "agent-byok:") {
 		return model.ModelChannel{}, errors.New("原视频渠道不可用，请核对原任务，勿重复提交")
 	}
-	return SelectModelChannelForModel(task.Model, task.ChannelID)
+	settings, err := repository.GetSettings()
+	if err != nil {
+		return model.ModelChannel{}, err
+	}
+	for _, channel := range normalizePrivateSetting(settings.Private).Channels {
+		if channel.ID == task.ChannelID && channel.Enabled && channel.BaseURL != "" && channel.APIKey != "" {
+			if task.UpstreamModel != "" {
+				channel.Models = []string{task.UpstreamModel}
+				channel.ModelAliases = map[string]string{task.UpstreamModel: task.Model}
+			}
+			return channel, nil
+		}
+	}
+	return model.ModelChannel{}, errors.New("原视频渠道不可用，请核对原任务，勿重复提交")
 }
 
 func dispatchQueuedVideoTask(task model.VideoTask) {
@@ -73,7 +90,7 @@ func dispatchQueuedVideoTask(task model.VideoTask) {
 	dispatched := false
 	request := CanvasMediaRequest{User: model.PublicUser(user), Channel: channel, Model: task.Model,
 		Endpoint: "/videos", Body: task.RequestPayload, ContentType: task.RequestContentType,
-		GenerationID: task.ID, DeferVideoBilling: true,
+		GenerationID: task.ID, DeferVideoBilling: true, VideoCapabilityJSON: task.VideoCapabilityJSON,
 		BillingReady: func(id string) error {
 			if err := repository.BindVideoTaskBilling(task, id, now()); err != nil {
 				return err
@@ -87,7 +104,7 @@ func dispatchQueuedVideoTask(task model.VideoTask) {
 
 func videoTaskDispatchUpdate(task model.VideoTask, payload []byte, billing *ModelBilling,
 	requestErr error, dispatched bool) (model.VideoTask, VideoTaskPollUpdate) {
-	parsed := parseCanvasGraphVideoPayload(payload, task.Model)
+	parsed := parseCanvasGraphVideoPayload(payload, firstVideoTaskValue(task.UpstreamModel, task.Model))
 	task.UpstreamTaskID, task.UpstreamVideoID = parsed.UpstreamTaskID, parsed.UpstreamVideoID
 	task.BillingID = firstVideoTaskValue(task.BillingID, billing.ID())
 	update := VideoTaskPollUpdate{Status: parsed.Status, Progress: parsed.Progress, Seconds: parsed.Seconds,
@@ -114,9 +131,18 @@ func videoTaskDispatchUpdate(task model.VideoTask, payload []byte, billing *Mode
 
 func finishVideoTaskDispatch(task model.VideoTask, payload []byte, billing *ModelBilling, err error, dispatched bool) {
 	task, update := videoTaskDispatchUpdate(task, payload, billing, err, dispatched)
+	// 已发出但无响应、无上游任务 ID：标记失败，但保持 ProviderStatus 为待确认，不退款、不解冻。
+	heldFailure := update.Status == "submission_unknown" && err != nil && task.UpstreamTaskID == "" && task.UpstreamVideoID == ""
+	if heldFailure {
+		at := now()
+		task.Status, task.ProviderStatus, task.Error, task.ErrorDetail, task.CompletedAt, task.UpdatedAt = "failed", "submission_unknown", "上游请求超时或无响应，任务已标记失败；冻结的算力点保留，待管理员核对", err.Error(), at, at
+	}
 	// 先保存供应商标识与账单，后执行终态计费；保存失败时绝不重新提交。
 	if _, saveErr := repository.SaveVideoTask(task); saveErr != nil {
 		log.Printf("save video dispatch identity failed task=%s", task.ID)
+		return
+	}
+	if heldFailure {
 		return
 	}
 	if err := UpdateVideoTaskFromPoll(task, update); err != nil {

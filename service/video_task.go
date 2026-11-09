@@ -27,29 +27,31 @@ var (
 )
 
 type VideoTaskCreateInput struct {
-	UserID          string
-	UserDisplayName string
-	Model           string
-	ChannelID       string
-	UserChannelID   string
-	ChannelName     string
-	Source          string
-	SourceID        string
-	ClientTaskID    string
-	UpstreamTaskID  string
-	UpstreamVideoID string
-	Status          string
-	Progress        int
-	Seconds         string
-	Size            string
-	VideoURL        string
-	Error           string
-	ErrorDetail     string
-	RequestBody     string
-	ResponseBody    string
-	BillingID       string
-	BillingUsage    *model.BillingUsage
-	Credits         int
+	UserID              string
+	UserDisplayName     string
+	Model               string
+	UpstreamModel       string
+	ChannelID           string
+	UserChannelID       string
+	ChannelName         string
+	Source              string
+	SourceID            string
+	ClientTaskID        string
+	UpstreamTaskID      string
+	UpstreamVideoID     string
+	Status              string
+	Progress            int
+	Seconds             string
+	Size                string
+	VideoURL            string
+	Error               string
+	ErrorDetail         string
+	RequestBody         string
+	ResponseBody        string
+	BillingID           string
+	VideoCapabilityJSON string
+	BillingUsage        *model.BillingUsage
+	Credits             int
 }
 
 type VideoTaskPollUpdate struct {
@@ -74,32 +76,34 @@ func CreateVideoTask(input VideoTaskCreateInput) (model.VideoTask, error) {
 		status = "queued"
 	}
 	task := model.VideoTask{
-		ID:              firstVideoTaskValue(input.ClientTaskID, input.UpstreamTaskID, input.UpstreamVideoID, "video-task-"+uuid.NewString()),
-		UserID:          strings.TrimSpace(input.UserID),
-		UserDisplayName: strings.TrimSpace(input.UserDisplayName),
-		Model:           strings.TrimSpace(input.Model),
-		ChannelID:       strings.TrimSpace(input.ChannelID),
-		UserChannelID:   strings.TrimSpace(input.UserChannelID),
-		ChannelName:     strings.TrimSpace(input.ChannelName),
-		Source:          normalizeVideoTaskSource(input.Source),
-		SourceID:        strings.TrimSpace(input.SourceID),
-		UpstreamTaskID:  strings.TrimSpace(input.UpstreamTaskID),
-		UpstreamVideoID: strings.TrimSpace(input.UpstreamVideoID),
-		Status:          status,
-		ProviderStatus:  status,
-		Progress:        clampProgress(input.Progress),
-		Seconds:         strings.TrimSpace(input.Seconds),
-		Size:            strings.TrimSpace(input.Size),
-		VideoURL:        strings.TrimSpace(input.VideoURL),
-		Error:           strings.TrimSpace(input.Error),
-		ErrorDetail:     strings.TrimSpace(input.ErrorDetail),
-		RequestBody:     input.RequestBody,
-		ResponseBody:    input.ResponseBody,
-		LastResponse:    input.ResponseBody,
-		BillingID:       strings.TrimSpace(input.BillingID),
-		Credits:         input.Credits,
-		CreatedAt:       current,
-		UpdatedAt:       current,
+		ID:                  firstVideoTaskValue(input.ClientTaskID, input.UpstreamTaskID, input.UpstreamVideoID, "video-task-"+uuid.NewString()),
+		UserID:              strings.TrimSpace(input.UserID),
+		UserDisplayName:     strings.TrimSpace(input.UserDisplayName),
+		Model:               strings.TrimSpace(input.Model),
+		UpstreamModel:       strings.TrimSpace(input.UpstreamModel),
+		ChannelID:           strings.TrimSpace(input.ChannelID),
+		UserChannelID:       strings.TrimSpace(input.UserChannelID),
+		ChannelName:         strings.TrimSpace(input.ChannelName),
+		Source:              normalizeVideoTaskSource(input.Source),
+		SourceID:            strings.TrimSpace(input.SourceID),
+		UpstreamTaskID:      strings.TrimSpace(input.UpstreamTaskID),
+		UpstreamVideoID:     strings.TrimSpace(input.UpstreamVideoID),
+		Status:              status,
+		ProviderStatus:      status,
+		Progress:            clampProgress(input.Progress),
+		Seconds:             strings.TrimSpace(input.Seconds),
+		Size:                strings.TrimSpace(input.Size),
+		VideoURL:            strings.TrimSpace(input.VideoURL),
+		Error:               strings.TrimSpace(input.Error),
+		ErrorDetail:         strings.TrimSpace(input.ErrorDetail),
+		RequestBody:         input.RequestBody,
+		VideoCapabilityJSON: input.VideoCapabilityJSON,
+		ResponseBody:        input.ResponseBody,
+		LastResponse:        input.ResponseBody,
+		BillingID:           strings.TrimSpace(input.BillingID),
+		Credits:             input.Credits,
+		CreatedAt:           current,
+		UpdatedAt:           current,
 	}
 	if input.BillingUsage != nil {
 		usage, err := json.Marshal(input.BillingUsage)
@@ -567,6 +571,18 @@ func videoTaskErrorHint(code, combined string) string {
 	normalized := strings.ToLower(strings.TrimSpace(code))
 	text := strings.ToLower(combined)
 	switch {
+	case strings.Contains(text, "fps") || strings.Contains(text, "frame rate") || strings.Contains(text, "framerate"):
+		return "参考视频帧率不受支持，请调整帧率后重新上传"
+	case strings.Contains(text, "aspect ratio") || strings.Contains(text, "aspect_ratio"):
+		return "参考素材宽高比不受支持，请调整比例后重新上传"
+	case strings.Contains(text, "resolution") || strings.Contains(text, "dimensions") ||
+		strings.Contains(text, "width") || strings.Contains(text, "height") || strings.Contains(text, "pixel"):
+		return "视频尺寸或分辨率不受支持，请调整后重试"
+	case strings.Contains(text, "format") || strings.Contains(text, "codec") || strings.Contains(text, "mime") ||
+		strings.Contains(text, "file type") || strings.Contains(text, "transparent") || strings.Contains(text, "alpha channel"):
+		return "参考素材格式或编码不受支持，请转换格式后重新上传"
+	case strings.Contains(text, "duration") || strings.Contains(text, "seconds"):
+		return "视频或参考素材时长不受支持，请调整时长后重试"
 	case normalized == "datainspectionfailed" || strings.Contains(text, "green net") || strings.Contains(text, "inappropriate content") || strings.Contains(text, "sensitive") || strings.Contains(text, "content_filter") || strings.Contains(text, "responsible"):
 		return "内容审核未通过，请修改提示词后重试"
 	case strings.Contains(normalized, "invalidparameter") || strings.Contains(normalized, "invalid_request") || strings.Contains(text, "invalid parameter") || strings.Contains(text, "invalid_request"):

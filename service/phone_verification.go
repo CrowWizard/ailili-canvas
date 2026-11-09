@@ -27,6 +27,10 @@ import (
 // SendPhoneVerification sends a real Aliyun SMS after durable quota reservation.
 // Only a successful SendSms response activates the stored verification digest.
 func SendPhoneVerification(ctx context.Context, userID, phone string) error {
+	return sendPhoneVerification(ctx, userID, phone, false)
+}
+
+func sendPhoneVerification(ctx context.Context, userID, phone string, allowBound bool) error {
 	phone, err := canonicalVerificationPhone(phone)
 	if err != nil {
 		return err
@@ -56,7 +60,11 @@ func SendPhoneVerification(ctx context.Context, userID, phone string) error {
 	}
 	nonce := hex.EncodeToString(nonceBytes[:])
 	codeHash := nonce + ":" + phoneVerificationDigest(secret, userID, phone, code, nonce)
-	if err := repository.ReservePhoneVerification(ctx, userID, phone, codeHash); err != nil {
+	reserve := repository.ReservePhoneVerification
+	if allowBound {
+		reserve = repository.ReserveAdminPhoneVerification
+	}
+	if err := reserve(ctx, userID, phone, codeHash); err != nil {
 		return phoneVerificationError(err)
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -290,5 +298,5 @@ func SendAdminPhoneVerification(ctx context.Context, adminID string) error {
 	if err != nil || account.Phone == nil || strings.TrimSpace(*account.Phone) == "" {
 		return safeMessageError{message: "请先为管理员账户绑定手机号"}
 	}
-	return SendPhoneVerification(ctx, adminID, *account.Phone)
+	return sendPhoneVerification(ctx, adminID, *account.Phone, true)
 }

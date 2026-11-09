@@ -138,7 +138,7 @@ func agentMediaChannel(user model.AuthUser, config map[string]any, kind string) 
 	}
 	protocol := MediaFirstNonEmpty(agentMediaString(channelConfig["protocol"]), "openai")
 	switch protocol {
-	case "openai", "gemini", "h32api", "apimart", "mimo", "volcengine-speech":
+	case "openai", "gemini", "h32api", "apimart", "wangpai", "mimo", "volcengine-speech", "kuaizi":
 	default:
 		return model.ModelChannel{}, true, errors.New("模型渠道协议不支持")
 	}
@@ -221,7 +221,9 @@ func (job agentMediaJob) referenceValue(ctx context.Context, metadata map[string
 		if err != nil {
 			return "", err
 		}
-		if !job.exec.Local && agentNumber(job.exec.Project["graphVersion"]) == 1 {
+		videoTemplate := videoTemplateForUpstream(job.channel.UpstreamModel(agentMediaString(job.config["model"])))
+		if job.kind == "video" && videoTemplate != "" ||
+			!job.exec.Local && agentNumber(job.exec.Project["graphVersion"]) == 1 {
 			return "/api/files/" + id + "/content", nil
 		}
 		if job.kind == "video" && MediaIsAPIMartChannel(job.channel, agentMediaString(job.config["model"])) && !strings.HasPrefix(object.MimeType, "image/") {
@@ -705,7 +707,8 @@ func agentMediaResolution(value string) string {
 func (job agentMediaJob) videoRequest(ctx context.Context, prompt string, metadata map[string]any, references []agentMediaReference) (map[string]any, []byte, string, error) {
 	config := job.config
 	modelName := agentMediaString(config["model"])
-	name := strings.ToLower(modelName)
+	upstreamModel := job.channel.UpstreamModel(modelName)
+	name := strings.ToLower(upstreamModel)
 	images, videos, audios := []string{}, []string{}, []string{}
 	firstFrame, lastFrame := "", ""
 	for _, reference := range references {
@@ -898,7 +901,7 @@ func (job agentMediaJob) videoRequest(ctx context.Context, prompt string, metada
 		}
 		return payload, nil, "application/json", nil
 	}
-	if IsWan3VideoModelName(modelName) {
+	if IsWan3VideoModelName(upstreamModel) {
 		media := []any{}
 		if firstFrame != "" {
 			media = append(media, map[string]any{"type": "first_frame", "url": firstFrame})
@@ -918,27 +921,25 @@ func (job agentMediaJob) videoRequest(ctx context.Context, prompt string, metada
 		if ratio == "adaptive" {
 			ratio = "16:9"
 		}
-		metadata := map[string]any{"parameters": map[string]any{"resolution": strings.ToUpper(resolution), "ratio": ratio}}
+		metadata := map[string]any{"parameters": map[string]any{"resolution": strings.ToUpper(resolution),
+			"ratio": ratio, "audio": agentMediaBool(config["videoGenerateAudio"])}}
 		if len(media) > 0 {
 			metadata["input"] = map[string]any{"media": media}
 		}
-		return map[string]any{"model": modelName, "prompt": prompt, "seconds": max(1, min(30, seconds)), "metadata": metadata}, nil, "application/json", nil
+		return map[string]any{"model": modelName, "prompt": prompt, "seconds": seconds, "metadata": metadata}, nil, "application/json", nil
 	}
-	if MediaIsSeedanceVideoModelName(modelName) {
+	if MediaIsSeedanceVideoModelName(upstreamModel) {
 		if len(audios) > 0 {
 			return nil, nil, "", errors.New("Seedance API 当前契约不支持参考音频")
 		}
-		maxSeconds := 15
-		if strings.Contains(name, "2.5") || strings.Contains(name, "2-5") {
-			maxSeconds = 30
-		}
-		payload := map[string]any{"model": modelName, "prompt": prompt, "seconds": max(4, min(maxSeconds, seconds)), "size": resolution}
+		payload := map[string]any{"model": modelName, "prompt": prompt, "seconds": seconds, "size": resolution,
+			"ratio": ratio, "generate_audio": agentMediaBool(config["videoGenerateAudio"])}
 		if firstFrame != "" {
 			payload["input_reference"] = firstFrame
-		} else if len(images) == 1 {
+		} else if len(images) == 1 && len(videos) == 0 {
 			payload["input_reference"] = images[0]
 		}
-		if len(images) > 1 || firstFrame != "" && len(images) > 0 {
+		if len(images) > 1 || len(images) > 0 && (firstFrame != "" || len(videos) > 0) {
 			payload["images"] = images
 		}
 		if len(videos) > 0 {

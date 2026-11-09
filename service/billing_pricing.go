@@ -589,10 +589,14 @@ func CalculateModelBilling(p model.ModelCost, q model.BillingRequest, u model.Bi
 		case "request":
 			return r, nil
 		case "second":
-			if u.DurationMillis <= 0 {
+			duration := u.DurationMillis
+			if duration <= 0 {
+				duration = q.DurationMillis
+			}
+			if duration <= 0 {
 				return 0, errors.New("缺少视频实际时长")
 			}
-			return billingRounded(1000, [2]int64{int64(r), u.DurationMillis})
+			return billingRounded(1000, [2]int64{int64(r), duration})
 		case "token":
 			n := u.OutputTokens
 			if p.Video.TokenField == "total" {

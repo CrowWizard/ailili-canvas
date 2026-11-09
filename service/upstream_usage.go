@@ -116,16 +116,21 @@ func SyncAllUpstreamUsage() error {
 		return err
 	}
 	var failures []string
+	enabled := 0
 	for _, channel := range normalizePrivateSetting(settings.Private).Channels {
 		if !channel.Enabled || !channel.UpstreamUsage.Enabled {
 			continue
 		}
+		enabled++
 		if err := SyncChannelUpstreamUsage(channel); err != nil {
 			failures = append(failures, channel.Name+": "+err.Error())
 			state, _ := repository.GetUpstreamUsageSyncState(channel.ID)
 			state.ChannelID, state.LastError = channel.ID, err.Error()
 			_ = repository.SaveUpstreamUsageSyncState(state)
 		}
+	}
+	if enabled == 0 {
+		return errors.New("没有已启用上游统计的渠道，请先保存并启用渠道统计")
 	}
 	if len(failures) > 0 {
 		return errors.New(strings.Join(failures, "; "))
@@ -154,6 +159,9 @@ func UpstreamUsageStatus() (map[string]any, error) {
 func SyncChannelUpstreamUsage(channel model.ModelChannel) error {
 	if strings.TrimSpace(channel.ID) == "" || strings.TrimSpace(channel.BaseURL) == "" || strings.TrimSpace(channel.APIKey) == "" {
 		return errors.New("渠道统计配置不完整")
+	}
+	if IsWangpaiChannel(channel) {
+		return syncWangpaiUsage(channel)
 	}
 	state, err := repository.GetUpstreamUsageSyncState(channel.ID)
 	if err != nil {

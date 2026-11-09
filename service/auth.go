@@ -192,6 +192,7 @@ func SaveUser(user model.User, password string) (model.User, error) {
 		user.CreatedAt = saved.CreatedAt
 		user.Password = saved.Password
 		user.AvatarURL = saved.AvatarURL
+		user.VIPExpiresAt = saved.VIPExpiresAt
 		user.Credits = saved.Credits
 		user.FrozenCredits = saved.FrozenCredits
 		user.Extra = saved.Extra
@@ -220,6 +221,47 @@ func SaveUser(user model.User, password string) (model.User, error) {
 	return user, err
 }
 
+func ExtendUserVIP(id string, days int) (model.User, error) {
+	if days <= 0 || days > 3650 {
+		return model.User{}, safeMessageError{message: "VIP 时长必须为 1 至 3650 天"}
+	}
+	user, exists, err := repository.GetUserByID(strings.TrimSpace(id))
+	if err != nil || !exists {
+		if err != nil {
+			return model.User{}, err
+		}
+		return model.User{}, safeMessageError{message: "用户不存在"}
+	}
+	user, err = repository.ExtendUserVIP(user.ID, days, time.Now().UTC(), now())
+	user.Password = ""
+	return user, err
+}
+
+func SetUserVIPExpiry(id, expiresAt string) (model.User, error) {
+	user, exists, err := repository.GetUserByID(strings.TrimSpace(id))
+	if err != nil || !exists {
+		if err != nil {
+			return model.User{}, err
+		}
+		return model.User{}, safeMessageError{message: "用户不存在"}
+	}
+	if expiresAt == "" {
+		user.VIPExpiresAt = ""
+	} else {
+		parsed, parseErr := time.Parse(time.RFC3339Nano, expiresAt)
+		if parseErr != nil {
+			return model.User{}, safeMessageError{message: "VIP 到期时间无效"}
+		}
+		user.VIPExpiresAt = parsed.UTC().Format(time.RFC3339Nano)
+	}
+	user.UpdatedAt = now()
+	if err := repository.SetUserVIPExpiry(user.ID, user.VIPExpiresAt, user.UpdatedAt, &user); err != nil {
+		return model.User{}, err
+	}
+	user.Password = ""
+	return user, err
+}
+
 func AdjustUserCredits(id string, credits int) (model.User, error) {
 	user, err := repository.AdjustUserCredits(strings.TrimSpace(id), credits, now())
 	user.Password = ""
@@ -241,7 +283,6 @@ func ListUserCreditLogs(userID string, q model.Query) (model.CreditLogList, erro
 	}
 	return model.CreditLogList{Items: logs, Total: int(total)}, nil
 }
-
 
 func DeleteUser(id string) error {
 	return repository.DeleteUser(id)
@@ -279,7 +320,7 @@ func hashPassword(password string) (string, error) {
 }
 
 func now() string {
-	return time.Now().Format(time.RFC3339)
+	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
 func newID(prefix string) string {

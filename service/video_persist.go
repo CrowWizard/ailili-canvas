@@ -30,6 +30,7 @@ type RecoveredVideo struct {
 
 var errVideoTaskNotReady = errors.New("上游视频任务尚未完成")
 var ErrVideoTaskNotFound = errors.New("视频任务不存在或无权访问")
+var ErrVideoMediaExpired = errors.New("视频文件已过期")
 
 func IsStoredVideoURL(videoURL string) bool {
 	value := strings.TrimSpace(videoURL)
@@ -58,7 +59,7 @@ func PersistRemoteVideoURL(task model.VideoTask, videoURL string) (model.VideoTa
 			task = existing
 		}
 	}
-	uploaded, err := uploadRemoteVideoForUser(task.UserID, videoURL)
+	uploaded, err := uploadRemoteVideoForUser(videoTaskDurationContext(context.Background(), task), task.UserID, videoURL)
 	if err != nil {
 		return task, err
 	}
@@ -85,7 +86,16 @@ func EnsureVideoTaskStored(task model.VideoTask) (model.VideoTask, error) {
 	if strings.TrimSpace(task.VideoURL) == "" {
 		return task, nil
 	}
-	return PersistRemoteVideoURL(task, task.VideoURL)
+	if task.MediaExpiredAt != "" {
+		return task, ErrVideoMediaExpired
+	}
+	next, err := PersistRemoteVideoURL(task, task.VideoURL)
+	if errors.Is(err, ErrVideoMediaExpired) {
+		if markErr := repository.MarkVideoTaskMediaExpired(task.ID, now()); markErr != nil {
+			return next, markErr
+		}
+	}
+	return next, err
 }
 
 func RecoverVideoMedia(userID string, input RecoverVideoInput) (RecoveredVideo, error) {
@@ -113,7 +123,11 @@ func RecoverVideoMedia(userID string, input RecoverVideoInput) (RecoveredVideo, 
 		if stored, ok := recoveredFromStored(RecoverVideoInput{URL: task.VideoURL, StorageKey: task.StorageKey}); ok {
 			return stored, nil
 		}
-		if next, persistErr := EnsureVideoTaskStored(task); persistErr == nil && next.StorageKey != "" {
+		next, persistErr := EnsureVideoTaskStored(task)
+		if errors.Is(persistErr, ErrVideoMediaExpired) {
+			return RecoveredVideo{}, persistErr
+		}
+		if persistErr == nil && next.StorageKey != "" {
 			return RecoveredVideo{URL: next.VideoURL, StorageKey: next.StorageKey}, nil
 		}
 		input.Model = task.Model
@@ -258,11 +272,15 @@ func recoverVideoByUpstreamID(userID, modelName string, channel model.ModelChann
 		}
 		return RecoveredVideo{}, errors.New("上游未返回视频文件")
 	}
-	uploaded, err := uploadVideoBytesForUser(userID, contentType, body)
+	task, _, err := repository.GetUserVideoTask(userID, id)
 	if err != nil {
 		return RecoveredVideo{}, err
 	}
-	task := model.VideoTask{ID: id, UserID: userID, Model: modelName, Status: "completed", VideoURL: uploaded.URL, StorageKey: uploaded.StorageKey, Progress: 100}
+	uploaded, err := uploadVideoBytesForUser(videoTaskDurationContext(context.Background(), task), userID, contentType, body)
+	if err != nil {
+		return RecoveredVideo{}, err
+	}
+	task = model.VideoTask{ID: id, UserID: userID, Model: modelName, Status: "completed", VideoURL: uploaded.URL, StorageKey: uploaded.StorageKey, Progress: 100}
 	if existing, found, findErr := repository.GetUserVideoTask(userID, id); findErr != nil {
 		return RecoveredVideo{}, findErr
 	} else if found {
@@ -324,7 +342,7 @@ func upstreamVideoErrorMessage(value any) string {
 	return ""
 }
 
-func uploadRemoteVideoForUser(userID, videoURL string) (UploadedStorageObject, error) {
+func uploadRemoteVideoForUser(ctx context.Context, userID, videoURL string) (UploadedStorageObject, error) {
 	videoURL = strings.TrimSpace(videoURL)
 	if videoURL == "" || IsStoredVideoURL(videoURL) {
 		return UploadedStorageObject{}, nil
@@ -340,6 +358,9 @@ func uploadRemoteVideoForUser(userID, videoURL string) (UploadedStorageObject, e
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= http.StatusBadRequest {
+		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+			return UploadedStorageObject{}, errors.Join(ErrVideoMediaExpired, errors.New(response.Status))
+		}
 		return UploadedStorageObject{}, errors.New(response.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 512<<20))
@@ -351,15 +372,15 @@ func uploadRemoteVideoForUser(userID, videoURL string) (UploadedStorageObject, e
 		var payload any
 		if json.Unmarshal(body, &payload) == nil {
 			if nested := firstHTTPURL(payload); nested != "" && nested != videoURL {
-				return uploadRemoteVideoForUser(userID, nested)
+				return uploadRemoteVideoForUser(ctx, userID, nested)
 			}
 		}
 		return UploadedStorageObject{}, errors.New("remote video url returned json")
 	}
-	return uploadVideoBytesForUser(userID, contentType, body)
+	return uploadVideoBytesForUser(ctx, userID, contentType, body)
 }
 
-func uploadVideoBytesForUser(userID, contentType string, body []byte) (UploadedStorageObject, error) {
+func uploadVideoBytesForUser(ctx context.Context, userID, contentType string, body []byte) (UploadedStorageObject, error) {
 	if len(body) == 0 {
 		return UploadedStorageObject{}, errors.New("empty video body")
 	}
@@ -376,7 +397,22 @@ func uploadVideoBytesForUser(userID, contentType string, body []byte) (UploadedS
 	if !found {
 		return UploadedStorageObject{}, errors.New("task user not found")
 	}
-	return UploadStorageObject(WithUser(context.Background(), model.PublicUser(user)), "generated-video.mp4", contentType, body)
+	return UploadStorageObject(WithUser(ctx, model.PublicUser(user)), "generated-video.mp4", contentType, body)
+}
+
+func videoTaskDurationContext(ctx context.Context, task model.VideoTask) context.Context {
+	value := generationDuration([]repository.StorageGenerationDuration{{RequestPayload: task.RequestPayload,
+		RequestBody: task.RequestBody, ContentType: task.RequestContentType, Seconds: task.Seconds}})
+	if value.Milliseconds > 0 {
+		return context.WithValue(ctx, storageDurationContextKey{}, value)
+	}
+	return ctx
+}
+
+// UploadVideoTaskContent 在登记素材前复用生成任务的请求时长。
+func UploadVideoTaskContent(ctx context.Context, task model.VideoTask, contentType string,
+	body []byte) (UploadedStorageObject, error) {
+	return uploadVideoBytesForUser(videoTaskDurationContext(ctx, task), task.UserID, contentType, body)
 }
 
 func getJSONPayload(client *http.Client, channel model.ModelChannel, rawURL string) (any, error) {

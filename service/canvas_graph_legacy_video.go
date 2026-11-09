@@ -21,7 +21,7 @@ func prepareLegacyCanvasVideoDispatch(input CanvasMediaRequest, projectID, taskI
 	at := now()
 	return model.VideoTask{ID: taskID, UserID: input.User.ID,
 		UserDisplayName: firstNonEmpty(input.User.DisplayName, input.User.Username),
-		Model:           input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name,
+		Model:           input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, UpstreamModel: input.Channel.UpstreamModel(input.Model),
 		Source: "canvas", SourceID: projectID, Status: "processing", BillingID: billingID,
 		CreatedAt: at, UpdatedAt: at, StartedAt: at}, nil
 }

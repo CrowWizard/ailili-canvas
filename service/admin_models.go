@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -32,9 +31,11 @@ func SaveAdminAIModel(input model.AIModel) (model.AIModel, error) {
 	if input.Capabilities == "" {
 		input.Capabilities = "{}"
 	}
-	var capabilities any
-	if err := json.Unmarshal([]byte(input.Capabilities), &capabilities); err != nil {
-		return input, errors.New("Capabilities 必须是有效 JSON")
+	if err := normalizeModelCapabilities(&input); err != nil {
+		return input, err
+	}
+	if err := validateSavedVideoModelChannels(input); err != nil {
+		return input, err
 	}
 	storedModelID := ""
 	if input.ID != "" {

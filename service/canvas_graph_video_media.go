@@ -14,6 +14,7 @@ import (
 )
 
 func canvasGraphVideoProviderURL(channel model.ModelChannel, modelName, id string, content bool) (string, error) {
+	modelName = channel.UpstreamModel(modelName)
 	if id == "" || strings.ContainsAny(id, "?&#%\\: \t\r\n") {
 		return "", errors.New("视频供应商任务 ID 无效")
 	}
@@ -35,6 +36,7 @@ func canvasGraphVideoProviderURL(channel model.ModelChannel, modelName, id strin
 
 func pollCanvasGraphVideo(ctx context.Context, channel model.ModelChannel, modelName, id string) ([]byte, error) {
 	rawURL, err := canvasGraphVideoProviderURL(channel, modelName, id, false)
+	modelName = channel.UpstreamModel(modelName)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +116,7 @@ func persistCanvasGraphVideo(ctx context.Context, payload []byte,
 	if width <= 0 || height <= 0 || seconds <= 0 || seconds > 86400 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
 		return nil, errors.New("视频文件尺寸或时长无效")
 	}
-	object, err := upload(ctx, "canvas-video."+extension, mimeType, payload)
+	object, err := upload(withGeneratedMediaDuration(ctx, durationMilliseconds(seconds)), "canvas-video."+extension, mimeType, payload)
 	if err != nil {
 		return nil, err
 	}

@@ -41,13 +41,13 @@ func executeCanvasGraphVideo(ctx context.Context, request CanvasMediaRequest, op
 			return repository.CanvasAttemptResult{}, err
 		}
 		result := canvasGraphVideoRequestFailure(err, billing, dispatched)
-		parsed := parseCanvasGraphVideoPayload(payload, request.Model)
+		parsed := parseCanvasGraphVideoPayload(payload, request.Channel.UpstreamModel(request.Model))
 		result.ProviderTaskID = MediaFirstNonEmpty(parsed.UpstreamTaskID, parsed.UpstreamVideoID)
 		result.ProviderStatus, result.ProviderResponseJSON = parsed.Status, string(payload)
 		return result, nil
 	}
 	result := repository.CanvasAttemptResult{Status: "processing", BillingID: billing.ID()}
-	return continueCanvasGraphVideo(ctx, request.Model, payload, billing, result, ops)
+	return continueCanvasGraphVideo(ctx, request.Channel.UpstreamModel(request.Model), payload, billing, result, ops)
 }
 
 func continueCanvasGraphVideo(ctx context.Context, modelName string, payload []byte, billing *ModelBilling,
@@ -100,6 +100,9 @@ func continueCanvasGraphVideo(ctx context.Context, modelName string, payload []b
 func canvasGraphVideoRequestFailure(err error, billing *ModelBilling, dispatched bool) repository.CanvasAttemptResult {
 	result := repository.CanvasAttemptResult{Status: "failed", BillingID: billing.ID(),
 		ErrorCode: "VIDEO_REQUEST_REJECTED", ErrorMessage: "视频请求未完成，请核对原任务与账单"}
+	if err != nil {
+		result.ErrorMessage = MediaVideoErrorMessage(err.Error())
+	}
 	if errors.Is(err, errCanvasVideoCancelled) {
 		result.Status, result.ErrorCode, result.ErrorMessage = "cancelled", "", ""
 	} else if (billing != nil && billing.Charge.Status != model.BillingRefunded) || (dispatched && billing == nil) {
@@ -127,7 +130,7 @@ func finishCanvasGraphVideo(ctx context.Context, result repository.CanvasAttempt
 	persist func(context.Context, MediaParsedVideoTaskPayload) ([]model.CanvasGenerationOutput, error)) repository.CanvasAttemptResult {
 	if IsFailedVideoTaskStatus(parsed.Status) {
 		result.Status, result.ErrorCode = "failed", "VIDEO_PROVIDER_FAILED"
-		result.ErrorMessage = "视频供应商已确认生成失败"
+		result.ErrorMessage = MediaFirstNonEmpty(MediaVideoErrorMessage(parsed.Error), "视频供应商已确认生成失败")
 		return result
 	}
 	outputs, err := persist(ctx, parsed)

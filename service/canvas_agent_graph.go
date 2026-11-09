@@ -57,7 +57,8 @@ func agentCanvasGraphRequest(input CanvasMediaRequest) (CanvasMediaRequest, erro
 				contentType = "application/octet-stream"
 			}
 			value = "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data)
-		} else if name == "multi_prompt" || name == "element_list" {
+		} else if name == "multi_prompt" || name == "element_list" || name == "metadata" ||
+			name == "input" || name == "content" || name == "parameters" {
 			if err := json.Unmarshal(data, &value); err != nil {
 				return input, err
 			}

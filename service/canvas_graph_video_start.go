@@ -50,6 +50,11 @@ func StartCurrentUserCanvasGraphVideo(ctx context.Context, projectID string, inp
 	if err != nil {
 		return model.CanvasGenerationAttempt{}, err
 	}
+	snapshot, err := prepareVideoCapability(CanvasMediaRequest{Channel: channel, Model: fields.Model,
+		Body: input.Request, ContentType: "application/json"}, aiModel)
+	if err != nil {
+		return model.CanvasGenerationAttempt{}, err
+	}
 	body, _, err := NormalizeMediaReferenceRequest(ctx, input.Request, "application/json")
 	if err != nil {
 		return model.CanvasGenerationAttempt{}, err
@@ -57,7 +62,7 @@ func StartCurrentUserCanvasGraphVideo(ctx context.Context, projectID string, inp
 	at := now()
 	attempt, err := repository.CreateCanvasAttempt(model.CanvasGenerationAttempt{ID: input.RequestID,
 		UserID: scope.UserID, ProjectID: scope.ProjectID, NodeID: input.NodeID, Kind: "video", Status: "queued",
-		ChannelID: channel.ID, RequestJSON: string(body), InputObjectIDs: collectServerStorageObjectIDs(body), CreatedAt: at, UpdatedAt: at})
+		VideoCapabilityJSON: snapshot, ChannelID: channel.ID, UpstreamModel: channel.UpstreamModel(fields.Model), RequestJSON: string(body), InputObjectIDs: collectServerStorageObjectIDs(body), CreatedAt: at, UpdatedAt: at})
 	if err != nil {
 		return attempt, err
 	}
@@ -74,6 +79,7 @@ func runCanvasGraphVideo(user model.AuthUser, channel model.ModelChannel, modelN
 
 func runCanvasGraphVideoWithContext(ctx context.Context, user model.AuthUser, channel model.ModelChannel,
 	modelName string, attempt model.CanvasGenerationAttempt, body []byte) {
+	ctx = withRequestedMediaDuration(ctx, body, "application/json")
 	save := func(result repository.CanvasAttemptResult) error {
 		saveCtx, done := context.WithTimeout(WithUser(context.Background(), user), 30*time.Second)
 		defer done()
@@ -87,6 +93,7 @@ func runCanvasGraphVideoWithContext(ctx context.Context, user model.AuthUser, ch
 	}
 	request := CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: "/videos",
 		Body: body, ContentType: "application/json", GenerationID: attempt.ID,
+		VideoCapabilityJSON: attempt.VideoCapabilityJSON,
 		BillingReady: func(id string) error {
 			allowed, err := repository.ClaimCanvasAttemptDispatch(repository.CanvasGraphScope{
 				UserID: user.ID, ProjectID: attempt.ProjectID}, attempt.ID, id, now())

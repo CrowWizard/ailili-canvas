@@ -19,19 +19,19 @@ import (
 )
 
 const (
-	MediaPurposeBrowser = "browser"
+	MediaPurposeBrowser  = "browser"
 	MediaPurposeUpstream = "upstream"
-	mediaTicketIssuer = "canvas-media"
+	mediaTicketIssuer    = "canvas-media"
 )
 
 var (
-	ErrMediaForbidden = errors.New("media access forbidden")
-	ErrMediaTicketExpired = errors.New("media ticket expired")
+	ErrMediaForbidden      = errors.New("media access forbidden")
+	ErrMediaTicketExpired  = errors.New("media ticket expired")
 	ErrMediaAuthentication = errors.New("media authentication required")
 )
 
 type StorageMediaAccess struct {
-	URL string `json:"url"`
+	URL       string `json:"url"`
 	ExpiresAt string `json:"expiresAt"`
 }
 
@@ -42,8 +42,8 @@ type StorageObjectMetadata struct {
 }
 
 type mediaAccessClaims struct {
-	ObjectID string `json:"objectId"`
-	Purpose string `json:"purpose"`
+	ObjectID    string `json:"objectId"`
+	Purpose     string `json:"purpose"`
 	SessionHash string `json:"sessionHash,omitempty"`
 	jwt.RegisteredClaims
 }
@@ -133,11 +133,15 @@ func issueStorageObjectAccess(ctx context.Context, id, purpose string, current t
 			return StorageMediaAccess{}, ErrMediaForbidden
 		}
 		ttl = config.Cfg.MediaBrowserTTLSeconds
-		if ttl == 0 { ttl = 1800 }
+		if ttl == 0 {
+			ttl = 1800
+		}
 		target = "/api/files/" + url.PathEscape(id) + "/content"
 	case MediaPurposeUpstream:
 		ttl = config.Cfg.MediaUpstreamTTLSeconds
-		if ttl == 0 { ttl = 7200 }
+		if ttl == 0 {
+			ttl = 7200
+		}
 		base, err := url.Parse(strings.TrimRight(config.Cfg.PublicBaseURL, "/"))
 		if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 			return StorageMediaAccess{}, errors.New("PUBLIC_BASE_URL must be an absolute application URL")
@@ -149,13 +153,13 @@ func issueStorageObjectAccess(ctx context.Context, id, purpose string, current t
 	if ttl < 1 || (purpose == MediaPurposeBrowser && ttl > 86400) || ttl > 604800 {
 		return StorageMediaAccess{}, ErrMediaForbidden
 	}
-	expires := current.Add(time.Duration(ttl)*time.Second).UTC().Truncate(time.Second)
+	expires := current.Add(time.Duration(ttl) * time.Second).UTC().Truncate(time.Second)
 	claims.RegisteredClaims = jwt.RegisteredClaims{Issuer: mediaTicketIssuer, Subject: user.ID, ExpiresAt: jwt.NewNumericDate(expires), IssuedAt: jwt.NewNumericDate(current)}
 	ticket, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(config.Cfg.JWTSecret))
 	if err != nil {
 		return StorageMediaAccess{}, err
 	}
-	return StorageMediaAccess{URL: target+"?ticket="+url.QueryEscape(ticket), ExpiresAt: expires.Format(time.RFC3339)}, nil
+	return StorageMediaAccess{URL: target + "?ticket=" + url.QueryEscape(ticket), ExpiresAt: expires.Format(time.RFC3339)}, nil
 }
 
 func parseMediaAccessTicket(text, id, purpose string, current time.Time) (mediaAccessClaims, error) {
@@ -220,10 +224,14 @@ func StorageObjectContentRedirect(ctx context.Context, id, purpose, ticket, meth
 	}
 	provider := serverStorageProvider()
 	remaining := claims.ExpiresAt.Time.Sub(current)
-	if remaining > 5*time.Minute { remaining = 5*time.Minute }
+	if remaining > 5*time.Minute {
+		remaining = 5 * time.Minute
+	}
 	// S3 signs whole seconds; a still-valid sub-second ticket must not produce
 	// an immediately invalid X-Amz-Expires=0 internal transfer.
-	if remaining < time.Second { remaining = time.Second }
+	if remaining < time.Second {
+		remaining = time.Second
+	}
 	signed, err := presignInternalS3Read(ctx, provider, object.ObjectKey, method, remaining)
 	if err != nil {
 		return model.StorageObject{}, "", err
@@ -232,12 +240,12 @@ func StorageObjectContentRedirect(ctx context.Context, id, purpose, ticket, meth
 	return object, redirect, err
 }
 
-type mediaPresignerIdentity struct { endpoint, region, accessKey, secret string }
+type mediaPresignerIdentity struct{ endpoint, region, accessKey, secret string }
 
 var mediaPresignerCache struct {
 	sync.Mutex
 	identity mediaPresignerIdentity
-	client *s3.PresignClient
+	client   *s3.PresignClient
 }
 
 func configuredMediaPresigner(provider model.StorageProvider) *s3.PresignClient {
@@ -265,11 +273,15 @@ func presignInternalS3Read(ctx context.Context, provider model.StorageProvider, 
 	switch method {
 	case http.MethodGet:
 		result, err := presigner.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(provider.Bucket), Key: aws.String(key)}, options)
-		if err != nil { return "", errors.New("signing private media GET failed") }
+		if err != nil {
+			return "", errors.New("signing private media GET failed")
+		}
 		return result.URL, nil
 	case http.MethodHead:
 		result, err := presigner.PresignHeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(provider.Bucket), Key: aws.String(key)}, options)
-		if err != nil { return "", errors.New("signing private media HEAD failed") }
+		if err != nil {
+			return "", errors.New("signing private media HEAD failed")
+		}
 		return result.URL, nil
 	default:
 		return "", ErrMediaForbidden
@@ -288,37 +300,55 @@ func internalStorageRedirect(signed string) (string, error) {
 
 func ResolveUpstreamMediaURL(ctx context.Context, value string) (string, error) {
 	id, own, err := storageMediaObjectID(value)
-	if err != nil { return "", err }
-	if !own { return value, nil }
+	if err != nil {
+		return "", err
+	}
+	if !own {
+		return value, nil
+	}
 	access, err := IssueStorageObjectAccess(ctx, id, MediaPurposeUpstream)
 	return access.URL, err
 }
 
 func NormalizeStorageMediaURL(ctx context.Context, value string) (string, error) {
 	id, own, err := storageMediaObjectID(value)
-	if err != nil { return "", err }
-	if !own { return value, nil }
+	if err != nil {
+		return "", err
+	}
+	if !own {
+		return value, nil
+	}
 	object, err := ReadableStorageObject(ctx, id)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	return publicStorageObjectURL(object), nil
 }
 
 func storageMediaObjectID(value string) (string, bool, error) {
 	parsed, err := url.Parse(strings.TrimSpace(value))
-	if err != nil { return "", false, nil }
-	if parsed.User != nil { return "", false, nil }
+	if err != nil {
+		return "", false, nil
+	}
+	if parsed.User != nil {
+		return "", false, nil
+	}
 	logicalPath := ""
 	if parsed.Scheme == "" && parsed.Host == "" && strings.HasPrefix(parsed.Path, "/") {
 		logicalPath = parsed.Path
 	} else if base, err := url.Parse(strings.TrimRight(config.Cfg.PublicBaseURL, "/")); err == nil && base.Host != "" && parsed.Scheme == base.Scheme && strings.EqualFold(parsed.Host, base.Host) {
 		prefix := strings.TrimRight(base.Path, "/")
-		if strings.HasPrefix(parsed.Path, prefix+"/") { logicalPath = strings.TrimPrefix(parsed.Path, prefix) }
+		if strings.HasPrefix(parsed.Path, prefix+"/") {
+			logicalPath = strings.TrimPrefix(parsed.Path, prefix)
+		}
 	}
 	for _, prefix := range []string{"/api/files/", "/media/files/"} {
 		if strings.HasPrefix(logicalPath, prefix) {
 			rest := strings.TrimPrefix(logicalPath, prefix)
 			id, suffix, ok := strings.Cut(rest, "/")
-			if !ok || id == "" || suffix != "content" { return "", true, ErrMediaForbidden }
+			if !ok || id == "" || suffix != "content" {
+				return "", true, ErrMediaForbidden
+			}
 			return id, true, nil
 		}
 	}
@@ -327,28 +357,40 @@ func storageMediaObjectID(value string) (string, bool, error) {
 	for _, endpoint := range []string{provider.Endpoint, config.Cfg.StoragePresignEndpoint} {
 		provider.Endpoint = endpoint
 		if endpoint != "" {
-			if base, err := s3ObjectURL(provider, ""); err == nil { bases = append(bases, strings.TrimRight(base.String(), "/")) }
+			if base, err := s3ObjectURL(provider, ""); err == nil {
+				bases = append(bases, strings.TrimRight(base.String(), "/"))
+			}
 		}
 	}
 	for _, rawBase := range bases {
 		base, err := url.Parse(strings.TrimRight(rawBase, "/"))
-		if err != nil || base.Host == "" || parsed.Scheme != base.Scheme || !strings.EqualFold(parsed.Host, base.Host) { continue }
-		prefix := strings.TrimRight(base.Path, "/")+"/"
-		if !strings.HasPrefix(parsed.Path, prefix) { continue }
+		if err != nil || base.Host == "" || parsed.Scheme != base.Scheme || !strings.EqualFold(parsed.Host, base.Host) {
+			continue
+		}
+		prefix := strings.TrimRight(base.Path, "/") + "/"
+		if !strings.HasPrefix(parsed.Path, prefix) {
+			continue
+		}
 		object, err := repository.GetStorageObjectByKey(strings.TrimPrefix(parsed.Path, prefix))
-		if err != nil { return "", true, ErrMediaForbidden }
+		if err != nil {
+			return "", true, ErrMediaForbidden
+		}
 		return object.ID, true, nil
 	}
 	return "", false, nil
 }
 
 func uploadedStorageObject(ctx context.Context, object model.StorageObject) (UploadedStorageObject, error) {
-	result := UploadedStorageObject{ID: object.ID, URL: publicStorageObjectURL(object), StorageKey: "server:"+object.ID, Bytes: object.Bytes, MimeType: object.MimeType}
+	result := UploadedStorageObject{ID: object.ID, URL: publicStorageObjectURL(object), StorageKey: "server:" + object.ID, Bytes: object.Bytes, MimeType: object.MimeType, DurationMs: object.DurationMs}
 	// Background jobs have an actor but no browser login session. Their result
 	// remains stable; the browser resolves storageKey when displaying the result.
-	if hash, _ := ctx.Value(mediaSessionContextKey{}).(string); hash == "" { return result, nil }
+	if hash, _ := ctx.Value(mediaSessionContextKey{}).(string); hash == "" {
+		return result, nil
+	}
 	access, err := IssueStorageObjectAccess(ctx, object.ID, MediaPurposeBrowser)
-	if err != nil { return UploadedStorageObject{}, err }
+	if err != nil {
+		return UploadedStorageObject{}, err
+	}
 	result.URL, result.ExpiresAt = access.URL, access.ExpiresAt
 	return result, nil
 }

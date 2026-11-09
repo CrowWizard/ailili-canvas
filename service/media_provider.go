@@ -80,14 +80,33 @@ func MediaFirstNonEmpty(values ...string) string {
 }
 
 func MediaReadUpstreamAIErrorMessage(body []byte, statusCode int) string {
+	return mediaReadUpstreamAIErrorMessage(body, statusCode, false)
+}
+
+func mediaReadUpstreamAIErrorMessage(body []byte, statusCode int, volcengineSpeech bool) string {
 	var payload struct {
+		Code  json.RawMessage `json:"code"`
 		Error *struct {
-			Message string `json:"message"`
+			Code    json.RawMessage `json:"code"`
+			Message string          `json:"message"`
 		} `json:"error"`
 		Msg     string `json:"msg"`
 		Message string `json:"message"`
 	}
 	if len(body) > 0 && json.Unmarshal(body, &payload) == nil {
+		code := string(payload.Code)
+		message := payload.Message
+		if payload.Error != nil {
+			if len(payload.Error.Code) > 0 {
+				code = string(payload.Error.Code)
+			}
+			message = MediaFirstNonEmpty(payload.Error.Message, message)
+		}
+		if volcengineSpeech {
+			if mapped := mediaVolcengineSpeechError(code, message); mapped != "" {
+				return mapped
+			}
+		}
 		if payload.Error != nil && strings.TrimSpace(payload.Error.Message) != "" {
 			return payload.Error.Message
 		}
@@ -102,6 +121,54 @@ func MediaReadUpstreamAIErrorMessage(body []byte, statusCode int) string {
 		return fmt.Sprintf("AI 接口请求失败：%d", statusCode)
 	}
 	return "AI 接口请求失败"
+}
+
+func mediaVolcengineSpeechError(code, message string) string {
+	code = strings.Trim(strings.TrimSpace(code), `"`)
+	switch code {
+	case "45001001":
+		return "参考音频或图片大小超出限制，请缩小文件后重试"
+	case "45001115":
+		return "参考音色不存在，请检查所选音色后重试"
+	case "45001116":
+		return "提示词长度超出限制，请缩短文本后重试"
+	case "45001117":
+		return "参考音频时长超出限制，请缩短音频后重试"
+	case "45001125":
+		return "输入文本未通过内容安全审核，请调整文本后重试"
+	case "45001104":
+		return "参考音频未通过声纹安全检查，请更换音频或使用授权音色"
+	case "45001127":
+		return "参考音频未通过内容安全审核，请更换音频后重试"
+	case "45001130":
+		return "参考图片未通过内容安全审核，请更换图片后重试"
+	case "45001131":
+		return "供应商读取参考音频失败，请检查音频地址后重试"
+	case "45001132":
+		return "供应商读取参考图片失败，请检查图片地址后重试"
+	case "40402002":
+		return "文本中可合成内容比例不足，请检查并调整文本后重试"
+	case "55001309":
+		return "音频生成服务暂时失败，请稍后重试"
+	case "55001310":
+		return "生成的音频未通过内容安全审核，请修改输入后重试"
+	case "55001311":
+		return "生成的音频未通过声纹安全检查，请修改输入后重试"
+	case "40000020":
+		switch {
+		case strings.Contains(message, "DurationOutOfRange"):
+			return "预测合成音频时长超出限制，请缩短文本或调整参数后重试"
+		case strings.Contains(message, "TextAgent:LLMSafetyFilterTriggered"):
+			return "输入文本未通过内容安全审核，请调整文本后重试"
+		case strings.Contains(message, "ImageSizeOutOfRange"):
+			return "参考图片大小超出限制，请调整图片后重试"
+		}
+		return "上游语音服务返回未识别错误，请稍后重试"
+	}
+	if strings.HasPrefix(code, "450") || strings.HasPrefix(code, "550") {
+		return "上游语音服务返回未识别错误，请稍后重试"
+	}
+	return ""
 }
 
 func MediaLooksLikeBase64(value string) bool {
@@ -155,6 +222,15 @@ func MediaResolveAIProxyPath(channel model.ModelChannel, modelName string, path 
 	if IsMiMoTTSModelName(modelName) && path == "/audio/speech" {
 		return "/chat/completions"
 	}
+	if IsWangpaiChannel(channel) {
+		if path == "/videos" {
+			return "/api/v1/generations"
+		}
+		if strings.HasPrefix(path, "/videos/") && !strings.HasSuffix(path, "/content") {
+			return "/api/v1/generations/" + url.PathEscape(strings.TrimPrefix(path, "/videos/"))
+		}
+		return path
+	}
 	if mediaIsMiniMaxH3Channel(channel, modelName) {
 		if path == "/videos" {
 			return "/v1/videos?async=true"
@@ -180,6 +256,23 @@ func MediaResolveAIProxyPath(channel model.ModelChannel, modelName string, path 
 		return path
 	}
 	if MediaIsSeedanceVideoModelName(modelName) {
+		if !strings.EqualFold(channel.Protocol, "newapi") {
+			return path
+		}
+		if path == "/videos" {
+			return "/v1/videos"
+		}
+		if strings.HasPrefix(path, "/videos/") {
+			suffix := strings.TrimPrefix(path, "/videos/")
+			if strings.HasSuffix(suffix, "/content") {
+				id := strings.TrimSuffix(suffix, "/content")
+				if id != "" && !strings.Contains(id, "/") {
+					return "/v1/videos/" + url.PathEscape(id) + "/content"
+				}
+			} else if suffix != "" && !strings.Contains(suffix, "/") {
+				return "/v1/videos/" + url.PathEscape(suffix)
+			}
+		}
 		return path
 	}
 
@@ -2803,6 +2896,11 @@ func MediaTransformVideoCreatePayload(payload []byte, request *http.Request, cha
 			return transformed
 		}
 	}
+	if IsWangpaiChannel(channel) {
+		if transformed, ok := WangpaiTransformGeneration(payload); ok {
+			return transformed
+		}
+	}
 	if MediaIsAPIMartChannel(channel, modelName) && strings.Contains(request.URL.Path, "/videos/generations") {
 		if transformed, ok := MediaTransformAPIMartCreateVideoResponse(payload, modelName); ok {
 			return transformed
@@ -2814,6 +2912,11 @@ func MediaTransformVideoCreatePayload(payload []byte, request *http.Request, cha
 func MediaTransformVideoStatusPayload(payload []byte, request *http.Request, channel model.ModelChannel, modelName string) []byte {
 	if IsGeminiChannel(channel) {
 		if transformed, ok := mediaTransformGeminiVideoTaskResponse(payload); ok {
+			return transformed
+		}
+	}
+	if IsWangpaiChannel(channel) {
+		if transformed, ok := WangpaiTransformGeneration(payload); ok {
 			return transformed
 		}
 	}
@@ -2857,11 +2960,11 @@ func mediaTransformGeminiVideoTaskResponse(payload []byte) ([]byte, bool) {
 }
 
 func MediaReadVideoCreateErrorMessage(raw []byte, transformed []byte, _ model.ModelChannel, _ string) string {
-	return MediaFirstNonEmpty(mediaReadProviderPayloadError(raw), mediaReadNormalizedVideoError(transformed))
+	return MediaVideoErrorMessage(MediaFirstNonEmpty(mediaReadProviderPayloadError(raw), mediaReadNormalizedVideoError(transformed)))
 }
 
 func MediaReadVideoStatusErrorMessage(raw []byte, transformed []byte, _ model.ModelChannel, _ string) string {
-	return MediaFirstNonEmpty(mediaReadProviderPayloadError(raw), mediaReadNormalizedVideoError(transformed))
+	return MediaVideoErrorMessage(MediaFirstNonEmpty(mediaReadProviderPayloadError(raw), mediaReadNormalizedVideoError(transformed)))
 }
 
 func MediaParseVideoTaskPayload(payload []byte, modelName string) MediaParsedVideoTaskPayload {
@@ -2899,6 +3002,7 @@ func MediaParseVideoTaskPayload(payload []byte, modelName string) MediaParsedVid
 	}
 	if result.Error != "" {
 		result.ErrorDetail = string(payload)
+		result.Error = MediaVideoErrorMessage(result.Error)
 	}
 	return result
 }

@@ -75,7 +75,7 @@ func ListAdminCreditLogs(ctx context.Context, q model.Query) (any, error) {
 	}
 	ids := make([]string, 0, len(list.Items))
 	for _, log := range list.Items {
-		if log.RelatedID != "" && (log.Type == model.CreditLogTypeAIFreeze || log.Type == model.CreditLogTypeAIUnfreeze || log.Type == model.CreditLogTypeAIRefund || log.Type == model.CreditLogTypeAIConsume) {
+		if log.RelatedID != "" && (log.Type == model.CreditLogTypeAIFreeze || log.Type == model.CreditLogTypeAIUnfreeze || log.Type == model.CreditLogTypeAIRefund || log.Type == model.CreditLogTypeAIConsume || log.Type == model.CreditLogTypeAISettle) {
 			ids = append(ids, log.RelatedID)
 		}
 	}

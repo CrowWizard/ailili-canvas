@@ -39,6 +39,7 @@ type UploadedStorageObject struct {
 	Bytes           int64  `json:"bytes"`
 	MimeType        string `json:"mimeType"`
 	ThumbnailStatus string `json:"thumbnailStatus,omitempty"`
+	DurationMs      int64  `json:"durationMs,omitempty"`
 }
 
 type PresignedStorageUpload struct {
@@ -256,6 +257,7 @@ func CompletePresignedStorageUpload(ctx context.Context, token string) (Uploaded
 		return UploadedStorageObject{}, errors.New("对象 MIME 类型或大小与上传申请不一致")
 	}
 	object := model.StorageObject{ID: input.ID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: input.Key, PublicURL: relativeStorageObjectURL(input.Key), MimeType: actualType, Bytes: actualBytes, CreatedBy: user.ID, CreatedAt: now()}
+	applyStorageDuration(ctx, &object)
 	if _, err := repository.SaveStorageObject(object, newStorageThumbnailJob(object)); err != nil {
 		return UploadedStorageObject{}, err
 	}
@@ -295,6 +297,7 @@ func UploadStorageObjectWithProvider(ctx context.Context, filename string, conte
 		ID: objectID, ProviderID: provider.ID, Bucket: provider.Bucket, ObjectKey: objectKey, PublicURL: relativeStorageObjectURL(objectKey),
 		MimeType: contentType, Bytes: int64(len(data)), SHA256: hex.EncodeToString(sum[:]), CreatedBy: userID, CreatedAt: now(),
 	}
+	applyStorageDuration(ctx, &object)
 	if _, err := repository.SaveStorageObject(object, newStorageThumbnailJob(object)); err != nil {
 		log.Printf("storage metadata save failed object_id=%s user_id=%s duration=%s err=%v", objectID, userID, time.Since(startedAt), err)
 		if cleanupErr := deleteStorageObjectData(provider, objectKey); cleanupErr != nil {
@@ -527,6 +530,10 @@ func RefreshStorageCapacityScheduler() {
 
 // DownloadStorageObject 下载存储对象内容。
 func DownloadStorageObject(id string, rangeHeader string) (DownloadedStorageObject, error) {
+	return downloadStorageObjectContext(context.Background(), id, rangeHeader)
+}
+
+func downloadStorageObjectContext(ctx context.Context, id string, rangeHeader string) (DownloadedStorageObject, error) {
 	object, err := repository.GetStorageObject(id)
 	if err != nil {
 		return DownloadedStorageObject{}, err
@@ -534,7 +541,7 @@ func DownloadStorageObject(id string, rangeHeader string) (DownloadedStorageObje
 
 	provider := serverStorageProvider()
 	if matched, ok := findStorageProviderForObject(object, []model.StorageProvider{provider}); ok && storageProviderConfigured(matched) {
-		stream, readErr := getS3ObjectStream(matched, object.ObjectKey, rangeHeader)
+		stream, readErr := getS3ObjectStreamContext(ctx, matched, object.ObjectKey, rangeHeader)
 		if readErr != nil {
 			return DownloadedStorageObject{}, readErr
 		}
@@ -752,6 +759,11 @@ func waitStorageUploadRetry(ctx context.Context, attempt int) error {
 
 // getS3ObjectStream 从 S3 兼容存储流式读取对象。
 func getS3ObjectStream(provider model.StorageProvider, objectKey string, rangeHeader string) (storageObjectStream, error) {
+	return getS3ObjectStreamContext(context.Background(), provider, objectKey, rangeHeader)
+}
+
+func getS3ObjectStreamContext(ctx context.Context, provider model.StorageProvider, objectKey,
+	rangeHeader string) (storageObjectStream, error) {
 	request, err := newS3Request(http.MethodGet, provider, objectKey, nil, 0)
 	if err != nil {
 		return storageObjectStream{}, err
@@ -759,7 +771,7 @@ func getS3ObjectStream(provider model.StorageProvider, objectKey string, rangeHe
 	if strings.TrimSpace(rangeHeader) != "" {
 		request.Header.Set("Range", rangeHeader)
 	}
-	response, err := serverStorageHTTPClient.Do(request)
+	response, err := serverStorageHTTPClient.Do(request.WithContext(ctx))
 	if err != nil {
 		return storageObjectStream{}, err
 	}

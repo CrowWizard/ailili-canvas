@@ -33,6 +33,7 @@ type CanvasMediaRequest struct {
 	AudioResult         *CanvasAudioResult
 	BillingReady        func(string) error
 	DeferVideoBilling   bool
+	VideoCapabilityJSON string
 }
 
 func MediaHTTPClientForChannel(channel model.ModelChannel) *http.Client {
@@ -53,8 +54,11 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	started := time.Now()
 	requestID := MediaFirstNonEmpty(input.GenerationID, uuid.NewString())
 	ctx = WithUser(ctx, input.User)
+	ctx = withRequestedMediaDuration(ctx, input.Body, input.ContentType)
 	body, contentType := input.Body, input.ContentType
-	seed := IsSeedAudioModel(input.Model)
+	upstreamModel := input.Channel.UpstreamModel(input.Model)
+	seed := IsSeedAudioModel(upstreamModel)
+	kuaizi := seed && IsKuaiziChannel(input.Channel)
 	var seedConfig seedAudioConfig
 	var billingErr error
 	var responseHeaders http.Header
@@ -73,8 +77,28 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		} else if upstreamRequestSent {
 			phase = "provider_request"
 		}
-		metadata, _ := json.Marshal(map[string]any{"kind": "media_provider_call", "requestId": requestID, "phase": phase, "upstreamRequestSent": upstreamRequestSent, "configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second, "responseType": responseType, "responseHeaders": responseHeaders})
-		requestBody, _ := json.Marshal(map[string]any{"model": input.Model, "endpoint": input.Endpoint, "source": "canvas", "requestId": requestID, "body": SummarizeAIMediaRequest(body, contentType)})
+		diagnostic := map[string]any{"kind": "media_provider_call", "upstreamModel": upstreamModel,
+			"requestId": requestID, "phase": phase, "upstreamRequestSent": upstreamRequestSent,
+			"configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second,
+			"responseType":             responseType, "responseHeaders": responseHeaders}
+		if transportError != "" {
+				diagnostic["transportError"] = mediaErrorLogSummary(transportError, "text/plain", input.Channel.APIKey)
+			}
+			var referenceErr *seedAudioReferenceError
+		if errors.As(err, &referenceErr) {
+			diagnostic["referenceIndex"] = referenceErr.Index
+			diagnostic["referenceBytes"] = referenceErr.Bytes
+			diagnostic["referenceDeclaredMime"] = referenceErr.DeclaredMime
+			diagnostic["referenceDetectedMime"] = referenceErr.DetectedMime
+		}
+		metadata, _ := json.Marshal(diagnostic)
+		logBody, logType, requestStage := input.Body, input.ContentType, "received"
+		if upstreamRequestSent {
+			logBody, logType, requestStage = body, contentType, "upstream"
+		}
+		requestBody, _ := json.Marshal(map[string]any{"model": input.Model, "endpoint": input.Endpoint,
+			"source": "canvas", "requestId": requestID, "requestStage": requestStage,
+			"body": SummarizeAIMediaRequest(logBody, logType)})
 		responseBody := string(payload)
 		if seed {
 			responseBody = "[Seed-Audio response omitted]"
@@ -88,16 +112,45 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		if strings.HasPrefix(responseType, "audio/") || strings.HasPrefix(responseType, "image/") || strings.HasPrefix(responseType, "video/") {
 			responseBody = fmt.Sprintf("[binary media contentType=%s bytes=%d]", responseType, len(payload))
 		}
+		if err != nil && !upstreamRequestSent {
+			localResponse, _ := json.Marshal(map[string]any{"phase": phase, "upstreamRequestSent": false,
+				"error": map[string]string{"message": message}})
+			responseBody = string(localResponse)
+		}
+		if err != nil && upstreamRequestSent && strings.TrimSpace(responseBody) == "" && transportError != "" {
+			transportResponse, _ := json.Marshal(map[string]any{"phase": phase, "upstreamRequestSent": true, "error": map[string]string{"message": message, "transportError": mediaErrorLogSummary(transportError, "text/plain", input.Channel.APIKey)}})
+			responseBody = string(transportResponse)
+		}
 		SaveAICallLog(AICallLogInput{UserID: input.User.ID, UserDisplayName: MediaFirstNonEmpty(input.User.DisplayName, input.User.Username), BillingID: billing.ID(), Endpoint: input.Endpoint, Method: http.MethodPost, Model: input.Model, ChannelID: input.Channel.ID, ChannelName: input.Channel.Name, GenerationID: input.GenerationID, Status: upstreamStatus, DurationMs: time.Since(started).Milliseconds(), Credits: billing.Credits(), RequestBody: string(requestBody), ResponseBody: responseBody, Error: message, Metadata: string(metadata)})
 	}()
-	if IsVolcengineSpeechChannel(input.Channel) != seed || seed && input.Endpoint != "/audio/speech" {
-		return nil, http.StatusBadRequest, "", nil, errors.New("Seed-Audio 须使用火山语音渠道和音频生成接口")
+	if input.Endpoint == "/videos" {
+		rule, ruleErr := resolveVideoRequestCapability(input)
+		if ruleErr != nil {
+			err = ruleErr
+			return nil, http.StatusBadRequest, "", nil, err
+		}
+		if err = validateVideoRequestMedia(ctx, rule, input); err != nil {
+			return nil, http.StatusBadRequest, "", nil, err
+		}
+	}
+	if (IsVolcengineSpeechChannel(input.Channel) || IsKuaiziChannel(input.Channel)) != seed || seed && input.Endpoint != "/audio/speech" {
+		return nil, http.StatusBadRequest, "", nil, errors.New("Seed-Audio 须使用火山语音或筷子渠道和音频生成接口")
+	}
+	if upstreamModel != input.Model {
+		body, contentType, err = ReplaceUpstreamModel(body, contentType, upstreamModel)
+		if err != nil {
+			return nil, http.StatusBadRequest, "", nil, err
+		}
 	}
 	if seed {
-		body, seedConfig, err = prepareSeedAudioRequest(ctx, input.Body)
+		if kuaizi {
+			body, seedConfig, err = prepareKuaiziAudioRequest(ctx, body)
+		} else {
+			body, seedConfig, err = prepareSeedAudioRequest(ctx, body)
+		}
 		contentType = "application/json"
 	} else {
-		body, contentType, err = PrepareUpstreamMediaRequest(ctx, input.Body, input.ContentType)
+		body, contentType, err = PrepareUpstreamMediaRequest(ctx, body, contentType)
 	}
 	if err != nil {
 		return nil, http.StatusBadRequest, "", nil, err
@@ -142,23 +195,27 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		}
 		err = errors.Join(err, billingErr)
 	}()
-	path := MediaResolveAIProxyPath(input.Channel, input.Model, input.Endpoint)
+	path := MediaResolveAIProxyPath(input.Channel, upstreamModel, input.Endpoint)
 	if seed {
 		path = "/api/v3/tts/create"
 	}
 	if IsGeminiChannel(input.Channel) {
 		if input.Endpoint == "/chat/completions" {
-			path = GeminiModelActionPath(input.Model, "generateContent")
+			path = GeminiModelActionPath(upstreamModel, "generateContent")
 		}
 		body, err = StripGeminiModelField(body, contentType)
-	} else if IsMiMoTTSModelName(input.Model) && input.Endpoint == "/audio/speech" {
-		body, contentType, err = MediaNormalizeMiMoTTSBody(body, contentType, input.Model)
-	} else if MediaIsAPIMartChannel(input.Channel, input.Model) {
+	} else if IsMiMoTTSModelName(upstreamModel) && input.Endpoint == "/audio/speech" {
+		body, contentType, err = MediaNormalizeMiMoTTSBody(body, contentType, upstreamModel)
+	} else if IsWangpaiChannel(input.Channel) {
+			if input.Endpoint == "/videos" {
+				body, contentType, err = WangpaiVideoBody(ctx, body, contentType)
+			}
+		} else if MediaIsAPIMartChannel(input.Channel, upstreamModel) {
 		if input.Endpoint == "/videos" {
-			body, contentType, err = MediaNormalizeAPIMartVideoBody(body, contentType, input.Model, input.Channel)
+			body, contentType, err = MediaNormalizeAPIMartVideoBody(body, contentType, upstreamModel, input.Channel)
 		}
 		if input.Endpoint == "/images/generations" || input.Endpoint == "/images/edits" {
-			body, contentType, err = MediaNormalizeAPIMartImageBody(body, contentType, input.Model, input.Channel)
+			body, contentType, err = MediaNormalizeAPIMartImageBody(body, contentType, upstreamModel, input.Channel)
 		}
 	}
 	if err != nil {
@@ -172,6 +229,9 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	SetModelChannelAuthHeader(request, input.Channel)
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("X-Request-ID", requestID)
+	if IsWangpaiChannel(input.Channel) {
+		request.Header.Set("Idempotency-Key", requestID)
+	}
 	if seed {
 		request.Header.Set("X-Api-Request-Id", requestID)
 	}
@@ -182,6 +242,20 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	definiteFailure = false
 	upstreamRequestSent = true
+	if kuaizi {
+		result := input.AudioResult
+		if result == nil {
+			result = &CanvasAudioResult{}
+		}
+		payload, responseType, err = runKuaiziAudio(ctx, input.Channel, body, seedConfig, result, &upstreamResponseSummary)
+		var rejected *seedAudioRejection
+		definiteFailure = errors.As(err, &rejected)
+		if err == nil {
+			status, upstreamStatus = http.StatusOK, http.StatusOK
+			billingErr = billing.SettleResponse(payload, responseType)
+		}
+		return
+	}
 	response, requestErr := MediaHTTPClientForChannel(input.Channel).Do(request)
 	if requestErr != nil {
 		transportError = requestErr.Error()
@@ -203,7 +277,14 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	if status >= http.StatusBadRequest {
 		definiteFailure = status < 500 && status != http.StatusRequestTimeout
-		err = errors.New(redactMediaError(MediaReadUpstreamAIErrorMessage(payload, status), input.Channel.APIKey))
+		message := MediaReadUpstreamAIErrorMessage(payload, status)
+		if input.Endpoint == "/videos" {
+			message = MediaVideoErrorMessage(redactMediaError(message, input.Channel.APIKey))
+		}
+		if IsVolcengineSpeechChannel(input.Channel) && seed {
+			message = mediaReadUpstreamAIErrorMessage(payload, status, true)
+		}
+		err = errors.New(redactMediaError(message, input.Channel.APIKey))
 		return
 	}
 	if seed {
@@ -228,7 +309,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		}
 		imageUsage, _ = ParseBillingUsage(model.AIModelTypeImage, payload, responseType)
 	}
-	if MediaIsAPIMartChannel(input.Channel, input.Model) && (input.Endpoint == "/images/generations" || input.Endpoint == "/images/edits") {
+	if MediaIsAPIMartChannel(input.Channel, upstreamModel) && (input.Endpoint == "/images/generations" || input.Endpoint == "/images/edits") {
 		urls, direct := MediaReadAPIMartDirectImageURLs(payload)
 		if !direct {
 			id, _, ok := MediaReadAPIMartCreateTask(payload)
@@ -254,13 +335,13 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	}
 	if input.Endpoint == "/videos" {
 		raw := payload
-		payload = MediaTransformVideoCreatePayload(payload, request, input.Channel, input.Model)
+		payload = MediaTransformVideoCreatePayload(payload, request, input.Channel, upstreamModel)
 		payload = MediaPreserveBillingUsage(raw, payload)
-		if message := MediaReadVideoCreateErrorMessage(raw, payload, input.Channel, input.Model); message != "" {
+		if message := MediaReadVideoCreateErrorMessage(raw, payload, input.Channel, upstreamModel); message != "" {
 			if input.DeferVideoBilling {
 				payload, _ = json.Marshal(map[string]any{"status": "failed", "error": redactMediaError(message, input.Channel.APIKey),
-					"task_id":  MediaParseVideoTaskPayload(payload, input.Model).UpstreamTaskID,
-					"video_id": MediaParseVideoTaskPayload(payload, input.Model).UpstreamVideoID})
+					"task_id":  MediaParseVideoTaskPayload(payload, upstreamModel).UpstreamTaskID,
+					"video_id": MediaParseVideoTaskPayload(payload, upstreamModel).UpstreamVideoID})
 				payload = MediaPreserveBillingUsage(raw, payload)
 				return
 			}
@@ -268,7 +349,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 			err = errors.New(redactMediaError(message, input.Channel.APIKey))
 		}
 		if err == nil {
-			parsed := MediaParseVideoTaskPayload(payload, input.Model)
+			parsed := MediaParseVideoTaskPayload(payload, upstreamModel)
 			if parsed.UpstreamTaskID == "" && parsed.UpstreamVideoID == "" && parsed.VideoURL == "" {
 				err = errors.New("视频接口没有返回任务 ID")
 			}

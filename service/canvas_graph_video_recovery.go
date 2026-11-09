@@ -77,7 +77,7 @@ func processCanvasGraphVideo(parent context.Context, id string) {
 		if attempt.ChannelID == "" {
 			return errors.New("原视频渠道未记录")
 		}
-		channel, err := SelectModelChannelForModel(request.Model, attempt.ChannelID)
+		channel, err := VideoTaskChannel(model.VideoTask{Model: request.Model, ChannelID: attempt.ChannelID, UpstreamModel: attempt.UpstreamModel})
 		if err != nil {
 			return err
 		}
@@ -101,6 +101,9 @@ func resumeCanvasGraphVideo(ctx context.Context, attempt model.CanvasGenerationA
 	}
 	if json.Unmarshal([]byte(attempt.RequestJSON), &request) != nil || request.Model == "" {
 		return canvasGraphVideoUnconfirmed(result), nil
+	}
+	if attempt.UpstreamModel != "" {
+		request.Model = attempt.UpstreamModel
 	}
 	payload := []byte(attempt.ProviderResponseJSON)
 	parsed := parseCanvasGraphVideoPayload(payload, request.Model)

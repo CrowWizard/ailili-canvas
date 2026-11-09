@@ -117,7 +117,8 @@ export default function AdminSettingsPage() {
 	const publicAudioModels = publicModels.filter((model) => /audio|tts|speech|voice|music|sound|suno|wav/i.test(model));
     const storageProviders = Form.useWatch(["private", "storage", "providers"], form) || [];
     const channelProtocol = Form.useWatch("protocol", channelForm);
-    const seedAudioChannel = channelProtocol === "volcengine-speech";
+    const seedAudioChannel = channelProtocol === "volcengine-speech" || channelProtocol === "kuaizi";
+    const selectedChannelModels: string[] = Form.useWatch("models", channelForm) || [];
     const channelApiKeyUrl = channelProtocol ? modelChannelApiKeyUrls[channelProtocol] : undefined;
     const channelModels = useMemo(() => collectChannelModels(channels), [channels]);
     const channelTableData = useMemo(() => channels.map((channel, index) => ({ ...channel, _index: index, _rowKey: `${index}-${channel.name}-${channel.baseUrl}` })), [channels]);
@@ -306,10 +307,16 @@ export default function AdminSettingsPage() {
     const closeChannelModelSelector = () => setIsModelSelectorOpen(false);
 
     const confirmChannelModelSelector = (models: string[]) => {
-        channelForm.setFieldValue("models", models);
+        updateChannelModels(models);
         rememberModels(models);
         closeChannelModelSelector();
     };
+
+    function updateChannelModels(models: string[]) {
+        const channel = normalizeChannel({ ...channelForm.getFieldsValue(true), models });
+        channelForm.setFieldValue("models", models);
+        channelForm.setFieldValue("modelAliases", channel.modelAliases);
+    }
 
     function rememberModels(models: string[]) {
         setKnownModels((current) => uniqueModels([...current, ...models]));
@@ -455,7 +462,7 @@ export default function AdminSettingsPage() {
 									{([{ key: "defaultModel", label: "默认模型" }, { key: "defaultImageModel", label: "默认图片模型" }, { key: "defaultVideoModel", label: "默认视频模型" }, { key: "defaultTextModel", label: "默认文本模型" }] as const).map(({ key, label }) => <Col key={key} xs={24} md={12}><Form.Item name={["public", "modelChannel", key]} label={label}><Select showSearch allowClear options={publicModels.map((item) => ({ label: item, value: item }))} /></Form.Item></Col>)}
 									<Col xs={24} md={12}><Form.Item name={["public", "modelChannel", "defaultAudioModel"]} label="默认音频模型" extra="只指定公共回退模型；音色、格式和语速仍由用户或节点设置。"><Select showSearch allowClear options={publicAudioModels.map((item) => ({ label: item, value: item }))} /></Form.Item></Col>
 								</Row> },
-                                { key: "pricing", label: "模型算力点", children: <ModelPricingEditor models={publicModels} value={modelCosts} onChange={(next) => {
+                                { key: "pricing", label: "模型算力点", children: <ModelPricingEditor models={uniqueModels([...publicModels, ...channelModels])} value={modelCosts} onChange={(next) => {
                                     form.setFieldValue(["public", "modelChannel", "modelCosts"], next);
                                     setModelCosts(next);
                                 }} /> },
@@ -560,11 +567,24 @@ export default function AdminSettingsPage() {
                                                 <Button loading={isUsageSyncing} onClick={() => void syncUpstreamUsageNow()}>立即同步</Button>
                                                 <Button loading={isUsageLoading} onClick={() => void loadUsageStatus()}>查看同步状态</Button>
                                             </Space>
+                                            <Typography.Paragraph type="secondary" style={{ margin: "8px 0 0" }}>
+                                                同步读取已保存的渠道配置；启用渠道的上游统计后，请先保存设置再同步。这里只展示 new-api 原始 quota，不换算货币金额。
+                                            </Typography.Paragraph>
                                             {usageStatus ? <Table size="small" pagination={false} rowKey="channelId" style={{ marginTop: 12 }} dataSource={usageStatus.states.map((state) => ({ ...state, channelName: channels.find((channel) => channel.id === state.channelId)?.name || state.channelId }))} columns={[
                                                 { title: "渠道", dataIndex: "channelName" },
                                                 { title: "最近成功", dataIndex: "lastSuccess", render: (value: number) => value ? new Date(value * 1000).toLocaleString("zh-CN") : "尚无成功同步" },
                                                 { title: "最近错误", dataIndex: "lastError", render: (value: string) => value || "—" },
                                             ]} /> : null}
+                                            {usageStatus ? <>
+                                                <Typography.Title level={5} style={{ marginTop: 16 }}>近两天上游记录（{usageStatus.logs.length}）</Typography.Title>
+                                                <Table size="small" pagination={{ pageSize: 10 }} rowKey="id" dataSource={usageStatus.logs} locale={{ emptyText: "近两天没有同步到上游消费记录" }} columns={[
+                                                    { title: "时间", dataIndex: "createdAt", width: 180, render: (value: number) => new Date(value * 1000).toLocaleString("zh-CN") },
+                                                    { title: "渠道", dataIndex: "channelName", width: 140 },
+                                                    { title: "模型", dataIndex: "modelName", width: 180 },
+                                                    { title: "消耗 quota", dataIndex: "quota", width: 120, align: "right", render: (value: number) => value.toLocaleString("zh-CN") },
+                                                    { title: "记录内容", dataIndex: "content", ellipsis: true },
+                                                ]} />
+                                            </> : null}
                                         </Col>
                                         <Col span={24}>
                                             <Typography.Text type="secondary">渠道的上游统计需在编辑渠道时单独开启并设置每日 quota 阈值。new-api 返回值按原始 quota 展示，不换算币种。</Typography.Text>
@@ -674,8 +694,9 @@ export default function AdminSettingsPage() {
                                             { label: "Gemini", value: "gemini" },
                                             { label: "H32API", value: "h32api" },
                                             { label: "APIMart", value: "apimart" },
+                                            { label: "王牌 AI", value: "wangpai" },
                                             { label: "MiMo", value: "mimo" },
-                                            { label: "火山引擎豆包语音", value: "volcengine-speech" },
+                                            { label: "火山引擎豆包语音", value: "volcengine-speech" }, { label: "筷子科技 Seed-Audio", value: "kuaizi" },
                                         ]}
                                         onChange={(protocol: AdminModelChannel["protocol"]) => {
                                             channelForm.setFieldValue("baseUrl", modelChannelDefaultBaseUrls[protocol]);
@@ -737,13 +758,20 @@ export default function AdminSettingsPage() {
                             <Col span={24}>
                                 <Form.Item label="渠道可用模型" extra={seedAudioChannel ? "仅支持音频模型 seed-audio-1.0。" : undefined}>
                                     <Space.Compact style={{ width: "100%" }}>
-                                        <Form.Item name="models" noStyle rules={seedAudioChannel ? [{ validator: (_, models: string[] = []) => models.every((model) => model === "seed-audio-1.0") ? Promise.resolve() : Promise.reject(new Error("火山引擎豆包语音仅支持 seed-audio-1.0，请移除其他模型")) }] : []}>
-                                            <Select mode={seedAudioChannel ? "multiple" : "tags"} maxTagCount="responsive" tokenSeparators={[",", "\n"]} options={(seedAudioChannel ? ["seed-audio-1.0"] : knownModels).map((model) => ({ label: model, value: model }))} />
+                                        <Form.Item name="models" noStyle rules={seedAudioChannel ? [{ validator: (_, models: string[] = []) => models.every((model) => model === "seed-audio-1.0") ? Promise.resolve() : Promise.reject(new Error("该渠道仅支持 seed-audio-1.0，请移除其他模型")) }] : []}>
+                                            <Select mode={seedAudioChannel ? "multiple" : "tags"} maxTagCount="responsive" tokenSeparators={[",", "\n"]} options={(seedAudioChannel ? ["seed-audio-1.0"] : knownModels).map((model) => ({ label: model, value: model }))} onChange={updateChannelModels} />
                                         </Form.Item>
                                         {!seedAudioChannel ? <Button onClick={() => openChannelModelSelector()}>选择模型</Button> : null}
                                     </Space.Compact>
                                 </Form.Item>
                             </Col>
+                            {selectedChannelModels.map((model) => (
+                                <Col key={model} span={24}>
+                                    <Form.Item name={["modelAliases", model]} label={`${model} 的平台别名（可选）`} preserve={false}>
+                                        <Input placeholder="留空使用上游模型名" />
+                                    </Form.Item>
+                                </Col>
+                            ))}
                             <Col span={24}>
                                 <Form.Item name="remark" label="备注">
                                     <Input.TextArea rows={3} />
@@ -965,6 +993,7 @@ function normalizeChannel(item: Partial<AdminModelChannel> = {}): AdminModelChan
         baseUrl: item.baseUrl || "",
         apiKey: item.apiKey || "",
         models: item.models || [],
+        modelAliases: Object.fromEntries(Object.entries(item.modelAliases || {}).filter(([model, alias]) => item.models?.includes(model) && alias.trim()).map(([model, alias]) => [model, alias.trim()])),
         weight: Math.max(1, Number(item.weight) || 1),
         timeout: Math.max(1, Number(item.timeout) || 600),
         enabled: item.enabled !== false,
@@ -988,7 +1017,7 @@ function mergeChannelApiKeys(currentChannels: AdminModelChannel[], saved: AdminP
 }
 
 function collectChannelModels(channels: AdminModelChannel[]) {
-    return uniqueModels(channels.filter((channel) => channel.enabled).flatMap((channel) => channel.models || []));
+    return uniqueModels(channels.filter((channel) => channel.enabled).flatMap((channel) => (channel.models || []).map((model) => channel.modelAliases?.[model]?.trim() || model)));
 }
 
 function collectKnownModels(settings: AdminSettings) {

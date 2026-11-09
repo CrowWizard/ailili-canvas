@@ -1,4 +1,4 @@
-export type VideoPollState = { failures: number; unknownSince?: number; nextAt: number; paused: boolean };
+export type VideoPollState = { failures: number; unknownSince?: number; nextAt: number; paused: boolean; recovered?: boolean };
 
 export function createVideoPollState(): VideoPollState {
     return { failures: 0, nextAt: 0, paused: false };

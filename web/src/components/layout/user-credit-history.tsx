@@ -10,7 +10,7 @@ import { useUserStore } from "@/stores/use-user-store";
 const pageSize = 10;
 const typeLabels: Record<string, string> = {
     showcase_purchase: "作品克隆支出", showcase_income: "作品克隆收入",
-    admin_adjust: "后台调整", ai_consume: "模型消费", ai_refund: "失败返还", ai_freeze: "预冻结",
+    admin_adjust: "后台调整", ai_consume: "旧版模型消费", ai_settle: "结算", ai_refund: "失败解除冻结", ai_freeze: "预冻结",
     ai_unfreeze: "解除冻结", registration_reward: "注册奖励", phone_verification_reward: "手机验证奖励",
     invite_reward: "邀请奖励", check_in: "每日签到", transfer_out: "转出积分", transfer_in: "收到转入",
     recharge: "充值卡兑换", commission: "代理佣金",
@@ -41,7 +41,7 @@ export function UserCreditHistory() {
 
     const columns = [
         { title: "类型", dataIndex: "type", width: 120, render: (type: string) => <Tag>{typeLabels[type] || type}</Tag> },
-        { title: "总余额变化", dataIndex: "amount", width: 120, render: (amount: number) => <Typography.Text type={amount > 0 ? "success" : amount < 0 ? "danger" : "secondary"}>{amount > 0 ? "+" : ""}{amount} 点</Typography.Text> },
+        { title: "余额变动 / 花费", dataIndex: "amount", width: 140, render: (amount: number, item: UserCreditLog) => <Typography.Text type={item.type === "ai_settle" || amount < 0 ? "danger" : amount > 0 ? "success" : "secondary"}>{item.type === "ai_settle" ? `花费 ${amount}` : `${amount > 0 ? "+" : ""}${amount}`} 点</Typography.Text> },
         { title: "冻结变化", dataIndex: "frozenChange", width: 120, render: (value: number) => { const amount = value || 0; return <Typography.Text type={amount > 0 ? "warning" : "secondary"}>{amount > 0 ? "+" : ""}{amount} 点</Typography.Text>; } },
         { title: "总余额", dataIndex: "balance", width: 100, render: (value: number) => `${value.toLocaleString()} 点` },
         { title: "冻结余额", dataIndex: "frozenBalance", width: 100, render: (value: number) => `${value.toLocaleString()} 点` },

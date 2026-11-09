@@ -20,6 +20,7 @@ import {
 } from "@/lib/seedance-video";
 import { COGVIDEOX3_DURATIONS, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import { GROK_VIDEO_MAX_SECONDS, isGrokVideoModel } from "@/lib/grok-video";
+import { isWan3VideoModel, normalizeWan3ResolutionValue, wan3VideoResolutionOptions } from "@/lib/wan3-video";
 import { channelIdForActiveModel, publicChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
 
 export const videoResolutionOptions = [
@@ -76,18 +77,19 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
         return <SeedanceVideoSettingsPanel config={config} modelName={modelName} onConfigChange={onConfigChange} theme={theme} showTitle={showTitle} className={className} visualOnly={visualOnly} />;
     }
 
-    const model = modelName || config.model || config.videoModel;
+    const model = modelName || config.videoModel || config.model;
+    const wan3Video = isWan3VideoModel(model);
     const cogVideoX3 = isCogVideoX3Model(model);
     const grokVideo = isGrokVideoModel(model);
     const maxDuration = grokVideo ? GROK_VIDEO_MAX_SECONDS : 30;
     const seconds = cogVideoX3 ? normalizeCogVideoX3Duration(config.videoSeconds) : config.videoSeconds || "6";
     const duration = Math.max(1, Math.min(maxDuration, Math.floor(Number(seconds) || 6)));
-    const resolution = normalizeVideoResolutionValue(config.vquality);
+    const resolution = wan3Video ? normalizeWan3ResolutionValue(config.vquality) : normalizeVideoResolutionValue(config.vquality);
     const ratio = normalizeSeedanceRatio(config.size);
     const audioGenerationEnabled = supportsVideoAudioGeneration(model);
     const generateAudio = boolConfig(config.videoGenerateAudio, false);
     const updateResolution = (value: string) => {
-        const nextResolution = normalizeVideoResolutionValue(value);
+        const nextResolution = wan3Video ? normalizeWan3ResolutionValue(value) : normalizeVideoResolutionValue(value);
         onConfigChange("vquality", nextResolution);
         onConfigChange("size", videoSizeForResolution(nextResolution, config.size));
     };
@@ -124,7 +126,7 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
                 </SettingGroup>
                 <SettingGroup title="清晰度" color={theme.node.muted}>
                     <div className="grid grid-cols-2 gap-1.5">
-                        {resolutionButtonOptions.map((item) => (
+                        {(wan3Video ? wan3VideoResolutionOptions : resolutionButtonOptions).map((item) => (
                             <ConfigChoice key={item.value} selected={resolution === item.value} theme={theme} onClick={() => updateResolution(item.value)}>
                                 {item.label}
                             </ConfigChoice>
@@ -470,7 +472,7 @@ function NumberInput({ value, min, max, theme, className, onChange }: { value: s
     return (
         <input
             type="number"
-                aria-label="视频时长（秒）"
+            aria-label="视频时长（秒）"
             min={min}
             max={max}
             className={className || "h-8 rounded-full border bg-transparent px-2 text-center text-xs outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"}

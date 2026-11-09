@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { deleteAdminAICallLogs, fetchAdminAICallLogs, fetchAdminSettings, saveAdminPrivateSettings, type AdminAICallLog } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
+import { aiLogResponseDetail } from "./log-detail";
 
 export default function AdminAICallLogsPage() {
     const token = useUserStore((state) => state.token);
@@ -108,10 +109,10 @@ export default function AdminAICallLogsPage() {
                         <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "请求详情", value: item.requestBody })}>
                             请求详情
                         </Button>
-                        <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "返回详情", value: item.responseBody || item.error })}>
+                        <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail(aiLogResponseDetail(item))}>
                             返回详情
                         </Button>
-                        {item.metadata ? <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "Agent 诊断", value: item.metadata || "" })}>诊断</Button> : null}
+                        {item.metadata ? <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail({ title: "调用诊断", value: item.metadata || "" })}>诊断</Button> : null}
                     </Space>
                 ),
             },

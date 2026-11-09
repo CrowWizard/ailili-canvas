@@ -32,6 +32,9 @@ export type AdminUser = {
     lastLoginAt: string;
     createdAt: string;
     updatedAt: string;
+    vipExpiresAt: string;
+    vipDurationDays?: number;
+    clearVip?: boolean;
 };
 
 export type AdminUserListResponse = {
@@ -170,6 +173,7 @@ export type AdminModelChannel = {
     baseUrl: string;
     apiKey: string;
     models: string[];
+    modelAliases?: Record<string, string>;
     weight: number;
     timeout: number;
     enabled: boolean;
@@ -332,7 +336,7 @@ export async function syncAdminUpstreamUsage(token: string) {
 }
 
 export type AdminUpstreamUsageStatus = {
-    logs: { channelId: string; channelName: string; modelName: string; quota: number; createdAt: number }[];
+    logs: { id: string; channelId: string; channelName: string; modelName: string; content: string; quota: number; createdAt: number }[];
     states: { channelId: string; lastSuccess: number; lastError: string }[];
 };
 
@@ -376,6 +380,7 @@ export type AdminAIModel = {
     sortOrder: number;
     capabilities: string;
     contextWindowTokens: number;
+    vipOnly: boolean;
     createdAt: string;
     updatedAt: string;
 };

@@ -11,7 +11,7 @@ import { cleanupUserFrozenCredits, previewUserFrozenCleanup, sendAdminBillingVer
 import { useUserStore } from "@/stores/use-user-store";
 import { useAdminUsers } from "./use-admin-users";
 
-type UserFormValues = Partial<AdminUser> & { password?: string };
+type UserFormValues = Partial<AdminUser> & { password?: string; vipDurationDays?: number };
 
 const roleOptions = [
     { label: "普通用户", value: "user" },
@@ -54,13 +54,14 @@ export default function AdminUsersPage() {
     useEffect(() => setKeywordText(keyword), [keyword]);
 
     useEffect(() => {
-        if (editingUser) form.setFieldsValue({ role: "user", status: "active", ...editingUser, password: "" });
+        if (editingUser) form.setFieldsValue({ role: "user", status: "active", ...editingUser, password: "", vipDurationDays: undefined });
     }, [editingUser, form]);
 
     const saveUser = async () => {
         const value = await form.validateFields();
         const userValue = { ...value };
         delete userValue.credits;
+        delete userValue.vipDurationDays;
         await saveAdminUser({ ...editingUser, ...userValue, password: value.password || undefined });
         setEditingUser(null);
     };
@@ -71,6 +72,13 @@ export default function AdminUsersPage() {
         const updated = await adjustCredits(editingUser.id, form.getFieldValue("credits"));
         setEditingUser(updated);
         form.setFieldsValue(updated);
+    };
+
+    const updateVIP = async (payload: { vipDurationDays?: number; clearVip?: boolean }) => {
+        if (!editingUser?.id) return;
+        const updated = await saveAdminUser({ ...editingUser, ...payload });
+        setEditingUser(updated);
+        form.setFieldsValue({ ...updated, vipDurationDays: undefined });
     };
 
     const columns: ProColumns<AdminUser>[] = [
@@ -106,6 +114,13 @@ export default function AdminUsersPage() {
             width: 180,
             render: (_, item) => <Space direction="vertical" size={0}><Typography.Text>总额 {item.credits}</Typography.Text><Typography.Text type="secondary">冻结 {item.frozenCredits ?? 0} · 可用 {item.credits - (item.frozenCredits ?? 0)}</Typography.Text></Space>,
         },
+        {
+            title: "VIP 到期",
+            dataIndex: "vipExpiresAt",
+            width: 180,
+            render: (_, item) => item.vipExpiresAt && dayjs(item.vipExpiresAt).isAfter(dayjs()) ? <Tag color="gold">{dayjs(item.vipExpiresAt).format("YYYY-MM-DD HH:mm")}</Tag> : <Typography.Text type="secondary">普通用户</Typography.Text>,
+        },
+
         {
             title: "手机号",
             dataIndex: "phone",
@@ -224,6 +239,13 @@ export default function AdminUsersPage() {
                     </Row>
                     {editingUser?.id ? (
                         <>
+                            <Divider style={{ margin: "4px 0 16px" }} />
+                            <Typography.Text strong>VIP 管理</Typography.Text>
+                            <Row gutter={14} align="bottom">
+                                <Col xs={24} sm={12}><Form.Item label="当前到期时间"><Typography.Text>{editingUser.vipExpiresAt && dayjs(editingUser.vipExpiresAt).isAfter(dayjs()) ? dayjs(editingUser.vipExpiresAt).format("YYYY-MM-DD HH:mm") : "非 VIP"}</Typography.Text></Form.Item></Col>
+                                <Col xs={24} sm={12}><Form.Item name="vipDurationDays" label="增加 VIP 天数"><InputNumber min={1} max={3650} precision={0} style={{ width: "100%" }} /></Form.Item></Col>
+                                <Col><Button onClick={() => { const days = form.getFieldValue("vipDurationDays"); if (!days) { message.warning("请输入要增加的天数"); return; } void updateVIP({ vipDurationDays: days }); }}>增加时长</Button><Button danger style={{ marginLeft: 8 }} onClick={() => void updateVIP({ clearVip: true })}>清除 VIP</Button></Col>
+                            </Row>
                             <Divider style={{ margin: "4px 0 16px" }} />
                             <Typography.Text strong>算力点调整</Typography.Text>
                             <Row gutter={14}>

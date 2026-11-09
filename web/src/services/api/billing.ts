@@ -75,7 +75,7 @@ export type UserFrozenCleanup = {
     total: number;
     eligible: number;
     credits: number;
-    charges: { id: string; status: BillingStatus; credits: number; eligible: boolean; reason?: string }[];
+    charges?: { id: string; status: BillingStatus; credits: number; eligible: boolean; reason?: string }[] | null;
 };
 
 export const sendAdminBillingVerification = (token: string) => apiPost<boolean>("/api/admin/billing/phone/send", {}, token);

@@ -79,6 +79,7 @@ export type CanvasNodeMetadata = {
     scenePairStatus?: "waiting" | "submitted" | "error";
     excludeUpstreamText?: boolean;
     status?: CanvasNodeStatus;
+    videoTaskPhase?: "unconfirmed";
     errorDetails?: string;
     fontSize?: number;
     generationMode?: CanvasGenerationMode;

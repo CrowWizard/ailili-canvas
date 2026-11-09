@@ -16,8 +16,9 @@ const creditLogTypeLabels: Record<string, string> = {
     showcase_purchase: "作品克隆支出",
     showcase_income: "作品克隆收入",
     admin_adjust: "后台调整",
-    ai_consume: "模型消费",
-    ai_refund: "失败返还",
+    ai_consume: "模型消费（旧流水）",
+    ai_settle: "结算",
+    ai_refund: "失败解除冻结",
     ai_freeze: "模型预冻结",
     ai_unfreeze: "解除冻结",
     manual_unfreeze: "手动解除",
@@ -53,10 +54,10 @@ export default function AdminCreditLogsPage() {
             render: (_, item) => <Tag>{creditLogTypeLabels[item.type] || item.type || "-"}</Tag>,
         },
         {
-            title: "变动",
+            title: "变动 / 花费",
             dataIndex: "amount",
             width: 100,
-            render: (_, item) => <Typography.Text type={item.amount >= 0 ? "success" : "danger"}>{item.amount}</Typography.Text>,
+            render: (_, item) => <Typography.Text type={item.type === "ai_settle" || item.amount < 0 ? "danger" : item.amount > 0 ? "success" : "secondary"}>{item.type === "ai_settle" ? `花费 ${item.amount}` : item.amount > 0 ? `+${item.amount}` : item.amount}</Typography.Text>,
         },
         {
             title: "总余额",
@@ -107,6 +108,8 @@ export default function AdminCreditLogsPage() {
             <Space direction="vertical" size={16} style={{ width: "100%" }}>
                 <Card variant="borderless" className="admin-query">
                     <Form layout="vertical">
+                        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>预冻结单独记录。成功后只写一条“结算”，变动列显示最终花费，冻结变动列显示释放的预冻结额度；失败解除冻结不增加总余额。
+                        </Typography.Paragraph>
                         <Row gutter={16} align="bottom">
                             <Col xs={24} md={12} xl={8}>
                                 <Form.Item label="关键词">
@@ -114,7 +117,7 @@ export default function AdminCreditLogsPage() {
                                 </Form.Item>
                             </Col>
                             <Col xs={24} md={12} xl={6}>
-                                <Form.Item label="流水类型"><Select value={type} onChange={changeType} options={[{ value: "", label: "全部流水" }, { value: "freeze", label: "全部冻结相关流水" }, { value: "ai_freeze", label: "预冻结" }, { value: "ai_unfreeze", label: "结算解除冻结" }, { value: "ai_refund", label: "退款解除冻结" }, { value: "manual_unfreeze", label: "手动解除" }]} /></Form.Item>
+                                <Form.Item label="流水类型"><Select value={type} onChange={changeType} options={[{ value: "", label: "全部流水" }, { value: "freeze", label: "全部冻结相关流水" }, { value: "ai_freeze", label: "预冻结" }, { value: "ai_settle", label: "结算" }, { value: "ai_consume", label: "旧版模型消费" }, { value: "ai_unfreeze", label: "解除冻结" }, { value: "ai_refund", label: "失败解除冻结" }, { value: "manual_unfreeze", label: "手动解除" }]} /></Form.Item>
                             </Col>
                             <Col>
                                 <Form.Item>

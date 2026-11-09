@@ -9,7 +9,7 @@ import { getErrorMessage } from "@/lib/error-message";
 import { deleteAdminModel, fetchAdminModels, saveAdminModel, type AdminAIModel } from "@/services/api/admin";
 import { useUserStore } from "@/stores/use-user-store";
 
-const emptyModel: Partial<AdminAIModel> = { modelType: "text", enabled: true, sortOrder: 0, capabilities: "{}", contextWindowTokens: 32768 };
+const emptyModel: Partial<AdminAIModel> = { modelType: "text", enabled: true, sortOrder: 0, capabilities: "{}", contextWindowTokens: 32768, vipOnly: false };
 
 export default function AdminModelsPage() {
     const { message, modal } = App.useApp();
@@ -62,6 +62,7 @@ export default function AdminModelsPage() {
         { title: "模型 ID（调用名称）", dataIndex: "modelId", copyable: true },
         { title: "显示名称", dataIndex: "displayName" },
         { title: "类型", dataIndex: "modelType", render: (_, item) => <Tag>{item.modelType}</Tag> },
+        { title: "访问限制", dataIndex: "vipOnly", render: (_, item) => item.vipOnly ? <Tag color="gold">仅 VIP</Tag> : <Tag>公开</Tag> },
         { title: "Provider", dataIndex: "provider" },
         { title: "上下文窗口（tokens）", dataIndex: "contextWindowTokens", render: (_, item) => item.modelType === "text" ? item.contextWindowTokens.toLocaleString("zh-CN") : "—" },
         { title: "排序", dataIndex: "sortOrder", width: 80 },
@@ -181,6 +182,7 @@ export default function AdminModelsPage() {
                     <Form.Item name="provider" label="Provider">
                         <Input />
                     </Form.Item>
+                    <Form.Item name="vipOnly" label="仅 VIP 用户可用" valuePropName="checked"><Switch /></Form.Item>
                     <Space style={{ width: "100%" }} align="start">
                         <Form.Item name="sortOrder" label="排序">
                             <InputNumber min={0} />

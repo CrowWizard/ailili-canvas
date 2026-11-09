@@ -14,7 +14,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 export type ModelChannel = {
     id: string;
-    protocol: "openai" | "gemini" | "h32api" | "apimart" | "mimo" | "volcengine-speech";
+    protocol: "openai" | "gemini" | "h32api" | "apimart" | "wangpai" | "mimo" | "volcengine-speech" | "kuaizi";
     name: string;
     baseUrl: string;
     apiKey: string;
@@ -320,7 +320,7 @@ function isTextModelName(model: string) {
 }
 
 export function modelMatchesCapability(model: string, capability?: ModelCapability, protocol = "") {
-    if (protocol === "volcengine-speech") return model.trim() === "seed-audio-1.0" && (!capability || capability === "audio");
+    if (protocol === "volcengine-speech" || protocol === "kuaizi") return model.trim() === "seed-audio-1.0" && (!capability || capability === "audio");
     if (!capability) return true;
     if (protocol === "gemini") {
         const value = model.toLowerCase();

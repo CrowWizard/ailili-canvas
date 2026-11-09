@@ -854,7 +854,7 @@ function ErrorContent({ node, theme, onRetry }: Pick<NodeContentRendererProps, "
                 onMouseDown={(event) => event.stopPropagation()}
             >
                 <RefreshCw className="size-3.5" />
-                {node.metadata?.imageTaskPhase === "unconfirmed" || node.metadata?.audioTaskPhase === "unconfirmed" ? "查询原任务" : "重试"}
+                {node.metadata?.videoTaskPhase === "unconfirmed" ? "重新获取" : node.metadata?.imageTaskPhase === "unconfirmed" || node.metadata?.audioTaskPhase === "unconfirmed" ? "查询原任务" : "重试"}
             </button>
         </div>
     );

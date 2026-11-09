@@ -1199,7 +1199,24 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                     .catch((error) => {
                         if (!pollCurrent()) return;
                         const notice = videoPollFailed(pollState, error);
-                        setNodes((prev) => applyCanvasTaskUncertainty(prev, taskId, `${notice}。${getErrorMessage(error, "查询失败")}`));
+                        if (pollState.recovered || graphVersion !== 0 || !axios.isAxiosError(error) || error.response?.status !== 404) {
+                        const detail = `${notice}。${getErrorMessage(error, "查询失败")}`;
+                        setNodes((prev) => pollState.paused ? applyCanvasVideoTaskUnconfirmed(prev, taskId, detail) : applyCanvasTaskUncertainty(prev, taskId, detail));
+                        return;
+                    }
+                    pollState.recovered = true;
+                    void recoverCanvasVideoTask(projectId, node.id)
+                        .then((task) => {
+                            if (!pollCurrent()) return;
+                            pollState.paused = false;
+                            pollState.nextAt = 0;
+                            setNodes((prev) => applyCanvasVideoTaskUpdate(prev, node.id, task, generationConfig, node.metadata?.startedAt || Date.now(), { width: node.width, height: node.height }));
+                        })
+                        .catch((recoverError) => {
+                            if (!pollCurrent()) return;
+                            const status = axios.isAxiosError(recoverError) ? recoverError.response?.status : undefined;
+                            setNodes((prev) => status && status < 500 && status !== 408 && status !== 429 ? applyCanvasVideoTaskMissing(prev, taskId, "原视频任务不存在且无法恢复，未提交到上游，可重新生成") : applyCanvasVideoTaskUnconfirmed(prev, taskId, `${notice}。${getErrorMessage(recoverError, "恢复查询失败")}`));
+                        });
                     })
                     .finally(() => {
                         pollingVideoNodeIdsRef.current.delete(node.id);
@@ -5152,7 +5169,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 catch (error) { if (retryCurrent()) message.warning(getErrorMessage(error, "原任务尚未确认，不会重新提交")); }
                 return;
             }
-            const taskId = node.metadata?.status === NODE_STATUS_LOADING || node.metadata?.imageTaskPhase === "unconfirmed" ? node.type === CanvasNodeType.Video ? canvasVideoTaskId(node.metadata)
+            const taskId = node.metadata?.status === NODE_STATUS_LOADING || node.metadata?.imageTaskPhase === "unconfirmed" || node.metadata?.videoTaskPhase === "unconfirmed" ? node.type === CanvasNodeType.Video ? canvasVideoTaskId(node.metadata)
                 : isCanvasImageNodeType(node.type) ? node.metadata?.imageTaskId
                     : node.type === CanvasNodeType.Audio ? node.metadata?.audioTaskId : "" : "";
             if (taskId && (node.type === CanvasNodeType.Video || isCanvasImageNodeType(node.type) || !node.metadata?.errorDetails ||
@@ -6957,6 +6974,22 @@ function applyCanvasTaskUncertainty(nodes: CanvasNodeData[], taskId: string, err
     );
 }
 
+function applyCanvasVideoTaskUnconfirmed(nodes: CanvasNodeData[], taskId: string, errorDetails: string) {
+    return nodes.map((node) =>
+        node.type === CanvasNodeType.Video && node.metadata?.status === NODE_STATUS_LOADING && canvasVideoTaskId(node.metadata) === taskId
+            ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, videoTaskPhase: "unconfirmed" as const, errorDetails } }
+            : node,
+    );
+}
+
+function applyCanvasVideoTaskMissing(nodes: CanvasNodeData[], taskId: string, errorDetails: string) {
+    return nodes.map((node) =>
+        node.type === CanvasNodeType.Video && node.metadata?.status === NODE_STATUS_LOADING && canvasVideoTaskId(node.metadata) === taskId
+            ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, videoTaskPhase: undefined, errorDetails } }
+            : node,
+    );
+}
+
 function applyCanvasVideoTaskUpdate(nodes: CanvasNodeData[], nodeId: string, task: VideoResponse, config: AiConfig, startedAt: number, fallbackSize: { width: number; height: number }) {
     return nodes.map((node) => {
         if (node.id !== nodeId || !canvasGenerationCurrent(node, startedAt)) return node;
@@ -6984,6 +7017,7 @@ function applyCanvasVideoTaskUpdate(nodes: CanvasNodeData[], nodeId: string, tas
             progress,
             videoTaskId: task.id || task.task_id || node.metadata?.videoTaskId,
             videoTaskVideoId: task.video_id || node.metadata?.videoTaskVideoId,
+            videoTaskPhase: undefined,
         };
         if (failed || !completed || !url) return { ...node, metadata: { ...metadata, content: undefined, storageKey: "" } };
         const taskSize = parseCanvasVideoTaskSize(task.size, fallbackSize);

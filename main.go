@@ -49,6 +49,11 @@ func run() error {
 		return err
 	}
 	defer stopThumbnails()
+	stopDurations, err := service.StartStorageDurationWorkers(ctx)
+	if err != nil {
+		return err
+	}
+	defer stopDurations()
 	if err := service.StartCanvasAgentRuntime(ctx); err != nil {
 		return err
 	}
@@ -59,7 +64,6 @@ func run() error {
 			log.Printf("close canvas Agent runtime: %v", err)
 		}
 	}()
-	service.StartVideoMediaBackfill()
 	service.StartPromptSyncScheduler()
 	service.StartUpstreamUsageScheduler()
 	service.StartStorageUploadCleanupScheduler()

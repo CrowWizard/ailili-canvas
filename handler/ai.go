@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
@@ -42,7 +43,7 @@ func aiModelTypeForPath(path string) model.AIModelType {
 func failAIChannelSelect(w http.ResponseWriter, err error, fallback string) {
 	message := strings.TrimSpace(err.Error())
 	switch message {
-	case "当前账号未开放云端渠道", "请先登录", "缺少模型名称", "缺少模型渠道", "本地渠道不存在", "本地渠道配置不完整", "本地渠道不支持该模型", "指定模型渠道不可用":
+	case "当前账号未开放云端渠道", "请先登录", "缺少模型名称", "缺少模型渠道", "本地渠道不存在", "本地渠道配置不完整", "本地渠道不支持该模型", "指定模型渠道不可用", "该模型仅限 VIP 用户使用":
 		Fail(w, message)
 	default:
 		Fail(w, fallback)
@@ -202,12 +203,13 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	logContext.Channel = channel
+	upstreamModel := channel.UpstreamModel(modelName)
 	if expected := aiModelTypeForPath(path); expected != model.AIModelTypeText && aiModel.ModelType != expected {
 		localError = "所选模型类型不支持此接口"
 		Fail(w, "所选模型类型不支持此接口")
 		return
 	}
-	if service.IsSeedAudioModel(modelName) && path == "/audio/speech" {
+	if service.IsSeedAudioModel(upstreamModel) && path == "/audio/speech" {
 		handedOff = true
 		payload, status, responseType, _, err := service.ExecuteCanvasMediaRequest(r.Context(), service.CanvasMediaRequest{User: user, Channel: channel, Model: modelName, Endpoint: path, Body: body, ContentType: contentType})
 		if err != nil {
@@ -242,40 +244,55 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		FailError(w, err)
 		return
 	}
+	if upstreamModel != modelName {
+		body, contentType, err = service.ReplaceUpstreamModel(body, contentType, upstreamModel)
+		if err != nil {
+			FailError(w, err)
+			return
+		}
+	}
 	upstreamPath := resolveAIProxyPath(channel, modelName, path)
+	if service.MediaIsSeedanceVideoModelName(upstreamModel) && path == "/videos" {
+		body, contentType, err = normalizeSeedanceVideoBody(body, contentType, upstreamModel)
+		if err != nil {
+			localError = err.Error()
+			FailError(w, err)
+			return
+		}
+	}
 	if service.IsGeminiChannel(channel) {
 		if path == "/chat/completions" && !clientStream {
-			upstreamPath = service.GeminiModelActionPath(modelName, "generateContent")
+			upstreamPath = service.GeminiModelActionPath(upstreamModel, "generateContent")
 		}
 		body, err = service.StripGeminiModelField(body, contentType)
 		if err != nil {
 			localError = "Gemini 请求转换失败：" + err.Error()
-			log.Printf("AI proxy normalize Gemini request failed: model=%s err=%v", modelName, err)
+			log.Printf("AI proxy normalize Gemini request failed: model=%s err=%v", upstreamModel, err)
 			Fail(w, "AI 接口请求失败")
 			return
 		}
 	}
-	if service.IsMiMoTTSModelName(modelName) && path == "/audio/speech" {
-		body, contentType, err = normalizeMiMoTTSBody(body, contentType, modelName)
+	if service.IsMiMoTTSModelName(upstreamModel) && path == "/audio/speech" {
+		body, contentType, err = normalizeMiMoTTSBody(body, contentType, upstreamModel)
 		if err != nil {
 			localError = err.Error()
-			log.Printf("AI proxy normalize MiMo TTS request failed: model=%s err=%v", modelName, err)
+			log.Printf("AI proxy normalize MiMo TTS request failed: model=%s err=%v", upstreamModel, err)
 			Fail(w, err.Error())
 			return
 		}
-	} else if isAPIMartChannel(channel, modelName) && upstreamPath == "/videos/generations" {
-		body, contentType, err = normalizeAPIMartVideoBody(body, contentType, modelName, channel)
+	} else if isAPIMartChannel(channel, upstreamModel) && upstreamPath == "/videos/generations" {
+		body, contentType, err = normalizeAPIMartVideoBody(body, contentType, upstreamModel, channel)
 		if err != nil {
 			localError = "APIMart 视频请求转换失败：" + err.Error()
-			log.Printf("AI proxy normalize APIMart video request failed: model=%s err=%v", modelName, err)
+			log.Printf("AI proxy normalize APIMart video request failed: model=%s err=%v", upstreamModel, err)
 			Fail(w, "AI 接口请求失败")
 			return
 		}
-	} else if isAPIMartChannel(channel, modelName) && (upstreamPath == "/images/generations" || upstreamPath == "/images/edits") {
-		body, contentType, err = normalizeAPIMartImageBody(body, contentType, modelName, channel)
+	} else if isAPIMartChannel(channel, upstreamModel) && (upstreamPath == "/images/generations" || upstreamPath == "/images/edits") {
+		body, contentType, err = normalizeAPIMartImageBody(body, contentType, upstreamModel, channel)
 		if err != nil {
 			localError = "APIMart 图片请求转换失败：" + err.Error()
-			log.Printf("AI proxy normalize APIMart image request failed: model=%s err=%v", modelName, err)
+			log.Printf("AI proxy normalize APIMart image request failed: model=%s err=%v", upstreamModel, err)
 			Fail(w, "AI 接口请求失败")
 			return
 		}
@@ -329,6 +346,38 @@ func aiStreamRequested(body []byte) bool {
 	return json.Unmarshal(body, &payload) == nil && payload.Stream != nil && *payload.Stream
 }
 
+func normalizeSeedanceVideoBody(body []byte, contentType, modelName string) ([]byte, string, error) {
+	if !strings.Contains(contentType, "application/json") {
+		return body, contentType, nil
+	}
+	var request map[string]any
+	if err := json.Unmarshal(body, &request); err != nil {
+		return nil, "", errors.New("Seedance 视频请求 JSON 无效")
+	}
+	request["model"] = modelName
+	if prompt, ok := request["prompt"].(string); ok && strings.TrimSpace(prompt) != "" {
+		encoded, err := json.Marshal(request)
+		return encoded, "application/json", err
+	}
+	if content, ok := request["content"].([]any); ok {
+		var parts []string
+		for _, raw := range content {
+			part, _ := raw.(map[string]any)
+			if text, ok := part["text"].(string); ok && strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+			}
+		}
+		if len(parts) == 0 {
+			return nil, "", errors.New("Seedance 文生视频请求缺少 prompt 文本")
+		}
+		request["prompt"] = strings.Join(parts, "\n")
+		delete(request, "content")
+		encoded, err := json.Marshal(request)
+		return encoded, "application/json", err
+	}
+	return nil, "", errors.New("Seedance 请求必须提供 prompt")
+}
+
 type aiLogContext struct {
 	StartedAt       time.Time
 	Endpoint        string
@@ -372,7 +421,14 @@ func copyAIResponse(w http.ResponseWriter, request *http.Request, channel model.
 			onFailure()
 		}
 		saveAIProxyLog(logContext, response.StatusCode, string(payload), strings.TrimSpace(string(payload)))
-		FailWithStatus(w, response.StatusCode, readUpstreamAIErrorMessage(payload, response.StatusCode))
+		message := readUpstreamAIErrorMessage(payload, response.StatusCode)
+		if strings.HasPrefix(logContext.Endpoint, "/videos") {
+			if channel.APIKey != "" {
+				message = strings.ReplaceAll(message, channel.APIKey, "[redacted]")
+			}
+			message = service.MediaVideoErrorMessage(message)
+		}
+		FailWithStatus(w, response.StatusCode, message)
 		return
 	}
 	if logContext.TextStream {
@@ -615,10 +671,30 @@ func readMultipartModel(body []byte, contentType string) string {
 }
 
 func resolveAIProxyURL(channel model.ModelChannel, modelName string, path string) string {
-	return service.MediaResolveAIProxyURL(channel, modelName, path)
+	return service.MediaResolveAIProxyURL(channel, channel.UpstreamModel(modelName), path)
 }
 
 func resolveAIProxyPath(channel model.ModelChannel, modelName string, path string) string {
+	modelName = channel.UpstreamModel(modelName)
+	if service.MediaIsSeedanceVideoModelName(modelName) {
+		if strings.EqualFold(channel.Protocol, "apimart") {
+			return service.MediaResolveAIProxyPath(channel, modelName, path)
+		}
+		if path == "/videos" {
+			return "/v1/videos"
+		}
+		if strings.HasPrefix(path, "/videos/") {
+			suffix := strings.TrimPrefix(path, "/videos/")
+			if strings.HasSuffix(suffix, "/content") {
+				taskID := strings.TrimSuffix(suffix, "/content")
+				if taskID != "" && !strings.Contains(taskID, "/") {
+					return "/v1/videos/" + url.PathEscape(taskID) + "/content"
+				}
+			} else if suffix != "" && !strings.Contains(suffix, "/") {
+				return "/v1/videos/" + url.PathEscape(suffix)
+			}
+		}
+	}
 	return service.MediaResolveAIProxyPath(channel, modelName, path)
 }
 func isSeedanceVideoModelName(modelName string) bool {

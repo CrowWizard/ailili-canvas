@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/CrowWizard/canvas/model"
-	"github.com/CrowWizard/canvas/repository"
 	"github.com/CrowWizard/canvas/service"
 )
 
@@ -68,6 +67,10 @@ func RecoverUserVideo(w http.ResponseWriter, r *http.Request) {
 	recovered, err := service.RecoverVideoMedia(user.ID, input)
 	if errors.Is(err, service.ErrVideoTaskNotFound) {
 		FailWithStatus(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if errors.Is(err, service.ErrVideoMediaExpired) {
+		Fail(w, "视频文件已过期，无法补回")
 		return
 	}
 	if err != nil || recovered.StorageKey == "" {
@@ -223,8 +226,9 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}
+	upstreamModel := channel.UpstreamModel(task.Model)
 	pollID := firstNonEmpty(task.UpstreamTaskID, task.UpstreamVideoID)
-	if isAgnesVideoModel(task.Model) && strings.HasPrefix(task.UpstreamVideoID, "video_") {
+	if isAgnesVideoModel(upstreamModel) && strings.HasPrefix(task.UpstreamVideoID, "video_") {
 		pollID = task.UpstreamVideoID
 	}
 	if strings.TrimSpace(pollID) == "" {
@@ -264,17 +268,17 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 		}
 		return service.VideoTaskPollUpdate{Status: nextStatus, ErrorDetail: message}, nil
 	}
-	transformed := transformVideoStatusPayload(payload, request, channel, task.Model)
+	transformed := transformVideoStatusPayload(payload, request, channel, upstreamModel)
 	transformed = service.MediaPreserveBillingUsage(payload, transformed)
 	usage, _ := service.ParseBillingUsage(model.AIModelTypeVideo, payload, "application/json")
-	parsed := parseVideoTaskPayload(transformed, task.Model)
+	parsed := parseVideoTaskPayload(transformed, upstreamModel)
 	if parsed.Status == "queued" && task.DispatchStartedAt != "" {
 		parsed.Status = "submitted"
 	}
 	if parsed.Status == "failed" && parsed.Error == "" {
 		parsed.Error = firstNonEmpty(parsed.ErrorDetail, "视频任务生成失败")
 	}
-	if errMessage := readVideoStatusErrorMessage(payload, transformed, channel, task.Model); errMessage != "" {
+	if errMessage := readVideoStatusErrorMessage(payload, transformed, channel, upstreamModel); errMessage != "" {
 		if parsed.Error == "" {
 			parsed.Error = errMessage
 		}
@@ -284,7 +288,7 @@ func pollVideoTaskFromUpstream(task model.VideoTask) (service.VideoTaskPollUpdat
 		parsed.ErrorDetail = string(payload)
 	}
 	storageKey := task.StorageKey
-	if shouldPersistVideoContent(task.Model, parsed) {
+	if shouldPersistVideoContent(upstreamModel, parsed) {
 		if parsed.VideoURL != "" {
 			if next, err := service.PersistRemoteVideoURL(task, parsed.VideoURL); err != nil {
 				log.Printf("persist video url failed model=%s task=%s err=%v", task.Model, task.ID, err)
@@ -369,14 +373,7 @@ func persistMiniMaxVideoContent(task model.VideoTask, channel model.ModelChannel
 	if !strings.HasPrefix(contentType, "video/") {
 		return "", "", fmt.Errorf("content response is %s", contentType)
 	}
-	user, found, err := repository.GetUserByID(task.UserID)
-	if err != nil {
-		return "", "", err
-	}
-	if !found {
-		return "", "", errors.New("task user not found")
-	}
-	uploaded, err := service.UploadStorageObject(service.WithUser(context.Background(), model.PublicUser(user)), "generated-video.mp4", contentType, body)
+	uploaded, err := service.UploadVideoTaskContent(context.Background(), task, contentType, body)
 	if err != nil {
 		return "", "", err
 	}

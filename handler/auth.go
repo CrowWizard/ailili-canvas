@@ -20,13 +20,15 @@ type registerRequest struct {
 }
 
 type saveUserRequest struct {
-	ID          string           `json:"id"`
-	Username    string           `json:"username"`
-	Password    string           `json:"password"`
-	Email       string           `json:"email"`
-	DisplayName string           `json:"displayName"`
-	Role        model.UserRole   `json:"role"`
-	Status      model.UserStatus `json:"status"`
+	ID              string           `json:"id"`
+	Username        string           `json:"username"`
+	Password        string           `json:"password"`
+	Email           string           `json:"email"`
+	DisplayName     string           `json:"displayName"`
+	Role            model.UserRole   `json:"role"`
+	Status          model.UserStatus `json:"status"`
+	VIPDurationDays int              `json:"vipDurationDays"`
+	ClearVIP        bool             `json:"clearVip"`
 }
 
 type adjustUserCreditsRequest struct {
@@ -121,7 +123,10 @@ func AdminUsers(w http.ResponseWriter, r *http.Request) {
 
 func AdminSaveUser(w http.ResponseWriter, r *http.Request) {
 	var request saveUserRequest
-	_ = json.NewDecoder(r.Body).Decode(&request)
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		FailWithStatus(w, http.StatusBadRequest, "请求参数无效")
+		return
+	}
 	user, err := service.SaveUser(model.User{
 		ID:          request.ID,
 		Username:    request.Username,
@@ -130,6 +135,11 @@ func AdminSaveUser(w http.ResponseWriter, r *http.Request) {
 		Role:        request.Role,
 		Status:      request.Status,
 	}, request.Password)
+	if err == nil && request.ClearVIP {
+		user, err = service.SetUserVIPExpiry(user.ID, "")
+	} else if err == nil && request.VIPDurationDays > 0 {
+		user, err = service.ExtendUserVIP(user.ID, request.VIPDurationDays)
+	}
 	if err != nil {
 		FailError(w, err)
 		return
@@ -169,7 +179,6 @@ func UserCreditLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	OK(w, logs)
 }
-
 
 func AdminDeleteUser(w http.ResponseWriter, r *http.Request, id string) {
 	if err := service.DeleteUser(id); err != nil {

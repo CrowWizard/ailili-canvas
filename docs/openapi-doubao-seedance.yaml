@@ -1,0 +1,480 @@
+openapi: 3.1.0
+info:
+  title: new-api Doubao Seedance Video API
+  version: 1.0.0
+  description: |
+    经 new-api 豆包任务插件调用 Seedance 视频生成。
+
+    将服务器地址设为 new-api 的根地址（例如 https://api.example.com），不要在 server URL 中追加 /v1。
+    API Key 使用 new-api 发放的令牌，而不是火山 Ark API Key。请确保 Doubao 插件已启用，
+    并且所用渠道为插件支持的 VolcEngine 类型（channelTypes 54 或 45）且包含对应模型。
+
+    当前插件暴露 Ark 风格的创建、查询路由，但没有暴露火山 Ark 的任务列表、DELETE 取消或删除路由。
+    因而这些操作不能通过该插件以 Ark 原生语义调用。new-api 提供的统一视频协议和任务 API
+    可用于创建、查询和获取已生成视频内容，详见对应接口。
+  contact:
+    name: new-api
+servers:
+  - url: https://YOUR_NEW_API_HOST
+    description: 替换为 new-api 服务根地址
+security:
+  - BearerAuth: []
+tags:
+  - name: Ark-compatible
+    description: 豆包插件代理的 Ark 任务创建与查询接口
+  - name: new-api video
+    description: new-api 统一视频协议接口
+  - name: new-api tasks
+    description: new-api 通用任务与产物接口
+paths:
+  /doubao/api/v3/contents/generations/tasks:
+    post:
+      tags: [Ark-compatible]
+      operationId: createDoubaoVideoTask
+      summary: 创建视频生成任务
+      description: |
+        请求体按 Ark 创建任务格式转发至渠道上游。至少提供 model 和 content（含 text 或参考素材）。
+        此路径有 /doubao 前缀；不要将它与 new-api 的上游 Base URL 混淆。成功响应中的 id 是任务 ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVideoTaskRequest'
+            examples:
+              textToVideo:
+                summary: 文生视频
+                value:
+                  model: doubao-seedance-2-5-260628
+                  content:
+                    - type: text
+                      text: 明亮的产品广告，镜头缓慢推进
+                  duration: 5
+                  ratio: '16:9'
+                  resolution: 720p
+                  generate_audio: true
+                  watermark: false
+              imageToVideo:
+                summary: 图生视频
+                value:
+                  model: doubao-seedance-2-5-260628
+                  content:
+                    - type: text
+                      text: 让画面中的人物自然转身
+                    - type: image_url
+                      image_url:
+                        url: https://example.com/reference.png
+                      role: reference_image
+                  duration: 5
+                  ratio: '16:9'
+                  resolution: 720p
+      responses:
+        '200':
+          description: 任务创建成功；返回对象含 id 和上游任务数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ArkTask'
+                  - type: object
+                    required: [id]
+                    properties:
+                      id:
+                        type: string
+                        description: 可用于后续查询的任务 ID
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /doubao/api/v3/contents/generations/tasks/{task_id}:
+    get:
+      tags: [Ark-compatible]
+      operationId: getDoubaoVideoTask
+      summary: 查询视频生成任务
+      description: 查询此 new-api 用户创建并归属到当前账号的任务。任务 ID 使用创建接口返回的 id。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 当前任务状态与任务数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArkTask'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 任务不存在或当前用户无权访问
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/videos:
+    post:
+      tags: [new-api video]
+      operationId: createVideoTaskOpenAICompatible
+      summary: 使用统一视频接口创建任务
+      description: |
+        new-api 的 OpenAI 风格视频入口。豆包插件支持 openai_video 协议时可使用。
+        提交后用 GET /v1/videos/{task_id} 查询，再用 GET /v1/videos/{task_id}/content 获取视频内容。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, prompt]
+              properties:
+                model:
+                  type: string
+                  example: doubao-seedance-2-5-260628
+                prompt:
+                  type: string
+                seconds:
+                  type: integer
+                  minimum: 1
+                  description: 视频时长（秒）
+                size:
+                  type: string
+                  example: 1280x720
+                input_reference:
+                  type: string
+                  format: uri
+                  description: 可选参考媒体 URL，具体支持范围取决于插件和模型
+                metadata:
+                  type: object
+                  additionalProperties: true
+            example:
+              model: doubao-seedance-2-5-260628
+              prompt: 明亮的产品广告，镜头缓慢推进
+              seconds: 5
+              size: 1280x720
+      responses:
+        '200':
+          description: 已创建任务
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  object:
+                    type: string
+                  status:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/videos/{task_id}:
+    get:
+      tags: [new-api video]
+      operationId: getVideoTaskOpenAICompatible
+      summary: 查询统一视频任务
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 任务状态
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  status:
+                    type: string
+                  progress:
+                    type: string
+                  error:
+                    type: object
+                    additionalProperties: true
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/videos/{task_id}/content:
+    get:
+      tags: [new-api video]
+      operationId: getVideoContent
+      summary: 获取生成的视频内容
+      description: 成功任务的视频产物代理地址。注意这不是 Ark 的任务列表接口。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 视频媒体内容
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            video/quicktime:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Error'
+    head:
+      tags: [new-api video]
+      operationId: headVideoContent
+      summary: 检查视频内容是否可用
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 内容可用
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/tasks/doubao:
+    post:
+      tags: [new-api tasks]
+      operationId: createDoubaoTaskGeneric
+      summary: 通过通用任务 API 创建豆包任务
+      description: 插件通用入口；请求体由插件解码，通常优先使用上面的 Ark 兼容入口。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, content]
+              properties:
+                model:
+                  type: string
+                content:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                duration:
+                  type: integer
+                  minimum: 1
+              additionalProperties: true
+      responses:
+        '200':
+          description: 创建任务结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArkTask'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/tasks/{task_id}:
+    get:
+      tags: [new-api tasks]
+      operationId: getNewApiTask
+      summary: 查询 new-api 通用任务
+      description: 使用创建返回的任务标识查询归属当前用户的任务。也可优先使用 GET /v1/videos/{task_id} 获取视频协议响应。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 任务状态及保存的数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArkTask'
+        default:
+          $ref: '#/components/responses/Error'
+  /ark/api/v3/contents/generations/tasks:
+    get:
+      tags: [Ark-compatible]
+      operationId: listDoubaoVideoTasksUnsupported
+      summary: Ark 任务列表（当前豆包插件不支持）
+      description: |
+        火山 Ark 上游提供该接口，但当前 new-api 豆包插件未注册对应 GET 路由。
+        请求不会转发为上游 Ark 列表调用。请在 new-api 任务页面或调用方保存的任务 ID 列表中管理任务。
+      parameters:
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+        - name: filter.status
+          in: query
+          schema:
+            type: string
+      responses:
+        '501':
+          description: 当前插件没有实现该 Ark 操作
+  /ark/api/v3/contents/generations/tasks/{task_id}:
+    delete:
+      tags: [Ark-compatible]
+      operationId: cancelOrDeleteDoubaoVideoTaskUnsupported
+      summary: Ark 取消/删除任务（当前豆包插件不支持）
+      description: 当前豆包插件没有注册 DELETE 路由；new-api 的本地任务记录也不会提供上游取消/删除代理。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '501':
+          description: 当前插件没有实现该 Ark 操作
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: New-API token
+      description: 使用 new-api 发放的令牌
+  parameters:
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      description: 创建响应中的任务 id
+      schema:
+        type: string
+  schemas:
+    CreateVideoTaskRequest:
+      type: object
+      required: [model, content]
+      properties:
+        model:
+          type: string
+          example: doubao-seedance-2-5-260628
+        content:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum: [text, image_url, video_url, draft_task]
+              text:
+                type: string
+              image_url:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    format: uri
+              video_url:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    format: uri
+              role:
+                type: string
+                description: 参考素材角色，例如 reference_image 或 reference_video
+              draft_task:
+                type: object
+                properties:
+                  id:
+                    type: string
+            additionalProperties: true
+        duration:
+          type: integer
+          minimum: 1
+          description: 生成时长（秒）；插件用于转发给上游的 duration 字段
+        ratio:
+          type: string
+          example: '16:9'
+        resolution:
+          type: string
+          enum: [480p, 720p, 1080p, 4k]
+        generate_audio:
+          type: boolean
+        watermark:
+          type: boolean
+        frames:
+          type: integer
+        seed:
+          type: integer
+        return_last_frame:
+          type: boolean
+        output_format:
+          type: string
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 9
+        service_tier:
+          type: string
+        safety_identifier:
+          type: string
+      additionalProperties: true
+    ArkTask:
+      type: object
+      properties:
+        id:
+          type: string
+        model:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed, expired, cancelled]
+        content:
+          type: object
+          properties:
+            video_url:
+              type: string
+              format: uri
+            last_frame_url:
+              type: string
+              format: uri
+          additionalProperties: true
+        usage:
+          type: object
+          properties:
+            completion_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+          additionalProperties: true
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          additionalProperties: true
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+      additionalProperties: true
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          additionalProperties: true
+      additionalProperties: true
+  responses:
+    BadRequest:
+      description: 请求参数无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 缺少或无效的 new-api 令牌
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: 请求频率或额度受限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error:
+      description: 请求失败
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

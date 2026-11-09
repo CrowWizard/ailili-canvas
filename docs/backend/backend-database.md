@@ -7,6 +7,13 @@ description: 当前后端主要数据表与字段说明
 
 本文档只记录后端当前已经使用的主要数据表。
 
+### 素材时长缓存（已实施，待验收）
+
+- `storage_objects.duration_ms` 保存毫秒数，0／空值表示尚未取得；`duration_source` 为 `request`、`generated` 或 `probe`。请求时长优先，成品／探测值不能覆盖已保存值；缓存不保证等于实际播放长度，也不替代账单时长。
+- `storage_duration_jobs` 独立于缩略图队列，`object_id` 为主键；包含 `status`、`attempts`、`lease_id`、`lease_until`、`available_at`、`last_error`、创建／更新时间。普通及预签名上传登记事务内为缺少时长的托管音视频入队，已有时长和直连对象不入队。
+- 状态为 `pending`／`running`／`ready`／`failed`；前后台共用 `FOR UPDATE SKIP LOCKED` 认领与 3 分钟租约，过期可接管，旧租约不能发布结果。每次处理上下文 2 分钟，失败最多 3 次；取消不消耗次数。写时长只更新指定对象的时长字段，不整行覆盖其他元数据。
+- 旧素材按需关联同用户、同存储对象的已完成 `video_tasks`、关系尝试／输出及 `canvas_audio_tasks`，优先使用生成请求的 `seconds`／`duration`；缺失才使用生成结果或下载探测。没有全库历史素材扫描或数据迁移回填。
+
 ## 数据库
 
 后端使用 GORM 管理数据库连接和表结构迁移。
@@ -63,6 +70,7 @@ description: 当前后端主要数据表与字段说明
 - `creative_workflows`
 - `storage_objects`
 - `storage_thumbnail_jobs`
+- `storage_duration_jobs`
 - `storage_object_refs`
 - `pending_storage_uploads`
 - `showcase_works`
@@ -80,6 +88,27 @@ description: 当前后端主要数据表与字段说明
 - `canvas_agent_workspaces`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
+
+### 渠道模型映射与视频身份快照
+
+私有渠道 models 保留上游名称，modelAliases 保存“上游名称 → 平台名称”JSON 对象，不新增映射表。全局模型及价格使用平台名称。
+
+video_tasks.upstream_model 与 canvas_generation_attempts.upstream_model 保存创建时解析的上游模型，不返回浏览器；结合原 channel_id 用于派发、轮询、下载与重启恢复。进度保存保留既有视频任务的身份快照。渠道连接配置仍读取当前原渠道，不保存密钥快照，不增加旧数据回填。
+
+### 视频能力规则快照
+
+- `ai_models.capabilities` 沿用 JSON 字符串接口与既有 jsonb 存储；`video` 保存模板展开后的完整 v1 限制，不新增能力表，也不与价格规格合并。
+- `video_tasks.video_capability_json`、`canvas_generation_attempts.video_capability_json` 为新增 TEXT 字段，Go 字段为 `VideoCapabilityJSON`，通过 `json:"-"` 隐藏，不返回浏览器。保存完整版本化规则；未启用限制时保存显式字符串 `null`。
+- 受理时固定规则，派发时解码快照，不再按当前模板默认值重新展开。视频任务进度保存保留原值，重复队列受理不替换原快照；关系尝试结果更新只写允许字段，不更新规则。
+- 字段随现有启动 `AutoMigrate` 维护，本次没有执行业务数据库迁移或旧数据回填。规则快照不保存密钥，也不冻结外部 URL 内容；graph0 Agent 不因新增该字段而获得可执行请求的重启恢复能力。
+- 已添加任务与关系尝试快照保留用例，但本轮未配置独立测试 DSN，相关数据库测试跳过，不能视为持久化和真实迁移已验收。
+
+### 用户与模型 VIP 字段
+
+- `users.vip_expires_at`：VIP 到期 RFC3339 UTC 字符串；模型显式指定列名，避免 GORM 将 `VIPExpiresAt` 拆为 `v_ip_expires_at`。是否有效由服务端按当前时间比较，无需定时任务。管理员时长追加在数据库事务内锁定用户记录，避免并发追加互相覆盖。
+- `ai_models.vip_only`：布尔值，表示模型是否仅允许 VIP 与管理员使用。
+
+
 
 ### 关系画布表（已增加，业务切换未完成）
 
@@ -255,7 +284,7 @@ description: 当前后端主要数据表与字段说明
 
 管理员维护全局 AI 模型，所有已登录账号直接使用其中已启用的模型，无需逐用户授权。现有 `user_ai_models` 表仅保存文本、图片、视频、音频四类个人默认模型选择，不保存 `is_enabled` 或授权状态；新注册用户没有该表记录也能查询和使用全局已启用模型。
 
-`ai_models.id` 是服务端生成的数据库主键，编辑时保持不变；`model_id` 对应 API 的 `modelId`，是发送给上游的调用名称，具有数据库唯一索引且不能为空。后台编辑允许修改 `modelId`，保存时仍按原 `id` 更新并保留创建时间；重复名称会被拒绝。个人默认模型通过 `ai_model_id` 关联主键，修改调用名称不改变该关联。后台渠道的可用模型名称需与新的 `modelId` 一致。
+`ai_models.id` 是服务端生成的数据库主键，编辑时保持不变；`model_id` 对应 API 的 `modelId`，是平台调用名称（配置渠道别名时使用别名，上游请求再解析原名），具有数据库唯一索引且不能为空。后台编辑允许修改 `modelId`，保存时仍按原 `id` 更新并保留创建时间；重复名称会被拒绝。个人默认模型通过 `ai_model_id` 关联主键，修改调用名称不改变该关联。后台渠道的可用模型名称需与新的 `modelId` 一致。
 
 `ai_models.context_window_tokens` 对应 API 的 `contextWindowTokens`，整数、非空、数据库默认 32768；后台保存文本模型时要求至少 4096。它是管理员按上游实际能力设置的 Agent 操作预算，不会提升供应商真实容量。Agent 每轮按实际文本模型读取该列，客户端不能覆盖；模型切换和后台修改对下一轮生效。非文本模型不展示该配置。
 
@@ -369,7 +398,7 @@ Harbor v1.32.1 使用同一 PostgreSQL DSN 的自身驱动表保存状态、Arti
 | `resource` | string | `assets`、`image-history`、`video-history`、`config`、`skills`、`workflows` |
 | `revision` | bigint | 非负递增版本，初值 0；成功写入后推进 |
 
-GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校验 If-Match、修改业务及对象引用、推进版本。业务失败回滚；服务端视频历史回填也参与同一锁与版本。公共工作流可被其他账号读取，因此 `workflows` 使用全局版本；其他资源按账号隔离。
+GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校验 If-Match、修改业务及对象引用、推进版本。业务失败回滚。公共工作流可被其他账号读取，因此 `workflows` 使用全局版本；其他资源按账号隔离。
 
 ### business_tombstones
 
@@ -412,6 +441,8 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
+| `duration_ms` | number | 缓存时长（毫秒），0／空值表示尚未取得 |
+| `duration_source` | string | 时长来源：`request`／`generated`／`probe` |
 | `width` | number | 媒体原始宽度；一般上传链路未写入时为 `0`，作品媒体副本可保存经校验的发布尺寸 |
 | `height` | number | 媒体原始高度；一般上传链路未写入时为 `0`，作品媒体副本可保存经校验的发布尺寸 |
 | `sha256` | string | 文件内容摘要 |
@@ -506,7 +537,8 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `id` | string | 主键；平台受理使用独立本地客户端 ID，无客户端 ID 时生成 `client_video_task_` ID |
 | `user_id` | string | 用户 ID |
 | `user_display_name` | string | 用户显示名 |
-| `model` | string | 模型名称 |
+| `model` | string | 平台模型名称，配置映射时为别名 |
+| `upstream_model` | string | 受理时上游模型快照，仅服务端使用，不随映射变更 |
 | `channel_id` | string | 模型渠道 ID |
 | `channel_name` | string | 模型渠道名称 |
 | `source` | string | 任务来源：`video-workbench`、`canvas` |
@@ -532,6 +564,7 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `billing_id` | string | 持久计费订单 ID，HTTP、Agent、后台轮询共用 |
 | `billing_usage_json` | text | 从原始供应商响应保留的规范化用量，防止响应适配丢失 Token/时长 |
 | `provider_status` | string | 独立保存供应商权威状态；内容尚未可下载时仍可完成计费，界面任务继续等待内容 |
+| `media_expired_at` | string | 原视频地址返回 404／410 且没有本地副本时写入；任务状态与账单不变，后台轮询不再下载，恢复接口返回已过期 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
 | `started_at` | string | 上游开始时间 |
@@ -747,14 +780,14 @@ AI 调用日志表。共享模型请求的 `billing_id` 关联本次预冻结账
 
 ### credit_logs
 
-用户算力点变更流水表，记录后台调整、冻结、解除冻结、实际消费及失败退款。余额、冻结额、订单状态和流水在同一数据库事务中更新；`related_id` 关联计费订单，重复终态不重复记账。
+用户算力点变更流水表，记录后台调整、冻结、成功结算及失败解除冻结。余额、冻结额、订单状态和流水在同一数据库事务中更新；`related_id` 关联计费订单，重复终态不重复记账。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | string | 主键 |
 | `user_id` | string | 关联用户 ID |
-| `type` | string | 类型：`admin_adjust`、`ai_freeze`、`ai_unfreeze`、`ai_consume`、`ai_refund` |
-| `amount` | number | 本次总余额变动，冻结及退款解冻为 0，消费为负数 |
+| `type` | string | 类型：`admin_adjust`、`ai_freeze`、`ai_settle`、`ai_unfreeze`、`ai_consume`、`ai_refund` |
+| `amount` | number | 本次余额变化；`ai_settle` 记录正数最终花费，其他收入／支出沿用有符号余额变化 |
 | `balance` | number | 变动后的用户总余额 |
 | `frozen_change` | number | 本次冻结额变化，冻结为正，解冻为负 |
 | `frozen_balance` | number | 变动后的冻结余额 |
@@ -769,8 +802,9 @@ AI 调用日志表。共享模型请求的 `billing_id` 关联本次预冻结账
 | --- | --- |
 | `admin_adjust` | 后台手动调整 |
 | `ai_freeze` | 调用前冻结可用余额，总余额不变 |
-| `ai_unfreeze` | 结算时解除预冻结 |
-| `ai_consume` | 按快照价格与实际用量消费 |
+| `ai_settle` | 成功结算单条流水；`amount` 为最终花费，`frozen_change` 同时记录释放的预冻结额 |
+| `ai_unfreeze` | 旧版结算解除预冻结流水 |
+| `ai_consume` | 旧版按快照价格与实际用量消费流水 |
 | `ai_refund` | 确认失败或管理员核对后解除冻结，不额外增加总余额 |
 
 ### billing_charges
@@ -825,3 +859,7 @@ AI 调用日志表。共享模型请求的 `billing_id` 关联本次预冻结账
 ### 老画布视频恢复标记
 
 `video_tasks.recovery_only` 为布尔列，非空，默认 `false`，只供服务端使用、不输出 JSON。显式恢复旧画布原任务时设为 `true`；没有可执行生成请求，不绑定新账单，派发认领拒绝该标记，计费终态处理直接跳过，终态自动清理排除该记录。恢复仅关联／查询原任务，不推断历史账单已经结算。启动时沿用现有 AutoMigrate 增加列，本轮未启动业务应用或执行业务数据库迁移。
+
+## wangpai_usage_days
+
+王牌 AI 渠道的逐日用量快照，按 `channel_id` + `date` 唯一，来源 `GET /api/v1/usage`。`credits_spent` 为上游飞行币，含进行中任务，不等同平台算力点；`done` 按上游数据库状态统计，可能包含媒体尚未入库的任务，对账差异需标注原因。

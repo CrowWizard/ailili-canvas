@@ -1,5 +1,56 @@
 # Operations Log
 
+- 按用户要求上传当前业务代码到 GitHub，目标为现有 `origin/newui`；按数据模型、仓储、服务、HTTP 入口、前端和文档分组提交。提交前检查工作区／暂存差异及常见凭据模式，四处命中经核对均为测试夹具，不是真实凭据；此检查不等于完整秘密审计。排除 `.autohand`、`.omd` 本机状态及 `.deploy-artifacts` 产物，不改变原文件；不升级版本、不打 tag、不部署。本轮不重复构建或测试，已有构建／定向回归证据与未通过／未执行的类型、浏览器、真实渠道验收边界继续保留。已检查 todo／pending-test，本次仅提交同步，无新增功能或待办变化，无需修改；推送结果以实际 Git 返回及远端提交核对为准。
+
+- 已补齐并交付手动更新包：`.deploy-artifacts/manual-update/` 和 `.deploy-artifacts/manual-update.tar.gz` 已替换为批次 `8793d9fe36a5606b7c6c`，不再是此前旧包。组装前核对当前 1085 个业务／构建输入与成功冻结快照一致，无新增、缺失或变化；API 和前端归档安全路径及逐文件内容复核通过。UPDATE、manifest、verification、镜像构建证据和 SHA256SUMS 已配套更新，update.yml 保持原流程，实际更新仍按本包源码在目标机 Docker 构建，不自动选取 build-check 镜像。
+- 总包 82068750 字节，SHA-256 `f8b948ce9b1fbdb8542bfb47eb3ad9ce42606d759f0adfb3a78ae2d326712eea`。交付目录的全部文件摘要、总包摘要与归档内部文件一致性通过；Ansible 更新入口仅本地 syntax-check 通过，没有执行 playbook。旧目录及旧总包／摘要完整保留在 `.deploy-artifacts/manual-build-current-675gy29t/previous-delivery-2ljob197/`，本地撤回仅恢复该目录内对应产物，不涉及服务器或数据库回滚。
+- 本轮只完成本地组装和替换，未连接服务器、未启动应用或执行远程升级，未升版本／提交／打 tag。此前前端 26 页构建和 API 远端镜像构建证据继续有效，但 TypeScript 检查被项目配置跳过，浏览器／真实业务验收未执行，Node/V8 间歇崩溃根因未确认。todo／pending-test 已同步；本条及进度记录为打包后补充，不在冻结源码包内。
+
+- 按用户明确授权使用 CANVES_PASSWORD 在目标机仅构建 API Docker 镜像：实际登录 Shell 显式 export 后在执行子进程断言变量非空，未输出或写入密码。当前 API 文件与已通过前端构建的冻结快照逐字节一致；本地 API 源码归档 753230 字节／416 文件，SHA-256 `81a9f5151469c9ccd7926b211adcb2a2cf1e025edf003ec2f05dad87fcd11e4b`，服务器传输后摘要一致。配套前端归档 81293335 字节／705 文件，同批标识 `8793d9fe36a5606b7c6c`，两份归档的安全路径和逐文件内容均校验通过。
+- 服务器 `43.255.159.8` 在 `/opt/infinite-canvas-docker/build-checks/8793d9fe36a5606b7c6c/source` 构建 runtime 镜像成功：`infinite-canvas-api:build-check-8793d9fe36a5606b7c6c`，镜像 ID `sha256:a6febd7065e934948f01d048a5601cb7f502a1cb0c72836525472fd697fdfc10`，linux/amd64，237725055 字节。Ansible ok=20 changed=5 unreachable=0 failed=0；总执行约 248.4 秒。Docker 提示 legacy builder 弃用，不影响本次成功；未升级构建工具。
+- 构建前后 Compose、app.env 摘要及 current 符号链接指向相同，未启动应用、切换服务或执行升级，未访问业务数据库／对象存储。镜像留在服务器，没有 docker save 镜像导出文件；本地证据 `.deploy-artifacts/manual-build-current-675gy29t/api-image-build-result.json` 和 api-remote-build.log。本轮归档与 manifest 位于该目录的 package/，尚未组装完整更新包或替换旧 manual-update，总包仍为旧批次。未提交、打 tag 或升版本；todo／pending-test 已同步镜像结果与未部署边界。
+
+- 再次按用户要求单次复测前端构建，本次通过：相同冻结快照 1085 个输入摘要在构建前后均一致，Node 22.23.3、Next.js 16.2.9、正常 webpack 参数，无临时 V8 preload 或 Rayon 限制；退出 0，耗时 163.5 秒，导出 26 个静态页面、705 个文件、91935847 字节。用户端首页、管理后台及用户／模型管理入口和 _next/static 均存在。按项目配置跳过 TypeScript 类型检查，未执行浏览器或业务验收；此前原生崩溃根因未确认，不称已修复。日志 `.deploy-artifacts/manual-build-current-675gy29t/retest-k_l3wgih/web-build.log`，同目录 result.json 保存结果。本轮仅重测，未生成或替换更新包、未连接服务器、未部署，旧包仍不含最新修改。todo／pending-test 已同步最新状态。
+
+- 按用户要求重新测试上次失败的前端生产构建：冻结快照 1085 个输入文件摘要全部一致，使用 Node 22.23.3、Next.js 16.2.9 和正常 webpack 参数，未加载临时 V8 preload、未设置 Rayon 线程限制；59.72 秒后再次出现 build worker SIGSEGV，构建退出 1。日志 `.deploy-artifacts/manual-build-current-675gy29t/retest-dkdxdx2t/web-build.log`，结构化结果同目录 result.json。本轮仅重测一次，不代表故障已修复，未生成新包或替换旧包，未连接服务器。最初摘要核对因当前 Python 3.9.25 不支持 hashlib.file_digest 失败，改用 hashlib.sha256 后核对通过，不涉及业务代码修改。已检查 todo／pending-test，原打包阻塞待办保持有效，pending-test 补充复测证据。
+
+- 本轮按 canvas-manual-update 尝试本地重新打包，未完成：基于 `e61df6642eda42d0208ba68a2411f8a25dacbb9a` 冻结当前未提交业务修改，快照目录 `.deploy-artifacts/manual-build-current-675gy29t/source`，1085 个文件，快照摘要 `35b7fbbf058e6ba8951445f83a2685b492ba0575b1f5e6c33fe38c874382666e`；API 上下文 416 文件、3027643 字节，包含嵌入提示词与新增业务源码，未包含已删除源码、环境或私钥文件。
+- 前端 Next.js 16.2.9 webpack 构建在 Node 22.23.3 与本机 Node 24.14.1 下均 SIGSEGV，core 分别出现 V8 String/GraphTrimmer 与分配／并发标记路径，不能据此确认根因。SWC 16.2.9、Tailwind Oxide 4.3.3、Lightning CSS 1.32.0 安装文件与官方同版本归档逐字节一致，未替换依赖。直接关闭 V8 优化的参数被 Next 子进程 NODE_OPTIONS 拒绝（退出 9）；改用构建私有 preload 动态设置参数后触发 V8 concurrent_marking_handle_ 断言（退出 133），该次断言可能由运行中改标志引起，不作为前两次崩溃根因证据。已停止重试，未修改业务源码、依赖或项目配置。
+- build-fixer 子任务因 model_usage_exhausted 无产出。日志保留于上述构建目录的 web-build.log、web-build-node24.log、web-build-conservative.log、web-build-conservative-preload.log，原生依赖比对证据位于 native-verification/comparison.json。构建私有辅助脚本只在该目录内，未生成 build-success.json、未运行包发布脚本。
+- 旧 `.deploy-artifacts/manual-update/` 及总包未替换，包内 SHA256SUMS 和总包摘要最终复核全部通过；仍为旧批次 `e3ae0a9ab81dcc76d08c`，不是本轮当前源码包。恢复打包需先解决构建环境故障，再从确认的同批快照构建静态前端并生成、校验配套包，禁止混用旧静态包冒充当前包。未连接服务器、构建 API 镜像、部署、访问业务数据库／对象存储、提升版本、提交或打 tag。todo／pending-test 已记录本轮阻塞与旧包边界。
+
+- Claude 通道诊断：读取本机 Factory 配置并脱敏核对，`anthropic` 通道指向 `https://bear3.lingjue.chat`、模型 `claude-opus-5-5`。既有本会话日志多次 HTTP 502，消息为 `Upstream service temporarily unavailable`，未收到生成内容。
+- 实际测试：相同配置密钥请求 `/v1/models` 返回 HTTP 200，耗时 0.33 秒，目录包含当前模型；仅发送 `Reply with OK only.` 的最小流式 `/v1/messages` 请求在 26.4 秒后返回 HTTP 429，消息为 `Upstream rate limit exceeded, please retry later`，请求 ID `202611090311331492883458268d9d6YHYp3Ukr`。证据指向网关报告的上游不可用／限流，不能据此细分共享配额、并发或账号额度；未检查供应商内部状态。
+- 未修改模型配置或业务代码，未发送项目内容或输出密钥，未自动重试或切换通道。建议等待供应商恢复或由供应商按请求 ID 排查；已检查 todo／pending-test，无功能或待办变化，无需修改。本轮只执行连通性诊断，未构建、部署或运行项目测试。
+
+ - 实施素材时长缓存与视频参考校验调整：普通／预签名上传事务内为无时长音视频排入 `storage_duration_jobs`，后台与前台共享租约，探测结果写回 `storage_objects.duration_ms`／`duration_source`；缓存命中复用，不重复下载。
+ - 生成成品登记优先使用请求 `seconds`／`duration`，旧素材按同用户和输出关联记录优先恢复请求时长，再取成品值，缺失才探测。增加托管对象读取的上下文传递，保留 ACL。
+ - 视频参考素材撤去格式、尺寸、比例、FPS、透明 PNG 本地拦截，保留权限、SSRF、文件大小、数量／组合及时长限制；HTTP 和异步供应商失败增加安全中文提示并隐藏地址／凭证，未知结果继续禁止重复生成。
+ - 定向回归：service 80、repository 25、handler 2 通过，0 失败／跳过。使用本机临时 PostgreSQL 的 `canvas_relational_test` 及逐次隔离 schema、无 TCP 对象存储夹具、真实 FFmpeg／FFprobe；未访问业务数据库／桶、未调用收费供应商、未部署／提交／推送。
+
+- 实施视频能力限制一期：新增 Wan3.0／Seedance 2.0、fast、mini、2.5 模板，沿用 capabilities JSON 编辑与价格独立结构；保存只收紧规则并检查同平台启用渠道身份。平台队列、关系视频与 Agent 接入结构预检、执行前真实素材校验及不可变规则快照。保留原工作区业务改动，未实施二期前端表单／目录消费。
+- 最终定向 Go 回归退出 0，service 84 pass／0 fail／0 skip、repository 2 pass／0 fail／21 skip、handler 2 pass／0 fail／0 skip（含子用例）；model 无匹配用例。18 个能力顶层用例通过，真实 FFmpeg／FFprobe 执行视频、WAV 与两份 8 秒累计超限校验，覆盖首尾帧类型复核、计费前拒绝、参数冲突及槽位取消。日志 `/tmp/canvas-video-capability-final.jsonl`；独立 DSN 未配置，新增任务及关系尝试快照保留数据库用例跳过，不称持久化验证通过。
+- 素材每进程 2 并发、校验上下文 2 分钟、probe 30 秒／输出 1 MiB、图片像素帽只提供有限资源保护，不是完整资源隔离。外部 URL 仍原样出站，预检与供应商读取存在内容变化窗口，未实现不可变素材托管。graph0 Agent 请求仍在内存，规则持久化不代表重启恢复 POST；Seedance 采用项目兼容协议的保守能力子集，原生音频不自动开放。
+- 安全审查、TDD 与文档子任务因 `model_usage_exhausted` 无产出，主会话完成定向回归、自审和文档，不宣称独立审查通过。最终代码已 gofmt，工作区 `git diff --check` 通过，五个新增能力文件的 no-index 检查无空白诊断（退出 1 表示新增文件存在差异）。未执行全面构建、真实供应商／业务数据库／对象存储或浏览器验收，未部署、提交、推送。API／数据库、todo／pending-test 及 Unreleased 已同步；撤销仅针对本轮明确补丁，不回滚既有用户修改。
+
+- 修复 Seed-Audio 校验失败覆盖 `body` 后日志请求为空：未出站取原始接收请求的脱敏摘要，已出站取实际适配请求，增加 `requestStage`；本地失败返回诊断明确 `local_prepare/upstreamRequestSent=false`。后台详情区分本地错误、供应商返回和发送后未知结果，不再用无来源的错误文本冒充返回。参考校验增加有序编号与字节数／声明 MIME／检测 MIME；只保留解析后的 MIME 类型，不保存参数、音频字节或 Base64，不放宽原格式／时长／解码校验。
+- 验证先以音频格式失败和无效 JSON 两例复现 `body=""`，修复后 service 定向回归通过，涵盖媒体脱敏、本机 HTTP 供应商拒绝、既有火山错误映射与 MIME 参数安全；前端详情函数 4/4 通过。TDD 与安全子任务因 model_usage_exhausted 无产出，主会话接手回归及静态审查；未宣称独立审查通过。未执行全量构建／全仓类型检查、浏览器、真实供应商、业务数据库或对象存储操作，未部署、提交或推送。todo、pending-test、API 规则及 Unreleased 已同步；历史日志不回填，撤回应仅撤销本轮明确补丁，保留既有用户修改。
+
+- 修复 VIP 列名不一致：`model.User.VIPExpiresAt` 显式绑定 `vip_expires_at`，保持现有更新 SQL 与 AutoMigrate、嵌套管理员模型一致。新增 schema 测试修改前复现 `v_ip_expires_at`，修改后通过。model、repository 包通过，未设置账本 DSN 的用例跳过；service 全包被现有视频计费旧断言阻断，VIP 筛选无测试用例。独立临时 PostgreSQL 实查 `vip_mapping_check/public`，无 TCP 监听，验证已有旧列表补列、VIP 更新读回和重复迁移成功；首次临时库 SQL_ASCII 编码导致 pgx 错误，重建 UTF-8 临时库后通过，两实例均已停止。未修改业务数据库、部署或自动迁移旧 VIP 值；todo 已检查，现有 VIP 部署验收仍待完成，补充 pending-test。
+
+- 火山 Seed-Audio 上游 HTTP 错误按已知错误码／`40000020` 子原因返回安全中文提示；未知 `450`／`550` 与 `40000020` 不透出内部详情。错误映射在 `volcengine-speech` 渠道边界启用，其他供应商相同错误码保留原消息。定向 service 回归覆盖 18 个映射／未知码场景及其他供应商同码行为；真实供应商和浏览器尚未验收。未改前端、AI 凭据、账单或真实数据。
+
+- 算力点成功结算改为单条 `ai_settle` 流水：`amount` 为正数最终花费，`frozenChange` 同行释放预冻结；成功事务同步扣总余额和解冻，避免分成两条造成重复扣费观感。管理端和用户端显示“结算”及花费值，旧 `ai_consume` 保持只读兼容。视频按秒计价在上游终态缺时长时回退至预授权请求时长；Token 计价仍要求真实 Token 计数。音频固定单价在有效音频响应后经 `SettleResponse` 结算；视频账单仍只在终态 finalize。未触及历史流水或真实账单，待定向测试及部署验收。
+
+- （已由本次单条结算实现取代）此前的算力点流水语义核对记录描述了“结算两条流水”；成功结算现在只写一条 `ai_settle`，最终花费存于 `amount`，释放预冻结存于 `frozenChange`。前后台 `ai_refund` 均显示“失败解除冻结”；历史流水不改。
+
+- Wan 3.0 与 Wan 3.0 Prime 视频设置只提供 480p／720p／1080p；旧值（包括 2K／4K）归一化为 720p，界面选择及视频请求体共用限制。定向 Node 测试 3/3 通过，Prettier 检查通过；全量 TypeScript、生产构建和浏览器未执行。格式化检查曾对本来已有用户改动的视频工作台文件运行 Prettier，造成额外格式重排；已识别，页面其他内容仍保留。
+- Wan 3.0 与 Wan 3.0 Prime 视频设置只提供 480p／720p／1080p；旧值（包括 2K／4K）归一化为 720p，界面选择及视频请求体共用限制。定向 Node 测试 3/3 通过，Prettier 检查通过；全量 TypeScript、生产构建和浏览器未执行。格式化检查曾对原本已修改的视频工作台文件执行 Prettier，页面保留了额外样式重排，相关业务内容未删除；本次修改未覆盖其他文件。
+- 用户管理冻结清理改为服务端事务一次性释放目标用户全部未终态冻结账单，写入逐笔 `manual_unfreeze` 流水；无关联历史冻结另写流水，然后清零冻结余额。验证账户余额不变量，账单预留超出冻结余额或负预留时事务失败回滚；不增加总余额。前端仅 `frozenCredits > 0` 显示按钮，以余额而非账单资格控制按钮，`charges` 为空或 null 不再触发 `.map` 崩溃。管理员短信允许已绑定管理员本人号码的独立预留路径，仓储在锁内复核角色、号码与验证状态，仍受原频率／次数／过期／消费校验约束。
+- 独立 PostgreSQL 临时实例（空 TCP 监听、临时数据目录、逐用例随机 schema）运行 repository/service/handler 定向 Go 回归通过；新增清理测试覆盖多账单、历史余额、审计、余额不变、幂等、跨用户隔离和迟到结算，短信仓储测试覆盖管理员绑定号码限制。`gofmt`、`git diff --check` 通过。全量 `npx tsc --noEmit --pretty false` 被依赖目录 `undici-types/formdata.d.ts` 语法错误阻断；未运行浏览器、真实短信、生产构建或业务数据库，未部署。
+- 用户要求查询冻结账号、释放全部冻结并核销日志中未释放记录，提供 SQL 和执行方式。按“离职”为“日志”理解，生成 `.deploy-artifacts/credits-unfreeze/query.sql`、`release.sql` 和 README；未连接生产数据库、未查询真实账号或执行实际解冻。冻结只占用 frozen_credits，不增加 credits；全量关闭 reserved／awaiting_usage／awaiting_payment，明确包括免除待支付费用。旧流水保留，追加 manual_unfreeze 抵消净冻结，差额记录对账证据；不取消上游任务、不改生成状态或 AI 调用日志。
+- SQL 默认回滚，需显式 apply_release=true 才提交；包含事务锁、负流水／孤立用户拒绝、总余额不变及清零断言。独立 PostgreSQL 13.23（`/tmp/canvas-unfreeze-test-k4nbwxix`，空 listen_addresses）实测查询、默认回滚、正常／历史／缺失／部分流水、零预留账单、待支付关闭、已结算保留、幂等及异常回滚均通过；初次发现 PL/pgSQL 变量列名歧义后用限定列与独立变量名修正，最终验证通过。测试实例已按明确数据目录停止，未清理任何业务资源。README 提供维护停写、停应用、数据库备份校验、预演／提交及恢复步骤；已检查 todo 和 pending-test，本次是独立运维 SQL 交付，无功能／待办变化，无需修改。未提交推送本轮 SQL 或日志。
+
 - 按用户要求将当前代码更新到 GitHub：提交 `75947f5918a129874ed07f2a1fbff34063e33e36` 已推送至 `CrowWizard/ailili-canvas` 的 `newui` 分支，`ls-remote` 已核对远端完整提交一致。包含 60 个代码、测试和文档文件，54 个业务源码／测试文件与本批构建快照逐字节一致；暂存差异空白检查及常见凭据模式检查通过，后者不等于完整秘密审计。排除 `.autohand`、`.omd` 本机状态及部署产物，保留其原文件；未改 Git 身份、未强推、未绕过 hooks。本轮只提交推送，不重复构建、测试或部署；完整类型和业务验收限制继续有效。已检查 todo／pending-test，无新增功能或待办变化，无需进一步修改；本条为推送后补充记录。
 
 - 按 canvas-manual-update 完成本地前端打包与服务器 API 镜像隔离构建，批次 `e3ae0a9ab81dcc76d08c`。前后端来自基于 `ea93897d876c6c2495f06e0d59e2688e88e8171e` 的同一冻结工作区快照，包含未提交业务修改；未提升版本、提交 Git 或打 tag。前端 webpack 生产构建成功，导出 26 个静态页面，按项目配置跳过类型检查。API 源码 709780 字节／393 文件，前端 81294877 字节／705 文件；安全归档路径、逐文件一致性与摘要均通过。

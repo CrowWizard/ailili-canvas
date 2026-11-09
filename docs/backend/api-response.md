@@ -5,6 +5,42 @@ description: 业务接口统一响应结构与前端处理约定
 
 # 接口响应约定
 
+## 渠道模型名称映射
+
+- 私有渠道 models 保存上游名称，modelAliases 为“上游名称 → 平台名称”对象，例如 {"wan3.0-video":"wan3.0-video-pro"}。未配置时保持原名；别名必须非空且无首尾空白，键须属于该渠道模型，同渠道最终平台名称不能重复。不同渠道可暴露同名平台模型，沿用权重选择。
+- 模型管理 modelId、公开候选、默认模型、价格、VIP 授权、客户端请求及历史账单使用平台名称。配置别名后原名不再作为该渠道路由入口；公开渠道不返回映射或凭据。
+- 服务端完成平台授权及选渠道后，仅在供应商请求体、协议判断和 URL 构造时解析上游名称。JSON／multipart 只替换模型字段；Agent 降级和重试沿用上游名，日志保留平台名并记录实际上游名。
+- 视频受理保存原渠道 ID 与上游模型快照，派发、查询、下载及关系视频恢复不随别名修改重新选渠道。快照不冻结 URL、密钥或协议；原渠道禁用／删除时返回不可用，不自动换渠道或重新生成。
+
+## 视频能力限制一期（已实施，待验收）
+
+模型管理的 `capabilities` 仍是 JSON 字符串，后台保留 JSON 编辑入口。平台视频模型必须显式配置 `video` 才启用限制；省略时保留原行为。其他顶层能力（例如 `imageOperations`）原样保留。以下是编辑器中的对象内容，不是将 `capabilities` 接口字段改成对象：
+
+```json
+{
+  "video": {
+    "template": "wan3.0-openai",
+    "output": { "maxSeconds": 12 },
+    "inputs": { "reference_image": { "maxCount": 3 } }
+  }
+}
+```
+
+- 模板为 `wan3.0-openai`、`seedance-2.0-openai`、`seedance-2.0-fast-openai`、`seedance-2.0-mini-openai`、`seedance-2.5-openai`。保存时展开完整 v1 规则；部分覆写深合并，只允许收紧模板，未知嵌套字段、`null`、重复列表值及扩大能力均拒绝。`maxCount=0` 禁用对应素材角色。
+- 输出支持分辨率、比例、秒数、智能时长和音轨限制。收紧时长／分辨率／比例后必须显式指定相应参数，避免供应商默认值越界；关闭 `generateAudio` 后必须显式传 `generate_audio=false`。本例应传例如 `seconds=6`，不能省略或用智能时长 `-1` 绕过上限。能力不修改独立的价格规则。
+- 平台模型保存、私有渠道保存和受理时检查所有关联启用渠道的上游身份与模板一致。模板只适用于 OpenAI／newapi 兼容协议；平台别名不参与供应商族识别。识别到 Wan／Seedance 上游名的兼容协议 BYOK 使用模板，未知 BYOK 不增加该限制；不自动给所有平台模型启用模板。
+- 输入按首帧、尾帧、普通参考图片／视频／音频校验数量、字节上限、单段和累计时长及组合。参考素材的格式、尺寸、像素、比例、FPS 和透明度不再本地预检拦截，交给模型／供应商判断；输出参数限制仍有效。首尾帧与普通参考素材互斥，尾帧需要首帧；`input_reference` 根据托管素材 MIME 或外部字节的最小类型识别确定首帧／视频角色，再复查组合。Wan 允许仅参考音频；Seedance 的项目 OpenAI 契约禁用参考音频，不直接照搬 Ark 原生能力。
+- JSON 与 multipart 共用校验。时长使用 `seconds`／`duration`，冲突输出别名、`frames`／`num_frames`／`durationSeconds` 及影响输出边界的提示词弱参数被拒绝，不能依赖网关优先级绕过限制。请求体最多 80 MiB，素材最多 40 项；单文件读取硬帽 100 MB，模板可以更小。Seedance 图片 20 MB、视频 100 MB 是项目保守大小上限；fast／mini 分辨率仍需实测网关契约。规则中的参考格式／尺寸／FPS 字段不再作为本地拦截依据。
+- 平台队列、关系视频与 Agent 接入结构校验及规则快照；执行入口在签发素材地址、计费和供应商 POST 前鉴权并读取托管素材记录。时长已有值时直接复用；缺少值时先关联同所属用户的已完成生成任务，优先取请求时长，再取生成结果时长，仍缺失才使用 FFprobe 并保存。浏览器传入的来源 JSON 不作为权威依据。外部 HTTP(S) 使用 SSRF 受限客户端；外部／内联音视频没有托管缓存时仍需探测。当前不支持原生 OSS／asset／file／link／draft 引用契约。
+- 普通上传和预签名上传完成登记后，在同一事务排入独立时长任务，上传响应不等待 FFprobe。素材元数据返回 `durationMs`（毫秒，0 表示尚未取得）及 `durationSource`（`request`／`generated`／`probe`）；上传响应可返回已有 `durationMs`。新生成音视频在登记素材时优先写请求时长，没有有效请求值再用已有成品时长。该值用于素材时长限制，不保证是实际播放长度，不改变账单结算规则。
+- 时长队列每进程 2 个 worker，前台补取与后台共享数据库租约；下载／探测共享每进程 2 个槽位，缓存命中不占槽位。校验上下文 2 分钟，单次 FFprobe 30 秒且输出最多 1 MiB。探测仅接受自包含封装，禁止播放列表及网络协议二次读取，这属于读取安全边界，不是模型格式支持判定。上述保护不等于进程隔离或总内存／总下载量硬预算。
+- 视频创建 HTTP 拒绝和异步失败将常见格式／编码、尺寸、比例、FPS、时长错误转成中文提示，保留可读中文原因并隐藏地址／凭证；未知英文错误使用通用失败提示。结果或账单未确认时继续显示“勿重复生成”，不因错误翻译自动重发。Seed-Audio 独立参考校验与成品可解码验收保持原规则。
+- 任务与关系尝试保存完整规则或显式 `null`；修改模板或后台能力不追溯替换已受理规则。身份快照仍使用原渠道与上游模型，原渠道协议改为非兼容协议时拒绝执行。graph0 Agent 的已准备请求仍在内存中，保存规则不代表新增了重启恢复 POST 能力；恢复查询不重新生成。
+
+**边界：** 当前是素材预检，不是不可变素材托管。外部 URL 校验后仍作为原引用发给供应商，内容可能在两次读取之间变化，不能保证供应商读取的字节与预检相同。真实渠道、对象存储 ACL、数据库快照及进程重启、浏览器尚待验收；结构化后台表单和前端能力消费属于二期，未实施。
+
+官方边界参考：[Wan 3.0](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)、[Seedance 原生 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)。原生文档不代表部署网关已支持全部能力。
+
 ## 算力点查询与刷新
 
 - `GET /api/v1/credits` 独立经过业务鉴权，只查询当前账号，不接受其他用户 ID。成功返回 `{ code: 0, data: { credits, frozenCredits, availableCredits }, msg: "ok" }`，分别为总额、冻结和可用算力点，可用值按总额减冻结计算。响应为 `Cache-Control: no-store`，不返回身份字段，不续写认证 cookie。鉴权中间件已读取最新数据库用户，查询服务复用该上下文，不额外查一次用户。
@@ -71,6 +107,12 @@ description: 业务接口统一响应结构与前端处理约定
 
 
 图片失败主提示优先展示供应商安全中文 `comment`，支持结构化字段及 `task failed with status: ..., message: ..., comment:...` 包装；原始错误及任务状态不改，完整诊断保留在显式详情和日志。
+
+## VIP 与模型访问控制
+
+- `AuthUser` 返回 `vipExpiresAt` 与服务端计算的 `isVip`；管理员始终拥有 VIP 模型访问权限。权限检查直接基于到期时间，不信任可能过期的客户端 `isVip` 缓存。
+- 管理员可在用户管理保存请求中传入 `{ vipDurationDays }` 增加时长，或 `{ clearVip: true }` 清除。续期从未来的既有到期时间续加，已过期时从当前时刻起算；时长限制为 1–3650 天。
+- `GET /api/models` 仅返回当前会话有权使用的已启用模型。模型字段 `vipOnly` 为 true 时，非 VIP 用户虽可绕过目录直接提交模型 ID，服务端仍拒绝该模型调用。
 
 ## 登录与接口鉴权
 
@@ -350,29 +392,32 @@ graph1 非本地 Agent 的媒体请求先保存语义节点，再转换 multipar
 
 AI 调用日志在调用结束后写入；运行中不预先产生终态记录，列表通过查询／刷新读取。本地准备／限流／计费拒绝的日志 `status=0`，阶段见 `metadata`，不冒充上游 HTTP 状态；普通共享模型请求在有预冻结账单时写入 `billingId`，管理端 AI 日志支持按账单 ID 精确筛选，账单详情可跳转查看对应请求。正常视频处理中轮询与重复终态不重复记录，视频轮询不继承创建账单的 `billingId`。浏览器本地直连仍由既有上报开关控制，通常没有账单关联。姓名优先昵称、为空回退用户名，列表已有空姓名只读关联当前用户填充响应，不修改原日志或恢复旧文件。multipart 仅记录字段和文件元数据摘要，避免二进制进入文本字段。
 
+画布媒体调用日志在未发送上游时使用原始接收请求的脱敏摘要，`requestBody.requestStage=received`；已发送时记录适配后的出站摘要，`requestStage=upstream`。本地失败的返回详情包含 `phase=local_prepare`、`upstreamRequestSent=false` 与本地错误，后台明确标注“请求未发送至上游”；发送后没有收到响应的情况保留提交结果未知提示。Seed-Audio 参考音频格式／探测／解码失败在诊断中记录 `referenceIndex`、`referenceBytes`、`referenceDeclaredMime` 和 `referenceDetectedMime`，不记录音频内容或 MIME 参数。既有空请求日志不自动恢复。
+
 ## 模型账单与余额
 
 计价规则由公开配置 `modelChannel.modelCosts` 提供，结构见[系统设置](system-settings.md#模型算力点)。未配置价格、规格未定价、账户可用余额不足或存在待补款账单时，拒绝发起新的共享渠道调用；不会默认免费。
 
 文本预冻结按服务端估算的输入 Token 与输入单价计算，收费模型至少冻结 1 点，显式全零费率冻结 0 点；不读取文本固定 `reserveCredits`。最终优先采用供应商 usage，明确零值不会被估算覆盖。仅完整成功且未提供任何 usage 时才本地估算输入和聚合后的输出；`null`、字段缺失、无效 usage、截断、超限及网络失败不触发估算，保留冻结待核对。
 
-`/api/auth/me` 和登录返回的用户信息包含 `credits`（总余额）、`frozenCredits`（冻结余额）、`availableCredits`（可用余额）。冻结不扣总余额；终态结算按价格快照扣实际金额并解冻，失败返还仅释放冻结。流水新增 `frozenChange`、`frozenBalance` 及 `ai_freeze`/`ai_unfreeze`，原消费流水 `amount` 只表示实际余额变化。
+`/api/auth/me` 和登录返回的用户信息包含 `credits`（总余额）、`frozenCredits`（冻结余额）、`availableCredits`（可用余额）。冻结不扣总余额；终态成功以单条 `ai_settle` 流水结算，`amount` 保存正数最终花费，`frozenChange` 同时记录冻结释放；失败解除冻结仅释放冻结，不增加总余额。历史 `ai_unfreeze` / `ai_consume` 流水保持可读。
 
 | 方法 | 路径 | 权限与用途 |
 | --- | --- | --- |
 | GET | `/api/v1/billing` | 已登录用户，仅查询自己的账单 |
 | GET | `/api/admin/billing` | 管理员查询全部账单 |
 | POST | `/api/admin/billing/:id/resolve` | 管理员核对账单、补录用量结算或退还冻结 |
+| GET／POST | `/api/admin/users/:id/frozen-cleanup` | 预览／短信验证后一次性清理目标用户全部冻结点及未终态冻结账单；管理员短信发送使用 `/api/admin/billing/phone/send`，允许已绑定管理员手机号接收解冻验证码 |
 
 列表沿用 `keyword`、`page`、`pageSize`，额外支持 `status=reserved/awaiting_usage/awaiting_payment/settled/refunded`；返回 `{ items, total }`。订单含 `reservedCredits`、`actualCredits`、原始价格 `pricing`、请求计价规格 `request`、已知用量 `usage` 和核对原因 `reason`；三个快照字段是 JSON 字符串，不包含渠道密钥、提示词或媒体内容。文本 `request.estimatedInputTokens` 固定本次输入估算，`usage.reported: true` 表示供应商／人工确认用量，`usage.estimated: true` 表示本地估算，两者互斥；本地估算不声明缓存用量。
 
-管理端账单增加 `status=frozen`，包含三种未结状态；条目增加 `userDisplayName`、`aiResults`、`refundAllowed`、`refundBlockedReason`。`aiResults` 同时关联账单的 AILog 请求和视频任务，统一返回 `success/failed/processing/not_accepted/unknown` 结果；请求结果包含接口、模型、上游状态、响应或错误，视频结果保留任务进度和是否已有视频。视频任务仍仅用于视频账单的安全解冻判断。管理端 `/api/admin/credit-logs` 支持 `type=freeze` 或 `ai_freeze/ai_unfreeze/ai_refund` 单类型筛选，保留分页及昵称／用户名／用户 ID／账单 ID 搜索，并返回精简关联 `billing` 状态与 AI 结果。
+管理端账单增加 `status=frozen`，包含三种未结状态；条目增加 `userDisplayName`、`aiResults`、`refundAllowed`、`refundBlockedReason`。`aiResults` 同时关联账单的 AILog 请求和视频任务，统一返回 `success/failed/processing/not_accepted/unknown` 结果；请求结果包含接口、模型、上游状态、响应或错误，视频结果保留任务进度和是否已有视频。视频任务仍仅用于视频账单的安全解冻判断。管理端 `/api/admin/credit-logs` 支持 `type=freeze` 或 `ai_freeze/ai_settle/ai_consume/ai_unfreeze/ai_refund` 单类型筛选，保留分页及昵称／用户名／用户 ID／账单 ID 搜索，并返回精简关联 `billing` 状态与 AI 结果。
 
 核对入参为 `{ action: "settle" | "refund", reason: string, usage?: object }`。`reason` 必填；首次人工结算需要确认的真实 `usage`，待补款重试可省略以复用已保存用量及其来源。用量结构包含 `reported`、`estimated`、`inputTokens`、`outputTokens`、`cachedInputTokens`、`totalTokens`、`images`、`durationMillis`、`size`、`quality`、`audio`。视频 Token 输入必须同时设置对应的 `outputTokensReported` 或 `totalTokensReported`，以区分明确零值与未报告。文本 `inputTokens` 包含缓存部分；人工补录真实用量使用 `reported: true`，不能同时声明本地估算。
 
 重复处理同一终态不会重复扣费或解冻；已退款不能再结算，已结算不能用未完成调用退款接口退费。实际费用超过余额时保存 `awaiting_payment` 和用量快照，业务接口返回待补款错误，不把订单改为已结算或负余额。
 
-后台“解除冻结”复用管理员 `action=refund`，需确认账单与填写原因，成功后再刷新；只释放冻结，不增加总余额。视频仅全部关联任务明确失败且无视频 URL／存储结果时允许人工解除；处理中、成功、未知、无关联均拒绝。服务端在账单事务内重新核对并锁定关联任务，不能绕过前端禁用直接解冻；自动失败退款沿用原规则。
+后台单笔“解除冻结”复用管理员 `action=refund`，需确认账单与填写原因，成功后再刷新；只释放冻结，不增加总余额。账单核对页的单笔手动解除仍执行账龄、待补款和视频结果校验。用户管理的批量清理则在短信验证后锁定目标用户和全部未终态冻结账单，逐笔写入 `manual_unfreeze` 流水，并为无关联账单的历史冻结写独立流水，再将冻结余额清零；此操作明确覆盖单笔资格限制，但不增加总余额。没有冻结点的用户不显示批量清理按钮，空账单列表按空数组处理。管理员解冻短信允许已绑定的管理员手机号接收验证码，仍遵循发送频率、次数、过期和消费校验。
 
 普通共享代理提供 `X-Billing-ID`，非流媒体响应可通过 `X-Billing-State` 查看当次结算状态；流开始时状态可能仍是 `reserved`，最终以账单查询为准。图片/视频实际已生成但费用待核对时保留生成结果和持久账单，不能因费用状态把成功生成伪装成供应商失败或自动再次提交。
 
@@ -469,3 +514,9 @@ Anatomy 每轮不再要求模型把工具调用写在普通文本中，也不使
 相同快照生成稳定恢复 ID，重复 POST 不覆盖已有任务；同账号同模型／渠道的已存在原任务优先复用。恢复记录 `recovery_only=true`、没有生成请求或新账单，初始为 `submission_unknown`，后台只查询原供应商任务，不派发生成，不冻结、结算或退款，不参与十分钟终态自动清理。GET 仍只读，不补记录。缺原渠道／上游 ID（只有本地 ID）时拒绝恢复并保留待确认提示。已存本站视频先校验文件 ACL 和视频 MIME 再关联完成结果，不代表本轮验证过实际媒体字节。画布手动重试查询遇 404 才调用恢复接口，自动轮询不触发补建。
 
 画布打开阶段不调用 `/videos/recover`，只解析已有存储媒体。旧画布自动视频轮询要求生成中状态、开始时间和任务 ID 同时存在；空节点不请求任务接口，查询 404 后暂停自动轮询。`POST /videos/recover` 缺任务 ID 或所属任务不存在时返回 HTTP 404，立即停止下载／补存／上游访问，不记作供应商补回失败；已有任务的真实补回错误仍保留日志。显式手动 `/videos/recover-canvas-task` 不受影响。
+
+## 王牌 AI 渠道协议
+
+- 渠道协议值 `wangpai`，BaseURL 填站点根地址，出站路径为 `/api/v1/generations`、`/api/v1/generations/{id}`、`/api/v1/usage`。
+- 业务接口响应结构不变；上游 `generation` 包装在服务端转换为通用视频任务状态。
+- 结果判定只看 `generation.status`，HTTP 状态不代表任务结果。

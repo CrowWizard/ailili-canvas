@@ -136,7 +136,7 @@ description: 公开配置关系表、私有配置及 HTTP 对象结构说明
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo、Volcengine Speech |
+| `protocol` | string | 协议，支持 OpenAI、Gemini、H32API、APIMart、MiMo、Volcengine Speech、Kuaizi（仅 `seed-audio-1.0`） |
 | `name` | string | 渠道名称 |
 | `baseUrl` | string | 渠道接口地址 |
 | `apiKey` | string | 渠道密钥 |

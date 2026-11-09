@@ -1,5 +1,7 @@
 package model
 
+import "time"
+
 type UserRole string
 
 const (
@@ -31,6 +33,7 @@ type User struct {
 	AffCount      int      `json:"affCount"`
 	InviterID     string   `json:"inviterId"`
 	GithubID      string   `json:"githubId"`
+	VIPExpiresAt  string   `json:"vipExpiresAt" gorm:"column:vip_expires_at;index"`
 
 	WechatID    string     `json:"wechatId"`
 	Status      UserStatus `json:"status"`
@@ -62,6 +65,8 @@ type AuthUser struct {
 	Credits          int      `json:"credits"`
 	FrozenCredits    int      `json:"frozenCredits"`
 	AvailableCredits int      `json:"availableCredits"`
+	VIPExpiresAt     string   `json:"vipExpiresAt"`
+	IsVIP            bool     `json:"isVip"`
 	CreatedAt        string   `json:"createdAt"`
 	UpdatedAt        string   `json:"updatedAt"`
 }
@@ -70,6 +75,18 @@ type AuthUser struct {
 type AuthSession struct {
 	Token string   `json:"token"`
 	User  AuthUser `json:"user"`
+}
+
+func IsVIPActive(expiresAt string, now time.Time) bool {
+	if expiresAt == "" {
+		return false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, expiresAt)
+	return err == nil && parsed.After(now.UTC())
+}
+
+func (user AuthUser) VIPExpiresAtActive() bool {
+	return user.Role == UserRoleAdmin || IsVIPActive(user.VIPExpiresAt, time.Now())
 }
 
 func PublicUser(user User) AuthUser {
@@ -82,6 +99,8 @@ func PublicUser(user User) AuthUser {
 		Credits:          user.Credits,
 		FrozenCredits:    user.FrozenCredits,
 		AvailableCredits: user.Credits - user.FrozenCredits,
+		VIPExpiresAt:     user.VIPExpiresAt,
+		IsVIP:            user.Role == UserRoleAdmin || IsVIPActive(user.VIPExpiresAt, time.Now()),
 		CreatedAt:        user.CreatedAt,
 		UpdatedAt:        user.UpdatedAt,
 	}
@@ -94,6 +113,7 @@ const (
 	CreditLogTypeShowcaseIncome          CreditLogType = "showcase_income"
 	CreditLogTypeAdminAdjust             CreditLogType = "admin_adjust"
 	CreditLogTypeAIConsume               CreditLogType = "ai_consume"
+	CreditLogTypeAISettle                CreditLogType = "ai_settle"
 	CreditLogTypeAIRefund                CreditLogType = "ai_refund"
 	CreditLogTypeAIFreeze                CreditLogType = "ai_freeze"
 	CreditLogTypeAIUnfreeze              CreditLogType = "ai_unfreeze"

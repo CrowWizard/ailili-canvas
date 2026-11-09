@@ -19,6 +19,7 @@ type AIModel struct {
 	SortOrder           int         `json:"sortOrder"`
 	Capabilities        string      `json:"capabilities" gorm:"type:jsonb"`
 	ContextWindowTokens int         `json:"contextWindowTokens" gorm:"not null;default:32768"`
+	VIPOnly             bool        `json:"vipOnly" gorm:"not null;default:false"`
 
 	IsDefaultText bool   `json:"isDefaultText,omitempty" gorm:"column:is_default_text;->"`
 	CreatedAt     string `json:"createdAt"`

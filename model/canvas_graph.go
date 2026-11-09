@@ -58,11 +58,13 @@ type CanvasGenerationAttempt struct {
 	NodeID               string   `json:"nodeId" gorm:"index:idx_canvas_attempts_node,priority:2"`
 	Kind                 string   `json:"kind" gorm:"index:idx_canvas_attempts_provider,priority:2"`
 	ChannelID            string   `json:"-"`
+	UpstreamModel        string   `json:"-"`
 	ProviderTaskID       string   `json:"providerTaskId" gorm:"index:idx_canvas_attempts_provider,priority:1"`
 	ProviderStatus       string   `json:"providerStatus"`
 	Status               string   `json:"status" gorm:"index:idx_canvas_attempts_user_status,priority:2"`
 	Progress             int      `json:"progress"`
 	RequestJSON          string   `json:"-" gorm:"type:text"`
+	VideoCapabilityJSON  string   `json:"-" gorm:"type:text"`
 	InputObjectIDs       []string `json:"-" gorm:"serializer:json;type:text"`
 	ProviderResponseJSON string   `json:"-" gorm:"type:text"`
 	ErrorCode            string   `json:"errorCode"`

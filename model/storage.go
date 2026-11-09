@@ -9,6 +9,8 @@ type StorageObject struct {
 	PublicURL       string `json:"-"` // Legacy database column only; API URLs are issued separately and persisted media uses logical file paths.
 	MimeType        string `json:"mimeType"`
 	Bytes           int64  `json:"bytes"`
+	DurationMs      int64  `json:"durationMs"`
+	DurationSource  string `json:"durationSource,omitempty"`
 	Width           int    `json:"width"`
 	Height          int    `json:"height"`
 	SHA256          string `json:"sha256"`

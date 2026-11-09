@@ -19,12 +19,40 @@ type ModelChannel struct {
 	BaseURL       string               `json:"baseUrl"`
 	APIKey        string               `json:"apiKey"`
 	Models        []string             `json:"models"`
+	ModelAliases  map[string]string    `json:"modelAliases,omitempty"`
 	Weight        int                  `json:"weight"`
 	Timeout       int                  `json:"timeout"`
 	Enabled       bool                 `json:"enabled"`
 	Remark        string               `json:"remark"`
 	TextAPIMode   string               `json:"textApiMode,omitempty"`
 	UpstreamUsage UpstreamUsageSetting `json:"upstreamUsage,omitempty"`
+}
+
+// PlatformModels returns exposed names in upstream order.
+func (c ModelChannel) PlatformModels() []string {
+	models := make([]string, 0, len(c.Models))
+	for _, upstream := range c.Models {
+		platform := upstream
+		if alias, ok := c.ModelAliases[upstream]; ok {
+			platform = alias
+		}
+		models = append(models, platform)
+	}
+	return models
+}
+
+// UpstreamModel resolves exposed names only; callers must first match PlatformModels.
+func (c ModelChannel) UpstreamModel(platform string) string {
+	for _, upstream := range c.Models {
+		name := upstream
+		if alias, ok := c.ModelAliases[upstream]; ok {
+			name = alias
+		}
+		if name == platform {
+			return upstream
+		}
+	}
+	return platform
 }
 
 type UpstreamUsageSetting struct {

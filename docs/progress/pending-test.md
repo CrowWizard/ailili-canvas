@@ -5,6 +5,84 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 # 待测试
 
+## 模型计量数据来源（本地完成，未部署）
+
+- 后台模型定价新增“计量数据来源”：使用请求参数／使用结果数据。图片按条、按次，视频按秒、按条及音频按次均可配置；文本及视频 Token 仍使用结果用量。未填写来源默认 result。
+- 请求计量仅在确认生成成功后，使用预授权时的数量、时长和价格快照；成功结果无需重复报告计数，保存 requested=true、reported=false。结果计量按秒缺少实际时长时保留冻结，不再回退请求时长；原 `TestBillingVideoActualDurationAndTokenPresence` 断言通过，未放宽测试。
+- 覆盖普通响应、完整 SSE／Gemini 成功流、可信图片成功入口及视频成功终态；失败、处理中、未知、截断、超限不作为成功证据。任务受理及进度 100% 不等于成功。后台账单展示“请求参数计量”，人工核对该策略时无需补录数量／时长，须确认成功并填写依据。
+- 独立临时 PostgreSQL 验证了 6 秒 × 16 点=96 点、重复终态只扣一次、处理中保留冻结、失败退款、配置修改不影响已冻结账单、无效计数不阻止请求策略、结果策略缺少用量保留冻结、待补款重试沿用快照及来源持久化。最终相关 Go 回归 service／repository／handler 含子测试分别 123／36／3 条通过，无跳过；model 包在该筛选下无匹配测试。前端计价 Node 测试 12 条通过。
+- 完整 TypeScript 检查未通过，报错位于本次计费修改之外，本次修改计价文件无诊断；另有较广配置快照测试的 refVideo 空值与 any 预期差异，详见 operations-log。审核子任务额度耗尽无产出，由当前线程完成自审。
+- [ ] 浏览器验证配置保存、切换 Token 单位、账单来源及人工确认；本轮未执行部署、生产构建或真实计费验收。更新时由现有 AutoMigrate 添加 model_prices.usage_source；不重写历史价格快照，不自动切换旧账单或补结三笔既有账单。本轮未改生产配置／数据库、重打更新包、提交或推送。
+
+## Seedance metadata 协议修复（本地完成，未部署）
+
+- `openai-seedance` 创建走 `POST /v1/videos`，查询与内容分别走 `GET /v1/videos/{id}`、`GET /v1/videos/{id}/content`；基础地址已含 `/v1` 时不重复追加。handler 与画布调用共享对应路径。
+- 出站顶层保留 `model`、`prompt`、`seconds`、`metadata`；`duration` 转秒数，`content` 文本进入提示词，图片／视频／音频及角色保留在 `metadata.content`。分辨率、比例、音轨、水印和参考任务类型进入 metadata 白名单，保留显式 false；不把站内配置和未知字段透传供应商。
+- 计价识别 metadata 直属分辨率和音轨开关，参考视频维度及结算沿用现有规则。`openai-seedance-tun` 仍使用平铺白名单，不增加音频参考或 `generate_audio`。
+- 新增 `seedance-2.0-metadata`、`seedance-2.0-fast-metadata`、`seedance-2.0-mini-metadata`、`seedance-2.5-metadata` 能力模板，仅用于 `openai-seedance`，BYOK 自动按协议选择。平台已配置的 `*-openai` 规则和任务快照不自动放宽；如原规则禁用参考音频，需显式改用 metadata 模板并保留需要的收紧项。无 video 配置的平台模型仍沿用原有不启用模板的行为。
+- metadata 音频沿用适配器硬帽（最多 40 项、单文件 100 MB，仍受模型总素材数约束），未宣称供应商支持该上限；不推定供应商音频时长限制，仍禁止仅音频参考。真实供应商边界待验收。
+- 本地定向测试通过，包含 Ark／metadata 两种输入、2.0／2.5 素材结构、真实 FFmpeg 视频与 MP3 通过请求入口发送到本地模拟上游、协议隔离、路径、音轨开关及计价。修复前已复现请求体未转换、路径和嵌套计价失败；测试子任务额度耗尽无产出，测试由当前线程完成。初次平铺基线启动超时，后续同组平铺回归通过。
+- 后续已按用户授权从服务器用 curl 单次提交真实 metadata 请求：Seedance 2.0、6 秒、720p、16:9、仅一张公开图片，generate_audio=false。任务 `task_iqAZvWsq9SBIuZYGzKSno7D9W3UsZrY5` 返回 HTTP 200，并完成至 completed／100%；成品 3534719 字节，H.264 1280×720、6.041667 秒，无音轨。本地全片解码通过，证据见 `.deploy-artifacts/seedance-live-test/metadata-final-result.json`。服务器宿主机缺少 ffprobe，后处理因此中断后改本地核验，没有重提任务；不能据此判断应用容器缺少 FFprobe。
+- [ ] 更新后验证真实图片＋视频＋音频组合、2.5 metadata、站内素材与账单。此次仅从服务器直接请求供应商，未部署、未改远端配置或数据库，未运行全量测试、独立构建或浏览器验收。旧更新包不包含本轮新增修复。
+
+## 最新手动更新包（本地打包完成，未部署）
+
+- 本批最新交付为 `31cb681391eb28c5c43e`（用户再次修改代码后重新打包），目录 `.deploy-artifacts/manual-update/`，总包 81908747 字节，SHA-256 `a90eca19d89b794a672a98d2e7b296727e5b8a5fead76987973933c0f7bc3c91`。冻结 1100 个源码输入，摘要 `aedfbfe09061c819c1de5b4c00f4786a9c831cc68ed471b7eb783555ecaa0a6d`；前端 webpack 构建退出 0、342.98 秒、26 页，类型检查按项目配置跳过。API 源码 778025 字节／431 文件，前端包 81123085 字节／703 文件；归档安全路径、逐文件字节、SHA256SUMS 与 Ansible syntax-check 通过。
+- 云端 API 镜像 `infinite-canvas-api:build-check-31cb681391eb28c5c43e`，ID `sha256:568a8b8f52e80c78e0d17e94cf8fc6f3e4d9be6e95547078a7bcd94c07a42781`，linux/amd64，237740100 字节，源码 SHA-256 与本批归档一致；Ansible ok=20 changed=5 unreachable=0 failed=0，Compose、app.env、current 前后相同，未启动应用或部署。镜像留在服务器，无镜像导出文件，update.yml 仍按源码构建。本批包含模型计量来源 usageSource 与 Seedance metadata 修复，d2fdd 批次包不含这些修改。
+- 上一批 `d2fdd3e16a53004baf59` 及其镜像证据保留于 `.deploy-artifacts/manual-build-repack-c3xcfkw_/previous-delivery/`。以下 d2fdd 批次的“最新”字样已被以上三条取代，仅作追溯；维护、停写和完整备份、`video_price_tiers` 四列主键核对、既有测试失败及浏览器与真实业务验收仍待完成。
+
+- 后续按用户要求已完成本批云端 API Docker 构建：`infinite-canvas-api:build-check-d2fdd3e16a53004baf59`，ID `sha256:960f587fd005d142228cbc514e3cb8e0ffc7512b049d2983805fb81d741cd395`，linux/amd64，237734336 字节。服务器源码 SHA-256 与本地归档一致；Ansible ok=20 changed=5 unreachable=0 failed=0，Compose、app.env 和 current 前后相同，未启动应用或部署。
+- 镜像证据已写入配套包，最新总包为 81907756 字节，SHA-256 `43d0a8b43afcc884014647552a045353308ba3209ad31958142c5cb2146b3de9`。镜像留在服务器，无镜像导出文件；update.yml 仍按源码构建。本次补证据前同批包保留于 `.deploy-artifacts/manual-build-current-ld8pygf8/before-image-evidence/`，云端日志和证据在其父目录。下方“未构建 API”与旧总包摘要是打包阶段记录，最新状态以本两条为准；既有测试失败和真实业务验收限制不变。
+
+- 当前交付批次 `d2fdd3e16a53004baf59`，目录 `.deploy-artifacts/manual-update/`，总包 `.deploy-artifacts/manual-update.tar.gz`；基于 `e2c5f1c` 当前工作区，包含最新未提交 Seedance 协议／平铺请求、计价、分辨率和 Ant Design 6.6.1 修改，版本仍为 `v0.5.5`。
+- 冻结 1093 个源码输入，构建前后及交付前摘要一致。Node 22.23.3／Next.js 16.2.9 webpack 构建退出 0，耗时 884.97 秒，生成 26 页；TypeScript 检查按项目配置跳过。本批未运行 API 构建或测试，不沿用旧批次镜像结论。
+- API 源码包 767635 字节／424 文件，前端包 81121688 字节／703 文件；归档安全路径、逐文件内容、SHA256SUMS 和 Ansible 本地 syntax-check 通过。总包 81906970 字节，SHA-256 `0dca9c2f4cfaa5e283e6ff83e39f5f05c81a52ed982fc38f16d72984017b29a8`。
+- 旧交付目录、总包及摘要保留在 `.deploy-artifacts/manual-build-current-ld8pygf8/previous-delivery/`，构建日志与证据在其父目录。未连接服务器、启动应用、部署、访问业务数据库／对象存储、提升版本、提交或打 tag；本节为打包后补充，不在冻结源码中。
+- UPDATE 已按当前源码说明移除 `USER_CREDENTIAL_ENCRYPTION_KEY` 必填校验，保留现有 app.env；skill 内旧的必填描述不代表本批代码要求。既有计费实际时长和 handler 路由测试失败、ref_video 主键核对、浏览器与真实业务验收仍待完成。工作区空白检查发现既有 `h3.yaml:173` 行尾空白及 `handler/seedance_openai_test.go:49` 尾部空行，本轮未修改业务文件。
+- [ ] 落实维护、停写和完整备份；核对既有 `video_price_tiers` 四列联合主键，再执行更新及真实业务验收。下方旧批次记录仅作追溯。
+
+## 当前手动更新包（构建完成，未部署）
+
+- 最新交付批次为 `95224edb81c3ab6db28b`，目录 `.deploy-artifacts/manual-update/`，总包 `.deploy-artifacts/manual-update.tar.gz`；基于 `e2c5f1c` 的工作区快照，包含尚未提交的参考视频计价修改，版本仍为 `v0.5.5`。
+- 同批冻结 1090 个输入，构建前后及交付前逐文件摘要一致。Node 22.23.3／Next.js 16.2.9 直接 webpack 构建退出 0，耗时 561.42 秒、生成 26 个静态页面；项目配置跳过 TypeScript 类型检查。
+- API 源码归档 763558 字节／421 文件，前端归档 81120758 字节／703 文件。安全归档路径、逐文件字节一致性、SHA256SUMS 和 Ansible 本地 syntax-check 通过。本批 API 已在服务器独立目录构建成功，镜像 `infinite-canvas-api:build-check-95224edb81c3ab6db28b`，ID `sha256:24a5ea4aafba00d86ae9630598abb21f3309b65c395e3f68863345787afe7b0b`，linux/amd64，237732673 字节；服务器源码摘要与本地归档一致。
+- 已将镜像证据补入交付包，总包更新为 81897341 字节，SHA-256 `1a972836b8f91867ce209f6e1019950b99abe7f925a530eaf93e6f2ddd0aa4b0`。镜像保留在服务器，没有镜像导出文件；update.yml 仍按源码构建，不自动复用 build-check 镜像。补证据前同批包保留于 `.deploy-artifacts/manual-build-e2c5f1c-esi8r87o/before-image-evidence/`，上一批包仍在 `previous-delivery/`；日志及结构化证据位于其父目录。本节为打包后补充，不在冻结源码输入中。
+- 初次 Turbopack 因外部依赖链接失败，随后 pnpm webpack 在 420 秒超时；直接调用 Next webpack 后成功，未修改业务代码、依赖或构建配置。此前 Node/V8 间歇崩溃及文件系统健康问题未因本次成功而解除。
+- [ ] 升级前在维护与完整备份下单独核对 `video_price_tiers` 联合主键的 `ref_video` 维度；AutoMigrate 不会调整既有主键，本包不自动执行破坏性改表。
+- 远端仅隔离构建 API runtime 镜像，Ansible ok=20／changed=5／unreachable=0／failed=0；Compose、app.env 摘要和 current 指向前后相同。未启动应用或执行升级，未访问业务数据库／对象存储，未提升版本、提交 Git 或打 tag。
+- [ ] 完整类型检查、浏览器和真实媒体／账单／供应商业务验收仍未执行。Docker legacy builder 弃用提示不影响本次构建成功，未升级构建工具；下方旧批次记录仅作追溯。
+
+## 视频计价新增参考视频维度（已实施，待验收）
+
+- 视频计价规则新增 `refVideo`（any／on／off），后台“视频档位”可选“不限／有参考视频／无参考视频”；未声明的旧规则视为 any。
+- 报价时按请求体识别参考视频：`input_video`、`content[].video_url`、`metadata.input.media` 中的 `reference_video`，以及 multipart 上传的参考视频文件；仅图片或音频参考不算。结算沿用报价时保存的值。
+- 匹配优先级：规格 > 音频 > 参考视频，精确匹配优先于 any；同规格、音频、参考视频组合不能重复（空值与 any 视为同一档）。
+- 服务单测覆盖有无参考视频的报价与结算、通配回退和规则校验；未执行构建与测试。
+- 规则保存到 `video_price_tiers.ref_video`（联合主键新增该列，空值写入 any）。已有数据库的表主键不会被 AutoMigrate 改动，需要重建该表或手动调整主键后再保存价格；仓储测试覆盖同规格同音频、仅参考视频不同的三档保存与读回。
+- [ ] 在后台为 Seedance 模型分别配置有／无参考视频的价格，提交带参考视频与不带参考视频的视频任务，核对预冻结与最终扣费。
+
+## Seedance 平铺格式请求体转换（已实施，待验收）
+
+- 按用户最新插件契约，`openai-seedance-tun` 出站 JSON 仅允许 `model`、`prompt`、`aspect_ratio`、`images`、`videos`、`seconds`、`resolution`；不发送 `generate_audio`、`size`、`input_reference`、`input_video`、`metadata`、`content`、watermark 或 Ark 参数。
+- `duration` 改为 `seconds`，`ratio` 改为 `aspect_ratio`，`resolution_name`／`size` 作为分辨率回退；`content` 中的参考图片／参考视频进入 `images`／`videos`，文本项进入 `prompt`。两个数组是普通参考素材，不代表首尾帧，未提供时不补数组。已平铺 JSON 走相同白名单，非 JSON 保持原样。
+- 平铺 `images`／`videos`／`audios` 数组内的 data URL 与长 base64 在日志中脱敏，保留模型、秒数等诊断字段，避免内联素材撑满日志后截断。
+- 定向回归通过，覆盖图片／视频／文本转换、可选数组、平铺白名单及真实 `ExecuteCanvasMediaRequest` → 本地 HTTP 上游路径、字段精确比对、`seedance-2.0`／`seedance-2.5` 别名映射和一次提交。
+- 真实公开素材已下载并 FFprobe 验证：图片 640×669 JPEG；参考视频 1920×1080 H.264，5.758549 秒。真实 Seedance 2.5 以 480p 提交返回 HTTP 400，插件 `doubao@1.2.21` 明确只接受 720p／1080p，未返回任务 ID；同素材改用 720p 后成功生成，任务 `task_QrLPlwWdfcl0nnygYcGFg0fyuWEfH1Tp` 从 queued／in_progress 到 completed／100%。
+- 完成查询只含状态，没有视频 URL；通过 `/v1/videos/{id}/content` 下载，HTTP 206 的 Content-Range 为完整 `0-4690935/4690936`。成品 4690936 字节、1280×720 H.264／AAC、5.042 秒，FFmpeg 全片解码退出 0。证据及 MP4 保存在 `.deploy-artifacts/seedance-live-test/`。直接供应商实测成功，本项目转换／发送入口用本地 HTTP 回归覆盖，尚未部署或完成浏览器、真实站内素材及账单验收；未自动改写清晰度、价格或全局能力模板。
+- 扩大 handler 路由检查时，现有 `TestSeedanceNewAPIVideoPaths` 与 `TestResolveAIProxyPathSeedanceUsesArkPaths` 对空协议／`newapi` 的预期不一致；本轮未修改 handler 路由或这两项断言，完整 handler 检查未通过。
+- 此前真实日志 `billing-115549dc-741f-44af-adef-aa3ca63626ba` 不含 `generate_audio`，返回 503 `model_not_found`，提示该模型在上游 `default` 分组没有启用的服务渠道；该日志早于当前白名单修订，不能作为新请求成功或失败的证据。
+- 当前契约支持普通参考图片和视频；参考音频及首尾帧 `content` 明确拒绝，不发送推定字段名。
+- [ ] 用 `seedance` 渠道（`openai-seedance-tun`）提交带参考图的视频任务，在调用日志里确认发出的请求体为平铺字段，并确认上游不再因格式被拒。
+
+## 视频分辨率像素容差（已实施，待验收）
+
+- 视频请求同时携带 `size` 像素字段（如 `864x496`）和 `resolution_name` 档位时，后端不再把像素短边作为独立分辨率档位与白名单比对。
+- `size` 像素短边与某档位偏差 5% 以内时归入该档位；超出范围时返回"视频输出分辨率不受模型支持"。
+- `size` 仍会校验比例（3% 误差以内），比例不符仍返回"视频尺寸比例不受模型支持"。
+- 补齐计价链：multipart 读取 `resolution_name`，视频报价优先 `resolution`／`resolution_name`，未声明档位时才回退 `size`。此前能力校验通过后，`864x496` 仍被报价当作 `496p`，导致已有 480p 价格也无法匹配。
+- JSON／带参考图文件的 multipart 报价与结算、未配置档位拒绝、既有图片及视频价格匹配定向回归通过。扩大 `TestBilling` 检查时，既有 `TestBillingVideoActualDurationAndTokenPresence` 在同步结果缺少实际时长的断言失败；移除本轮计价修改的临时 overlay 仍复现，未修改该结算行为。
+- [ ] 提交带 `size: 864x496` + `resolution_name: 480p` 的 Seedance 视频请求，确认不再被拒；提交 `size: 3840x2160` 确认 4K 仍被拒。
+
 ## 王牌 AI 模型列表接口（已实施，待真实上游验收）
 
 - 王牌渠道在后台读取模型时改为请求 `GET /api/v1/models`（Bearer 鉴权），按返回的 `models[].id` 生成 wp_ 模型列表；Base URL 填 `https://wangpaiai.com` 或带 `/api` 后缀均可。其余协议的读取方式不变。
@@ -16,6 +94,26 @@ description: 当前版本已实现但仍需人工验证的变更项
 - `BuildModelChannelURL` 遇到已带 `/v1/` 前缀的路径时不再补 `/v1`，Base URL 末尾的 `/v1` 会先去掉。Seedance（newapi 协议）的创建、状态轮询和内容下载不再请求 `/v1/v1/videos/...`。
 - 服务单测覆盖 Base URL 无 `/v1`、有 `/v1`、带大写和尾部斜杠三种写法；未执行构建与测试。
 - [ ] 用真实 Seedance 渠道提交视频，确认轮询和成品下载不再报 Invalid URL。
+
+## Seedance 统一 Ark 协议（已实施，待真实上游验收）
+
+- Seedance 所有渠道协议（`openai`、`newapi`、`doubao` 等）统一走火山 Ark 协议：创建走 `/doubao/api/v3/contents/generations/tasks`，轮询走 `/doubao/api/v3/contents/generations/tasks/{id}`（视频地址取 `content.video_url`，`expired` 视为失败），下载仍走 `/v1/videos`。
+- 请求体一律按 Ark 格式发送：`content`（首项为 `text` 提示词，素材项带 `role`，支持首尾帧与参考图／视频／音频）、`duration`、`ratio`、`resolution`、`generate_audio`；有尾帧时加 `return_last_frame`，有参考素材时加 `omni_reference_task_type: "reference"`；不再区分渠道协议。
+- 未执行构建与测试；格式是否被网关实际接受尚未实测。
+- [ ] 用任意渠道协议提交 Seedance 视频任务（含参考图、参考视频、尾帧），确认不再报 `role must be specified`。
+- [ ] 渠道 `model_not_found` 仍需在网关后台确认 `doubao-seedance-2-5-260628` 属于 `default` 分组且渠道已启用。
+
+## 视频专用渠道协议与凭据密钥移除（已实施，待验收）
+
+- 新增渠道协议 `openai-wan`、`openai-seedance`、`openai-seedance-tun`，后台渠道协议下拉和前端类型均已加入；三者同时加入视频能力限制白名单（含 BYOK 路径）和画布 Agent BYOK 协议白名单。
+- 路由：`openai-seedance-tun` 与遗留 `newapi` 经 `MediaResolveAIProxyPath` 走 `/v1/videos`；`openai-seedance` 及其他 Seedance 渠道走 `/doubao/api/v3/contents/generations/tasks`；`openai-wan` 沿用默认透传路径。
+- 删除无调用方的 `USER_CREDENTIAL_ENCRYPTION_KEY` 启动校验、`CredentialKey` 字段和 `service/credential_crypto.go`，同步清理两份 compose、`.env.example` 与三份部署文档。
+- 后台渠道表单切换协议时不再改动任何字段，接口地址、模型列表和模型别名都保留，由管理员手动修改。
+- 未执行构建与测试。
+- [ ] 编辑已有渠道并切换协议，确认接口地址、模型列表和别名保持不变。
+- [ ] 后台新建 `openai-seedance-tun` 与 `openai-seedance` 渠道，分别提交 Seedance 视频，确认上游路径与请求格式正确。
+- [ ] 新建 `openai-wan` 渠道提交 Wan3.0 视频，确认能力限制校验生效。
+- [ ] 不设置 `USER_CREDENTIAL_ENCRYPTION_KEY` 启动 API 与 Docker Compose，确认能正常启动。
 
 ## 筷子科技 Seed-Audio 渠道（已实施，待真实上游验收）
 
@@ -117,7 +215,7 @@ description: 当前版本已实现但仍需人工验证的变更项
 - AI 模型管理支持“仅 VIP 用户可用”；模型目录隐藏不可用项，服务端模型校验拒绝普通用户直接提交 VIP 模型 ID，管理员仍可使用。
 - Seedance 的 `/v1/videos` 是否可与项目 `/videos` 任务代理兼容取决于 new-api 路由与状态／内容响应；OpenAPI 中 Ark `content` 可表达的多模态范围不等同统一协议单一 `input_reference`。不能只依靠文档推断端到端可用。
 - [ ] 使用隔离账号验证 VIP 未到期／过期、续期／撤销、普通用户不能直接调用 VIP 模型、管理员可调用、模型目录过滤及切换账号后的客户端显示。
-- Seedance 路径映射 `/videos` → `/v1/videos`、轮询与内容路径映射，以及文生视频请求的 `prompt`／模型字段归一化已有 handler 回归覆盖。
+- Seedance 路径映射（创建与轮询统一到 `/doubao/api/v3/contents/generations/tasks`，内容下载仍走 `/v1/videos`）已有 handler 回归覆盖。
 - [ ] 使用隔离 new-api 渠道核验创建与轮询响应字段、状态终态及视频内容保存；OpenAPI 文档不能取代对部署版 new-api 插件行为的实测。不得用真实收费账号做未经授权的生成测试。
 
 ## Wan 3.0 视频清晰度限制（未打包、未部署）
@@ -835,6 +933,11 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 修复 AntD 标签内容层级的高度约束，三个标签内容独立滚动，模型配置底部固定“保存配置”；默认模型与生成偏好分区，计费明细默认折叠，展开后完整规则可独立滚动。实际部署复核长列表、窄屏和明暗主题下的滚动条及底部字段可达性。
 - 本轮真实组件隔离浏览器已覆盖桌面／390px 窄屏、三标签滚动、36 档计费明细、键盘展开／收起、跨标签草稿、保存失败保留草稿、成功保存及取消重开；证据见 `.deploy-artifacts/settings-scroll-evidence/`。接口为受控响应，未写真实账号、数据库或存储，不代替完整 Next 路由、部署及原生设备验收。
 - 完整登录态的用户设置键盘访问、三标签切换、弹窗关闭和焦点恢复仍需人工验收。
+- 用户设置各标签根容器统一补 scrollbar-gutter: stable，推广与充值、算力点明细等标签与其他标签保持一致的滚动条槽位；未做浏览器实测，需在 macOS 触控板、外接鼠标及深浅主题下人工确认滚动条可见且内容可滚动到底。
+- bun.lock 与 pnpm-lock.yaml antd 版本统一为 6.6.1（精确锁定 package.json "antd":"6.6.1"）；线上 bun 构建将不再安装 6.4.3，需重新构建部署后验收用户设置各标签滚动条恢复；未执行构建，需部署后复核。
+- 后续线上只读核查确认 Ant Design 6.6.1 和滚动条样式已加载，仍无滚动条的原因是设置 CSS 继续匹配旧 Tabs 层级。本地已改为 `.ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content`，同步修正五标签子容器滚动条选择器；保留模型配置内部滚动与底部固定保存区，不改请求、状态或保存回调。上条依赖版本统一不能单独证明此问题已修复。
+- Chromium 使用当前安装的真实 Ant Design Modal panel／Tabs、实际设置 CSS 与 Modal 高度配置做长内容布局回归：1440×900／390×568、浅／深色、五标签共 20 组，修改前全部无法内部滚动且模型保存区超出边界，修改后全部可滚动到底、无内容横向溢出，保存区均在容器内，滚动条为 thin／stable。证据见 `.deploy-artifacts/settings-scroll-fix/`；这是静态组件布局检查，不代表完整用户设置业务、交互切换或登录态验收。本轮未运行生产构建、重打更新包或部署。
+- [ ] 重新构建前端并部署后，在真实登录态复核五标签切换、模型草稿与保存、云存储长列表、滚轮／触控板、手机软键盘及原生设备滚动条显示；既有更新包不包含本轮 CSS 修复。
 - 使用操作系统原生目录选择器导入 Skill；此前 FileList 注入不算原生选择器验收。
 - 非零云存储的文件预览／还原／清理及失败重试见[云存储用量与项目空间释放](#云存储用量与项目空间释放)；软键盘与全量无障碍见设备验收。
 

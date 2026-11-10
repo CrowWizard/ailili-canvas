@@ -707,6 +707,7 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | `model` | string | 主键，实际调用模型名 |
 | `type` | string | `text` / `image` / `video` / `audio` |
 | `position` | number | 价格显示顺序 |
+| `usage_source` | string | `request` 按请求快照计量，`result` 按成功结果计量；空值默认 result，Token 单位不支持 request |
 | `reserve_credits` | number | 非零视频 Token 模式的固定预冻结点数；文本保存为 0，按预计输入费用自动冻结 |
 | `input_credits` / `output_credits` / `cached_input_credits` | bigint | 文本输入、输出、缓存单价，点/百万 Token |
 | `audio_credits` | number | 音频成功请求单价 |
@@ -718,9 +719,9 @@ GET 在资源锁内读取一致快照并返回 ETag，写入在同事务中校�
 | 表 | 联合主键 | 其他字段 |
 | --- | --- | --- |
 | `image_price_tiers` | `model, size, quality` | `credits` 按主表的图片单位计价，`position` 档位顺序 |
-| `video_price_tiers` | `model, size, audio` | `credits` 按主表的视频单位计价，`position` 档位顺序 |
+| `video_price_tiers` | `model, size, audio, ref_video` | `ref_video` 取 `any`、`on`、`off`，表示是否带参考视频；`credits` 按主表的视频单位计价，`position` 档位顺序 |
 
-通用图片计价仅保存一条 `size=auto, quality=auto` 档位，通用视频计价仅保存一条 `size=auto, audio=any` 档位；不按尺寸、质量或音频组合展开。同一模型另有一条 `model_prices` 主记录。手动增加的精确档位独立保存，即使价格与通用档相同也不折叠；反复保存不增加档位。
+通用图片计价仅保存一条 `size=auto, quality=auto` 档位，通用视频计价仅保存一条 `size=auto, audio=any, ref_video=any` 档位；不按尺寸、质量或音频组合展开。同一模型另有一条 `model_prices` 主记录。手动增加的精确档位独立保存，即使价格与通用档相同也不折叠；反复保存不增加档位。
 
 公开配置按模型、价格、提示词、访问控制分别保存，只更新本组列和子表；私有配置单独保存。单例配置行串行化公开组的并发写入，读取使用一致性快照，价格及档位在同一事务提交，不会出现新价格配旧档位。价格保存不会改模型列表、提示词、注册开关或私有渠道；移除档位及显式 false、0 均会保存。计费订单仍使用自己的价格快照。
 
@@ -822,7 +823,7 @@ AI 调用日志表。共享模型请求的 `billing_id` 关联本次预冻结账
 | `actual_credits` | number | 实际应付点数；待补款时保留已确认的费用，不代表已扣款 |
 | `pricing_json` | text | `ModelCost` 价格快照 |
 | `request_json` | text | 尺寸、质量、音频档位、数量、预计时长及文本 `estimatedInputTokens` 等计价规格 |
-| `usage_json` | text | Token、图片张数、视频实际时长／规格；`reported` 与 `estimated` 区分确认用量和本地估算，互斥 |
+| `usage_json` | text | Token、图片张数、视频时长／规格；`reported`、`estimated`、`requested` 互斥，分别标明确认用量、本地 Token 估算及成功后按请求快照计量；requested 时的时长不是供应商实际时长 |
 | `reason` | text | 待核对、退款及人工处理依据 |
 | `created_at` / `updated_at` | string | 创建及最近变更时间 |
 

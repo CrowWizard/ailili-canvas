@@ -12,6 +12,12 @@ description: 业务接口统一响应结构与前端处理约定
 - 服务端完成平台授权及选渠道后，仅在供应商请求体、协议判断和 URL 构造时解析上游名称。JSON／multipart 只替换模型字段；Agent 降级和重试沿用上游名，日志保留平台名并记录实际上游名。
 - 视频受理保存原渠道 ID 与上游模型快照，派发、查询、下载及关系视频恢复不随别名修改重新选渠道。快照不冻结 URL、密钥或协议；原渠道禁用／删除时返回不可用，不自动换渠道或重新生成。
 
+## Seedance 视频渠道协议（已实施，待验收）
+
+- `openai-seedance` 使用 `POST /v1/videos`，顶层为 `model`、必填 `prompt`、`seconds` 和 `metadata`。metadata 支持 `resolution`、`ratio`、`generate_audio`、`watermark`、`omni_reference_task_type`、`content`；参考图片／视频／音频使用带 role 的 image_url／video_url／audio_url 对象。
+- 现有 content 文本转为 prompt，duration 转为 seconds，参考项进入 metadata.content；已按 metadata 格式传入的请求仍经过相同白名单。空提示词、错误对象／数组结构和缺失素材地址返回本地错误，不发送上游。此协议仅接受 JSON；平铺 `openai-seedance-tun` 保持原契约。
+- 两种显式协议均查询 `GET /v1/videos/{id}`，必要时读取 `GET /v1/videos/{id}/content`；取得任务 ID 不表示生成完成。metadata 直属分辨率和音轨开关参与计价，参考视频按原递归识别逻辑计价。
+
 ## 视频能力限制一期（已实施，待验收）
 
 模型管理的 `capabilities` 仍是 JSON 字符串，后台保留 JSON 编辑入口。平台视频模型必须显式配置 `video` 才启用限制；省略时保留原行为。其他顶层能力（例如 `imageOperations`）原样保留。以下是编辑器中的对象内容，不是将 `capabilities` 接口字段改成对象：
@@ -27,9 +33,10 @@ description: 业务接口统一响应结构与前端处理约定
 ```
 
 - 模板为 `wan3.0-openai`、`seedance-2.0-openai`、`seedance-2.0-fast-openai`、`seedance-2.0-mini-openai`、`seedance-2.5-openai`。保存时展开完整 v1 规则；部分覆写深合并，只允许收紧模板，未知嵌套字段、`null`、重复列表值及扩大能力均拒绝。`maxCount=0` 禁用对应素材角色。
+- `openai-seedance` 另有上述四种 Seedance 型号对应的 `*-metadata` 模板，允许参考音频，BYOK 按协议选择。平台可以保留更严格的 `*-openai` 规则；不会自动放宽已保存规则或任务快照。metadata 模板不能用于平铺协议。音频沿用适配器最多 40 项、单文件 100 MB 硬帽及模型总素材数约束，不代表供应商上限；未推定供应商音频时长限制，仍不允许仅参考音频。
 - 输出支持分辨率、比例、秒数、智能时长和音轨限制。收紧时长／分辨率／比例后必须显式指定相应参数，避免供应商默认值越界；关闭 `generateAudio` 后必须显式传 `generate_audio=false`。本例应传例如 `seconds=6`，不能省略或用智能时长 `-1` 绕过上限。能力不修改独立的价格规则。
 - 平台模型保存、私有渠道保存和受理时检查所有关联启用渠道的上游身份与模板一致。模板只适用于 OpenAI／newapi 兼容协议；平台别名不参与供应商族识别。识别到 Wan／Seedance 上游名的兼容协议 BYOK 使用模板，未知 BYOK 不增加该限制；不自动给所有平台模型启用模板。
-- 输入按首帧、尾帧、普通参考图片／视频／音频校验数量、字节上限、单段和累计时长及组合。参考素材的格式、尺寸、像素、比例、FPS 和透明度不再本地预检拦截，交给模型／供应商判断；输出参数限制仍有效。首尾帧与普通参考素材互斥，尾帧需要首帧；`input_reference` 根据托管素材 MIME 或外部字节的最小类型识别确定首帧／视频角色，再复查组合。Wan 允许仅参考音频；Seedance 的项目 OpenAI 契约禁用参考音频，不直接照搬 Ark 原生能力。
+- 输入按首帧、尾帧、普通参考图片／视频／音频校验数量、字节上限、单段和累计时长及组合。参考素材的格式、尺寸、像素、比例、FPS 和透明度不再本地预检拦截，交给模型／供应商判断；输出参数限制仍有效。首尾帧与普通参考素材互斥，尾帧需要首帧；`input_reference` 根据托管素材 MIME 或外部字节的最小类型识别确定首帧／视频角色，再复查组合。Wan 允许仅参考音频；Seedance 的 `*-openai` 模板禁用参考音频，metadata 模板按独立契约启用，不直接照搬 Ark 原生能力。
 - JSON 与 multipart 共用校验。时长使用 `seconds`／`duration`，冲突输出别名、`frames`／`num_frames`／`durationSeconds` 及影响输出边界的提示词弱参数被拒绝，不能依赖网关优先级绕过限制。请求体最多 80 MiB，素材最多 40 项；单文件读取硬帽 100 MB，模板可以更小。Seedance 图片 20 MB、视频 100 MB 是项目保守大小上限；fast／mini 分辨率仍需实测网关契约。规则中的参考格式／尺寸／FPS 字段不再作为本地拦截依据。
 - 平台队列、关系视频与 Agent 接入结构校验及规则快照；执行入口在签发素材地址、计费和供应商 POST 前鉴权并读取托管素材记录。时长已有值时直接复用；缺少值时先关联同所属用户的已完成生成任务，优先取请求时长，再取生成结果时长，仍缺失才使用 FFprobe 并保存。浏览器传入的来源 JSON 不作为权威依据。外部 HTTP(S) 使用 SSRF 受限客户端；外部／内联音视频没有托管缓存时仍需探测。当前不支持原生 OSS／asset／file／link／draft 引用契约。
 - 普通上传和预签名上传完成登记后，在同一事务排入独立时长任务，上传响应不等待 FFprobe。素材元数据返回 `durationMs`（毫秒，0 表示尚未取得）及 `durationSource`（`request`／`generated`／`probe`）；上传响应可返回已有 `durationMs`。新生成音视频在登记素材时优先写请求时长，没有有效请求值再用已有成品时长。该值用于素材时长限制，不保证是实际播放长度，不改变账单结算规则。
@@ -398,6 +405,8 @@ AI 调用日志在调用结束后写入；运行中不预先产生终态记录�
 
 计价规则由公开配置 `modelChannel.modelCosts` 提供，结构见[系统设置](system-settings.md#模型算力点)。未配置价格、规格未定价、账户可用余额不足或存在待补款账单时，拒绝发起新的共享渠道调用；不会默认免费。
 
+非 Token 计价支持顶层 `usageSource: "request" | "result"`，未填写默认为 result。request 仅在确认生成成功后使用预授权时固定的请求数量、秒数或一次请求计量，缺少供应商计数不阻止结算；结果未知或处理中仍冻结，明确失败退款。价格快照固定来源，修改设置不会把旧账单切换成 request，也不会追补历史账单。
+
 文本预冻结按服务端估算的输入 Token 与输入单价计算，收费模型至少冻结 1 点，显式全零费率冻结 0 点；不读取文本固定 `reserveCredits`。最终优先采用供应商 usage，明确零值不会被估算覆盖。仅完整成功且未提供任何 usage 时才本地估算输入和聚合后的输出；`null`、字段缺失、无效 usage、截断、超限及网络失败不触发估算，保留冻结待核对。
 
 `/api/auth/me` 和登录返回的用户信息包含 `credits`（总余额）、`frozenCredits`（冻结余额）、`availableCredits`（可用余额）。冻结不扣总余额；终态成功以单条 `ai_settle` 流水结算，`amount` 保存正数最终花费，`frozenChange` 同时记录冻结释放；失败解除冻结仅释放冻结，不增加总余额。历史 `ai_unfreeze` / `ai_consume` 流水保持可读。
@@ -414,6 +423,8 @@ AI 调用日志在调用结束后写入；运行中不预先产生终态记录�
 管理端账单增加 `status=frozen`，包含三种未结状态；条目增加 `userDisplayName`、`aiResults`、`refundAllowed`、`refundBlockedReason`。`aiResults` 同时关联账单的 AILog 请求和视频任务，统一返回 `success/failed/processing/not_accepted/unknown` 结果；请求结果包含接口、模型、上游状态、响应或错误，视频结果保留任务进度和是否已有视频。视频任务仍仅用于视频账单的安全解冻判断。管理端 `/api/admin/credit-logs` 支持 `type=freeze` 或 `ai_freeze/ai_settle/ai_consume/ai_unfreeze/ai_refund` 单类型筛选，保留分页及昵称／用户名／用户 ID／账单 ID 搜索，并返回精简关联 `billing` 状态与 AI 结果。
 
 核对入参为 `{ action: "settle" | "refund", reason: string, usage?: object }`。`reason` 必填；首次人工结算需要确认的真实 `usage`，待补款重试可省略以复用已保存用量及其来源。用量结构包含 `reported`、`estimated`、`inputTokens`、`outputTokens`、`cachedInputTokens`、`totalTokens`、`images`、`durationMillis`、`size`、`quality`、`audio`。视频 Token 输入必须同时设置对应的 `outputTokensReported` 或 `totalTokensReported`，以区分明确零值与未报告。文本 `inputTokens` 包含缓存部分；人工补录真实用量使用 `reported: true`，不能同时声明本地估算。
+
+`usage.requested: true` 表示服务端已确认成功并按原请求快照计量，不能同时设置 reported 或 estimated；供应商 `billingUsage` 不能自行声明 requested 或 estimated 来证明成功。request 账单人工确认成功时仍提交 `usage.reported: true` 和核对原因，服务端据原请求快照生成 requested 用量，忽略人工输入的数量／时长；界面无需补录这些计数。待补款自动重试复用原用量快照及来源。
 
 重复处理同一终态不会重复扣费或解冻；已退款不能再结算，已结算不能用未完成调用退款接口退费。实际费用超过余额时保存 `awaiting_payment` 和用量快照，业务接口返回待补款错误，不把订单改为已结算或负余额。
 

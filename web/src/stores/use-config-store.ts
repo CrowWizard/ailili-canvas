@@ -14,7 +14,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 export type ModelChannel = {
     id: string;
-    protocol: "openai" | "gemini" | "h32api" | "apimart" | "wangpai" | "mimo" | "volcengine-speech" | "kuaizi";
+    protocol: "openai" | "gemini" | "h32api" | "apimart" | "wangpai" | "mimo" | "volcengine-speech" | "kuaizi" | "doubao" | "openai-wan" | "openai-seedance" | "openai-seedance-tun";
     name: string;
     baseUrl: string;
     apiKey: string;

@@ -26,6 +26,7 @@ function canManuallyUnfreeze(bill: AdminBillingCharge) {
 function BillingUsageSource({ snapshot }: { snapshot: string }) {
     try {
         const usage = JSON.parse(snapshot || "{}") as Partial<BillingUsage> | null;
+        if (usage?.requested === true) return <Tag color="cyan">请求参数计量</Tag>;
         if (usage?.estimated === true) return <Tag color="gold">本地 Token 估算</Tag>;
         if (usage?.reported === true) return <Tag color="blue">供应商报告</Tag>;
         return <Tag>未记录用量来源</Tag>;
@@ -74,7 +75,7 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
             const request = JSON.parse(bill.request || "{}") as Partial<BillingUsage>;
             const known = JSON.parse(bill.usage || "{}") as Partial<BillingUsage>;
             usage = { size: request.size, quality: request.quality, audio: request.audio };
-            if (known.reported === true || known.estimated === true) usage = { ...usage, ...known };
+            if (known.reported === true || known.estimated === true || known.requested === true) usage = { ...usage, ...known };
             if (bill.type === "video" && !known.outputTokensReported) delete usage.outputTokens;
             if (bill.type === "video" && !known.totalTokensReported) delete usage.totalTokens;
         } catch { /* 原始快照仍显示在账单详情，不能将解析失败当成零用量。 */ }
@@ -84,6 +85,11 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
     };
     let tokenField: "outputTokens" | "totalTokens" = "outputTokens";
     let videoUnit: string = "second";
+    let requestSource = false;
+    if (selected) {
+        try { requestSource = (JSON.parse(selected.bill.pricing) as ModelPrice).usageSource === "request"; }
+        catch { /* 无效快照由服务端保留冻结，不推定计量策略。 */ }
+    }
     if (selected?.bill.type === "video") {
         try {
             const pricing = JSON.parse(selected.bill.pricing) as ModelPrice;
@@ -91,7 +97,7 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
             tokenField = pricing.video?.tokenField === "total" ? "totalTokens" : "outputTokens";
         } catch { videoUnit = "unknown"; }
     }
-    const numericFields: { name: keyof BillingUsage; label: string }[] = selected?.bill.type === "text" ? [
+    const numericFields: { name: keyof BillingUsage; label: string }[] = requestSource ? [] : selected?.bill.type === "text" ? [
         { name: "inputTokens", label: "总输入 Token（包含缓存）" }, { name: "outputTokens", label: "输出 Token（包含推理）" }, { name: "cachedInputTokens", label: "缓存输入 Token" },
     ] : selected?.bill.type === "image" ? [{ name: "images", label: "成功输出图片张数" }] : selected?.bill.type === "video" && videoUnit === "second" ? [{ name: "durationMillis", label: "实际视频时长（毫秒）" }] : selected?.bill.type === "video" && videoUnit === "token" ? [{ name: tokenField, label: tokenField === "totalTokens" ? "供应商总 Token" : "供应商输出 Token" }] : [];
     const resolve = async () => {
@@ -164,12 +170,13 @@ export function BillingReconciliation({ initialKeyword = "" }: { initialKeyword?
             <Typography.Paragraph>模型：{selected?.bill.model} · 原预冻结：{selected?.bill.reservedCredits} 点</Typography.Paragraph>
             <Typography.Paragraph copyable>账单：{selected?.bill.id} · 用户：{selected?.bill.userDisplayName || selected?.bill.userId}</Typography.Paragraph>
             {selected ? <Typography.Paragraph>已记录用量来源：<BillingUsageSource snapshot={selected.bill.usage} /></Typography.Paragraph> : null}
+            {requestSource && selected?.action === "settle" ? <Typography.Paragraph type="warning">此账单使用请求参数计量。确认生成成功后，按原请求快照结算，无需补录数量或时长；填写成功依据，不能仅凭任务已受理确认结算。</Typography.Paragraph> : null}
             {selected?.action === "refund" ? <Typography.Paragraph type="warning">此操作仅解除该账单占用的冻结余额，不增加总余额，也不取消供应商任务。请确认失败或不应收费的依据，并填写原因；视频处理中、成功或结果未知时不允许直接解除。</Typography.Paragraph> : null}
             <Form form={form} layout="vertical">
                 {selected?.action === "settle" && selected.bill.status === "awaiting_payment" ? <Form.Item label="修正已记录用量" extra="关闭时直接重试已记录用量的结算；开启后请按核对的供应商真实用量补录。用户需先补足可用余额。"><Switch checked={editUsage} onChange={setEditUsage} /></Form.Item> : null}
                 {selected?.action === "settle" && editUsage ? <Row gutter={16}>
                     {numericFields.map(({ name, label }) => <Col xs={24} sm={12} key={name}><Form.Item name={["usage", name]} label={label} rules={[{ required: true, type: "integer", min: 0, max: Number.MAX_SAFE_INTEGER, message: "请填真实非负整数用量，明确 0 也必须填写" }]}><InputNumber min={0} precision={0} max={Number.MAX_SAFE_INTEGER} style={{ width: "100%" }} /></Form.Item></Col>)}
-                    {selected.bill.type === "image" || selected.bill.type === "video" ? <>
+                    {!requestSource && (selected.bill.type === "image" || selected.bill.type === "video") ? <>
                         <Col xs={24} sm={12}><Form.Item name={["usage", "size"]} label="实际规格（沿用请求可留空）"><Input placeholder="720p / 1024x1024 / auto" /></Form.Item></Col>
                         {selected.bill.type === "image" ? <Col xs={24} sm={12}><Form.Item name={["usage", "quality"]} label="实际质量"><Input placeholder="high / auto" /></Form.Item></Col> : <Col xs={24} sm={12}><Form.Item name={["usage", "audio"]} label="实际音频档位"><Select allowClear options={[{ value: "on", label: "有音频" }, { value: "off", label: "无音频" }, { value: "any", label: "不限音频" }]} /></Form.Item></Col>}
                     </> : null}

@@ -696,11 +696,11 @@ export default function AdminSettingsPage() {
                                             { label: "APIMart", value: "apimart" },
                                             { label: "王牌 AI", value: "wangpai" },
                                             { label: "MiMo", value: "mimo" },
-                                            { label: "火山引擎豆包语音", value: "volcengine-speech" }, { label: "筷子科技 Seed-Audio", value: "kuaizi" },
+                                            { label: "火山引擎豆包语音", value: "volcengine-speech" }, { label: "筷子科技 Seed-Audio", value: "kuaizi" }, { label: "豆包 Seedance", value: "doubao" },
+                                            { label: "OpenAI Wan3.0 视频", value: "openai-wan" },
+                                            { label: "OpenAI Seedance（metadata.content）", value: "openai-seedance" },
+                                            { label: "OpenAI Seedance（平铺格式）", value: "openai-seedance-tun" },
                                         ]}
-                                        onChange={(protocol: AdminModelChannel["protocol"]) => {
-                                            channelForm.setFieldValue("baseUrl", modelChannelDefaultBaseUrls[protocol]);
-                                        }}
                                     />
                                 </Form.Item>
                             </Col>
@@ -993,7 +993,7 @@ function normalizeChannel(item: Partial<AdminModelChannel> = {}): AdminModelChan
         baseUrl: item.baseUrl || "",
         apiKey: item.apiKey || "",
         models: item.models || [],
-        modelAliases: Object.fromEntries(Object.entries(item.modelAliases || {}).filter(([model, alias]) => item.models?.includes(model) && alias.trim()).map(([model, alias]) => [model, alias.trim()])),
+        modelAliases: Object.fromEntries(Object.entries(item.modelAliases || {}).filter(([model, alias]) => item.models?.includes(model) && alias?.trim()).map(([model, alias]) => [model, alias.trim()])),
         weight: Math.max(1, Number(item.weight) || 1),
         timeout: Math.max(1, Number(item.timeout) || 600),
         enabled: item.enabled !== false,

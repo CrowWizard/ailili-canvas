@@ -11,6 +11,25 @@ const fixtures = [
     { model: "catalog-audio", type: "audio", reserveCredits: 0, audio: { credits: 4 } },
 ];
 
+test("metered prices retain request source and Token switches clear it", () => {
+    for (const fixture of [fixtures[1], fixtures[2], fixtures[3], fixtures[5]]) {
+        const price = { ...fixture, usageSource: "request" };
+        assert.equal(modelPriceError(price), "");
+        assert.equal(normalizeModelPrice(price).usageSource, "request");
+        assert.match(describeModelPrice(price), /使用请求参数/);
+        assert.equal(normalizeModelPrice(fixture).usageSource, "result");
+    }
+    for (const fixture of [fixtures[0], fixtures[4]]) {
+        const price = { ...fixture, usageSource: "request" };
+        assert.notEqual(modelPriceError(price), "");
+        assert.equal(normalizeModelPrice(price).usageSource, "result");
+        assert.equal(price.usageSource, "request");
+    }
+    assert.notEqual(modelPriceError({ ...fixtures[1], usageSource: "invalid" }), "");
+    assert.equal(modelPriceError({ ...fixtures[1], usageSource: "" }), "");
+    assert.equal(normalizeModelPrice({ ...fixtures[1], usageSource: "" }).usageSource, "result");
+});
+
 test("image billing units validate, normalize and describe request versus output pricing", () => {
     const image = fixtures[1];
     const request = { ...image, image: { ...image.image, unit: "request" } };
@@ -103,3 +122,11 @@ test("JSON mode rejects malformed or absent required tiers without manufacturing
     }
 });
 
+
+test("video tiers may differ only by reference video and legacy tiers count as any", () => {
+    const base = { model: "ref-video", type: "video", reserveCredits: 0, video: { unit: "second", rules: [{ size: "720p", audio: "any", credits: 4 }, { size: "720p", audio: "any", refVideo: "on", credits: 9 }] } };
+    assert.equal(modelPriceError(base), "");
+    assert.match(describeModelPrice(base), /有参考视频/);
+    assert.notEqual(modelPriceError({ ...base, video: { ...base.video, rules: [...base.video.rules, { size: "1280x720", audio: "any", refVideo: "any", credits: 1 }] } }), "");
+    assert.notEqual(modelPriceError({ ...base, video: { ...base.video, rules: [{ size: "720p", audio: "any", refVideo: "maybe", credits: 1 }] } }), "");
+});

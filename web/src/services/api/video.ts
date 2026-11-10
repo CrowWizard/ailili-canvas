@@ -524,29 +524,33 @@ async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, 
 }
 
 async function createSeedanceVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
-    if (input.audioReferences.length) throw new VideoRequestError("Seedance API 当前契约不支持参考音频");
-    const [firstFrameUrl, lastFrameUrl, imageUrls, videoUrls] = await Promise.all([
+    return createDoubaoVideoRequestBody(config, model, prompt, input);
+}
+
+async function createDoubaoVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
+    const [firstFrameUrl, lastFrameUrl, imageUrls, videoUrls, audioUrls] = await Promise.all([
         input.firstFrame ? seedanceImageReferenceUrl(input.firstFrame) : null,
         input.lastFrame ? seedanceImageReferenceUrl(input.lastFrame) : null,
         Promise.all(input.references.map(seedanceImageReferenceUrl)),
         Promise.all(input.videoReferences.map(seedanceMediaReferenceUrl)),
+        Promise.all(input.audioReferences.map(wan3MediaReferenceUrl)),
     ]);
+    const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
+    if (firstFrameUrl) content.push({ type: "image_url", role: "first_frame", image_url: { url: firstFrameUrl } });
+    if (lastFrameUrl) content.push({ type: "image_url", role: "last_frame", image_url: { url: lastFrameUrl } });
+    imageUrls.forEach((url) => content.push({ type: "image_url", role: "reference_image", image_url: { url } }));
+    videoUrls.forEach((url) => content.push({ type: "video_url", role: "reference_video", video_url: { url } }));
+    audioUrls.forEach((url) => content.push({ type: "audio_url", role: "reference_audio", audio_url: { url } }));
     const body: Record<string, unknown> = {
         model,
-        prompt,
-        seconds: normalizeSeedanceDurationForModel(config.videoSeconds, model),
-        size: normalizeSeedanceResolution(config.vquality, model),
+        content,
+        duration: normalizeSeedanceDurationForModel(config.videoSeconds, model),
+        resolution: normalizeSeedanceResolution(config.vquality, model),
+        ratio: normalizeSeedanceRatio(config.size),
+        generate_audio: boolConfig(config.videoGenerateAudio, true),
     };
-    if (firstFrameUrl) body.input_reference = firstFrameUrl;
-    else if (imageUrls.length === 1) body.input_reference = imageUrls[0];
-    else if (imageUrls.length > 1) body.images = imageUrls;
-    if (firstFrameUrl && imageUrls.length) body.images = imageUrls;
-    if (videoUrls.length) body.input_video = videoUrls[0];
-
-    const content: Array<Record<string, unknown>> = [];
-    if (lastFrameUrl) content.push({ type: "image_url", image_url: { url: lastFrameUrl }, role: "last_frame" });
-    videoUrls.slice(1).forEach((url) => content.push({ type: "video_url", video_url: { url } }));
-    if (content.length) body.content = content;
+    if (lastFrameUrl) body.return_last_frame = true;
+    if (imageUrls.length || videoUrls.length || audioUrls.length) body.omni_reference_task_type = "reference";
     return body;
 }
 
@@ -978,7 +982,7 @@ function isCompletedVideoStatus(status?: string) {
 }
 
 function isFailedVideoStatus(status?: string) {
-    return ["failed", "failure", "fail", "error", "cancelled", "canceled"].includes((status || "").toLowerCase());
+    return ["failed", "failure", "fail", "error", "cancelled", "canceled", "expired"].includes((status || "").toLowerCase());
 }
 function videoPayloadErrorMessage(value: unknown) {
     const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};

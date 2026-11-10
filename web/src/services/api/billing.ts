@@ -4,15 +4,17 @@ export type ModelType = "text" | "image" | "video" | "audio";
 export type ModelPrice = {
     model: string;
     type: ModelType;
+    usageSource?: "request" | "result";
     reserveCredits: number;
     text?: { inputCredits: number; outputCredits: number; cachedInputCredits: number };
     image?: { unit?: "image" | "request"; rules: { size: string; quality: string; credits: number }[] };
-    video?: { unit: "second" | "request" | "token"; tokenField?: "output" | "total"; rules: { size: string; audio: "any" | "on" | "off"; credits: number }[] };
+    video?: { unit: "second" | "request" | "token"; tokenField?: "output" | "total"; rules: { size: string; audio: "any" | "on" | "off"; refVideo?: "any" | "on" | "off"; credits: number }[] };
     audio?: { credits: number };
 };
 
 export type BillingUsage = {
     reported: boolean;
+    requested?: boolean;
     estimated?: boolean;
     inputTokens: number;
     outputTokens: number;

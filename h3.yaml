@@ -170,6 +170,6 @@ components:
   schemas: {}
   securitySchemes: {}
 servers:
-  - url: https://ailili.chat
+  - url: https://image.lingjue.chat
     description: 正式环境
 security: []

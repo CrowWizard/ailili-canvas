@@ -21,7 +21,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 API_KEY_ENV = "AILILI_GROK_VIDEO_API_KEY"
-DEFAULT_BASE_URL = "https://ailili.chat/v1"
+DEFAULT_BASE_URL = "https://image.lingjue.chat/v1"
 DEFAULT_MODEL = "grok-imagine-video"
 ALLOWED_RESOLUTIONS = ("480p", "720p", "1080p")
 ALLOWED_ASPECT_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "2:3", "3:2")

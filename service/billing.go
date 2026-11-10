@@ -108,6 +108,15 @@ func (billing *ModelBilling) settleUsage(usage model.BillingUsage, reason string
 			return safeMessageError{message: "账单已待补款，但用量快照异常，请管理员核对"}
 		}
 	}
+	if billingUsesRequest(charge) {
+		if err := validateBillingUsage(usage); err != nil {
+			return billing.holdUnavailableUsage("缺少成功确认，预授权已保留，需管理员核对", "")
+		}
+		usage, err = billingConfirmedUsage(charge, usage)
+		if err != nil {
+			return billing.holdUnavailableUsage("账单请求快照异常，需管理员核对", "")
+		}
+	}
 	usageJSON, err := json.Marshal(usage)
 	if err != nil {
 		return billing.holdUnavailableUsage("供应商用量无法保存，预授权已保留，需管理员核对", "")
@@ -182,6 +191,12 @@ func (billing *ModelBilling) settleResponseUsage(usage model.BillingUsage, err e
 }
 
 func billingResponseUsage(charge model.BillingCharge, payload []byte, contentType string) (model.BillingUsage, error) {
+	if billingUsesRequest(charge) {
+		if !billingResponseCompleted(charge.Type, payload, contentType) {
+			return model.BillingUsage{}, errBillingUsageMissing
+		}
+		return billingConfirmedUsage(charge, model.BillingUsage{})
+	}
 	usage, err := ParseBillingUsage(charge.Type, payload, contentType)
 	if err == nil || charge.Type != model.AIModelTypeText {
 		return usage, err
@@ -196,6 +211,9 @@ func billingResponseUsage(charge model.BillingCharge, payload []byte, contentTyp
 func billingCaptureUsage(charge model.BillingCharge, capture *BillingUsageCapture) (model.BillingUsage, error) {
 	if capture == nil {
 		return model.BillingUsage{}, errBillingUsageMissing
+	}
+	if billingUsesRequest(charge) {
+		return billingRequestedCaptureUsage(charge, capture)
 	}
 	usage, err := capture.Usage()
 	if err == nil || charge.Type != model.AIModelTypeText || capture.hasUsage {

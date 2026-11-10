@@ -34,6 +34,7 @@ type ModelPrice struct {
 	Type               AIModelType
 	Position           int
 	ReserveCredits     int
+	UsageSource        string
 	InputCredits       int64
 	OutputCredits      int64
 	CachedInputCredits int64
@@ -55,6 +56,7 @@ type VideoPriceTier struct {
 	Model    string `gorm:"primaryKey"`
 	Size     string `gorm:"primaryKey"`
 	Audio    string `gorm:"primaryKey"`
+	RefVideo string `gorm:"primaryKey;default:any"`
 	Credits  int
 	Position int
 }

@@ -256,7 +256,8 @@ func MediaResolveAIProxyPath(channel model.ModelChannel, modelName string, path 
 		return path
 	}
 	if MediaIsSeedanceVideoModelName(modelName) {
-		if !strings.EqualFold(channel.Protocol, "newapi") {
+		// 两种显式 Seedance 协议均使用视频任务路径，仅请求体格式不同。
+		if !IsSeedanceChannel(channel) && !IsSeedanceTunChannel(channel) && !strings.EqualFold(channel.Protocol, "newapi") {
 			return path
 		}
 		if path == "/videos" {
@@ -2980,7 +2981,7 @@ func MediaParseVideoTaskPayload(payload []byte, modelName string) MediaParsedVid
 		Progress:        mediaReadIntPath(data, "progress"),
 		Seconds:         MediaFirstNonEmpty(mediaReadStringPath(data, "seconds"), mediaReadStringPath(data, "duration")),
 		Size:            MediaFirstNonEmpty(mediaReadStringPath(data, "size"), mediaReadStringPath(data, "resolution"), mediaReadSizeFromDimensions(data)),
-		VideoURL:        MediaFirstNonEmpty(mediaReadStringPath(data, "video_url"), mediaReadStringPath(data, "url"), mediaReadStringPath(data, "remixed_from_video_id"), mediaReadStringPath(data, "output_url"), mediaReadStringPath(data, "download_url"), MediaFindFirstHTTPURL(data)),
+		VideoURL:        MediaFirstNonEmpty(mediaReadStringPath(data, "video_url"), mediaReadStringPath(data, "content.video_url"), mediaReadStringPath(data, "url"), mediaReadStringPath(data, "remixed_from_video_id"), mediaReadStringPath(data, "output_url"), mediaReadStringPath(data, "download_url"), MediaFindFirstHTTPURL(data)),
 		Error:           MediaFirstNonEmpty(mediaReadStringPath(data, "error.message"), mediaReadStringPath(data, "error")),
 		ErrorDetail:     "",
 	}

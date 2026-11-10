@@ -33,18 +33,26 @@ type videoOutputState struct {
 	resolution, ratio, audio string
 }
 
-func (state *videoOutputState) dimension(limits model.VideoOutputLimits, value string) error {
+func (state *videoOutputState) dimension(limits model.VideoOutputLimits, key, value string) error {
+	parts := strings.Split(strings.ToLower(value), "x")
+	pixel := key == "size" && len(parts) == 2
 	resolution := billingVideoSize(value)
+	var width, height int64
+	if pixel {
+		width, _ = strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 32)
+		height, _ = strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 32)
+		resolution = videoSizeTier(limits, min(width, height))
+	}
+	if !slicesVideoContains(limits.Resolutions, resolution) {
+		return errors.New("视频输出分辨率不受模型支持")
+	}
 	if state.resolution != "" && state.resolution != resolution {
 		return errors.New("视频分辨率参数冲突")
 	}
 	state.resolution = resolution
-	parts := strings.Split(strings.ToLower(value), "x")
-	if len(parts) != 2 {
+	if !pixel {
 		return nil
 	}
-	width, _ := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 32)
-	height, _ := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 32)
 	for _, ratio := range limits.Ratios {
 		pair := strings.Split(ratio, ":")
 		if len(pair) != 2 {
@@ -52,7 +60,9 @@ func (state *videoOutputState) dimension(limits model.VideoOutputLimits, value s
 		}
 		left, _ := strconv.ParseInt(pair[0], 10, 32)
 		right, _ := strconv.ParseInt(pair[1], 10, 32)
-		if width > 0 && height > 0 && width*right == height*left {
+		// 像素尺寸按编码对齐取整，与名义比例有小误差（如 864x496 对 16:9），允许 3% 以内。
+		if width > 0 && height > 0 && left > 0 && right > 0 &&
+			math.Abs(float64(width*right-height*left)) <= 0.03*float64(height*left) {
 			if state.ratio != "" && state.ratio != ratio {
 				return errors.New("视频尺寸与比例参数冲突")
 			}
@@ -61,6 +71,17 @@ func (state *videoOutputState) dimension(limits model.VideoOutputLimits, value s
 		}
 	}
 	return errors.New("视频尺寸比例不受模型支持")
+}
+
+// 像素尺寸按编码对齐取整，短边与档位有小误差（如 496 对 480p），5% 以内归入对应的受支持档位。
+func videoSizeTier(limits model.VideoOutputLimits, shortEdge int64) string {
+	for _, tier := range limits.Resolutions {
+		number, err := strconv.ParseInt(strings.TrimSuffix(strings.ToLower(tier), "p"), 10, 32)
+		if err == nil && number > 0 && math.Abs(float64(shortEdge-number)) <= 0.05*float64(number) {
+			return tier
+		}
+	}
+	return ""
 }
 
 // 上游默认值未纳入契约，收紧后缺少相应显式参数时拒绝，避免默认值越界。
@@ -212,10 +233,10 @@ func videoOutputFields(limits model.VideoOutputLimits, fields map[string]any, st
 			state.seconds = number
 		case "size", "resolution", "resolution_name":
 			text, ok := value.(string)
-			if !ok || !slicesVideoContains(limits.Resolutions, billingVideoSize(text)) {
+			if !ok {
 				return errors.New("视频输出分辨率不受模型支持")
 			}
-			if err := state.dimension(limits, text); err != nil {
+			if err := state.dimension(limits, key, text); err != nil {
 				return err
 			}
 		case "ratio", "aspect_ratio", "aspectRatio":

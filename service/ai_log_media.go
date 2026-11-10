@@ -49,14 +49,15 @@ func SummarizeAIMediaRequest(body []byte, contentType string) string {
 
 func redactAIMediaLogStrings(value *any) {
 	switch typed := (*value).(type) {
+	case string:
+		if strings.HasPrefix(typed, "data:image/") || strings.HasPrefix(typed, "data:video/") ||
+			strings.HasPrefix(typed, "data:audio/") || len(typed) > 2048 && MediaLooksLikeBase64(typed) {
+			*value = fmt.Sprintf("[redacted media/string len=%d]", len(typed))
+		}
 	case map[string]any:
 		for key, item := range typed {
 			if text, ok := item.(string); ok && (key == "audio_data" || key == "image_data" || key == "audio") {
 				typed[key] = fmt.Sprintf("[redacted media len=%d]", len(text))
-				continue
-			}
-			if text, ok := item.(string); ok && (strings.HasPrefix(text, "data:image/") || strings.HasPrefix(text, "data:video/") || strings.HasPrefix(text, "data:audio/") || len(text) > 2048 && MediaLooksLikeBase64(text)) {
-				typed[key] = fmt.Sprintf("[redacted media/string len=%d]", len(text))
 				continue
 			}
 			redactAIMediaLogStrings(&item)

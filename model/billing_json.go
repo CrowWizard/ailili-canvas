@@ -53,9 +53,10 @@ func (price *ImagePriceRule) UnmarshalJSON(data []byte) error {
 
 func (price *VideoPriceRule) UnmarshalJSON(data []byte) error {
 	var fields struct {
-		Size    string `json:"size"`
-		Audio   string `json:"audio"`
-		Credits *int   `json:"credits"`
+		Size     string `json:"size"`
+		Audio    string `json:"audio"`
+		RefVideo string `json:"refVideo"`
+		Credits  *int   `json:"credits"`
 	}
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
@@ -63,6 +64,6 @@ func (price *VideoPriceRule) UnmarshalJSON(data []byte) error {
 	if fields.Credits == nil {
 		return errors.New("视频档位必须明确填写计量单价；免费请填 0")
 	}
-	*price = VideoPriceRule{Size: fields.Size, Audio: fields.Audio, Credits: *fields.Credits}
+	*price = VideoPriceRule{Size: fields.Size, Audio: fields.Audio, RefVideo: fields.RefVideo, Credits: *fields.Credits}
 	return nil
 }

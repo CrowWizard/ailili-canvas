@@ -38,3 +38,21 @@ func TestPricingJSONRequiresExplicitMonetaryFields(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoPriceRuleKeepsRefVideo(t *testing.T) {
+	var rule VideoPriceRule
+	if err := json.Unmarshal([]byte(`{"size":"720p","audio":"any","refVideo":"on","credits":3}`), &rule); err != nil {
+		t.Fatal(err)
+	}
+	if rule.RefVideo != "on" {
+		t.Fatalf("refVideo = %q, want on", rule.RefVideo)
+	}
+	encoded, err := json.Marshal(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored VideoPriceRule
+	if err := json.Unmarshal(encoded, &restored); err != nil || restored != rule {
+		t.Fatalf("restored = %+v, err = %v, want %+v", restored, err, rule)
+	}
+}

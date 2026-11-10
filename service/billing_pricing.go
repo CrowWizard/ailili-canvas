@@ -36,6 +36,10 @@ func billingVideoSize(s string) string {
 }
 func normalizeModelPrice(p model.ModelCost) model.ModelCost {
 	p.Model = strings.TrimSpace(p.Model)
+	p.UsageSource = strings.ToLower(strings.TrimSpace(p.UsageSource))
+	if p.UsageSource == "" {
+		p.UsageSource = "result"
+	}
 	if p.Image != nil {
 		v := *p.Image
 		v.Unit = strings.ToLower(strings.TrimSpace(v.Unit))
@@ -57,6 +61,7 @@ func normalizeModelPrice(p model.ModelCost) model.ModelCost {
 		for i := range v.Rules {
 			v.Rules[i].Size = billingVideoSize(v.Rules[i].Size)
 			v.Rules[i].Audio = strings.ToLower(strings.TrimSpace(v.Rules[i].Audio))
+			v.Rules[i].RefVideo = billingRefVideoRule(v.Rules[i].RefVideo)
 		}
 		p.Video = &v
 	}
@@ -68,7 +73,11 @@ func normalizeModelPrice(p model.ModelCost) model.ModelCost {
 func ValidateModelCost(p model.ModelCost) error {
 	p = normalizeModelPrice(p)
 	invalid := func() error { return fmt.Errorf("模型 %s 的计价配置无效", p.Model) }
-	if p.Model == "" || p.ReserveCredits < 0 {
+	if p.Model == "" || p.ReserveCredits < 0 || (p.UsageSource != "request" && p.UsageSource != "result") {
+		return invalid()
+	}
+	if p.UsageSource == "request" && (p.Type == model.AIModelTypeText ||
+		p.Type == model.AIModelTypeVideo && p.Video != nil && p.Video.Unit == "token") {
 		return invalid()
 	}
 	n := 0
@@ -120,8 +129,8 @@ func ValidateModelCost(p model.ModelCost) error {
 		}
 		seen := map[string]bool{}
 		for _, r := range v.Rules {
-			k := r.Size + "\x00" + r.Audio
-			if r.Credits < 0 || seen[k] || (r.Audio != "any" && r.Audio != "on" && r.Audio != "off") || (v.Unit == "token" && r.Credits > 0 && p.ReserveCredits == 0) {
+			k := r.Size + "\x00" + r.Audio + "/" + billingRefVideoRule(r.RefVideo)
+			if r.Credits < 0 || seen[k] || (r.Audio != "any" && r.Audio != "on" && r.Audio != "off") || !billingRefVideoValid(r.RefVideo) || (v.Unit == "token" && r.Credits > 0 && p.ReserveCredits == 0) {
 				return invalid()
 			}
 			seen[k] = true
@@ -230,6 +239,9 @@ func billingRequestObject(body []byte, contentType string) (map[string]any, erro
 			return nil, err
 		}
 		name := p.FormName()
+		if p.FileName() != "" && videoReferenceRole(name) == "reference_video" {
+			m["input_video"] = "file"
+		}
 		if p.FileName() == "" && billingRequestField(name) {
 			b, e := io.ReadAll(io.LimitReader(p, 4097))
 			if e != nil {
@@ -251,6 +263,8 @@ func billingRequestObject(body []byte, contentType string) (map[string]any, erro
 }
 func billingRequestField(s string) bool {
 	switch s {
+	case "resolution_name":
+		return true
 	case "size", "resolution", "quality", "n", "count", "num_images", "sampleCount", "duration", "seconds", "durationSeconds", "duration_seconds", "generate_audio", "generateAudio", "audio", "durationMillis":
 		return true
 	}
@@ -362,20 +376,25 @@ func imageBillingRate(p model.ModelCost, size, quality string) (int, error) {
 	}
 	return 0, safeMessageError{message: "未配置此图片尺寸和质量的计价规则"}
 }
-func videoBillingRate(p model.ModelCost, size, audio string) (int, error) {
+func videoBillingRate(p model.ModelCost, size, audio, refVideo string) (int, error) {
+	refVideo = billingRefVideoRule(refVideo)
 	size = billingVideoSize(size)
 	rate, best := 0, -1
 	for _, r := range p.Video.Rules {
 		rs := billingVideoSize(r.Size)
-		if (rs != "auto" && rs != size) || (r.Audio != "any" && r.Audio != audio) {
+		rv := billingRefVideoRule(r.RefVideo)
+		if (rs != "auto" && rs != size) || (r.Audio != "any" && r.Audio != audio) || (rv != "any" && rv != refVideo) {
 			continue
 		}
 		// Keep exact audio ahead of any within each size; explicit size wins ties.
 		score := 0
 		if rs != "auto" {
-			score += 2
+			score += 4
 		}
 		if r.Audio != "any" {
+			score += 2
+		}
+		if rv != "any" {
 			score++
 		}
 		if score > best {
@@ -453,6 +472,11 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 	}
 	if p.Type == model.AIModelTypeVideo {
 		if metadata, ok := m["metadata"].(map[string]any); ok {
+			for _, field := range []string{"resolution", "generate_audio", "generateAudio", "audio"} {
+				if _, exists := m[field]; !exists && metadata[field] != nil {
+					m[field] = metadata[field]
+				}
+			}
 			if parameters, ok := metadata["parameters"].(map[string]any); ok {
 				for _, field := range []string{"resolution", "generate_audio", "generateAudio", "audio"} {
 					if _, exists := m[field]; !exists {
@@ -462,7 +486,17 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 			}
 		}
 	}
+	if p.Type == model.AIModelTypeVideo {
+		q.RefVideo = "off"
+		if billingHasReferenceVideo(m) {
+			q.RefVideo = "on"
+		}
+	}
 	q.Size, err = billingRequestDimension(m, "size", "resolution")
+	if p.Type == model.AIModelTypeVideo {
+		// 名义分辨率决定计价档位，编码对齐后的像素尺寸只作未声明档位时的回退。
+		q.Size, err = billingRequestDimension(m, "resolution", "resolution_name", "size")
+	}
 	if err != nil {
 		return q, 0, err
 	}
@@ -507,7 +541,7 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 		return q, n, e
 	case model.AIModelTypeVideo:
 		q.Size = billingVideoSize(q.Size)
-		r, e := videoBillingRate(p, q.Size, q.Audio)
+		r, e := videoBillingRate(p, q.Size, q.Audio, q.RefVideo)
 		if e != nil {
 			return q, 0, e
 		}
@@ -527,8 +561,11 @@ func QuoteModelBilling(p model.ModelCost, body []byte, contentType string) (mode
 	return q, 0, errors.New("计价类型无效")
 }
 func validateBillingUsage(u model.BillingUsage) error {
-	if !u.Reported && !u.Estimated {
+	if !u.Reported && !u.Estimated && !u.Requested {
 		return errors.New("缺少可结算用量")
+	}
+	if u.Requested && (u.Reported || u.Estimated) {
+		return errors.New("请求参数计量不能同时标记为供应商报告或 Token 估算")
 	}
 	if u.Estimated && (u.Reported || u.CachedInputTokens != 0) {
 		return errors.New("本地估算不能标记为供应商报告或推测缓存命中")
@@ -552,6 +589,16 @@ func CalculateModelBilling(p model.ModelCost, q model.BillingRequest, u model.Bi
 		return 0, errors.New("本地 Token 估算仅用于文本模型")
 	}
 	p = normalizeModelPrice(p)
+	if u.Requested && p.UsageSource != "request" {
+		return 0, errors.New("账单未配置使用请求参数计量")
+	}
+	if p.UsageSource == "request" {
+		var err error
+		u, err = billingRequestedUsage(p, q)
+		if err != nil {
+			return 0, err
+		}
+	}
 	switch p.Type {
 	case model.AIModelTypeText:
 		t := p.Text
@@ -581,7 +628,7 @@ func CalculateModelBilling(p model.ModelCost, q model.BillingRequest, u model.Bi
 		if q.Audio != "any" && u.Audio != "" && u.Audio != q.Audio {
 			return 0, errors.New("供应商视频音频与报价规格不符")
 		}
-		r, e := videoBillingRate(p, q.Size, q.Audio)
+		r, e := videoBillingRate(p, q.Size, q.Audio, q.RefVideo)
 		if e != nil {
 			return 0, e
 		}
@@ -590,9 +637,6 @@ func CalculateModelBilling(p model.ModelCost, q model.BillingRequest, u model.Bi
 			return r, nil
 		case "second":
 			duration := u.DurationMillis
-			if duration <= 0 {
-				duration = q.DurationMillis
-			}
 			if duration <= 0 {
 				return 0, errors.New("缺少视频实际时长")
 			}

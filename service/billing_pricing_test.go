@@ -243,7 +243,7 @@ func TestBillingVideoWildcardPriority(t *testing.T) {
 		}
 	}
 	p := model.ModelCost{Model: "video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "request", Rules: rules[:3]}}
-	if rate, err := videoBillingRate(p, "720p", "on"); err != nil || rate != 5 {
+	if rate, err := videoBillingRate(p, "720p", "on", "any"); err != nil || rate != 5 {
 		t.Fatalf("size override priority: %d %v", rate, err)
 	}
 	p.Video.Rules = rules[3:]

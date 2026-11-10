@@ -66,6 +66,7 @@ type UpstreamUsageSetting struct {
 type ModelCost struct {
 	Model          string             `json:"model"`
 	Type           AIModelType        `json:"type"`
+	UsageSource    string             `json:"usageSource,omitempty"`
 	ReserveCredits int                `json:"reserveCredits"`
 	Text           *TextModelPrice    `json:"text,omitempty"`
 	Image          *ImageModelPrice   `json:"image,omitempty"`

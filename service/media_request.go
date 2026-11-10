@@ -82,9 +82,9 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 			"configuredTimeoutSeconds": MediaHTTPClientForChannel(input.Channel).Timeout / time.Second,
 			"responseType":             responseType, "responseHeaders": responseHeaders}
 		if transportError != "" {
-				diagnostic["transportError"] = mediaErrorLogSummary(transportError, "text/plain", input.Channel.APIKey)
-			}
-			var referenceErr *seedAudioReferenceError
+			diagnostic["transportError"] = mediaErrorLogSummary(transportError, "text/plain", input.Channel.APIKey)
+		}
+		var referenceErr *seedAudioReferenceError
 		if errors.As(err, &referenceErr) {
 			diagnostic["referenceIndex"] = referenceErr.Index
 			diagnostic["referenceBytes"] = referenceErr.Bytes
@@ -207,10 +207,18 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	} else if IsMiMoTTSModelName(upstreamModel) && input.Endpoint == "/audio/speech" {
 		body, contentType, err = MediaNormalizeMiMoTTSBody(body, contentType, upstreamModel)
 	} else if IsWangpaiChannel(input.Channel) {
-			if input.Endpoint == "/videos" {
-				body, contentType, err = WangpaiVideoBody(ctx, body, contentType)
-			}
-		} else if MediaIsAPIMartChannel(input.Channel, upstreamModel) {
+		if input.Endpoint == "/videos" {
+			body, contentType, err = WangpaiVideoBody(ctx, body, contentType)
+		}
+	} else if IsSeedanceChannel(input.Channel) && MediaIsSeedanceVideoModelName(upstreamModel) {
+		if input.Endpoint == "/videos" {
+			body, contentType, err = SeedanceVideoBody(body, contentType)
+		}
+	} else if IsSeedanceTunChannel(input.Channel) && MediaIsSeedanceVideoModelName(upstreamModel) {
+		if input.Endpoint == "/videos" {
+			body, contentType, err = SeedanceTunVideoBody(body, contentType)
+		}
+	} else if MediaIsAPIMartChannel(input.Channel, upstreamModel) {
 		if input.Endpoint == "/videos" {
 			body, contentType, err = MediaNormalizeAPIMartVideoBody(body, contentType, upstreamModel, input.Channel)
 		}
@@ -405,7 +413,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 		if imageUsage.Reported {
 			imageUsage.Images = min(imageUsage.Images, len(urls))
 		}
-		billingErr = billing.Settle(imageUsage)
+		billingErr = billing.settleConfirmed(imageUsage)
 	}
 	return
 }

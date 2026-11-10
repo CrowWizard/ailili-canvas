@@ -138,7 +138,8 @@ func agentMediaChannel(user model.AuthUser, config map[string]any, kind string) 
 	}
 	protocol := MediaFirstNonEmpty(agentMediaString(channelConfig["protocol"]), "openai")
 	switch protocol {
-	case "openai", "gemini", "h32api", "apimart", "wangpai", "mimo", "volcengine-speech", "kuaizi":
+	case "openai", "gemini", "h32api", "apimart", "wangpai", "mimo", "volcengine-speech", "kuaizi", "doubao",
+		"openai-wan", "openai-seedance", "openai-seedance-tun":
 	default:
 		return model.ModelChannel{}, true, errors.New("模型渠道协议不支持")
 	}

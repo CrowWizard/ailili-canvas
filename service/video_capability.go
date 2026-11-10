@@ -14,6 +14,11 @@ import (
 )
 
 func videoCapabilityTemplate(name string) (model.VideoCapability, error) {
+	metadata := strings.HasPrefix(name, "seedance-") && strings.HasSuffix(name, "-metadata")
+	baseName := name
+	if metadata {
+		baseName = strings.TrimSuffix(name, "-metadata") + "-openai"
+	}
 	image := model.VideoInputLimit{MaxCount: 9, MaxBytes: 20_000_000,
 		Formats: []string{"jpeg", "png", "webp", "bmp"}, MinEdge: 300, MaxEdge: 6000,
 		MinRatio: 0.4, MaxRatio: 2.5}
@@ -28,7 +33,7 @@ func videoCapabilityTemplate(name string) (model.VideoCapability, error) {
 	combinations := model.VideoCombinationLimits{MaxReferenceCount: 12,
 		FramesExclusiveWithReferences: true, LastFrameRequiresFirst: true}
 
-	switch name {
+	switch baseName {
 	case "wan3.0-openai":
 		image.MaxCount, image.MinEdge, image.MaxEdge = 10, 240, 8000
 		image.MinRatio, image.MaxRatio = 0.125, 8
@@ -55,6 +60,10 @@ func videoCapabilityTemplate(name string) (model.VideoCapability, error) {
 		output.MaxSeconds, combinations.MaxReferenceCount = 30, 40
 	default:
 		return model.VideoCapability{}, errors.New("未知视频限制模板")
+	}
+	if metadata {
+		// metadata 协议允许参考音频；仅沿用适配器硬帽，不推定供应商音频时长限制。
+		audio = model.VideoInputLimit{MaxCount: 40, MaxBytes: 100_000_000, Formats: []string{"mp3", "wav"}}
 	}
 
 	frame := image
@@ -222,13 +231,26 @@ func checkVideoCapabilityChannel(rule *model.VideoCapability, channel model.Mode
 	if rule == nil {
 		return nil
 	}
-	if channel.Protocol != "" && channel.Protocol != "openai" && channel.Protocol != "newapi" {
+	if channel.Protocol != "" && channel.Protocol != "openai" && channel.Protocol != "newapi" && channel.Protocol != "doubao" &&
+		channel.Protocol != ModelChannelProtocolOpenAIWan &&
+		channel.Protocol != ModelChannelProtocolOpenAISeedance &&
+		channel.Protocol != ModelChannelProtocolOpenAISeedanceTun {
 		return errors.New("视频限制模板只支持 OpenAI 兼容视频渠道")
 	}
-	if expected := videoTemplateForUpstream(channel.UpstreamModel(name)); expected != rule.Template {
+	expected := videoTemplateForChannel(channel, name)
+	if expected != rule.Template && !(IsSeedanceChannel(channel) &&
+		rule.Template == videoTemplateForUpstream(channel.UpstreamModel(name))) {
 		return errors.New("视频模板与选定渠道上游模型不匹配")
 	}
 	return nil
+}
+
+func videoTemplateForChannel(channel model.ModelChannel, name string) string {
+	template := videoTemplateForUpstream(channel.UpstreamModel(name))
+	if IsSeedanceChannel(channel) && strings.HasPrefix(template, "seedance-") {
+		return strings.TrimSuffix(template, "-openai") + "-metadata"
+	}
+	return template
 }
 
 // 快照只按结构版本读取，不重新套用可能已变更的模板默认值。
@@ -369,9 +391,12 @@ func resolveVideoRequestCapability(input CanvasMediaRequest) (*model.VideoCapabi
 		return rule, checkVideoCapabilityChannel(rule, input.Channel, input.Model)
 	}
 	if input.BYOK {
-		template := videoTemplateForUpstream(input.Channel.UpstreamModel(input.Model))
+		template := videoTemplateForChannel(input.Channel, input.Model)
 		if template == "" || input.Channel.Protocol != "" && input.Channel.Protocol != "openai" &&
-			input.Channel.Protocol != "newapi" {
+			input.Channel.Protocol != "newapi" && input.Channel.Protocol != "doubao" &&
+			input.Channel.Protocol != ModelChannelProtocolOpenAIWan &&
+			input.Channel.Protocol != ModelChannelProtocolOpenAISeedance &&
+			input.Channel.Protocol != ModelChannelProtocolOpenAISeedanceTun {
 			return nil, nil
 		}
 		rule, err := videoCapabilityTemplate(template)

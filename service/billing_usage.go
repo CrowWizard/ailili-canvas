@@ -342,8 +342,8 @@ func ParseBillingUsage(kind model.AIModelType, payload []byte, contentType strin
 		if e = json.Unmarshal(encoded, &u); e != nil {
 			return u, e
 		}
-		if u.Estimated {
-			return model.BillingUsage{}, errors.New("供应商不能声明本地估算用量")
+		if u.Estimated || u.Requested {
+			return model.BillingUsage{}, errors.New("供应商不能声明本地估算或请求参数计量")
 		}
 		return u, validateBillingUsage(u)
 	}
@@ -411,6 +411,9 @@ type BillingUsageCapture struct {
 	text           *textStreamState
 	textBytes      int
 	textErr        error
+	sourceOutput   bool
+	sourceDone     bool
+	sourceInvalid  bool
 }
 
 const billingUsageCaptureLimit = 256 << 10
@@ -420,15 +423,18 @@ func NewBillingUsageCapture(kind model.AIModelType) *BillingUsageCapture {
 }
 func (c *BillingUsageCapture) consumeEvent() {
 	if c.droppingEvent {
+		c.sourceInvalid = true
 		c.err = errors.New("供应商流式记录过大，缺少可核实最终用量")
 		c.textErr = c.err
 		c.text = nil
 	} else if event := bytes.TrimSpace(c.event); len(event) > 0 {
 		if bytes.Equal(event, []byte("[DONE]")) {
+			c.captureCompletion(event, nil)
 			c.captureText(event, nil)
 		} else {
 			u, err := ParseBillingUsage(c.kind, event, "application/json")
 			root, _ := billingJSONObject(event)
+			c.captureCompletion(event, root)
 			hasUsage := billingHasUsage(root)
 			if hasUsage {
 				c.hasUsage = true

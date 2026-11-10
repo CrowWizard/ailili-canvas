@@ -96,6 +96,9 @@ func TestVideoCapabilityRequestBoundaries(t *testing.T) {
 		{`{"metadata":{"input":{"media":[{"type":"reference_audio","url":"https://example.test/a"}]}}}`, &seed, true},
 		{`{"metadata":{"input":{"media":[{"type":"file","url":"https://example.test/a"}]}}}`, &wan, true},
 		{`{"content":[{"type":"image_url","image_url":{"url":"a"},"role":"last_frame"}]}`, &seed, true},
+		{`{"size":"1280x728","resolution":"720p"}`, &wan, false},
+		{`{"size":"1280x720","resolution":"1080p"}`, &wan, true},
+		{`{"size":"3840x2160"}`, &wan, true},
 	} {
 		err := validateVideoRequest(tc.rule, []byte(tc.body), "application/json")
 		if (err != nil) != tc.fail {

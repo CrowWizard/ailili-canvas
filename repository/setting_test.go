@@ -117,7 +117,7 @@ func TestPublicGenericPricesPersistOneTierAndKeepExplicitOverrides(t *testing.T)
 	db := settingsTestDB(t)
 	public := model.PublicSetting{ModelChannel: model.PublicModelChannelSetting{ModelCosts: []model.ModelCost{
 		{Model: "generic-image", Type: model.AIModelTypeImage, Image: &model.ImageModelPrice{Rules: []model.ImagePriceRule{{Size: "auto", Quality: "auto", Credits: 3}}}},
-		{Model: "generic-video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "second", Rules: []model.VideoPriceRule{{Size: "auto", Audio: "any", Credits: 5}}}},
+		{Model: "generic-video", Type: model.AIModelTypeVideo, Video: &model.VideoModelPrice{Unit: "second", Rules: []model.VideoPriceRule{{Size: "auto", Audio: "any", RefVideo: "any", Credits: 5}}}},
 	}}}
 	for _, withOverrides := range []bool{false, true} {
 		if withOverrides {
@@ -126,8 +126,9 @@ func TestPublicGenericPricesPersistOneTierAndKeepExplicitOverrides(t *testing.T)
 				model.ImagePriceRule{Size: "1024x1024", Quality: "high", Credits: 9},
 				model.ImagePriceRule{Size: "21:9", Quality: "high", Credits: 3})
 			public.ModelChannel.ModelCosts[1].Video.Rules = append(public.ModelChannel.ModelCosts[1].Video.Rules,
-				model.VideoPriceRule{Size: "1080p", Audio: "on", Credits: 11},
-				model.VideoPriceRule{Size: "720p", Audio: "off", Credits: 5})
+				model.VideoPriceRule{Size: "1080p", Audio: "on", RefVideo: "any", Credits: 11},
+				model.VideoPriceRule{Size: "720p", Audio: "off", RefVideo: "on", Credits: 8},
+				model.VideoPriceRule{Size: "720p", Audio: "off", RefVideo: "any", Credits: 5})
 		}
 		want, err := json.Marshal(public.ModelChannel.ModelCosts)
 		if err != nil {

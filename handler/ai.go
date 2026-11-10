@@ -3,7 +3,6 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"log"
 	"mime"
@@ -252,14 +251,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		}
 	}
 	upstreamPath := resolveAIProxyPath(channel, modelName, path)
-	if service.MediaIsSeedanceVideoModelName(upstreamModel) && path == "/videos" {
-		body, contentType, err = normalizeSeedanceVideoBody(body, contentType, upstreamModel)
-		if err != nil {
-			localError = err.Error()
-			FailError(w, err)
-			return
-		}
-	}
+
 	if service.IsGeminiChannel(channel) {
 		if path == "/chat/completions" && !clientStream {
 			upstreamPath = service.GeminiModelActionPath(upstreamModel, "generateContent")
@@ -344,38 +336,6 @@ func aiStreamRequested(body []byte) bool {
 		Stream *bool `json:"stream"`
 	}
 	return json.Unmarshal(body, &payload) == nil && payload.Stream != nil && *payload.Stream
-}
-
-func normalizeSeedanceVideoBody(body []byte, contentType, modelName string) ([]byte, string, error) {
-	if !strings.Contains(contentType, "application/json") {
-		return body, contentType, nil
-	}
-	var request map[string]any
-	if err := json.Unmarshal(body, &request); err != nil {
-		return nil, "", errors.New("Seedance 视频请求 JSON 无效")
-	}
-	request["model"] = modelName
-	if prompt, ok := request["prompt"].(string); ok && strings.TrimSpace(prompt) != "" {
-		encoded, err := json.Marshal(request)
-		return encoded, "application/json", err
-	}
-	if content, ok := request["content"].([]any); ok {
-		var parts []string
-		for _, raw := range content {
-			part, _ := raw.(map[string]any)
-			if text, ok := part["text"].(string); ok && strings.TrimSpace(text) != "" {
-				parts = append(parts, text)
-			}
-		}
-		if len(parts) == 0 {
-			return nil, "", errors.New("Seedance 文生视频请求缺少 prompt 文本")
-		}
-		request["prompt"] = strings.Join(parts, "\n")
-		delete(request, "content")
-		encoded, err := json.Marshal(request)
-		return encoded, "application/json", err
-	}
-	return nil, "", errors.New("Seedance 请求必须提供 prompt")
 }
 
 type aiLogContext struct {
@@ -677,11 +637,14 @@ func resolveAIProxyURL(channel model.ModelChannel, modelName string, path string
 func resolveAIProxyPath(channel model.ModelChannel, modelName string, path string) string {
 	modelName = channel.UpstreamModel(modelName)
 	if service.MediaIsSeedanceVideoModelName(modelName) {
-		if strings.EqualFold(channel.Protocol, "apimart") {
+		// 显式 Seedance 协议及既有网关由 service 统一解析创建、轮询与内容路径。
+		if service.IsSeedanceChannel(channel) || service.IsSeedanceTunChannel(channel) ||
+			strings.EqualFold(channel.Protocol, "apimart") ||
+			strings.EqualFold(channel.Protocol, "newapi") {
 			return service.MediaResolveAIProxyPath(channel, modelName, path)
 		}
 		if path == "/videos" {
-			return "/v1/videos"
+			return "/doubao/api/v3/contents/generations/tasks"
 		}
 		if strings.HasPrefix(path, "/videos/") {
 			suffix := strings.TrimPrefix(path, "/videos/")
@@ -691,7 +654,7 @@ func resolveAIProxyPath(channel model.ModelChannel, modelName string, path strin
 					return "/v1/videos/" + url.PathEscape(taskID) + "/content"
 				}
 			} else if suffix != "" && !strings.Contains(suffix, "/") {
-				return "/v1/videos/" + url.PathEscape(suffix)
+				return "/doubao/api/v3/contents/generations/tasks/" + url.PathEscape(suffix)
 			}
 		}
 	}

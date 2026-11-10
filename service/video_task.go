@@ -442,14 +442,14 @@ func finalizeVideoTaskBilling(task model.VideoTask) model.VideoTask {
 		err = billing.Refund(firstVideoTaskValue(task.Error, "视频供应商明确报告任务失败"))
 	} else {
 		var usage model.BillingUsage
-		if task.BillingUsageJSON != "" {
+		if task.BillingUsageJSON != "" && !billingUsesRequest(billing.Charge) {
 			if decodeErr := json.Unmarshal([]byte(task.BillingUsageJSON), &usage); decodeErr != nil {
 				err = billing.Hold("视频用量记录无效，需要管理员核对")
 				log.Printf("decode video billing usage failed task=%s err=%v", task.ID, decodeErr)
 				return task
 			}
 		}
-		err = billing.Settle(usage)
+		err = billing.settleConfirmed(usage)
 	}
 	if err != nil {
 		log.Printf("finalize video billing pending task=%s billing=%s err=%v", task.ID, task.BillingID, err)
@@ -465,7 +465,7 @@ func NormalizeVideoTaskStatus(status string) string {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "completed", "complete", "done", "succeeded", "success":
 		return "completed"
-	case "failed", "failure", "fail", "error", "cancelled", "canceled":
+	case "failed", "failure", "fail", "error", "cancelled", "canceled", "expired":
 		return "failed"
 	case "running", "processing", "in_progress", "in-progress":
 		return "processing"

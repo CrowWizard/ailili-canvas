@@ -65,6 +65,7 @@ SELECT json_build_object(
             'modelCosts', COALESCE((
                 SELECT json_agg(json_build_object(
                     'model', price.model, 'type', price.type, 'reserveCredits', price.reserve_credits,
+                    'usageSource', COALESCE(price.usage_source, ''),
                     'text', CASE WHEN price.type = 'text' THEN json_build_object(
                         'inputCredits', price.input_credits, 'outputCredits', price.output_credits,
                         'cachedInputCredits', price.cached_input_credits
@@ -86,7 +87,7 @@ SELECT json_build_object(
                 ) image ON image.model = price.model
                 LEFT JOIN (
                     SELECT model, json_agg(json_build_object(
-                        'size', size, 'audio', audio, 'credits', credits
+                        'size', size, 'audio', audio, 'refVideo', ref_video, 'credits', credits
                     ) ORDER BY position) AS rules
                     FROM video_price_tiers GROUP BY model
                 ) video ON video.model = price.model

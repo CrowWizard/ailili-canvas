@@ -77,7 +77,8 @@ func savePublicSettingsGroup(db *gorm.DB, group model.PublicSettingsGroup, setti
 		images := []model.ImagePriceTier{}
 		videos := []model.VideoPriceTier{}
 		for i, price := range channel.ModelCosts {
-			row := model.ModelPrice{Model: price.Model, Type: price.Type, Position: i, ReserveCredits: price.ReserveCredits}
+			row := model.ModelPrice{Model: price.Model, Type: price.Type, Position: i,
+				ReserveCredits: price.ReserveCredits, UsageSource: price.UsageSource}
 			if price.Text != nil {
 				row.InputCredits, row.OutputCredits, row.CachedInputCredits = price.Text.InputCredits, price.Text.OutputCredits, price.Text.CachedInputCredits
 			}
@@ -93,7 +94,11 @@ func savePublicSettingsGroup(db *gorm.DB, group model.PublicSettingsGroup, setti
 			if price.Video != nil {
 				row.VideoUnit, row.VideoTokenField = price.Video.Unit, price.Video.TokenField
 				for j, rule := range price.Video.Rules {
-					videos = append(videos, model.VideoPriceTier{Model: price.Model, Size: rule.Size, Audio: rule.Audio, Credits: rule.Credits, Position: j})
+					refVideo := rule.RefVideo
+					if refVideo == "" {
+						refVideo = "any"
+					}
+					videos = append(videos, model.VideoPriceTier{Model: price.Model, Size: rule.Size, Audio: rule.Audio, RefVideo: refVideo, Credits: rule.Credits, Position: j})
 				}
 			}
 			prices = append(prices, row)

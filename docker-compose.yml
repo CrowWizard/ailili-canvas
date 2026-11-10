@@ -48,7 +48,6 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
-      USER_CREDENTIAL_ENCRYPTION_KEY: ${USER_CREDENTIAL_ENCRYPTION_KEY:?set a persistent 32-byte base64 key}
       STORAGE_ENDPOINT: http://minio:9000
       STORAGE_PRESIGN_ENDPOINT: ${STORAGE_PRESIGN_ENDPOINT:-http://10.0.11.6:9000}
       STORAGE_REGION: ${STORAGE_REGION:-us-east-1}

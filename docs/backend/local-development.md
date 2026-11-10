@@ -22,7 +22,6 @@ cp .env.example .env
 - 当前构建使用 PostgreSQL，通过 `STORAGE_DRIVER=postgres` 和 `DATABASE_DSN` 配置
 - Redis 通过 `REDIS_URL` 配置，启动时必须可连接
 - MinIO/S3 通过 `STORAGE_*` 环境变量配置；`STORAGE_ENDPOINT` 为内部对象存储地址，`STORAGE_PRESIGN_ENDPOINT` 为浏览器可达的上传入口，`PUBLIC_BASE_URL` 为实际应用根地址而非对象存储地址
-- 配置持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`，可用 `openssl rand -base64 32` 生成；不能在每次重启时更换
 - `MEDIA_BROWSER_TTL_SECONDS=1800`、`MEDIA_UPSTREAM_TTL_SECONDS=7200` 分别控制浏览器／上游媒体票据，允许范围为 `1..86400`／`1..604800` 秒；独立于 `JWT_EXPIRE_HOURS`
 - `VIDEO_REFERENCE_INPUT_MODE=url` 使用限时上游票据，`data_url` 始终转换图片为 base64；`DATABASE_SLOW_QUERY_THRESHOLD_MS=200` 设置慢查询阈值，单位毫秒，日志写入 `AI_LOG_DIR` 同级的 `database-slow/`
 

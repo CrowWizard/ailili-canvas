@@ -35,7 +35,6 @@ type Config struct {
 	DatabaseDSN                  string `env:"DATABASE_DSN" envDefault:"host=127.0.0.1 user=infinite_canvas password=infinite_canvas dbname=infinite_canvas port=5432 sslmode=disable"`
 	DatabaseSlowQueryThresholdMS int    `env:"DATABASE_SLOW_QUERY_THRESHOLD_MS" envDefault:"200"`
 	AILogDir                     string `env:"AI_LOG_DIR" envDefault:"data/logs/ai-calls"`
-	CredentialKey                string `env:"USER_CREDENTIAL_ENCRYPTION_KEY"`
 	RedisURL                     string `env:"REDIS_URL" envDefault:"redis://127.0.0.1:6379/0"`
 	VolcengineASRAPIKey          string `env:"VOLCENGINE_ASR_API_KEY"`
 	VolcengineASRResourceID      string `env:"VOLCENGINE_ASR_RESOURCE_ID"`
@@ -53,9 +52,6 @@ func Load() error {
 	}
 	if err := Cfg.ValidateDatabaseSlowLog(); err != nil {
 		return err
-	}
-	if strings.TrimSpace(Cfg.CredentialKey) == "" {
-		return fmt.Errorf("USER_CREDENTIAL_ENCRYPTION_KEY is required")
 	}
 	if strings.TrimSpace(Cfg.JWTSecret) == "" || Cfg.JWTSecret == "infinite-canvas" {
 		secret, err := randomSecret()

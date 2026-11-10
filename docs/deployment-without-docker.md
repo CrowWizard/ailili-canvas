@@ -230,8 +230,6 @@ STORAGE_PUBLIC_BASE_URL=https://storage.example.com/infinite-canvas
 
 浏览器从 `/api/files/:id/content?ticket=...` 读取，上游从 `/media/files/:id/content?ticket=...` 读取；Go 只鉴权，Nginx 内部代理文件体。默认浏览器票据 1800 秒、上游票据 7200 秒，可分别配置为 `1..86400`、`1..604800` 秒；也可用 Ansible 变量 `canvas_media_browser_ttl_seconds`、`canvas_media_upstream_ttl_seconds`。媒体为 `private, no-cache`，保留 Range/ETag；不能保留一年公开 `immutable` 缓存。切换必须同步发布前端、API、Nginx 与私有 Bucket 策略；已被第三方下载或缓存的历史字节无法追回。接口及错误码见[私有媒体访问](backend/api-response.md#私有媒体访问)。
 
-当前启动还要求持久的 `USER_CREDENTIAL_ENCRYPTION_KEY`。使用 `openssl rand -base64 32 | tr -d '=\n'` 生成无填充 Base64 并写入 `.env`，后续重启保持同一值；此密钥只供服务端使用，不得返回浏览器或记录到日志，不能把它当作用户 NewAPI Token 配置。
-
 ## 五、启动后端
 
 ### 测试运行

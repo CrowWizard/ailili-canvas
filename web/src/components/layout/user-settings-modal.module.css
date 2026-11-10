@@ -5,14 +5,17 @@
 .tabs > :global(.ant-tabs-nav) :global(.ant-tabs-tab-active) { background: var(--workspace-selected); }
 .tabs > :global(.ant-tabs-nav) :global(.ant-tabs-tab-btn) { display: flex; align-items: center; font-size: 13px; }
 .tabs > :global(.ant-tabs-nav) :global(.ant-tabs-ink-bar) { display: none; }
-.tabs > :global(.ant-tabs-content-holder) { min-width: 0; min-height: 0; flex: 1; overflow: hidden; border-color: var(--workspace-border); }
-.tabs > :global(.ant-tabs-content-holder) > :global(.ant-tabs-content) { height: 100%; min-height: 0; }
-.tabs > :global(.ant-tabs-content-holder) > :global(.ant-tabs-content) > :global(.ant-tabs-tabpane) { height: 100%; min-width: 0; min-height: 0; overflow: hidden; padding-inline: 0; outline-offset: -2px; scrollbar-color: var(--workspace-muted) transparent; }
+.tabs > :global(.ant-tabs-body-holder) { min-width: 0; min-height: 0; flex: 1; overflow: hidden; border-color: var(--workspace-border); }
+.tabs > :global(.ant-tabs-body-holder) > :global(.ant-tabs-body) { height: 100%; min-height: 0; }
+.tabs > :global(.ant-tabs-body-holder) > :global(.ant-tabs-body) > :global(.ant-tabs-content) { height: 100%; min-width: 0; min-height: 0; overflow: hidden; padding-inline: 0; outline-offset: -2px; scrollbar-color: var(--workspace-muted) transparent; }
 .panel { height: 100%; min-height: 0; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 24px; }
 .heading { margin: 0; color: var(--workspace-ink); font-size: 16px; font-weight: 600; }
 .description { margin: 6px 0 20px; color: var(--workspace-muted); font-size: 12px; line-height: 1.6; }
 .modelScroll { scrollbar-gutter: stable; overscroll-behavior: contain; }
-.panel, .modelScroll, .tabs :global(.ant-tabs-tabpane) > div { scrollbar-width: thin; }
+.panel, .modelScroll, .tabs :global(.ant-tabs-content) > div { scrollbar-width: thin; scrollbar-gutter: stable; }
+.panel::-webkit-scrollbar, .modelScroll::-webkit-scrollbar, .tabs :global(.ant-tabs-content) > div::-webkit-scrollbar { width: 6px; height: 6px; }
+.panel::-webkit-scrollbar-thumb, .modelScroll::-webkit-scrollbar-thumb, .tabs :global(.ant-tabs-content) > div::-webkit-scrollbar-thumb { background: var(--workspace-muted); border-radius: 999px; }
+.panel::-webkit-scrollbar-track, .modelScroll::-webkit-scrollbar-track, .tabs :global(.ant-tabs-content) > div::-webkit-scrollbar-track { background: transparent; }
 .modelHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .preferencesHeading { margin: 8px 0 20px; border-top: 1px solid var(--workspace-border); padding-top: 24px; color: var(--workspace-ink); font-size: 14px; font-weight: 600; }
 .priceDetails { margin-top: 8px; color: var(--workspace-muted); font-size: 12px; line-height: 1.6; }

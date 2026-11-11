@@ -39,7 +39,8 @@ import {
     normalizeGrokVideoSplitCount,
     parseGrokVideoShotResponse,
 } from "@/lib/grok-video";
-import { channelProtocolForConfig, defaultConfig, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { channelProtocolForConfig, defaultConfig, type AiConfig, useConfigStore, useEffectiveConfig, videoCapabilityForModel } from "@/stores/use-config-store";
+import { normalizeVideoCapabilityConfig } from "@/lib/video-capability";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { collectImageStorageKeys, deleteStoredImages, resolveImageSource, resolveImageUrl, uploadImage, uploadRemoteImageToServer, type UploadedImage } from "@/services/image-storage";
 import { downloadRemoteMedia, resolveMediaSource, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer, type UploadedFile } from "@/services/file-storage";
@@ -4709,7 +4710,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         return;
                     }
                     const videoGenerationConfig = withCanvasVideoAdvancedConfig(generationConfig, generationContext);
-                    const frameReferencesEnabled = supportsVideoFrameReferences(videoGenerationConfig.model, channelProtocolForConfig(videoGenerationConfig));
+                    const capability = videoCapabilityForModel(videoGenerationConfig.model);
+                    const frameReferencesEnabled = capability ? capability.inputs.first_frame.maxCount > 0 :
+                        supportsVideoFrameReferences(videoGenerationConfig.model, channelProtocolForConfig(videoGenerationConfig));
                     const firstFrame = frameReferencesEnabled ? generationContext.firstFrame : null;
                     const lastFrame = frameReferencesEnabled ? generationContext.lastFrame : null;
                     const videoReferenceImages = frameReferencesEnabled
@@ -5434,7 +5437,9 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                 if (node.type === CanvasNodeType.Video) {
                     if (isSequenceComposeRetry) return;
                     const videoGenerationConfig = context ? withCanvasVideoAdvancedConfig(generationConfig, context) : generationConfig;
-                    const frameReferencesEnabled = supportsVideoFrameReferences(videoGenerationConfig.model, channelProtocolForConfig(videoGenerationConfig));
+                    const capability = videoCapabilityForModel(videoGenerationConfig.model);
+                    const frameReferencesEnabled = capability ? capability.inputs.first_frame.maxCount > 0 :
+                        supportsVideoFrameReferences(videoGenerationConfig.model, channelProtocolForConfig(videoGenerationConfig));
                     const firstFrame = frameReferencesEnabled ? context?.firstFrame || null : null;
                     const lastFrame = frameReferencesEnabled ? context?.lastFrame || null : null;
                     const references = frameReferencesEnabled ? retryImages : [...retryImages, ...[context?.firstFrame, context?.lastFrame].filter((image): image is ReferenceImage => Boolean(image))];
@@ -7295,7 +7300,7 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
     const textChannelId = mode === "text" ? channelId || config.textChannelId : config.textChannelId;
     const audioChannelId = mode === "audio" ? channelId || config.audioChannelId : config.audioChannelId;
     const activeChannelId = mode === "image" ? imageChannelId : mode === "video" ? videoChannelId : mode === "text" ? textChannelId : mode === "audio" ? audioChannelId || config.activeChannelId : config.activeChannelId;
-    return {
+    const selected: AiConfig = {
         ...config,
         model,
         videoModel: mode === "video" ? model : config.videoModel,
@@ -7333,6 +7338,7 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         geminiTtsVoice: node?.metadata?.geminiTtsVoice || config.geminiTtsVoice || defaultConfig.geminiTtsVoice,
         count: String(node?.metadata?.count || (mode === "image" ? config.canvasImageCount || config.count : config.count) || defaultConfig.count),
     };
+    return mode === "video" ? normalizeVideoCapabilityConfig(selected, videoCapabilityForModel(model)) : selected;
 }
 
 function resetInterruptedGeneration(nodes: CanvasNodeData[]) {

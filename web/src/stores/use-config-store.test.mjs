@@ -23,6 +23,7 @@ async function setup() {
 		"@/lib/seed-audio": { defaultSeedAudioConfig: { referenceMode: "free", speaker: "", format: "mp3", sampleRate: 0, speechRate: 0, loudnessRate: 0, pitchRate: 0, enableSubtitle: false, aigcWatermark: false, metadataWatermark: false } },
         "@/lib/user-scoped-storage": { isCurrentUserSession: (token, id) => token === user.token && id === user.user.id },
         "@/services/api/request": { apiGet: async () => settings },
+        "@/lib/video-capability": { parseVideoCapability: (raw) => JSON.parse(raw || "{}").video || null },
         "@/stores/use-user-store": { useUserStore: { getState: () => user } },
     };
     const exports = {};
@@ -113,4 +114,19 @@ test("confirmed absent or partial personal preferences discard cached model sele
     store.applyAccountConfig({ imageModel: "image-personal" }, 1);
     effective = app.useEffectiveConfig();
     assert.deepEqual([effective.imageModel, effective.videoModel, effective.textModel], ["image-personal", "video-system", "text-system"]);
+});
+
+test("model directory retains capability data by platform alias and clears it on account reset", async () => {
+    const app = await setup();
+    const video = { version: 1, template: "seedance-2.0-metadata", output: { maxSeconds: 10 } };
+    app.directory.video[0].capabilities = JSON.stringify({ video });
+    const store = app.useConfigStore.getState();
+    store.setModelDirectory(app.directory);
+    assert.equal(app.useConfigStore.getState().modelDirectory, app.directory);
+    assert.deepEqual(app.videoCapabilityForModel("video-first"), video);
+    assert.deepEqual(app.useVideoCapability("video-first"), video);
+    assert.equal(app.videoCapabilityForModel("unknown-model"), null);
+    store.resetAccountConfig();
+    assert.equal(app.useConfigStore.getState().modelDirectory, null);
+    assert.equal(app.videoCapabilityForModel("video-first"), null);
 });

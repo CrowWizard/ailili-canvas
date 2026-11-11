@@ -17,7 +17,8 @@ import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { isPublicImageUrl, loadStorageConfig, resolveImageReferenceInput } from "@/services/image-storage";
 import { fetchStorageMedia } from "@/services/media-access";
 import { stableStorageMedia } from "@/lib/storage-media";
-import { channelProtocolForConfig, type AiConfig, type VideoElementReference } from "@/stores/use-config-store";
+import { channelProtocolForConfig, videoCapabilityForModel, type AiConfig, type VideoElementReference } from "@/stores/use-config-store";
+import { normalizeVideoCapabilityConfig, videoCapabilityReferenceError, type VideoCapability } from "@/lib/video-capability";
 import { useUserStore } from "@/stores/use-user-store";
 import { refreshUserCredits } from "@/services/refresh-user-credits";
 import type { ReferenceImage } from "@/types/image";
@@ -414,6 +415,8 @@ async function createAgnesVideoV25RequestBody(config: AiConfig, model: string, p
 }
 
 async function createVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
+    const capability = videoCapabilityForModel(model);
+    if (capability) return createCapabilityVideoRequestBody(config, model, prompt, input, capability);
     const size = normalizeVideoSize(config.size);
     if (isGeminiVideoModel(model) && isGeminiConfig(config, model)) return createGeminiVeoRequestBody(config, model, prompt, input);
     if (isGrokVideoModel(model)) return createGrokVideoRequestBody(config, model, prompt, input);
@@ -521,6 +524,24 @@ async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, 
         duration: normalizeMiniMaxH3Duration(config.videoSeconds),
         ratio: hasFrames ? "adaptive" : !hasReferences && selectedRatio === "adaptive" ? "16:9" : selectedRatio,
     };
+}
+
+async function createCapabilityVideoRequestBody(config: AiConfig, model: string, prompt: string,
+    input: Required<VideoReferenceInput>, capability: VideoCapability) {
+    const selected = normalizeVideoCapabilityConfig(config, capability);
+    const error = videoCapabilityReferenceError(capability, input, selected.videoSeconds);
+    if (error) throw new VideoRequestError(error);
+    if (capability.template.startsWith("seedance-")) {
+        const body = await createDoubaoVideoRequestBody(selected, model, prompt, input);
+        return { ...body, duration: Number(selected.videoSeconds), resolution: selected.vquality,
+            ratio: selected.size, generate_audio: selected.videoGenerateAudio === "true" };
+    }
+    const body = await createWan3VideoRequestBody(selected, model, prompt, input);
+    return { ...body, seconds: selected.videoSeconds, generate_audio: selected.videoGenerateAudio === "true",
+        metadata: { ...body.metadata, parameters: {
+            ...(capability.output.omitResolution ? {} : { resolution: selected.vquality }),
+            ...(capability.output.omitRatio ? {} : { ratio: selected.size }),
+        } } };
 }
 
 async function createSeedanceVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {

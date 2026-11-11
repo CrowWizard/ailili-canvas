@@ -46,6 +46,7 @@ import { KlingV26WorkbenchPanel } from "@/app/(user)/video/components/kling-v26-
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { VideoSettingsPanel, normalizeVideoResolutionValue, normalizeVideoSizeValue, videoResolutionOptions, videoSizeForResolution, videoSizeOptions } from "@/components/video-settings-panel";
 import { workspaceSettingsTheme } from "@/components/image-settings-panel";
+import { normalizeVideoCapabilityConfig, videoCapabilityReferenceError, videoInputLimitHint, type VideoInputLimit } from "@/lib/video-capability";
 import { normalizeSubmittedText } from "@/lib/submitted-text";
 import { GROK_VIDEO_MAX_SECONDS, isGrokVideoModel } from "@/lib/grok-video";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
@@ -63,7 +64,7 @@ import { createVideoPollState, videoPollFailed, videoPollSucceeded, type VideoPo
 import { subscribeBusinessChanges } from "@/services/business-events";
 import { createVideoGenerationTask, deleteVideoGenerationTask, formatVideoTaskError, listVideoGenerationTasks, pollVideoGenerationTaskStatus, recoverVideoMedia, VIDEO_POLL_INTERVAL_MS, VideoRequestError, type VideoResponse } from "@/services/api/video";
 import { useAssetStore } from "@/stores/use-asset-store";
-import { channelProtocolForConfig, useConfigStore, useEffectiveConfig, type AiConfig, type VideoElementItem, type VideoElementReference } from "@/stores/use-config-store";
+import { channelProtocolForConfig, useConfigStore, useEffectiveConfig, useVideoCapability, videoCapabilityForModel, type AiConfig, type VideoElementItem, type VideoElementReference } from "@/stores/use-config-store";
 import { useUserSettingsStore } from "@/stores/use-user-settings-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
@@ -175,6 +176,7 @@ export default function VideoPage() {
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const [activeVideoModel, setActiveVideoModel] = useState("");
+    const videoCapability = useVideoCapability(activeVideoModel || effectiveConfig.videoModel || effectiveConfig.model);
     const setVideoModel = useCallback(
         (value: string) => {
             setActiveVideoModel(value);
@@ -183,13 +185,13 @@ export default function VideoPage() {
         [updateConfig],
     );
     const videoConfig = useMemo(
-        () => ({
+        () => normalizeVideoCapabilityConfig({
             ...effectiveConfig,
             model: activeVideoModel || effectiveConfig.model,
             videoModel: activeVideoModel || effectiveConfig.videoModel,
             size: effectiveConfig.videoSize,
-        }),
-        [activeVideoModel, effectiveConfig],
+        }, videoCapability),
+        [activeVideoModel, effectiveConfig, videoCapability],
     );
     const updateVideoConfig = useCallback<UpdateAiConfig>(
         (key, value) => {
@@ -261,8 +263,12 @@ export default function VideoPage() {
     const klingWorkbench = resolveKlingWorkbenchConfig(videoConfig, model);
     const klingWorkbenchVariant = klingWorkbench?.variant || "";
     const isKlingWorkbench = Boolean(klingWorkbench);
-    const referenceImageLimit = isKlingWorkbench ? 2 : SEEDANCE_REFERENCE_LIMITS.images;
-    const videoReferenceLimit = SEEDANCE_REFERENCE_LIMITS.videos;
+    const referenceImageLimit = videoCapability?.inputs.reference_image.maxCount ?? (isKlingWorkbench ? 2 : SEEDANCE_REFERENCE_LIMITS.images);
+    const videoReferenceLimit = videoCapability?.inputs.reference_video.maxCount ?? SEEDANCE_REFERENCE_LIMITS.videos;
+    const audioReferenceLimit = videoCapability?.inputs.reference_audio.maxCount ?? SEEDANCE_REFERENCE_LIMITS.audios;
+    const referenceImageMaxBytes = videoCapability?.inputs.reference_image.maxBytes ?? SEEDANCE_REFERENCE_LIMITS.imageMaxBytes;
+    const referenceVideoMaxBytes = videoCapability?.inputs.reference_video.maxBytes ?? SEEDANCE_REFERENCE_LIMITS.videoMaxBytes;
+    const referenceAudioMaxBytes = videoCapability?.inputs.reference_audio.maxBytes ?? SEEDANCE_REFERENCE_LIMITS.audioMaxBytes;
     const pendingLogCount = logs.filter((log) => log.status === "生成中" && log.task && !log.video && !log.stoppedBeforeSubmit).length;
     const usesBackendVideoTasks = (value: AiConfig) => value.channelMode === "remote";
 
@@ -477,12 +483,12 @@ export default function VideoPage() {
         const selectedFiles = Array.from(files || []);
         const unsupported = isKlingWorkbench ? selectedFiles.filter((file) => !file.type.startsWith("image/")) : selectedFiles.filter((file) => !file.type.startsWith("image/") && !file.type.startsWith("video/") && !isSupportedAudioFile(file));
         if (unsupported.length) message.warning(isKlingWorkbench ? "当前 Kling 模型仅支持参考图" : "已忽略不支持的参考素材，请使用图片、mp4/mov 视频或 mp3/wav 音频");
-        const imageFiles = selectedFiles.filter((file) => file.type.startsWith("image/") && file.size <= SEEDANCE_REFERENCE_LIMITS.imageMaxBytes).slice(0, Math.max(0, referenceImageLimit - references.length));
-        const videoFiles = isKlingWorkbench ? [] : selectedFiles.filter((file) => file.type.startsWith("video/") && file.size <= SEEDANCE_REFERENCE_LIMITS.videoMaxBytes).slice(0, Math.max(0, videoReferenceLimit - videoReferences.length));
-        const audioFiles = isKlingWorkbench ? [] : selectedFiles.filter((file) => isSupportedAudioFile(file) && file.size <= SEEDANCE_REFERENCE_LIMITS.audioMaxBytes).slice(0, SEEDANCE_REFERENCE_LIMITS.audios - audioReferences.length);
-        if (selectedFiles.some((file) => file.type.startsWith("image/") && file.size > SEEDANCE_REFERENCE_LIMITS.imageMaxBytes)) message.warning("已忽略超过 30MB 的参考图");
-        if (selectedFiles.some((file) => file.type.startsWith("video/") && file.size > SEEDANCE_REFERENCE_LIMITS.videoMaxBytes)) message.warning("已忽略超过 50MB 的参考视频");
-        if (selectedFiles.some((file) => isSupportedAudioFile(file) && file.size > SEEDANCE_REFERENCE_LIMITS.audioMaxBytes)) message.warning("已忽略超过 15MB 的参考音频");
+        const imageFiles = selectedFiles.filter((file) => file.type.startsWith("image/") && file.size <= referenceImageMaxBytes).slice(0, Math.max(0, referenceImageLimit - references.length));
+        const videoFiles = isKlingWorkbench ? [] : selectedFiles.filter((file) => file.type.startsWith("video/") && file.size <= referenceVideoMaxBytes).slice(0, Math.max(0, videoReferenceLimit - videoReferences.length));
+        const audioFiles = isKlingWorkbench ? [] : selectedFiles.filter((file) => isSupportedAudioFile(file) && file.size <= referenceAudioMaxBytes).slice(0, Math.max(0, audioReferenceLimit - audioReferences.length));
+        if (selectedFiles.some((file) => file.type.startsWith("image/") && file.size > referenceImageMaxBytes)) message.warning("已忽略超过当前模型大小限制的参考图");
+        if (selectedFiles.some((file) => file.type.startsWith("video/") && file.size > referenceVideoMaxBytes)) message.warning("已忽略超过当前模型大小限制的参考视频");
+        if (selectedFiles.some((file) => isSupportedAudioFile(file) && file.size > referenceAudioMaxBytes)) message.warning("已忽略超过当前模型大小限制的参考音频");
         const hideLoading = imageFiles.length ? message.loading("正在上传参考图...", 0) : null;
         try {
             const nextReferences = await Promise.all(
@@ -505,12 +511,12 @@ export default function VideoPage() {
                         return { id: nanoid(), name: file.name, type: audio.mimeType, url: audio.url, storageKey: audio.storageKey, durationMs: audio.durationMs };
                     }),
                 ),
-                message.warning,
+                message.warning, videoCapability?.inputs.reference_audio,
             );
             if (!isHistorySessionCurrent()) return;
             setReferences((value) => [...value, ...nextReferences].slice(0, referenceImageLimit));
             setVideoReferences((value) => [...value, ...nextVideoReferences].slice(0, videoReferenceLimit));
-            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, SEEDANCE_REFERENCE_LIMITS.audios));
+            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, audioReferenceLimit));
             if (nextReferences.length) message.success(`已上传 ${nextReferences.length} 张参考图`);
         } catch (error) {
             console.error("参考素材上传失败", error);
@@ -526,8 +532,9 @@ export default function VideoPage() {
             message.error("请选择首尾帧图片");
             return;
         }
-        if (file.size > SEEDANCE_REFERENCE_LIMITS.imageMaxBytes) {
-            message.warning("已忽略超过 30MB 的首尾帧图片");
+        const limit = videoCapability?.inputs[slot === "first" ? "first_frame" : "last_frame"];
+        if (limit?.maxCount === 0 || file.size > (limit?.maxBytes ?? SEEDANCE_REFERENCE_LIMITS.imageMaxBytes)) {
+            message.warning("首尾帧图片不符合当前模型限制");
             return;
         }
         const hideLoading = message.loading(slot === "first" ? "正在上传首帧..." : "正在上传尾帧...", 0);
@@ -583,7 +590,8 @@ export default function VideoPage() {
                 return;
             }
             const nextReferences = await Promise.all(
-                blobs.slice(0, Math.max(0, referenceImageLimit - references.length)).map(async (blob, index) => {
+                blobs.filter((blob) => blob.size <= referenceImageMaxBytes)
+                    .slice(0, Math.max(0, referenceImageLimit - references.length)).map(async (blob, index) => {
                     const image = await uploadImage(blob);
                     return { id: nanoid(), name: `clipboard-${index + 1}.png`, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey };
                 }),
@@ -603,8 +611,9 @@ export default function VideoPage() {
                 message.error("剪贴板中没有图片，请先复制图片后重试");
                 return;
             }
-            if (blob.size > SEEDANCE_REFERENCE_LIMITS.imageMaxBytes) {
-                message.warning("已忽略超过 30MB 的首尾帧图片");
+            const limit = videoCapability?.inputs[slot === "first" ? "first_frame" : "last_frame"];
+            if (limit?.maxCount === 0 || blob.size > (limit?.maxBytes ?? SEEDANCE_REFERENCE_LIMITS.imageMaxBytes)) {
+                message.warning("首尾帧图片不符合当前模型限制");
                 return;
             }
             const hideLoading = message.loading(slot === "first" ? "正在读取首帧..." : "正在读取尾帧...", 0);
@@ -631,8 +640,8 @@ export default function VideoPage() {
                 message.error("剪切板里没有可读取的视频");
                 return;
             }
-            const usable = blobs.filter((blob) => blob.size <= SEEDANCE_REFERENCE_LIMITS.videoMaxBytes).slice(0, Math.max(0, videoReferenceLimit - videoReferences.length));
-            if (blobs.some((blob) => blob.size > SEEDANCE_REFERENCE_LIMITS.videoMaxBytes)) message.warning("已忽略超过 50MB 的参考视频");
+            const usable = blobs.filter((blob) => blob.size <= referenceVideoMaxBytes).slice(0, Math.max(0, videoReferenceLimit - videoReferences.length));
+            if (blobs.some((blob) => blob.size > referenceVideoMaxBytes)) message.warning("已忽略超过当前模型大小限制的参考视频");
             const nextVideoReferences = await Promise.all(
                 usable.map(async (blob, index) => {
                     const video = await uploadMediaFile(blob, "video-reference");
@@ -655,8 +664,8 @@ export default function VideoPage() {
                 message.error("剪切板里没有可读取的音频");
                 return;
             }
-            const usable = blobs.filter((blob) => blob.size <= SEEDANCE_REFERENCE_LIMITS.audioMaxBytes).slice(0, SEEDANCE_REFERENCE_LIMITS.audios - audioReferences.length);
-            if (blobs.some((blob) => blob.size > SEEDANCE_REFERENCE_LIMITS.audioMaxBytes)) message.warning("已忽略超过 15MB 的参考音频");
+            const usable = blobs.filter((blob) => blob.size <= referenceAudioMaxBytes).slice(0, Math.max(0, audioReferenceLimit - audioReferences.length));
+            if (blobs.some((blob) => blob.size > referenceAudioMaxBytes)) message.warning("已忽略超过当前模型大小限制的参考音频");
             const nextAudioReferences = filterAudioReferencesByDuration(
                 audioReferences,
                 await Promise.all(
@@ -665,10 +674,10 @@ export default function VideoPage() {
                         return { id: nanoid(), name: `clipboard-audio-${index + 1}.mp3`, type: audio.mimeType, url: audio.url, storageKey: audio.storageKey, durationMs: audio.durationMs };
                     }),
                 ),
-                message.warning,
+                message.warning, videoCapability?.inputs.reference_audio,
             );
             if (!isHistorySessionCurrent()) return;
-            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, SEEDANCE_REFERENCE_LIMITS.audios));
+            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, audioReferenceLimit));
             message.success(`已读取 ${nextAudioReferences.length} 个参考音频`);
         } catch {
             if (isHistorySessionCurrent()) message.error("剪切板里没有可读取的音频");
@@ -795,15 +804,26 @@ export default function VideoPage() {
                 return null;
             }
         }
-        if (!kling && !isMiniMaxH3Model(modelValue) && !isWan3VideoModel(modelValue) && !isAgnesVideoV25Model(modelValue)) {
+        const capability = videoCapabilityForModel(modelValue);
+        const selectedConfig = normalizeVideoCapabilityConfig(configValue, capability);
+        const referenceError = videoCapabilityReferenceError(capability, {
+            references: referenceItems, firstFrame: firstFrameItem, lastFrame: lastFrameItem,
+            videoReferences: videoReferenceItems, audioReferences: audioReferenceItems,
+        }, selectedConfig.videoSeconds);
+        if (referenceError) {
+            message.error(referenceError);
+            return null;
+        }
+        if (!capability && !kling && !isMiniMaxH3Model(modelValue) && !isWan3VideoModel(modelValue) && !isAgnesVideoV25Model(modelValue)) {
             const videoReferenceError = seedanceVideoReferenceError(videoReferenceItems);
             if (videoReferenceError) {
                 message.error(`${videoReferenceError}。${seedanceVideoReferenceHint}`);
                 return null;
             }
         }
-        const frameReferencesEnabled = !kling && supportsVideoFrameReferences(modelValue, channelProtocolForConfig({ ...configValue, model: modelValue }));
-        const normalizedConfig = buildVideoConfig({ ...configValue, videoNegativePrompt: currentNegativePrompt }, modelValue);
+        const frameReferencesEnabled = capability ? capability.inputs.first_frame.maxCount > 0 :
+            !kling && supportsVideoFrameReferences(modelValue, channelProtocolForConfig({ ...configValue, model: modelValue }));
+        const normalizedConfig = buildVideoConfig({ ...selectedConfig, videoNegativePrompt: currentNegativePrompt }, modelValue);
         const imageReferences = [...referenceItems].slice(0, kling ? 2 : referenceItems.length);
         return {
             text,
@@ -1135,7 +1155,7 @@ export default function VideoPage() {
                 return;
             }
             setVideoReferences((value) =>
-                [...value, { id: nanoid(), name: payload.title, type: payload.mimeType || "video/mp4", url: payload.url, storageKey: payload.storageKey, width: payload.width, height: payload.height, bytes: payload.bytes }].slice(0, videoReferenceLimit),
+                [...value, { id: nanoid(), name: payload.title, type: payload.mimeType || "video/mp4", url: payload.url, storageKey: payload.storageKey, width: payload.width, height: payload.height, bytes: payload.bytes, durationMs: payload.durationMs }].slice(0, videoReferenceLimit),
             );
         };
         const insertAudio = () => {
@@ -1147,8 +1167,8 @@ export default function VideoPage() {
                 message.warning("请选择音频素材");
                 return;
             }
-            const next = filterAudioReferencesByDuration(audioReferences, [{ id: nanoid(), name: payload.title, type: payload.mimeType || "audio/mpeg", url: payload.url, storageKey: payload.storageKey, durationMs: payload.durationMs }], message.warning);
-            setAudioReferences((value) => [...value, ...next].slice(0, SEEDANCE_REFERENCE_LIMITS.audios));
+            const next = filterAudioReferencesByDuration(audioReferences, [{ id: nanoid(), name: payload.title, type: payload.mimeType || "audio/mpeg", url: payload.url, storageKey: payload.storageKey, durationMs: payload.durationMs }], message.warning, videoCapability?.inputs.reference_audio);
+            setAudioReferences((value) => [...value, ...next].slice(0, audioReferenceLimit));
         };
 
         if (assetPickerTarget === "element") {
@@ -1911,7 +1931,9 @@ function WorkbenchPanel({
     setBottomSettingsCollapsed?: (value: boolean) => void;
 }) {
     const openUserSettings = useUserSettingsStore((state) => state.open);
-    const frameReferencesEnabled = supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
+    const capability = useVideoCapability(model);
+    const frameReferencesEnabled = capability ? capability.inputs.first_frame.maxCount > 0 :
+        supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
     const cogVideoX3 = isCogVideoX3Model(model);
     const audioGenerationEnabled = supportsVideoAudioGeneration(model);
     const generateAudio = boolConfig(config.videoGenerateAudio, false);
@@ -1987,7 +2009,13 @@ function WorkbenchPanel({
                                     fullWidth
                                 />
                             </label>
-                            {klingBottom ? (
+                            {capability ? (
+                                <div className="col-span-2 sm:col-span-3">
+                                    <VideoSettingsPanel config={config} modelName={model} theme={workspaceSettingsTheme}
+                                        onConfigChange={(key, value) => updateConfig(key, value)}
+                                        showTitle={false} className="space-y-3" />
+                                </div>
+                            ) : klingBottom ? (
                                 <KlingV26BottomSettings config={config} updateConfig={updateConfig} generateAudio={generateAudio} isKlingV3={klingBottomVariant === "v3"} />
                             ) : (
                                 <>
@@ -2102,7 +2130,8 @@ function WorkbenchPanel({
                                 从素材库选择
                             </Button>
                         </div>
-                        <ReferenceVideoStrip references={videoReferences} onRemoveReference={onRemoveVideoReference} onMoveReference={onMoveVideoReference} />
+                        <ReferenceVideoStrip references={videoReferences} maxCount={capability?.inputs.reference_video.maxCount}
+                            onRemoveReference={onRemoveVideoReference} onMoveReference={onMoveVideoReference} />
                     </div>
                 </WorkbenchSection>
                 <WorkbenchSection title="参考音频" count={audioReferences.length}>
@@ -2118,7 +2147,8 @@ function WorkbenchPanel({
                                 从素材库选择
                             </Button>
                         </div>
-                        <ReferenceAudioStrip references={audioReferences} onRemoveReference={onRemoveAudioReference} onMoveReference={onMoveAudioReference} />
+                        <ReferenceAudioStrip references={audioReferences} limit={capability?.inputs.reference_audio}
+                            onRemoveReference={onRemoveAudioReference} onMoveReference={onMoveAudioReference} />
                     </div>
                 </WorkbenchSection>
                 {motionControl ? <CharacterOrientationSetting value={config.videoCharacterOrientation} onChange={(value) => updateConfig("videoCharacterOrientation", value)} /> : null}
@@ -2324,7 +2354,7 @@ function ReferenceVideoStrip({
     );
 }
 
-function ReferenceAudioStrip({ references, compact = false, onRemoveReference, onMoveReference }: { references: ReferenceAudio[]; compact?: boolean; onRemoveReference: (id: string) => void; onMoveReference: (index: number, offset: number) => void }) {
+function ReferenceAudioStrip({ references, compact = false, limit, onRemoveReference, onMoveReference }: { references: ReferenceAudio[]; compact?: boolean; limit?: VideoInputLimit; onRemoveReference: (id: string) => void; onMoveReference: (index: number, offset: number) => void }) {
     return (
         <div
             className={`hover-scrollbar hover-scrollbar-hint flex w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-[var(--workspace-border)] p-2 overscroll-x-contain  ${compact ? "min-h-14" : "min-h-24 pb-3"}`}
@@ -2348,7 +2378,9 @@ function ReferenceAudioStrip({ references, compact = false, onRemoveReference, o
                     </button>
                 </div>
             ))}
-            {!references.length ? <div className="flex min-w-full items-center justify-center text-center text-sm text-[var(--workspace-muted)]">暂无参考音频，最多 3 个，mp3/wav，单个 15MB 内</div> : null}
+            {!references.length ? <div className="flex min-w-full items-center justify-center text-center text-sm text-[var(--workspace-muted)]">
+                {limit ? videoInputLimitHint("reference_audio", limit) : "暂无参考音频，最多 3 个，mp3/wav，单个 15MB 内"}
+            </div> : null}
         </div>
     );
 }
@@ -3524,23 +3556,26 @@ function isSupportedAudioFile(file: File) {
     return file.type === "audio/mpeg" || file.type === "audio/mp3" || file.type === "audio/wav" || file.type === "audio/x-wav" || /\.(mp3|wav)$/i.test(file.name);
 }
 
-function filterAudioReferencesByDuration(existing: ReferenceAudio[], next: ReferenceAudio[], warn: (content: string) => void) {
+function filterAudioReferencesByDuration(existing: ReferenceAudio[], next: ReferenceAudio[], warn: (content: string) => void,
+    limit: VideoInputLimit = { maxCount: 3, maxBytes: 15 * 1024 * 1024, minSeconds: 2, maxSeconds: 15, maxTotalSeconds: 15 }) {
     let total = existing.reduce((sum, item) => sum + (item.durationMs || 0), 0);
     const accepted: ReferenceAudio[] = [];
     let skipped = false;
     for (const item of next) {
-        if (item.durationMs && (item.durationMs < 2000 || item.durationMs > 15000)) {
+        if (item.durationMs && (limit.minSeconds > 0 && item.durationMs < limit.minSeconds * 1000 ||
+            limit.maxSeconds > 0 && item.durationMs > limit.maxSeconds * 1000)) {
             skipped = true;
             continue;
         }
-        if (item.durationMs && total + item.durationMs > 15000) {
+        if (existing.length + accepted.length >= limit.maxCount ||
+            limit.maxTotalSeconds > 0 && total + (item.durationMs || 0) > limit.maxTotalSeconds * 1000) {
             skipped = true;
             continue;
         }
         total += item.durationMs || 0;
         accepted.push(item);
     }
-    if (skipped) warn("已忽略不符合时长要求的参考音频：单个 2-15 秒，总时长不超过 15 秒");
+    if (skipped) warn(`已忽略不符合限制的素材：${videoInputLimitHint("reference_audio", limit)}`);
     return accepted;
 }
 
@@ -3715,7 +3750,7 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
     const kling = klingV26 || klingV3;
     const videoChannelId = resolveVideoChannelId(config, model, config.videoChannelId, config.activeChannelId);
     const videoMode = klingV3 && config.videoMode === "4k" ? "4k" : config.videoMode === "pro" ? "pro" : "std";
-    return {
+    const normalized: AiConfig = {
         ...config,
         model,
         videoModel: model,
@@ -3742,6 +3777,9 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
         videoWatermark: String(boolConfig(config.videoWatermark, false)),
         videoCharacterOrientation: normalizeCharacterOrientation(config.videoCharacterOrientation),
     };
+    const capability = videoCapabilityForModel(model);
+    return capability ? normalizeVideoCapabilityConfig({ ...normalized, size: config.size,
+        videoSeconds: config.videoSeconds }, capability) : normalized;
 }
 
 function videoTaskChannelId(task?: VideoResponse | null) {

@@ -10,8 +10,9 @@ import { VideoSettingsPanel, isAPIMartKlingMotionControlConfig, isAPIMartKlingV3
 import { canvasThemes } from "@/lib/canvas-theme";
 import { GROK_VIDEO_SPLIT_MAX, GROK_VIDEO_SPLIT_MIN, isGrokVideoModel, normalizeGrokVideoSplitCount } from "@/lib/grok-video";
 import { supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
+import { normalizeVideoCapabilityConfig } from "@/lib/video-capability";
 import { useResolvedTheme } from "@/components/layout/force-dark-theme";
-import { channelProtocolForConfig, type AiConfig } from "@/stores/use-config-store";
+import { channelProtocolForConfig, useVideoCapability, type AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeMetadata } from "../types";
 
 export type CanvasVideoFrameOption = { nodeId: string; label: string; previewUrl?: string };
@@ -53,6 +54,8 @@ export function CanvasVideoSettingsPopover({
     const panelRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
     const [buttonRect, setButtonRect] = useState<DOMRect | null>(null);
+    const capability = useVideoCapability(visualOnly ? config.videoModel || config.model : config.model || config.videoModel);
+    const selected = normalizeVideoCapabilityConfig(config, capability);
 
     useEffect(() => {
         if (!open) return;
@@ -82,7 +85,7 @@ export function CanvasVideoSettingsPopover({
                 panelRef={panelRef}
                 placement={placement}
                 theme={theme}
-                config={config}
+                config={selected}
                 onConfigChange={onConfigChange}
                 frameOptions={frameOptions}
                 resourceOptions={resourceOptions}
@@ -107,8 +110,8 @@ export function CanvasVideoSettingsPopover({
                     onClick={() => setOpen((current) => !current)}
                 >
                     <span className="truncate">
-                        {videoResolutionLabel(config.vquality)} · {videoSizeLabel(config.size)}
-                        {visualOnly ? null : <> · {videoSecondsLabel(config.videoSeconds)}</>}
+                        {videoResolutionLabel(selected.vquality)} · {videoSizeLabel(selected.size)}
+                        {visualOnly ? null : <> · {videoSecondsLabel(selected.videoSeconds)}</>}
                     </span>
                 </Button>
             </span>
@@ -173,7 +176,9 @@ function VideoSettingsPortal({
     const isGrokVideo = isGrokVideoModel(model);
     const isKlingV3 = isAPIMartKlingV3Config(config, model);
     const isKlingMotionControl = isAPIMartKlingMotionControlConfig(config, model);
-    const frameReferencesEnabled = !isKlingV3 && supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
+    const capability = useVideoCapability(model);
+    const frameReferencesEnabled = capability ? capability.inputs.first_frame.maxCount > 0 :
+        !isKlingV3 && supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
     const optionIds = useMemo(() => new Set(frameOptions.map((item) => item.nodeId)), [frameOptions]);
     const firstFrameValue = firstFrameNodeId && optionIds.has(firstFrameNodeId) ? firstFrameNodeId : "";
     const lastFrameValue = lastFrameNodeId && optionIds.has(lastFrameNodeId) ? lastFrameNodeId : "";

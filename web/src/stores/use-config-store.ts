@@ -10,6 +10,7 @@ import { isCurrentUserSession } from "@/lib/user-scoped-storage";
 import { apiGet } from "@/services/api/request";
 import type { AdminPublicSettings } from "@/services/api/admin";
 import type { ModelDirectory } from "@/services/api/models";
+import { parseVideoCapability } from "@/lib/video-capability";
 import { useUserStore } from "@/stores/use-user-store";
 
 export type ModelChannel = {
@@ -164,6 +165,7 @@ export const defaultConfig: AiConfig = {
 
 type ConfigStore = {
     config: AiConfig;
+    modelDirectory: ModelDirectory | null;
     serverRevision: number | undefined;
     publicSettings: AdminPublicSettings | null;
     isPublicSettingsLoading: boolean;
@@ -373,6 +375,7 @@ export const useConfigStore = create<ConfigStore>()(
     persist(
         (set, get) => ({
             config: defaultConfig,
+            modelDirectory: null,
             serverRevision: undefined,
             publicSettings: null,
             isPublicSettingsLoading: false,
@@ -384,7 +387,7 @@ export const useConfigStore = create<ConfigStore>()(
                 const videoModels = directory.video.map((item) => item.modelId);
                 const audioModels = directory.audio.map((item) => item.modelId);
                 const config = { ...state.config, models: [...textModels, ...imageModels, ...videoModels, ...audioModels], textModels, imageModels, videoModels, audioModels };
-                return { isModelDirectoryReady: true, config };
+                return { isModelDirectoryReady: true, modelDirectory: directory, config };
             }),
             updateConfig: (key, value) =>
                 set((state) => ({
@@ -413,7 +416,7 @@ export const useConfigStore = create<ConfigStore>()(
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
             resetAccountConfig: () => {
                 skipNextConfigPersist = true;
-				set({ config: defaultConfig, serverRevision: undefined, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false, personalGenerationOverrides: { audioModel: false } });
+				set({ config: defaultConfig, modelDirectory: null, serverRevision: undefined, isModelDirectoryReady: false, publicSettings: null, isPublicSettingsLoading: false, personalGenerationOverrides: { audioModel: false } });
             },
             hydrateAccountConfig: async (token, userId) => {
                 if (!isCurrentUserSession(token, userId)) return;
@@ -498,6 +501,16 @@ export const useConfigStore = create<ConfigStore>()(
         },
     ),
 );
+
+export function videoCapabilityForModel(model: string) {
+    const entry = useConfigStore.getState().modelDirectory?.video.find((item) => item.modelId === model);
+    return parseVideoCapability(entry?.capabilities);
+}
+
+export function useVideoCapability(model: string) {
+    const raw = useConfigStore((state) => state.modelDirectory?.video.find((item) => item.modelId === model)?.capabilities);
+    return useMemo(() => parseVideoCapability(raw), [raw]);
+}
 
 function normalizeModelList(models: unknown) {
     return Array.from(

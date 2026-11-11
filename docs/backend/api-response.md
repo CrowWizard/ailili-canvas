@@ -20,7 +20,7 @@ description: 业务接口统一响应结构与前端处理约定
 
 ## 视频能力限制一期（已实施，待验收）
 
-模型管理的 `capabilities` 仍是 JSON 字符串，后台保留 JSON 编辑入口。平台视频模型必须显式配置 `video` 才启用限制；省略时保留原行为。其他顶层能力（例如 `imageOperations`）原样保留。以下是编辑器中的对象内容，不是将 `capabilities` 接口字段改成对象：
+模型管理的 `capabilities` 仍是 JSON 字符串，后台保留 JSON 编辑入口。普通平台视频模型显式配置 `video` 才启用限制；王牌普通生成模型默认启用 `wangpai-wan3` 并按目录收紧。其他顶层能力（例如 `imageOperations`）原样保留。以下是编辑器中的对象内容，不是将 `capabilities` 接口字段改成对象：
 
 ```json
 {
@@ -35,6 +35,54 @@ description: 业务接口统一响应结构与前端处理约定
 - 模板为 `wan3.0-openai`、`seedance-2.0-openai`、`seedance-2.0-fast-openai`、`seedance-2.0-mini-openai`、`seedance-2.5-openai`。保存时展开完整 v1 规则；部分覆写深合并，只允许收紧模板，未知嵌套字段、`null`、重复列表值及扩大能力均拒绝。`maxCount=0` 禁用对应素材角色。
 - `openai-seedance` 另有上述四种 Seedance 型号对应的 `*-metadata` 模板，允许参考音频，BYOK 按协议选择。平台可以保留更严格的 `*-openai` 规则；不会自动放宽已保存规则或任务快照。metadata 模板不能用于平铺协议。音频沿用适配器最多 40 项、单文件 100 MB 硬帽及模型总素材数约束，不代表供应商上限；未推定供应商音频时长限制，仍不允许仅参考音频。
 - 输出支持分辨率、比例、秒数、智能时长和音轨限制。收紧时长／分辨率／比例后必须显式指定相应参数，避免供应商默认值越界；关闭 `generateAudio` 后必须显式传 `generate_audio=false`。本例应传例如 `seconds=6`，不能省略或用智能时长 `-1` 绕过上限。能力不修改独立的价格规则。
+
+### 按模型配置时长和比例
+
+各协议可复制的模型配置及声音、素材限制说明见[视频模型配置手册](video-model-settings.md)，包含 Wan 3、王牌 AI `wangpai-wan3` 和 Seedance 2.0／2.5 metadata／tun；王牌保持独立协议，不使用 `wan3.0-openai` 模板。
+
+在管理后台的模型管理中编辑目标视频模型，将规则写入“Capabilities JSON”的 `video` 对象；已有其他顶层能力须保留。模型分别保存自己的规则，不能只改价格档位来限制时长或比例。
+
+| 设置 | JSON 路径 | 含义 |
+| --- | --- | --- |
+| 生成时长 | `video.output.minSeconds`／`maxSeconds` | 本次要求生成的视频秒数范围 |
+| 生成比例 | `video.output.ratios` | 可用比例，例如 `["16:9", "9:16"]`；`adaptive` 表示自适应 |
+| 生成清晰度 | `video.output.resolutions` | 可用档位，例如 `["720p", "1080p"]` |
+| 参考视频时长 | `video.inputs.reference_video.minSeconds`／`maxSeconds` | 每条参考视频的时长范围 |
+| 参考视频累计时长 | `video.inputs.reference_video.maxTotalSeconds` | 全部参考视频的累计秒数，不是生成时长 |
+| 参考音频时长 | `video.inputs.reference_audio.minSeconds`／`maxSeconds`／`maxTotalSeconds` | 每条和全部参考音频的秒数限制，仅适用于允许音频参考的模板 |
+| 输入加输出总时长 | `video.combinations.maxInputVideoAndOutputSeconds` | 启用时限制参考视频累计时长与生成时长之和，例如 Wan 模板为 30 秒 |
+
+以下是 `openai-seedance` 的 Seedance 2.0 模型收紧示例：生成 4–10 秒、仅横竖屏、参考视频每条 2–8 秒且全部不超过 12 秒。未写出的字段沿用模板，不表示关闭限制。
+
+```json
+{
+  "video": {
+    "template": "seedance-2.0-metadata",
+    "output": {
+      "minSeconds": 4,
+      "maxSeconds": 10,
+      "ratios": ["16:9", "9:16"],
+      "resolutions": ["720p", "1080p"]
+    },
+    "inputs": {
+      "reference_video": {
+        "minSeconds": 2,
+        "maxSeconds": 8,
+        "maxTotalSeconds": 12
+      }
+    }
+  }
+}
+```
+
+Seedance 2.5 对应 `seedance-2.5-metadata`；平铺协议使用对应的 `*-openai` 模板，不支持参考音频；Wan 使用 `wan3.0-openai`。只能在当前模板内收紧，不能通过填写更大值扩展供应商能力，也没有任意模型通用的自定义模板。Seedance 2.5 平铺供应商实测仅接受 720p／1080p，默认模板仍含 480p，使用该渠道时应显式收紧，不能把模板默认值当作已验证契约。
+
+前端从 `/api/models` 保留完整能力目录，按平台 `modelId` 精确读取服务端保存并展开的 v1 video 规则，不依赖别名包含供应商名称。视频工作台与画布共用设置面板，生成时长滑块、比例、清晰度、智能时长及参考素材提示按规则渲染；没有有效规则时保留现有模型分支。切换模型后，越界时长收敛到范围，失效比例／清晰度选用规则中的首个有效值，不在渲染期间改写已保存偏好。共享请求构造器再次应用同一规则，避免显示值与提交值不一致；明确使用 Seedance 平铺渠道时不显示其不支持的生成音频开关。
+
+前端在提交前检查参考素材数量、可取得的字节数、已知单条／累计时长及组合，未知时长仍由服务端读取缓存或探测后最终校验。后台保存能力 JSON 后，需要刷新用户页面或重新加载模型目录，当前没有新增轮询、推送或跨页面即时刷新机制。结构化后台表单仍未实现。
+
+### 请求校验与规则快照
+
 - 平台模型保存、私有渠道保存和受理时检查所有关联启用渠道的上游身份与模板一致。模板只适用于 OpenAI／newapi 兼容协议；平台别名不参与供应商族识别。识别到 Wan／Seedance 上游名的兼容协议 BYOK 使用模板，未知 BYOK 不增加该限制；不自动给所有平台模型启用模板。
 - 输入按首帧、尾帧、普通参考图片／视频／音频校验数量、字节上限、单段和累计时长及组合。参考素材的格式、尺寸、像素、比例、FPS 和透明度不再本地预检拦截，交给模型／供应商判断；输出参数限制仍有效。首尾帧与普通参考素材互斥，尾帧需要首帧；`input_reference` 根据托管素材 MIME 或外部字节的最小类型识别确定首帧／视频角色，再复查组合。Wan 允许仅参考音频；Seedance 的 `*-openai` 模板禁用参考音频，metadata 模板按独立契约启用，不直接照搬 Ark 原生能力。
 - JSON 与 multipart 共用校验。时长使用 `seconds`／`duration`，冲突输出别名、`frames`／`num_frames`／`durationSeconds` 及影响输出边界的提示词弱参数被拒绝，不能依赖网关优先级绕过限制。请求体最多 80 MiB，素材最多 40 项；单文件读取硬帽 100 MB，模板可以更小。Seedance 图片 20 MB、视频 100 MB 是项目保守大小上限；fast／mini 分辨率仍需实测网关契约。规则中的参考格式／尺寸／FPS 字段不再作为本地拦截依据。
@@ -44,7 +92,7 @@ description: 业务接口统一响应结构与前端处理约定
 - 视频创建 HTTP 拒绝和异步失败将常见格式／编码、尺寸、比例、FPS、时长错误转成中文提示，保留可读中文原因并隐藏地址／凭证；未知英文错误使用通用失败提示。结果或账单未确认时继续显示“勿重复生成”，不因错误翻译自动重发。Seed-Audio 独立参考校验与成品可解码验收保持原规则。
 - 任务与关系尝试保存完整规则或显式 `null`；修改模板或后台能力不追溯替换已受理规则。身份快照仍使用原渠道与上游模型，原渠道协议改为非兼容协议时拒绝执行。graph0 Agent 的已准备请求仍在内存中，保存规则不代表新增了重启恢复 POST 能力；恢复查询不重新生成。
 
-**边界：** 当前是素材预检，不是不可变素材托管。外部 URL 校验后仍作为原引用发给供应商，内容可能在两次读取之间变化，不能保证供应商读取的字节与预检相同。真实渠道、对象存储 ACL、数据库快照及进程重启、浏览器尚待验收；结构化后台表单和前端能力消费属于二期，未实施。
+**边界：** 当前是素材预检，不是不可变素材托管。外部 URL 校验后仍作为原引用发给供应商，内容可能在两次读取之间变化，不能保证供应商读取的字节与预检相同。真实渠道、对象存储 ACL、数据库快照及进程重启、浏览器尚待验收；前端能力消费已本地实现，结构化后台表单仍属后续工作。
 
 官方边界参考：[Wan 3.0](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)、[Seedance 原生 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)。原生文档不代表部署网关已支持全部能力。
 
@@ -528,6 +576,9 @@ Anatomy 每轮不再要求模型把工具调用写在普通文本中，也不使
 
 ## 王牌 AI 渠道协议
 
-- 渠道协议值 `wangpai`，BaseURL 填站点根地址，出站路径为 `/api/v1/generations`、`/api/v1/generations/{id}`、`/api/v1/usage`。
+- 渠道协议值 `wangpai`，BaseURL 接受站点根地址、`/api`、`/api/v1`，出站路径为 `/api/v1/generations`、`/api/v1/generations/{id}`、`/api/v1/usage`，不重复拼接前缀。
+- `GET /api/v1/models` 保留完整输入 schema，按地址及 Key 隔离缓存，成功 24 小时、失败 30 秒，后台手动读取强制刷新。短 ID 和 `wp_` ID 均以目录为准；出站只用声明的键名、类型和枚举值。多条参考视频／音频逐槽填充，超出槽位或缺必填参数在计费前拒绝。
+- 公共 `/api/models` 的视频能力投影取 `wangpai-wan3` 与供应商目录交集，保留平台别名；多个启用王牌渠道取共同选项。时长枚举通过 `output.secondsOptions` 返回，工作台及画布按离散档位选择；`omitResolution`／`omitRatio` 为 true 时隐藏且不提交目录未声明的控件字段。目录不可用的王牌模型暂不展示，不影响其他协议模型。
+- 参考视频及音频按 Wan 3 限制：各最多 5 条，单条 1–15 秒、各类累计最多 15 秒；视频单文件再收紧到 50 MiB，音频保持 15 MB。参考视频累计时长加输出时长最多 30 秒，实际数量再按目录槽位收紧。首尾帧角色禁用；声音开关和智能时长须目录明确支持。`perSecondBilling` 源视频加工模型暂不走普通生成入口，不自动同步价格。
 - 业务接口响应结构不变；上游 `generation` 包装在服务端转换为通用视频任务状态。
 - 结果判定只看 `generation.status`，HTTP 状态不代表任务结果。

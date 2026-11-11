@@ -5,6 +5,7 @@ node_modules/
 !.env.example
 data/
 /docs/crealens-techniques/
+/docs/wangpai-api-playground.html
 /director/
 *.log
 *.tsbuildinfo

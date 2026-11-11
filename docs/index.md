@@ -11,6 +11,7 @@
 
 - [画布节点操作手册](canvas/canvas-node-manual.md)
 - [画布快捷键](canvas/canvas-shortcuts.md)
+- [视频模型配置：Wan 3、王牌 AI 与 Seedance metadata／tun](backend/video-model-settings.md)
 
 ## 开发文档
 

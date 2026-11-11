@@ -5,6 +5,46 @@ description: 当前版本已实现但仍需人工验证的变更项
 
 # 待测试
 
+## 协议路由与配置快照测试修正
+
+- 仅修改测试：`newapi`、`openai-seedance`、`openai-seedance-tun` 分别断言创建、查询和内容路径为 `/v1/videos...`；Ark 路径测试保留 `openai`、`doubao` 与空协议，APIMart 原有断言保留。未修改生产路由。
+- 配置快照测试的两条视频价格规则显式填写 `RefVideo: "any"`，继续逐字比较完整 JSON、验证一次查询及顺序；独立 `TestPublicVideoRefVideoTiersRoundTrip` 继续覆盖空值转 `any` 和 `on/off` 档位保存。
+- 修改前在本机独立 PostgreSQL 复现三项主测试失败；修改后定向回归 9 个主测试、7 个子测试通过，无失败／跳过。日志 `/tmp/canvas-protocol-tests-Ffs6Sh/after.jsonl`，临时 PostgreSQL 只监听本地 Unix socket，已停止；未接触业务数据库。下方历史记录中的这两类失败对当前工作区已不适用。
+- 未运行全量测试或生产构建，未部署、改表或重新打包；真实渠道与浏览器验收继续保留在原事项中。
+
+## 视频设置精简（本地完成，未部署）
+
+- 工作台与画布共用视频设置面板已移除“智能时长”按钮、当前智能时长文字及整个参考素材限制说明区；保留时长滑块／数字输入、比例、清晰度和声音等设置。
+- 本次只调整设置界面，不移除素材数量／时长／大小等提交校验，也不改变底层已有智能时长协议处理。
+- 定向命令 `cd web && node --test --test-timeout=15000 src/components/video-settings-panel.test.mjs src/lib/video-capability.test.mjs`，21／21 通过，无跳过。未执行类型检查、构建、浏览器或部署。
+- [ ] 浏览器确认工作台及画布设置弹层已精简，时长滑块和数字输入仍正常。下方智能时长及限制提示的旧记录为此前实现阶段，当前界面以上述说明为准。
+
+## 王牌目录驱动接入（本地完成，未部署）
+
+- 根据用户提供的 `docs/wangpai-api.md` 新增独立 `wangpai-wan3` 模板。普通生成参考视频／音频沿用 Wan 3：各最多 5 条、单条 1–15 秒、各类累计 15 秒，参考视频与输出时长合计最多 30 秒；视频单文件收紧到供应商 50 MiB，音频 15 MB。实际槽位由目录继续收紧，首尾帧角色禁用。
+- 上游 ID 支持 `video-1` 等短 ID，字段和枚举以 `inputs[]` 为准；多视频／音频逐槽发送，不再覆盖。UTF-16 文本长度、必填、类型、枚举和槽位在计费前校验，完整 `/api/v1` Base URL 不重复拼接；未知必填字段没有默认值时明确拒绝。源视频超分／白膜等 perSecondBilling 模型暂不接入普通生成，不自动同步价格。
+- 目录按地址和 Key 隔离缓存，成功 24 小时、失败 30 秒，首次及过期后按需拉取，后台手动读取强制刷新。目录请求不跟随重定向，BYOK 使用现有 SSRF 防护。公共目录只返回能力交集，不返回 Key 或完整供应商 schema；目录暂不可用的王牌模型不展示，其他模型继续返回。多个启用渠道的选项取交集。
+- 工作台与画布按目录收紧时长、清晰度、比例、声音开关和素材槽位；时长只有 5／15 秒时滑块和数字输入只选这两个档位。配置手册已改为可用的王牌 JSON。快照保持受理时规则，出站仍核对当前目录；目录变更不静默覆盖素材或参数。
+- 定向 Go 回归 45 项通过，无失败／跳过，覆盖王牌缓存并发／失效／Key 隔离、重定向与 BYOK SSRF、短 ID 和别名、动态 quality 字段、真实 FFmpeg 视频和 MP3 的两视频＋两音频出站、超槽位前置拒绝、6 份文档配置及共享 Wan／Seedance 能力。前端定向 36／36 通过，无跳过，最终约 8.26 秒；一次并行重跑触及 30 秒执行超时，随后同组独立重跑通过。新增模板及离散档位用例均保留修改前失败记录，未放宽原断言。安全审查子任务因模型额度耗尽无产出，当前线程完成自审并禁止目录默认 URL 绕过素材预检。
+- [ ] 后台保存、浏览器交互、真实 Key 目录和收费供应商生成／账单验收。未执行类型检查、生产构建、部署、生产配置或数据库写入，未提交／推送；现有更新包不包含本轮变更。供应商格式／图片尺寸规则继续由上游校验。幂等键持久化、飞行币成本、按源视频秒计费入口及 Webhook 保持待办。
+
+## 视频模型配置手册（文档完成）
+
+- 新增[配置手册](../backend/video-model-settings.md)，提供 Wan 3、Seedance 2.0／2.5 metadata 及 tun 共 5 份模型能力 JSON，附声音开关、参考时长、素材组合和协议选择说明。tun 显式禁用首尾帧角色／参考音频，2.5 tun 仅保留已知供应商要求的 720p／1080p；未把模板范围表述为全量真实验收。
+- 该手册初版只整理王牌对照；现已由上方“王牌目录驱动接入”替代相关未实现边界，提供专属模板与完整字段映射。未修改线上模型配置。
+- [ ] 按目标渠道在后台保存示例并检查真实请求、浏览器选项及供应商边界。本次只做文档示例解析、引用与空白核对，不运行构建或收费提交；文档不代表前端已部署。
+
+## 视频生成时长滑块（本地完成，未部署）
+
+- 视频工作台与画布共用设置面板，Seedance、APIMart Kling 和 CogVideoX3 的时长按钮统一为滑块＋数字输入。Seedance 2.0 为 4–15 秒，2.5 为 4–30 秒；APIMart Kling 3 为 3–15 秒，Kling 2.6 与 CogVideoX3 仅允许 5／10 秒；Grok 保持 1–15 秒，Wan 下限按后端模板改为 2 秒，上限保持 30 秒，其他通用分支保持 1–30 秒。
+- 连续范围按整数秒选择；固定档位数字输入吸附到最近有效值。数字输入复用 Ant Design InputNumber，空值不写入配置，超范围收敛至边界；保留既有 videoSeconds 回调与 visualOnly 隐藏行为，不在渲染期间自动保存配置。
+- `cd web && node --test src/components/video-settings-panel.test.mjs src/lib/wan3-video.test.mjs`：12 项通过。新增用例修改前 9 项失败；首次修改后 11／12 通过，剩余为测试树遍历器对未找到元素返回 undefined／null 不一致，修正遍历器后原断言通过。测试执行真实面板函数与回调，未挂载浏览器 DOM，不代表键盘、拖拽或真实提交已验收。
+- [ ] 浏览器检查视频工作台／画布明暗主题、数字编辑、固定档位键盘与拖拽、模型切换和保存后的真实请求。未执行语法检查、生产构建、部署或供应商收费测试。
+- 后续已接通 `/api/models` 能力目录：工作台侧栏／底部设置和画布按平台模型 ID 读取已展开的 v1 video 规则，联动时长滑块、智能时长、比例、清晰度、音轨开关及首尾帧／参考图片／视频／音频的数量、大小和时长提示。不依赖供应商名称识别平台别名；没有有效规则时保留上述原模型分支。
+- 切换模型后派生有效配置，不在渲染期间保存偏好；共享请求入口再次校正输出参数，2.5 别名的 30 秒、Wan 自适应比例与智能时长不会被旧转换覆盖。工作台上传／粘贴使用当前素材上限，提交前校验已知单条／累计时长及素材组合；未知时长或缺少大小信息交给服务端最终校验，不新增参考尺寸／FPS 拦截。明确使用 Seedance 平铺渠道时隐藏其不支持的生成音频开关。
+- 最终定向命令：`cd web && node --test src/lib/video-capability.test.mjs src/components/video-settings-panel.test.mjs src/stores/use-config-store.test.mjs src/lib/wan3-video.test.mjs src/services/api/canvas-graph-video.test.mjs "src/app/(user)/canvas/utils/canvas-graph-video-submission.test.mjs"`，34／34 通过，无跳过，约 3.40 秒。覆盖规则解析、别名请求体、精确时长边界、素材组合、工作台／画布配置转换、账号目录清理及已有画布重试保护；函数／元素级测试不是浏览器验收。
+- [ ] 后台保存收紧规则后刷新用户页面，核对工作台与画布选项、素材提示、越界旧值和真实请求一致；当前无能力目录实时推送或新轮询。结构化后台表单未增加，本次未部署、未重打更新包，未执行类型检查、生产构建、浏览器或供应商收费测试。
+
 ## 模型计量数据来源（本地完成，未部署）
 
 - 后台模型定价新增“计量数据来源”：使用请求参数／使用结果数据。图片按条、按次，视频按秒、按条及音频按次均可配置；文本及视频 Token 仍使用结果用量。未填写来源默认 result。
@@ -26,6 +66,15 @@ description: 当前版本已实现但仍需人工验证的变更项
 - [ ] 更新后验证真实图片＋视频＋音频组合、2.5 metadata、站内素材与账单。此次仅从服务器直接请求供应商，未部署、未改远端配置或数据库，未运行全量测试、独立构建或浏览器验收。旧更新包不包含本轮新增修复。
 
 ## 最新手动更新包（本地打包完成，未部署）
+
+- 最新交付批次 `2c00679c06dd3aa3efed`，目录 `.deploy-artifacts/manual-update/`，总包 `.deploy-artifacts/manual-update.tar.gz` 为 81908397 字节，SHA-256 `871868bb18b998d38e66d0eb9206675351b01e7537a5cc01ed66d7e2ed0a16bf`。冻结当前工作区 1107 个输入，基准提交 `1d03713`、版本保持 `v0.5.5`，快照摘要 `6e1c1737c1692be93b229601853ab949647419b66b7cc646f9cca0eaec055039`。与上一批仅 `handler/h32api_test.go`、`handler/seedance_openai_test.go`、`repository/setting_test.go` 不同；已包含上方协议路由与配置快照测试修正，旧失败说明不再代表当前状态。
+- 前端 webpack 生产构建退出 0，647.7 秒、26 页；1107 个输入构建前后及交付时一致。API 源码 780187 字节／435 文件，前端包 81120473 字节／703 文件；安全归档路径、逐文件字节、内外 SHA-256、旧包备份及 Ansible syntax-check 均通过。项目按配置跳过类型检查，本轮未重跑全量测试、浏览器或真实业务验收。
+- 云端镜像 `infinite-canvas-api:build-check-2c00679c06dd3aa3efed`，ID `sha256:96d18ad8c1af6ba711e11910dbc287d0c14045e24b6cf3fdb06ab52e1008233a`，linux/amd64，237764060 字节；本批源码摘要 `bfc54b3a6914300204f571de3931a3fc6db1b80da13e83f09dd57a91f9ff437e` 在控制机和服务器一致。Ansible ok=20 changed=5 unreachable=0 failed=0；Docker 复用缓存，产物 ID 与上一批相同。Compose、app.env 和 current 前后核对通过，未启动应用、部署或访问业务数据库／对象存储。
+- 镜像证据已合入 UPDATE／manifest／verification 与 api-image-build-result.json；镜像留在服务器，无镜像导出文件，update.yml 仍按源码构建。旧批次 `4418def0f439ad47d2f7` 完整保留在 `.deploy-artifacts/manual-build-refresh/previous-delivery/`，本批补镜像证据前的包在 `before-image-evidence/`；日志和结构化结果位于父目录。未升版本、提交或打 tag。维护、停写、完整备份、`video_price_tiers` 四列主键核对和真实业务验收仍待完成；下方旧批次仅作追溯。
+
+- 本批最新交付为 `4418def0f439ad47d2f7`，目录 `.deploy-artifacts/manual-update/`，总包 81927789 字节，SHA-256 `e7f43e170e7f7ee96b3c47353149fa32f507e31767a56d07f07d90d4609548c8`。冻结 1107 个源码输入（提交 `1d03713`，摘要 `7aa339a24894dbf2b701caffdf7ff4ed313a4977df0a55e86a445fc43940e1b8`）；前端 webpack 构建退出 0、640.51 秒、26 页，类型检查按项目配置跳过。API 源码 787965 字节／435 文件，前端包 81120338 字节／703 文件；归档安全路径、逐文件字节、SHA256SUMS 与 Ansible syntax-check 通过。
+- 云端 API 镜像 `infinite-canvas-api:build-check-4418def0f439ad47d2f7`，ID `sha256:96d18ad8c1af6ba711e11910dbc287d0c14045e24b6cf3fdb06ab52e1008233a`，linux/amd64，237764060 字节，源码 SHA-256 与本批归档一致；Ansible ok=20 changed=5 unreachable=0 failed=0，Compose、app.env、current 核对通过，未启动应用或部署。镜像留在服务器，无镜像导出文件，update.yml 仍按源码构建。
+- 本批包含 `31cb681391eb28c5c43e` 之后的新增修改，包括王牌目录驱动接入、视频能力前端联动及视频设置面板精简，因此下方多处“现有更新包不包含本轮变更”的说明对本批已不适用，仅作历史追溯。上一批保留于 `.deploy-artifacts/manual-build-rerun1/previous-delivery/`。维护、停写和完整备份、`video_price_tiers` 四列主键核对、既有测试失败及浏览器与真实业务验收仍待完成。
 
 - 本批最新交付为 `31cb681391eb28c5c43e`（用户再次修改代码后重新打包），目录 `.deploy-artifacts/manual-update/`，总包 81908747 字节，SHA-256 `a90eca19d89b794a672a98d2e7b296727e5b8a5fead76987973933c0f7bc3c91`。冻结 1100 个源码输入，摘要 `aedfbfe09061c819c1de5b4c00f4786a9c831cc68ed471b7eb783555ecaa0a6d`；前端 webpack 构建退出 0、342.98 秒、26 页，类型检查按项目配置跳过。API 源码 778025 字节／431 文件，前端包 81123085 字节／703 文件；归档安全路径、逐文件字节、SHA256SUMS 与 Ansible syntax-check 通过。
 - 云端 API 镜像 `infinite-canvas-api:build-check-31cb681391eb28c5c43e`，ID `sha256:568a8b8f52e80c78e0d17e94cf8fc6f3e4d9be6e95547078a7bcd94c07a42781`，linux/amd64，237740100 字节，源码 SHA-256 与本批归档一致；Ansible ok=20 changed=5 unreachable=0 failed=0，Compose、app.env、current 前后相同，未启动应用或部署。镜像留在服务器，无镜像导出文件，update.yml 仍按源码构建。本批包含模型计量来源 usageSource 与 Seedance metadata 修复，d2fdd 批次包不含这些修改。
@@ -154,6 +203,9 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 新生成音视频登记前优先记录请求 `seconds`／`duration`；未指定、冲突、智能时长或无效值再用成品时长。旧托管素材优先关联同所属用户、同输出对象的已完成生成任务，没有有效值才探测并保存。时长缓存允许与实际文件存在误差，不修改计费依据。
 - 视频参考素材撤去格式、尺寸、像素、比例、FPS、透明度预检；保留 ACL、SSRF 受限下载、大小、数量、组合及单段／累计时长限制，输出参数限制仍生效。托管缓存命中不下载；外部／内联音视频仍需探测，自包含封装限制只用于探测安全。Seed-Audio 原参考与成品验收不放宽。
 - 创建 HTTP 拒绝和异步失败的常见素材格式／编码、尺寸、比例、FPS、时长原因显示中文，保留可读中文并隐藏地址／凭证；结果或账单未确认仍提示勿重复生成。
+- 时长超限的供应商报错（例如 `duration should be at most 15s, got 25.731s`）改为显示具体上限和实际时长：“参考素材时长超出上限（最长 15 秒，当前 25.731 秒），请裁剪后重新上传”；报错里没有数值时仍显示原通用提示。提示在读取任务时按保存的 `error_detail` 重新生成，按代码路径历史失败任务也会显示新文案；前端 `formatVideoTaskError` 未改，对后端已翻译的中文原样显示。
+- 验证：在 HEAD 干净副本中应用本次三个文件的改动后，`TestVideoProviderReadableErrors` 与 `TestVideoProviderReadableHTTPRejection` 通过，新增用例覆盖带地址的真实报错形状。当前工作区因他人未完成的 `resolveWangpaiVideoCapability` 缺失无法编译，未在工作区内跑通；未部署，线上仍是旧文案。
+- [ ] 部署后用超过上限的参考音频或视频提交，确认前端失败提示显示具体上限与实际时长，并核对一条历史失败任务的提示。
 - 本机临时 UTF-8 PostgreSQL、无 TCP 监听，实查最终 DSN 为 `canvas_relational_test/public`，仓储用例逐次独立 schema；服务集成子进程在最终 DSN 实查独立 schema 后才初始化 AutoMigrate。对象存储使用本机 HTTP 夹具，FFmpeg／FFprobe 实际执行。测试包括后台独立落库、两次缓存复用无下载、旧任务请求值优先、已知生成时长免排队、真实参考入口缓存／匿名拒绝、独立工作索引及租约接管保护。
 - [ ] 浏览器和授权隔离渠道验证上传后异步元数据、格式／FPS 供应商拒绝的提示及生成素材再次引用；预签名上传与真实对象存储的完整往返尚未验收。未使用业务数据库、既有桶或收费供应商，未部署／提交／推送。
 

@@ -582,7 +582,7 @@ func videoTaskErrorHint(code, combined string) string {
 		strings.Contains(text, "file type") || strings.Contains(text, "transparent") || strings.Contains(text, "alpha channel"):
 		return "参考素材格式或编码不受支持，请转换格式后重新上传"
 	case strings.Contains(text, "duration") || strings.Contains(text, "seconds"):
-		return "视频或参考素材时长不受支持，请调整时长后重试"
+		return videoDurationLimitHint(combined)
 	case normalized == "datainspectionfailed" || strings.Contains(text, "green net") || strings.Contains(text, "inappropriate content") || strings.Contains(text, "sensitive") || strings.Contains(text, "content_filter") || strings.Contains(text, "responsible"):
 		return "内容审核未通过，请修改提示词后重试"
 	case strings.Contains(normalized, "invalidparameter") || strings.Contains(normalized, "invalid_request") || strings.Contains(text, "invalid parameter") || strings.Contains(text, "invalid_request"):

@@ -78,6 +78,7 @@ func TestVideoProviderReadableErrors(t *testing.T) {
 		{"InvalidParameter: reference_video fps must be between 24 and 60", "帧率"},
 		{"unsupported image codec", "格式"}, {"InvalidParameter: width is too small", "尺寸"},
 		{"reference aspect ratio out of range", "宽高比"}, {"duration exceeds maximum", "时长"},
+		{"InvalidParameter: https://x.example/a?ticket=t duration should be at most 15s, got 25.731s", "最长 15 秒，当前 25.731 秒"},
 		{"请更换参考视频", "请更换参考视频"}, {"unknown_provider_error", "视频生成失败"},
 	} {
 		body, _ := json.Marshal(map[string]any{"status": "failed", "error": map[string]any{"message": tc.input}})

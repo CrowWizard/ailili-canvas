@@ -13,7 +13,7 @@ func TestResolveAIProxyPathSeedanceUsesArkPaths(t *testing.T) {
 		{"/videos/task-1", "/doubao/api/v3/contents/generations/tasks/task-1"},
 		{"/videos/task-1/content", "/v1/videos/task-1/content"},
 	} {
-		for _, proto := range []string{"openai", "newapi", "doubao", ""} {
+		for _, proto := range []string{"openai", "doubao", ""} {
 			ch := model.ModelChannel{Protocol: proto}
 			if got := resolveAIProxyPath(ch, "doubao-seedance-2-5-260628", tc.path); got != tc.want {
 				t.Errorf("proto=%q path=%q got=%q want=%q", proto, tc.path, got, tc.want)
@@ -46,5 +46,3 @@ func TestShouldPersistSeedanceContentAtFullProgress(t *testing.T) {
 		t.Fatal("did not expect content persistence before 100% progress")
 	}
 }
-
-

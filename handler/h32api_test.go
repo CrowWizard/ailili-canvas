@@ -20,14 +20,18 @@ func TestH32APIPaths(t *testing.T) {
 }
 
 func TestSeedanceNewAPIVideoPaths(t *testing.T) {
-	channel := model.ModelChannel{}
-	for _, test := range []struct{ input, want string }{
-		{"/videos", "/v1/videos"},
-		{"/videos/task-1", "/v1/videos/task-1"},
-		{"/videos/task-1/content", "/v1/videos/task-1/content"},
-	} {
-		if got := resolveAIProxyPath(channel, "doubao-seedance-2-5-260628", test.input); got != test.want {
-			t.Errorf("resolveAIProxyPath(%q) = %q, want %q", test.input, got, test.want)
-		}
+	for _, protocol := range []string{"newapi", "openai-seedance", "openai-seedance-tun"} {
+		t.Run(protocol, func(t *testing.T) {
+			channel := model.ModelChannel{Protocol: protocol}
+			for _, test := range []struct{ input, want string }{
+				{"/videos", "/v1/videos"},
+				{"/videos/task-1", "/v1/videos/task-1"},
+				{"/videos/task-1/content", "/v1/videos/task-1/content"},
+			} {
+				if got := resolveAIProxyPath(channel, "doubao-seedance-2-5-260628", test.input); got != test.want {
+					t.Errorf("resolveAIProxyPath(%q) = %q, want %q", test.input, got, test.want)
+				}
+			}
+		})
 	}
 }

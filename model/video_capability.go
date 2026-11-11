@@ -10,15 +10,18 @@ type VideoCapability struct {
 }
 
 type VideoOutputLimits struct {
-	Resolutions       []string `json:"resolutions"`
-	Ratios            []string `json:"ratios"`
-	MinSeconds        float64  `json:"minSeconds"`
-	MaxSeconds        float64  `json:"maxSeconds"`
-	SmartDuration     bool     `json:"smartDuration"`
-	GenerateAudio     bool     `json:"generateAudio"`
-	RequireSeconds    bool     `json:"requireSeconds"`
-	RequireResolution bool     `json:"requireResolution"`
-	RequireRatio      bool     `json:"requireRatio"`
+	Resolutions       []string  `json:"resolutions"`
+	Ratios            []string  `json:"ratios"`
+	MinSeconds        float64   `json:"minSeconds"`
+	MaxSeconds        float64   `json:"maxSeconds"`
+	SecondsOptions    []float64 `json:"secondsOptions,omitempty"`
+	OmitResolution    bool      `json:"omitResolution,omitempty"`
+	OmitRatio         bool      `json:"omitRatio,omitempty"`
+	SmartDuration     bool      `json:"smartDuration"`
+	GenerateAudio     bool      `json:"generateAudio"`
+	RequireSeconds    bool      `json:"requireSeconds"`
+	RequireResolution bool      `json:"requireResolution"`
+	RequireRatio      bool      `json:"requireRatio"`
 }
 
 type VideoInputLimit struct {

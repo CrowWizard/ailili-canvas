@@ -25,7 +25,11 @@ func ListModelsForUser(user model.AuthUser, modelType string) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return filterUserModels(user, models), nil
+		models = filterUserModels(user, models)
+		if modelType == string(model.AIModelTypeVideo) {
+			return decorateWangpaiVideoModels(models)
+		}
+		return models, nil
 	}
 	result := ModelDirectory{}
 	var err error
@@ -44,6 +48,9 @@ func ListModelsForUser(user model.AuthUser, modelType string) (any, error) {
 	result.Text = filterUserModels(user, result.Text)
 	result.Image = filterUserModels(user, result.Image)
 	result.Video = filterUserModels(user, result.Video)
+	if result.Video, err = decorateWangpaiVideoModels(result.Video); err != nil {
+		return nil, err
+	}
 	result.Audio = filterUserModels(user, result.Audio)
 	return result, nil
 }

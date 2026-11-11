@@ -155,6 +155,12 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	if err != nil {
 		return nil, http.StatusBadRequest, "", nil, err
 	}
+	if input.Endpoint == "/videos" && IsWangpaiChannel(input.Channel) {
+		body, contentType, err = WangpaiVideoBody(ctx, input.Channel, body, contentType)
+		if err != nil {
+			return nil, http.StatusBadRequest, "", nil, err
+		}
+	}
 	if !input.BYOK {
 		modelType := model.AIModelTypeImage
 		if input.Endpoint == "/videos" {
@@ -207,9 +213,7 @@ func ExecuteCanvasMediaRequest(ctx context.Context, input CanvasMediaRequest) (p
 	} else if IsMiMoTTSModelName(upstreamModel) && input.Endpoint == "/audio/speech" {
 		body, contentType, err = MediaNormalizeMiMoTTSBody(body, contentType, upstreamModel)
 	} else if IsWangpaiChannel(input.Channel) {
-		if input.Endpoint == "/videos" {
-			body, contentType, err = WangpaiVideoBody(ctx, body, contentType)
-		}
+		// 王牌参数与目录已在计费前校验并转换。
 	} else if IsSeedanceChannel(input.Channel) && MediaIsSeedanceVideoModelName(upstreamModel) {
 		if input.Endpoint == "/videos" {
 			body, contentType, err = SeedanceVideoBody(body, contentType)

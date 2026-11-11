@@ -371,7 +371,13 @@ func BuildModelChannelURL(channel model.ModelChannel, path string) string {
 		return BuildGeminiChannelURL(channel, path)
 	}
 	if IsWangpaiChannel(channel) {
-		return strings.TrimSuffix(baseURL, "/api") + path
+		for _, suffix := range []string{"/api/v1", "/api", "/v1"} {
+			if strings.HasSuffix(baseURL, suffix) {
+				baseURL = strings.TrimSuffix(baseURL, suffix)
+				break
+			}
+		}
+		return baseURL + path
 	}
 	if IsMiniMaxChannel(channel) {
 		return baseURL + path

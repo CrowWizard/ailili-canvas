@@ -11,6 +11,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -231,6 +232,9 @@ func videoOutputFields(limits model.VideoOutputLimits, fields map[string]any, st
 				return errors.New("视频时长参数冲突")
 			}
 			state.seconds = number
+			if number != -1 && len(limits.SecondsOptions) > 0 && !slices.Contains(limits.SecondsOptions, number) {
+				return errors.New("视频输出时长不在模型目录的可选档位中")
+			}
 		case "size", "resolution", "resolution_name":
 			text, ok := value.(string)
 			if !ok {

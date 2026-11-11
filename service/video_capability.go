@@ -14,6 +14,15 @@ import (
 )
 
 func videoCapabilityTemplate(name string) (model.VideoCapability, error) {
+	if name == "wangpai-wan3" {
+		rule, err := videoCapabilityTemplate("wan3.0-openai")
+		rule.Template = name
+		for role, limit := range rule.Inputs {
+			limit.MaxBytes = min(limit.MaxBytes, 50<<20)
+			rule.Inputs[role] = limit
+		}
+		return rule, err
+	}
 	metadata := strings.HasPrefix(name, "seedance-") && strings.HasSuffix(name, "-metadata")
 	baseName := name
 	if metadata {
@@ -231,6 +240,12 @@ func checkVideoCapabilityChannel(rule *model.VideoCapability, channel model.Mode
 	if rule == nil {
 		return nil
 	}
+	if IsWangpaiChannel(channel) || rule.Template == "wangpai-wan3" {
+		if !IsWangpaiChannel(channel) || rule.Template != "wangpai-wan3" {
+			return errors.New("王牌视频限制须使用 wangpai 渠道与 wangpai-wan3 模板")
+		}
+		return nil
+	}
 	if channel.Protocol != "" && channel.Protocol != "openai" && channel.Protocol != "newapi" && channel.Protocol != "doubao" &&
 		channel.Protocol != ModelChannelProtocolOpenAIWan &&
 		channel.Protocol != ModelChannelProtocolOpenAISeedance &&
@@ -246,6 +261,9 @@ func checkVideoCapabilityChannel(rule *model.VideoCapability, channel model.Mode
 }
 
 func videoTemplateForChannel(channel model.ModelChannel, name string) string {
+	if IsWangpaiChannel(channel) {
+		return "wangpai-wan3"
+	}
 	template := videoTemplateForUpstream(channel.UpstreamModel(name))
 	if IsSeedanceChannel(channel) && strings.HasPrefix(template, "seedance-") {
 		return strings.TrimSuffix(template, "-openai") + "-metadata"
@@ -324,6 +342,10 @@ func prepareVideoCapability(input CanvasMediaRequest, ai model.AIModel) (string,
 	if err = checkVideoCapabilityChannel(rule, input.Channel, input.Model); err != nil {
 		return "", err
 	}
+	rule, err = resolveWangpaiVideoCapability(input.Channel, input.Model, rule)
+	if err != nil {
+		return "", err
+	}
 	if rule != nil && !input.BYOK {
 		settings, err := repository.GetSettings()
 		if err != nil {
@@ -388,7 +410,13 @@ func resolveVideoRequestCapability(input CanvasMediaRequest) (*model.VideoCapabi
 		if err != nil {
 			return nil, err
 		}
-		return rule, checkVideoCapabilityChannel(rule, input.Channel, input.Model)
+		if err := checkVideoCapabilityChannel(rule, input.Channel, input.Model); err != nil {
+			return nil, err
+		}
+		if rule == nil {
+			return resolveWangpaiVideoCapability(input.Channel, input.Model, nil)
+		}
+		return rule, nil
 	}
 	if input.BYOK {
 		template := videoTemplateForChannel(input.Channel, input.Model)
@@ -396,11 +424,15 @@ func resolveVideoRequestCapability(input CanvasMediaRequest) (*model.VideoCapabi
 			input.Channel.Protocol != "newapi" && input.Channel.Protocol != "doubao" &&
 			input.Channel.Protocol != ModelChannelProtocolOpenAIWan &&
 			input.Channel.Protocol != ModelChannelProtocolOpenAISeedance &&
-			input.Channel.Protocol != ModelChannelProtocolOpenAISeedanceTun {
+			input.Channel.Protocol != ModelChannelProtocolOpenAISeedanceTun &&
+			input.Channel.Protocol != ModelChannelProtocolWangpai {
 			return nil, nil
 		}
 		rule, err := videoCapabilityTemplate(template)
-		return &rule, err
+		if err != nil {
+			return nil, err
+		}
+		return resolveWangpaiVideoCapability(input.Channel, input.Model, &rule)
 	}
 	ai, err := ValidatePlatformModel(input.User, input.Model)
 	if err != nil {
@@ -410,5 +442,9 @@ func resolveVideoRequestCapability(input CanvasMediaRequest) (*model.VideoCapabi
 	if err != nil {
 		return nil, err
 	}
-	return decodeVideoCapabilitySnapshot(snapshot)
+	rule, err := decodeVideoCapabilitySnapshot(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	return rule, nil
 }
